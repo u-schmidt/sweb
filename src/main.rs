@@ -1,6 +1,7 @@
 mod graph;
 mod model;
 mod parser;
+mod watcher;
 
 use graph::EdgeKind;
 use std::path::PathBuf;
@@ -12,7 +13,25 @@ fn main() {
         None => PathBuf::from("/path/to/story"),
     };
 
-    let loaded = parser::load_entities(&root);
+    // Beim Start einmal laden und anzeigen.
+    reload(&root);
+
+    // Dann live auf Änderungen reagieren. `reload` wird bei jeder .md-Änderung
+    // neu aufgerufen — der Graph wird also immer aktuell gehalten.
+    // `move` + `root.clone()`: der Callback lebt bis Prozessende ('static),
+    // also muss er den Pfad besitzen statt ihn zu borgen.
+    let watch_root = root.clone();
+    if let Err(err) = watcher::watch(&root, move |path| {
+        println!("\n=== Datei geändert: {} ===", path.display());
+        reload(&watch_root);
+    }) {
+        eprintln!("Watcher konnte nicht starten: {err}");
+    }
+}
+
+// Lädt den Story-Ordner, baut den Graph und zeigt den aktuellen Stand.
+fn reload(root: &PathBuf) {
+    let loaded = parser::load_entities(root);
     println!("{} Datei(en) als Entitäten geparst.\n", loaded.len());
 
     // Nur die Entitäten (ohne Pfad) an den Graph übergeben.
@@ -26,33 +45,6 @@ fn main() {
         println!("  {} --{}--> {}", edge.from, edge_kind_label(edge.kind), edge.to);
     }
     println!();
-
-    // ==== Graph-Abfragen demonstrieren ====
-    println!("=== Abfragen ===");
-
-    // 1. Alle Szenen mit "tom" (Fokus oder anwesend)
-    println!("Szenen mit tom:");
-    for s in graph.scenes_with_character("tom") {
-        println!("  - {} ({})", s.common.title, s.common.id);
-    }
-
-    // 2. Szenen im Chapter kap-1
-    println!("\nSzenen in Chapter kap-1:");
-    for s in graph.scenes_in_chapter("kap-1") {
-        println!("  - {} ({})", s.common.title, s.common.id);
-    }
-
-    // 3. Szenen der Storyline tom-arc
-    println!("\nSzenen in Storyline tom-arc:");
-    for s in graph.scenes_in_storyline("tom-arc") {
-        println!("  - {} ({})", s.common.title, s.common.id);
-    }
-
-    // 4. Timeline ab scene-104
-    println!("\nTimeline ab scene-104:");
-    for s in graph.timeline("scene-104") {
-        println!("  - {} ({})", s.common.title, s.common.id);
-    }
 }
 
 fn edge_kind_label(kind: EdgeKind) -> &'static str {
