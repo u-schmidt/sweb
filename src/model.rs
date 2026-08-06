@@ -1,4 +1,4 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 // ============ Datenmodell ============
 // Alle Entitäten + das Entity-Enum. In C# wären die Structs Subklassen einer
@@ -21,9 +21,11 @@ where
 }
 
 // Die gemeinsamen Felder, die alle Entitäten teilen.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Common {
-    #[serde(rename = "type")]
+    // Beim Serialisieren überspringen: das `type`-Feld liefert das Entity-Enum
+    // über `#[serde(tag = "type")]`. Beim Deserialisieren bleibt es erhalten.
+    #[serde(rename = "type", skip_serializing)]
     pub entity_type: String,
     pub id: String,
     #[serde(default)]
@@ -37,7 +39,7 @@ pub struct Common {
 
 // Eine Scene-Version: eigene Datei, referenziert ihre Scene über `scene:`.
 // Beats + Ausformulierung leben atomar in der Version (Variante 3).
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct SceneVersion {
     #[serde(flatten)]
     pub common: Common,
@@ -48,7 +50,7 @@ pub struct SceneVersion {
     pub status: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Scene {
     #[serde(flatten)]
     pub common: Common,
@@ -70,7 +72,7 @@ pub struct Scene {
     pub images: Vec<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Character {
     #[serde(flatten)]
     pub common: Common,
@@ -84,7 +86,7 @@ pub struct Character {
     pub images: Vec<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Location {
     #[serde(flatten)]
     pub common: Common,
@@ -94,7 +96,7 @@ pub struct Location {
     pub images: Vec<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Story {
     #[serde(flatten)]
     pub common: Common,
@@ -110,7 +112,7 @@ pub struct Story {
     pub guidelines: Vec<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Chapter {
     #[serde(flatten)]
     pub common: Common,
@@ -120,7 +122,7 @@ pub struct Chapter {
     pub images: Vec<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Event {
     #[serde(flatten)]
     pub common: Common,
@@ -132,7 +134,7 @@ pub struct Event {
     pub images: Vec<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Storyline {
     #[serde(flatten)]
     pub common: Common,
@@ -146,7 +148,7 @@ pub struct Storyline {
 
 // Concept = flexibler Restkorb (alles was nicht Chapter/Scene/Location/Event/Character ist).
 // `kind` ist frei vergebbar (species, technology, rule, ...), siehe Entities.md.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Concept {
     #[serde(flatten)]
     pub common: Common,
@@ -157,7 +159,11 @@ pub struct Concept {
 }
 
 // Das Enum: "Entity ist genau eine von: ...". Die typsichere Alternative zu object/void*.
-#[derive(Debug)]
+// `#[serde(tag = "type")]` serialisiert das Enum als flaches Objekt mit einem
+// `type`-Feld (z.B. {"type":"scene","id":"scene-104",...}). Die Varianten-Namen
+// werden in snake_case serialisiert (Scene -> "scene"), passend zum Frontmatter.
+#[derive(Debug, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
 pub enum Entity {
     Scene(Scene),
     Character(Character),
@@ -199,5 +205,49 @@ impl Entity {
             Entity::Storyline(e) => &e.common.entity_type,
             Entity::Concept(e) => &e.common.entity_type,
         }
+    }
+}
+
+// ============ Tests ============
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Verifiziert, dass das Entity-Enum als flaches JSON serialisiert wird:
+    // `type`-Feld vom Enum (serde tag), die übrigen Felder von der Struct
+    // (serde flatten). Kein verschachteltes "common"-Objekt.
+    #[test]
+    fn entity_serialisiert_flach() {
+        let scene = Scene {
+            common: Common {
+                entity_type: "scene".into(),
+                id: "scene-104".into(),
+                title: "Treffen".into(),
+                story: Some("beispielstory".into()),
+                created: "2026-08-05".into(),
+            },
+            focus: Some("tom".into()),
+            characters: vec!["tom".into(), "felix".into()],
+            location: Some("hafenbar".into()),
+            chapter: Some("kap-1".into()),
+            timeline_after: Some("scene-103".into()),
+            event: Some("stadtrat-treffen".into()),
+            storylines: vec!["tom-arc".into()],
+            images: vec![],
+        };
+        let entity = Entity::Scene(scene);
+        let json = serde_json::to_value(&entity).expect("muss serialisieren");
+
+        // `type`-Feld vom Enum.
+        assert_eq!(json["type"], "scene");
+        // Flache Felder von der Struct (kein "common"-Objekt).
+        assert_eq!(json["id"], "scene-104");
+        assert_eq!(json["title"], "Treffen");
+        assert_eq!(json["focus"], "tom");
+        assert_eq!(json["characters"][0], "tom");
+        assert_eq!(json["location"], "hafenbar");
+        // Kein verschachteltes "common"-Objekt.
+        assert!(json.get("common").is_none());
     }
 }

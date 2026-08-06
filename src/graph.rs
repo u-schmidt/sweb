@@ -1,4 +1,5 @@
 use crate::model::{Character, Entity, Scene};
+use serde::Serialize;
 use std::collections::HashMap;
 
 // ============ Graph ============
@@ -9,7 +10,7 @@ use std::collections::HashMap;
 // So können wir prüfen, ob eine referenzierte ID existiert (dangling reference).
 
 // Eine gerichtete Kante: von `from` (Entitäts-ID) zu `to` (Entitäts-ID), mit einem Typ.
-#[derive(Debug)]
+#[derive(Debug, Serialize)]
 pub struct Edge {
     pub from: String,
     pub to: String,
@@ -17,7 +18,9 @@ pub struct Edge {
 }
 
 // Die Art der Beziehung. Benannt nach dem Referenz-Feld, das sie erzeugt hat.
-#[derive(Debug, Clone, Copy, PartialEq)]
+// `rename_all = "snake_case"` serialisiert z.B. TimelineAfter -> "timeline_after".
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum EdgeKind {
     Focus,        // Scene.focus -> Character
     Present,      // Scene.characters -> Character
