@@ -1,9 +1,26 @@
-# ui/ — Frontend (React/Vite/Tailwind)
+# ui/ — Frontend (React/Vite/TypeScript)
 
-Dieser Ordner wird angelegt, wenn wir die UI bauen. Er enthält dann:
+Die Web-App, die im Tauri-Fenster läuft.
 
-- `package.json` — React, Vite, Tailwind, TypeScript
-- `vite.config.ts` — Vite-Konfiguration (Tauri-Plugin)
-- `src/` — React-Komponenten (Graph, Timeline, Filter)
+- `package.json` — React, Vite, TypeScript, @tauri-apps/api
+- `vite.config.ts` — Vite-Konfiguration (Port 1420, Tauri-Plugin)
+- `src/main.tsx` — React-Einstiegspunkt
+- `src/App.tsx` — Test-UI, ruft den Rust-Command `greet` über IPC auf
 
-Die UI kommuniziert über Tauri-IPC mit dem Rust-Backend in `../src/` — sie ruft Funktionen auf wie "gib alle Szenen mit Felix" und bekommt die Daten zurück.
+## Wie die UI mit Rust spricht (IPC)
+
+Die UI kann nicht direkt auf Rust-Funktionen zugreifen. Sie ruft sie über `invoke` auf:
+
+```ts
+import { invoke } from "@tauri-apps/api/core";
+const result = await invoke<string>("greet", { name: "World" });
+```
+
+Das ruft den Rust-Command `greet` in `src-tauri/src/lib.rs` auf. Tauri serialisiert die Argumente (JSON) und den Rückgabewert automatisch.
+
+## Bauen
+
+```bash
+npm install
+npm run dev   # Vite-Dev-Server auf Port 1420 (Tauri erwartet das)
+```

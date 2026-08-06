@@ -1,9 +1,10 @@
-mod graph;
-mod model;
-mod parser;
-mod watcher;
-
-use graph::EdgeKind;
+// CLI-Einstiegspunkt. Die Backend-Logik (Parser, Graph, Watcher) lebt in der
+// Bibliothek (lib.rs) und wird hier über `sweb::` importiert. So kann dieselbe
+// Logik sowohl von der CLI (cargo run) als auch von Tauri (src-tauri) genutzt
+// werden.
+use sweb::graph::EdgeKind;
+use sweb::parser;
+use sweb::watcher;
 use std::path::PathBuf;
 
 fn main() {
@@ -35,10 +36,10 @@ fn reload(root: &PathBuf) {
     println!("{} Datei(en) als Entitäten geparst.\n", loaded.len());
 
     // Nur die Entitäten (ohne Pfad) an den Graph übergeben.
-    let entities: Vec<model::Entity> = loaded.into_iter().map(|(_path, entity)| entity).collect();
+    let entities: Vec<sweb::model::Entity> = loaded.into_iter().map(|(_path, entity)| entity).collect();
 
     // Graph bauen (2-Pass: indexieren, dann Kanten erzeugen).
-    let graph = graph::build_graph(entities);
+    let graph = sweb::graph::build_graph(entities);
     println!("Graph: {} Knoten, {} Kanten.\n", graph.entities.len(), graph.edges.len());
 
     for edge in &graph.edges {

@@ -1,0 +1,12 @@
+// ============ Sweb-Bibliothek ============
+// Exportiert die Backend-Logik als Bibliothek, damit `src-tauri/` sie über
+// eine Pfad-Dependency importieren kann (siehe src-tauri/Cargo.toml).
+//
+// Vorher war das Root-Projekt nur ein Binary (main.rs). Damit Tauri die
+// Backend-Logik nutzen kann, muss sie als `lib` verfügbar sein. main.rs bleibt
+// als CLI-Einstiegspunkt erhalten (cargo run), nutzt aber jetzt diese Lib.
+
+pub mod graph;
+pub mod model;
+pub mod parser;
+pub mod watcher;

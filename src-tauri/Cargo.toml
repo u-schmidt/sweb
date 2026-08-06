@@ -1,0 +1,24 @@
+[package]
+name = "sweb-tauri"
+version = "0.1.0"
+description = "Sweb Desktop-App (Tauri-Hülle um die Sweb-Backend-Logik)"
+edition = "2021"
+
+# Tauri 2 braucht ein lib + bin. Die lib enthält die App-Setup-Logik (run()),
+# das bin (src/main.rs) ruft sie auf. So bleibt es testbar.
+[lib]
+name = "sweb_tauri_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Die Sweb-Backend-Logik (Parser, Graph, Watcher) aus dem Root-Projekt.
+# `path = "../"` verweist auf das Root-Cargo-Projekt. So kann Tauri dieselbe
+# Logik nutzen wie die CLI (cargo run im Root).
+sweb = { path = "../" }
