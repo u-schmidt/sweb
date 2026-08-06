@@ -229,3 +229,222 @@ fn add_many(
         add(from, to, kind, index, edges);
     }
 }
+
+// ============ Tests ============
+// Baut aus Frontmatter-Strings einen Graphen. Die Strings bilden die echte
+// `_beispiel/`-Struktur nach, sind aber eingebettet (portabel Mac + Docker).
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser::parse_entity;
+
+    // Baut einen Graphen aus einer Liste von Frontmatter-Strings.
+    fn graph_from(frontmatters: &[&str]) -> Graph {
+        let entities: Vec<Entity> = frontmatters
+            .iter()
+            .map(|fm| parse_entity(fm).expect("Test-Frontmatter muss parsen"))
+            .collect();
+        build_graph(entities)
+    }
+
+    // Die Beispiel-Entitäten, die die `_beispiel/`-Dateien nachbilden.
+    fn beispiel_scene() -> &'static str {
+        "type: scene\n\
+         id: scene-104\n\
+         title: Treffen in der Hafenbar\n\
+         focus: tom\n\
+         characters: [tom, felix]\n\
+         location: hafenbar\n\
+         chapter: kap-1\n\
+         timeline-after: scene-103\n\
+         event: stadtrat-treffen\n\
+         storylines: [tom-arc]\n"
+    }
+    fn beispiel_tom() -> &'static str {
+        "type: character\nid: tom\ntitle: Tom\n"
+    }
+    fn beispiel_felix() -> &'static str {
+        "type: character\nid: felix\ntitle: Felix\n"
+    }
+    fn beispiel_hafenbar() -> &'static str {
+        "type: location\nid: hafenbar\ntitle: Hafenbar\nparent: null\n"
+    }
+    fn beispiel_kap1() -> &'static str {
+        "type: chapter\nid: kap-1\ntitle: Kapitel 1\norder: [scene-104]\n"
+    }
+    fn beispiel_event() -> &'static str {
+        "type: event\nid: stadtrat-treffen\ntitle: Treffen\ntimeline-after: raid\n"
+    }
+    fn beispiel_storyline() -> &'static str {
+        "type: storyline\nid: tom-arc\ntitle: Tom-Arc\ncharacters: [tom, felix, ray]\nscenes: [scene-104]\n"
+    }
+    fn beispiel_version() -> &'static str {
+        "type: scene-version\nid: v1\nscene: scene-104\nlabel: Erster Entwurf\n"
+    }
+
+    // ============ Kanten-Erzeugung ============
+
+    #[test]
+    fn scene_erzeugt_alle_kanten() {
+        let g = graph_from(&[
+            beispiel_scene(),
+            beispiel_tom(),
+            beispiel_felix(),
+            beispiel_hafenbar(),
+            beispiel_kap1(),
+            beispiel_event(),
+            beispiel_storyline(),
+        ]);
+        // 7 Kanten von der Scene: focus, present(tom), present(felix),
+        // located, in_chapter, marks, belongs_to. timeline-after (scene-103)
+        // ist dangling und wird NICHT als Kante erzeugt.
+        let scene_edges: Vec<&Edge> = g
+            .edges
+            .iter()
+            .filter(|e| e.from == "scene-104")
+            .collect();
+        assert_eq!(scene_edges.len(), 7);
+
+        let kinds: Vec<EdgeKind> = scene_edges.iter().map(|e| e.kind).collect();
+        assert!(kinds.contains(&EdgeKind::Focus));
+        assert!(kinds.contains(&EdgeKind::Present));
+        assert!(kinds.contains(&EdgeKind::Located));
+        assert!(kinds.contains(&EdgeKind::InChapter));
+        assert!(kinds.contains(&EdgeKind::Marks));
+        assert!(kinds.contains(&EdgeKind::BelongsTo));
+    }
+
+    #[test]
+    fn storyline_erzeugt_has_character_und_has_scene() {
+        let g = graph_from(&[beispiel_storyline(), beispiel_tom(), beispiel_felix(), beispiel_scene()]);
+        // tom-arc -> tom, felix (ray ist dangling), scene-104
+        let sl_edges: Vec<&Edge> = g
+            .edges
+            .iter()
+            .filter(|e| e.from == "tom-arc")
+            .collect();
+        assert_eq!(sl_edges.len(), 3);
+        assert!(sl_edges.iter().any(|e| e.kind == EdgeKind::HasCharacter && e.to == "tom"));
+        assert!(sl_edges.iter().any(|e| e.kind == EdgeKind::HasCharacter && e.to == "felix"));
+        assert!(sl_edges.iter().any(|e| e.kind == EdgeKind::HasScene && e.to == "scene-104"));
+    }
+
+    #[test]
+    fn version_erzeugt_version_of_kante() {
+        let g = graph_from(&[beispiel_version(), beispiel_scene()]);
+        let v_edges: Vec<&Edge> = g.edges.iter().filter(|e| e.from == "v1").collect();
+        assert_eq!(v_edges.len(), 1);
+        assert_eq!(v_edges[0].kind, EdgeKind::VersionOf);
+        assert_eq!(v_edges[0].to, "scene-104");
+    }
+
+    #[test]
+    fn chapter_erzeugt_orders_kante() {
+        let g = graph_from(&[beispiel_kap1(), beispiel_scene()]);
+        let ch_edges: Vec<&Edge> = g.edges.iter().filter(|e| e.from == "kap-1").collect();
+        assert_eq!(ch_edges.len(), 1);
+        assert_eq!(ch_edges[0].kind, EdgeKind::Orders);
+        assert_eq!(ch_edges[0].to, "scene-104");
+    }
+
+    #[test]
+    fn location_parent_erzeugt_child_of_kante() {
+        let g = graph_from(&[
+            "type: location\nid: lager\ntitle: Lager\nparent: hafenbar\n",
+            beispiel_hafenbar(),
+        ]);
+        let l_edges: Vec<&Edge> = g.edges.iter().filter(|e| e.from == "lager").collect();
+        assert_eq!(l_edges.len(), 1);
+        assert_eq!(l_edges[0].kind, EdgeKind::ChildOf);
+        assert_eq!(l_edges[0].to, "hafenbar");
+    }
+
+    // ============ Dangling References ============
+
+    #[test]
+    fn dangling_reference_erzeugt_keine_kante() {
+        // scene-104 referenziert scene-103 (existiert nicht) und event raid (existiert nicht).
+        let g = graph_from(&[beispiel_scene(), beispiel_tom(), beispiel_felix()]);
+        // Keine TimelineAfter-Kante, weil scene-103 nicht existiert.
+        assert!(!g.edges.iter().any(|e| e.kind == EdgeKind::TimelineAfter));
+        // Keine Marks-Kante, weil event stadtrat-treffen nicht existiert.
+        assert!(!g.edges.iter().any(|e| e.kind == EdgeKind::Marks));
+    }
+
+    // ============ Lookup-Methoden ============
+
+    #[test]
+    fn entity_by_id_findet_entitaet() {
+        let g = graph_from(&[beispiel_tom()]);
+        assert!(g.entity_by_id("tom").is_some());
+        assert!(g.entity_by_id("gibt-es-nicht").is_none());
+    }
+
+    #[test]
+    fn character_by_id_nur_fuer_characters() {
+        let g = graph_from(&[beispiel_tom(), beispiel_scene()]);
+        assert!(g.character_by_id("tom").is_some());
+        // scene-104 ist eine Scene, kein Character.
+        assert!(g.character_by_id("scene-104").is_none());
+    }
+
+    // ============ Abfragen ============
+
+    #[test]
+    fn scenes_with_character_dedupliziert() {
+        // tom ist Fokus UND in characters -> Scene darf nur einmal kommen.
+        let g = graph_from(&[beispiel_scene(), beispiel_tom(), beispiel_felix()]);
+        let scenes = g.scenes_with_character("tom");
+        assert_eq!(scenes.len(), 1);
+        assert_eq!(scenes[0].common.id, "scene-104");
+    }
+
+    #[test]
+    fn scenes_with_character_leer_wenn_nicht_anwesend() {
+        let g = graph_from(&[beispiel_scene(), beispiel_tom(), beispiel_felix()]);
+        // ray ist in keiner Scene.
+        assert!(g.scenes_with_character("ray").is_empty());
+    }
+
+    #[test]
+    fn scenes_in_chapter_findet_szenen() {
+        let g = graph_from(&[beispiel_scene(), beispiel_kap1()]);
+        let scenes = g.scenes_in_chapter("kap-1");
+        assert_eq!(scenes.len(), 1);
+        assert_eq!(scenes[0].common.id, "scene-104");
+    }
+
+    #[test]
+    fn scenes_in_storyline_findet_szenen() {
+        let g = graph_from(&[beispiel_scene(), beispiel_storyline()]);
+        let scenes = g.scenes_in_storyline("tom-arc");
+        assert_eq!(scenes.len(), 1);
+        assert_eq!(scenes[0].common.id, "scene-104");
+    }
+
+    #[test]
+    fn timeline_folgt_kette_chronologisch() {
+        // scene-101 <- scene-102 <- scene-103 <- scene-104 (jeweils timeline-after)
+        let s1 = "type: scene\nid: scene-101\ntitle: S1\n";
+        let s2 = "type: scene\nid: scene-102\ntitle: S2\ntimeline-after: scene-101\n";
+        let s3 = "type: scene\nid: scene-103\ntitle: S3\ntimeline-after: scene-102\n";
+        let s4 = "type: scene\nid: scene-104\ntitle: S4\ntimeline-after: scene-103\n";
+        let g = graph_from(&[s1, s2, s3, s4]);
+
+        let timeline = g.timeline("scene-104");
+        let ids: Vec<&str> = timeline.iter().map(|s| s.common.id.as_str()).collect();
+        // Älteste zuerst, Start-Scene zuletzt.
+        assert_eq!(ids, vec!["scene-101", "scene-102", "scene-103", "scene-104"]);
+    }
+
+    #[test]
+    fn timeline_mit_dangling_vorgaenger() {
+        // scene-104 referenziert scene-103, das nicht existiert.
+        // timeline() darf nicht crashen und gibt nur die Start-Scene zurück.
+        let g = graph_from(&[beispiel_scene()]);
+        let timeline = g.timeline("scene-104");
+        assert_eq!(timeline.len(), 1);
+        assert_eq!(timeline[0].common.id, "scene-104");
+    }
+}

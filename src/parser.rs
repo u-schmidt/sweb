@@ -38,10 +38,13 @@ fn collect_md_files(dir: &Path) -> Vec<PathBuf> {
 // ============ Parser ============
 
 // Extrahiert den YAML-Block zwischen den --- Markern.
+// Gibt None zurück, wenn die Datei nicht mit einem --- Frontmatter beginnt.
 fn extract_frontmatter(content: &str) -> Option<String> {
     let mut lines = content.lines();
-    // Erste --- Zeile überspringen
-    lines.next()?;
+    // Die erste Zeile MUSS "---" sein, sonst ist es kein Frontmatter.
+    if lines.next()?.trim() != "---" {
+        return None;
+    }
     // Sammeln bis zur zweiten --- Zeile
     let mut result = String::new();
     for line in lines {
@@ -90,5 +93,330 @@ pub fn parse_entity(frontmatter: &str) -> Result<Entity, String> {
             .map(Entity::Concept)
             .map_err(|e| format!("kein gültiges Concept: {e}")),
         other => Err(format!("unbekannter Entitätstyp: {other}")),
+    }
+}
+
+// ============ Tests ============
+// Inline-Unit-Tests. Die Frontmatter-Strings bilden die echte Struktur der
+// `_beispiel/`-Dateien nach (siehe /workspace/obsidian/example-story/),
+// sind aber als String-Literale eingebettet — so laufen die Tests unabhängig
+// von Dateipfaden (Mac + Docker) und testen trotzdem die echte Struktur.
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Hilfsfunktion: parst einen Frontmatter-String und gibt die Entity zurück.
+    // Panickt mit der Fehlermeldung, wenn das Parsen fehlschlägt.
+    fn parse_ok(frontmatter: &str) -> Entity {
+        match parse_entity(frontmatter) {
+            Ok(e) => e,
+            Err(msg) => panic!("parse_entity fehlgeschlagen: {msg}"),
+        }
+    }
+
+    // ============ Alle 9 Entitäten parsen ============
+
+    #[test]
+    fn parst_scene() {
+        let e = parse_ok(
+            "type: scene\n\
+             id: scene-104\n\
+             story: beispielstory\n\
+             title: Treffen in der Hafenbar\n\
+             focus: tom\n\
+             characters: [tom, felix]\n\
+             location: hafenbar\n\
+             chapter: kap-1\n\
+             timeline-after: scene-103\n\
+             event: stadtrat-treffen\n\
+             storylines: [tom-arc]\n\
+             images: []\n",
+        );
+        match e {
+            Entity::Scene(s) => {
+                assert_eq!(s.common.id, "scene-104");
+                assert_eq!(s.common.title, "Treffen in der Hafenbar");
+                assert_eq!(s.focus.as_deref(), Some("tom"));
+                assert_eq!(s.characters, vec!["tom", "felix"]);
+                assert_eq!(s.location.as_deref(), Some("hafenbar"));
+                assert_eq!(s.chapter.as_deref(), Some("kap-1"));
+                assert_eq!(s.timeline_after.as_deref(), Some("scene-103"));
+                assert_eq!(s.event.as_deref(), Some("stadtrat-treffen"));
+                assert_eq!(s.storylines, vec!["tom-arc"]);
+            }
+            other => panic!("erwartete Scene, bekam {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parst_character() {
+        let e = parse_ok(
+            "type: character\n\
+             id: tom\n\
+             story: beispielstory\n\
+             title: Tom\n\
+             role: Surflehrer (Reisender)\n\
+             kind: species\n\
+             aliases: []\n\
+             images: []\n",
+        );
+        match e {
+            Entity::Character(c) => {
+                assert_eq!(c.common.id, "tom");
+                assert_eq!(c.role.as_deref(), Some("Surflehrer (Reisender)"));
+                assert_eq!(c.kind.as_deref(), Some("species"));
+            }
+            other => panic!("erwartete Character, bekam {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parst_location_mit_null_parent() {
+        // `parent: null` im YAML muss zu None werden, nicht zu Some("null").
+        let e = parse_ok(
+            "type: location\n\
+             id: hafenbar\n\
+             story: beispielstory\n\
+             title: Hafenbar (Laden)\n\
+             parent: null\n\
+             images: []\n",
+        );
+        match e {
+            Entity::Location(l) => {
+                assert_eq!(l.common.id, "hafenbar");
+                assert_eq!(l.parent, None);
+            }
+            other => panic!("erwartete Location, bekam {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parst_scene_version() {
+        // Scene-Version hat KEIN `story` und KEIN `title` — nur `scene`-Referenz.
+        let e = parse_ok(
+            "type: scene-version\n\
+             id: v1\n\
+             scene: scene-104\n\
+             label: \"Erster Entwurf\"\n\
+             status: draft\n\
+             created: 2026-08-05\n",
+        );
+        match e {
+            Entity::SceneVersion(v) => {
+                assert_eq!(v.common.id, "v1");
+                assert_eq!(v.scene, "scene-104");
+                assert_eq!(v.label, "Erster Entwurf");
+                assert_eq!(v.status, "draft");
+            }
+            other => panic!("erwartete SceneVersion, bekam {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parst_story() {
+        let e = parse_ok(
+            "type: story\n\
+             id: beispielstory\n\
+             title: Beispielstory (Dual Perspective)\n\
+             genre: science-fiction\n\
+             slug: beispielstory\n\
+             created: 2026-08-05\n\
+             status: active\n\
+             world-lore: []\n\
+             guidelines: []\n",
+        );
+        match e {
+            Entity::Story(s) => {
+                assert_eq!(s.common.id, "beispielstory");
+                assert_eq!(s.genre, "science-fiction");
+                assert_eq!(s.slug, "beispielstory");
+                assert_eq!(s.status, "active");
+            }
+            other => panic!("erwartete Story, bekam {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parst_chapter() {
+        let e = parse_ok(
+            "type: chapter\n\
+             id: kap-1\n\
+             story: beispielstory\n\
+             title: Kapitel 1\n\
+             order: [scene-104]\n\
+             images: []\n",
+        );
+        match e {
+            Entity::Chapter(c) => {
+                assert_eq!(c.common.id, "kap-1");
+                assert_eq!(c.order, vec!["scene-104"]);
+            }
+            other => panic!("erwartete Chapter, bekam {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parst_event() {
+        let e = parse_ok(
+            "type: event\n\
+             id: stadtrat-treffen\n\
+             story: beispielstory\n\
+             title: Stadtrat holt Tom ab\n\
+             timeline-after: raid\n\
+             description: Der Stadtrat erscheint in der Hafenbar.\n\
+             images: []\n",
+        );
+        match e {
+            Entity::Event(ev) => {
+                assert_eq!(ev.common.id, "stadtrat-treffen");
+                assert_eq!(ev.timeline_after.as_deref(), Some("raid"));
+                assert_eq!(ev.description, "Der Stadtrat erscheint in der Hafenbar.");
+            }
+            other => panic!("erwartete Event, bekam {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parst_storyline() {
+        let e = parse_ok(
+            "type: storyline\n\
+             id: tom-arc\n\
+             story: beispielstory\n\
+             title: Tom-Arc\n\
+             characters: [tom, felix, ray]\n\
+             scenes: [scene-104]\n\
+             images: []\n",
+        );
+        match e {
+            Entity::Storyline(sl) => {
+                assert_eq!(sl.common.id, "tom-arc");
+                assert_eq!(sl.characters, vec!["tom", "felix", "ray"]);
+                assert_eq!(sl.scenes, vec!["scene-104"]);
+            }
+            other => panic!("erwartete Storyline, bekam {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parst_concept() {
+        let e = parse_ok(
+            "type: concept\n\
+             id: fremde-art\n\
+             story: beispielstory\n\
+             title: Fremde Art\n\
+             kind: species\n\
+             images: []\n",
+        );
+        match e {
+            Entity::Concept(c) => {
+                assert_eq!(c.common.id, "fremde-art");
+                assert_eq!(c.kind.as_deref(), Some("species"));
+            }
+            other => panic!("erwartete Concept, bekam {other:?}"),
+        }
+    }
+
+    // ============ Fehlerfälle ============
+
+    #[test]
+    fn unbekannter_typ_gibt_err() {
+        let result = parse_entity("type: roboter\nid: r1\n");
+        assert!(result.is_err());
+        assert!(result.unwrap_err().contains("unbekannter Entitätstyp"));
+    }
+
+    #[test]
+    fn kaputtes_yaml_gibt_err() {
+        // `type: [kaputt` ist kein gültiges YAML.
+        let result = parse_entity("type: [kaputt\n");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn fehlender_typ_gibt_err() {
+        // Kein `type:`-Feld -> Common.entity_type ist leer -> unbekannter Typ.
+        let result = parse_entity("id: x\n");
+        assert!(result.is_err());
+    }
+
+    // ============ Spezialfälle ============
+
+    #[test]
+    fn created_timestamp_wird_string() {
+        // `created: 2026-08-05` ist ein YAML-Timestamp, kein String.
+        // Der Custom-Deserializer muss daraus "2026-08-05" machen.
+        let e = parse_ok(
+            "type: story\n\
+             id: beispielstory\n\
+             title: Beispielstory\n\
+             created: 2026-08-05\n",
+        );
+        match e {
+            Entity::Story(s) => assert_eq!(s.common.created, "2026-08-05"),
+            other => panic!("erwartete Story, bekam {other:?}"),
+        }
+    }
+
+    #[test]
+    fn redundantes_versions_feld_wird_ignoriert() {
+        // scene-104.md hat noch das redundante `versions:`-Feld, das laut Modell
+        // entfernt werden soll. serde ignoriert unbekannte Felder stillschweigend,
+        // also muss die Scene trotzdem parsen.
+        let e = parse_ok(
+            "type: scene\n\
+             id: scene-104\n\
+             title: Treffen in der Hafenbar\n\
+             focus: tom\n\
+             versions:\n\
+             \x20 - id: v1\n\
+             \x20   label: \"Erster Entwurf\"\n\
+             \x20   status: draft\n\
+             \x20   created: 2026-08-05\n",
+        );
+        match e {
+            Entity::Scene(s) => assert_eq!(s.common.id, "scene-104"),
+            other => panic!("erwartete Scene, bekam {other:?}"),
+        }
+    }
+
+    // ============ Frontmatter-Extraktion ============
+
+    #[test]
+    fn extrahiert_frontmatter_zwischen_markern() {
+        let content = "---\ntype: scene\nid: scene-104\n---\n\n# Body\n";
+        let fm = extract_frontmatter(content).expect("Frontmatter fehlt");
+        assert!(fm.contains("type: scene"));
+        assert!(fm.contains("id: scene-104"));
+        assert!(!fm.contains("# Body"));
+    }
+
+    #[test]
+    fn kein_frontmatter_gibt_none() {
+        let content = "# Nur ein Heading\nkein Frontmatter\n";
+        assert!(extract_frontmatter(content).is_none());
+    }
+
+    // ============ Rekursiver Scan ============
+
+    #[test]
+    fn scannt_ordner_rekursiv() {
+        // Baut einen temporären Ordner mit verschachtelten .md-Dateien auf,
+        // testet, dass collect_md_files alle findet (auch in Unterordnern).
+        let dir = std::env::temp_dir().join(format!("sweb_test_{}", std::process::id()));
+        let sub = dir.join("Characters");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(dir.join("scene.md"), "---\ntype: scene\nid: s1\n---\n").unwrap();
+        std::fs::write(sub.join("char.md"), "---\ntype: character\nid: c1\n---\n").unwrap();
+        // Eine Nicht-MD-Datei darf nicht mitgezählt werden.
+        std::fs::write(dir.join("notiz.txt"), "kein markdown").unwrap();
+
+        let files = collect_md_files(&dir);
+        assert_eq!(files.len(), 2);
+        assert!(files.iter().any(|p| p.ends_with("scene.md")));
+        assert!(files.iter().any(|p| p.ends_with("char.md")));
+
+        // Aufräumen.
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
