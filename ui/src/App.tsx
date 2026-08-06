@@ -1,71 +1,48 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-
-// Die Typen, die der Rust-Command `load_story` zurückgibt.
-// Das sind die echten Sweb-Modell-Structs (siehe src/model.rs), serialisiert
-// als flaches JSON. `type` kommt vom Entity-Enum (serde tag), die übrigen
-// Felder von den Structs (serde flatten).
-interface Entity {
-  type: string;
-  id: string;
-  title: string;
-  story?: string;
-  created?: string;
-  // Scene-spezifisch
-  focus?: string;
-  characters?: string[];
-  location?: string;
-  chapter?: string;
-  timeline_after?: string;
-  event?: string;
-  storylines?: string[];
-  images?: string[];
-  // Character-spezifisch
-  role?: string;
-  kind?: string;
-  aliases?: string[];
-}
-
-interface Edge {
-  from: string;
-  to: string;
-  kind: string;
-}
-
-interface StoryData {
-  entities: Entity[];
-  edges: Edge[];
-}
-
-// Der Pfad zum Beispiel-Story-Ordner (auf dem Mac).
-const STORY_PATH = "/path/to/story";
+import { FolderOpen } from "lucide-react";
+import Sidebar from "./components/Sidebar";
+import StoryPage from "./components/StoryPage";
+import type { StoryData } from "./types";
 
 function App() {
   const [story, setStory] = useState<StoryData | null>(null);
+  const [storyPath, setStoryPath] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  // Beim Start die Story laden.
-  useEffect(() => {
-    loadStory();
-  }, []);
+  const [currentView, setCurrentView] = useState("story");
 
   // Auf das "story-changed"-Event hören: Wenn der Watcher eine .md-Änderung
   // meldet, den Graph automatisch neu laden. So wird die App live.
   useEffect(() => {
     const unlisten = listen("story-changed", () => {
-      loadStory();
+      if (storyPath) {
+        loadStory(storyPath);
+      }
     });
-    // Beim Unmount aufräumen (Listener abmelden).
     return () => {
       unlisten.then((fn) => fn());
     };
-  }, []);
+  }, [storyPath]);
 
-  async function loadStory() {
+  // Öffnet den nativen Ordner-Dialog und lädt die gewählte Story.
+  async function openStory() {
     try {
       setError(null);
-      const result = await invoke<StoryData>("load_story", { path: STORY_PATH });
+      const path = await invoke<string | null>("open_story");
+      if (path) {
+        setStoryPath(path);
+        await loadStory(path);
+      }
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  async function loadStory(path: string) {
+    try {
+      setError(null);
+      const result = await invoke<StoryData>("load_story", { path });
       setStory(result);
     } catch (e) {
       setError(String(e));
@@ -73,40 +50,52 @@ function App() {
   }
 
   return (
-    <div style={{ fontFamily: "sans-serif", padding: "2rem" }}>
-      <h1>Sweb — Story-Web</h1>
-      <button onClick={loadStory}>Neu laden</button>
+    <div className="h-screen flex flex-col bg-zinc-950 text-zinc-100">
+      {/* Header */}
+      <header className="border-b border-zinc-800 px-6 py-3 flex items-center gap-3 shrink-0">
+        <span className="text-xl font-bold tracking-tight">Sweb</span>
+        <span className="text-zinc-600 text-xs">Story-Web</span>
+        <div className="flex-1" />
 
-      {error && <p style={{ color: "red" }}>Fehler: {error}</p>}
+        {storyPath && (
+          <span className="text-zinc-600 text-xs truncate max-w-[300px]">
+            {storyPath}
+          </span>
+        )}
 
-      {story && (
-        <>
-          <p>
-            {story.entities.length} Entitäten, {story.edges.length} Kanten
-          </p>
+        <button
+          className="text-xs border border-zinc-700 hover:border-zinc-500 px-2 py-1 rounded inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200"
+          onClick={openStory}
+        >
+          <FolderOpen size={12} />
+          Story öffnen…
+        </button>
+      </header>
 
-          <h2>Entitäten</h2>
-          <ul>
-            {story.entities.map((e) => (
-              <li key={e.id}>
-                <strong>{e.title}</strong> ({e.type}, {e.id})
-                {e.focus && <span> — Fokus: {e.focus}</span>}
-                {e.location && <span> — Ort: {e.location}</span>}
-                {e.chapter && <span> — Kapitel: {e.chapter}</span>}
-              </li>
-            ))}
-          </ul>
+      {/* Content area: sidebar + main content */}
+      <div className="flex flex-1 min-h-0">
+        <Sidebar currentView={currentView} onNavigate={setCurrentView} />
 
-          <h2>Kanten</h2>
-          <ul>
-            {story.edges.map((edge, i) => (
-              <li key={i}>
-                {edge.from} --{edge.kind}--&gt; {edge.to}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
+        <div className="flex-1 min-h-0 overflow-auto">
+          {error && <p className="text-red-400 text-sm p-6">Fehler: {error}</p>}
+
+          {!story && !error && (
+            <div className="p-6 text-zinc-500">
+              Wähle einen Story-Ordner, um den Graph zu sehen.
+            </div>
+          )}
+
+          {story && currentView === "story" && (
+            <StoryPage entities={story.entities} />
+          )}
+
+          {story && currentView !== "story" && (
+            <div className="p-6 text-zinc-500">
+              Sicht "{currentView}" kommt noch.
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
 
 // Vite-Konfiguration für Tauri.
 // - Port 1420: Tauri erwartet den Dev-Server hier (siehe tauri.conf.json devUrl).
@@ -7,7 +8,7 @@ import react from "@vitejs/plugin-react";
 // - clearScreen: false, damit Tauri-Logs nicht vom Vite-Output überschrieben werden.
 // - envPrefix: Tauri-internes Env-Vorzeichen, damit Vite es nicht wegfiltert.
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
   clearScreen: false,
   server: {
     port: 1420,

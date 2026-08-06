@@ -1,0 +1,42 @@
+// Die Typen, die der Rust-Command `load_story` zurückgibt.
+// Das sind die echten Sweb-Modell-Structs (siehe src/model.rs), serialisiert
+// als flaches JSON. `type` kommt vom Entity-Enum (serde tag), die übrigen
+// Felder von den Structs (serde flatten).
+
+export interface Entity {
+  type: string;
+  id: string;
+  title: string;
+  story?: string;
+  created?: string;
+  // Scene-spezifisch
+  focus?: string;
+  characters?: string[];
+  location?: string;
+  chapter?: string;
+  timeline_after?: string;
+  event?: string;
+  storylines?: string[];
+  images?: string[];
+  // Character-spezifisch
+  role?: string;
+  kind?: string;
+  aliases?: string[];
+  // Story-spezifisch
+  genre?: string;
+  slug?: string;
+  status?: string;
+  world_lore?: string[];
+  guidelines?: string[];
+}
+
+export interface Edge {
+  from: string;
+  to: string;
+  kind: string;
+}
+
+export interface StoryData {
+  entities: Entity[];
+  edges: Edge[];
+}

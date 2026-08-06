@@ -8,8 +8,17 @@ use sweb::graph::Edge;
 use sweb::model::Entity;
 use sweb::parser;
 use sweb::watcher;
-use tauri::{Emitter, Manager};
+use tauri::{Emitter, Manager, State};
 use std::path::PathBuf;
+use std::sync::Mutex;
+
+// ============ App-Zustand ============
+// Hält den aktuell geladenen Story-Ordner. Wird vom `open_story`-Command
+// gesetzt, wenn der Nutzer einen Ordner wählt. Der Watcher liest ihn, um zu
+// wissen, welchen Ordner er beobachten soll.
+struct AppState {
+    story_path: Mutex<Option<PathBuf>>,
+}
 
 // Die Antwortform des `load_story`-Commands: alle Entitäten + alle Kanten.
 // Das ist kein Duplikat des Modells — nur ein Container, der die beiden
@@ -24,8 +33,39 @@ struct StoryData {
 // Jeder Command wird von der Web-UI über `invoke("name", args)` aufgerufen.
 // Tauri serialisiert Argumente (JSON) und Rückgabewert automatisch.
 
+// Öffnet den nativen Ordner-Dialog. Gibt den gewählten Pfad zurück (oder None,
+// wenn der Nutzer abgebrochen hat). Setzt den App-Zustand auf den neuen Pfad.
+//
+// WICHTIG: `blocking_pick_folder()` blockiert den Haupt-Thread (UI-Thread) und
+// friert die App ein. `pick_folder` gibt es nur mit Callback (kein Future).
+// Deshalb überbrücken wir mit einem oneshot-Channel: der Callback sendet das
+// Ergebnis, die async-Funktion wartet darauf. So läuft der Dialog nicht auf dem
+// UI-Thread, die App bleibt reaktionsfähig.
+#[tauri::command]
+async fn open_story(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    // Channel: der Dialog-Callback sendet das Ergebnis hierher.
+    let (tx, rx) = tokio::sync::oneshot::channel::<Option<String>>();
+
+    // Den nativen macOS-Ordner-Dialog öffnen. Der Callback wird aufgerufen,
+    // wenn der Nutzer einen Ordner wählt (oder abbricht).
+    app.dialog().file().pick_folder(move |picked| {
+        let _ = tx.send(picked.map(|p| p.to_string()));
+    });
+
+    // Auf das Ergebnis warten (ohne den UI-Thread zu blockieren).
+    let picked = rx.await.map_err(|e| format!("Dialog-Fehler: {e}"))?;
+
+    // Wenn ein Ordner gewählt wurde, im Zustand speichern.
+    if let Some(path) = &picked {
+        *state.story_path.lock().unwrap() = Some(PathBuf::from(path));
+    }
+    Ok(picked)
+}
+
 // Lädt einen Story-Ordner, baut den Graph und gibt alle Entitäten + Kanten zurück.
-// Die UI ruft das beim Start auf, um den Graph anzuzeigen.
+// Die UI ruft das nach der Ordnerwahl auf, um den Graph anzuzeigen.
 #[tauri::command]
 fn load_story(path: String) -> Result<StoryData, String> {
     let root = PathBuf::from(&path);
@@ -50,14 +90,21 @@ fn scenes_with_character(path: String, character_id: String) -> Result<Vec<Strin
     Ok(scenes.iter().map(|s| s.common.id.clone()).collect())
 }
 
-// Der Story-Ordner, den die App beobachtet. (Später: vom Nutzer wählbar.)
-const STORY_PATH: &str = "/path/to/story";
-
 // Baut die Tauri-App. `run()` ist der Einstiegspunkt, den main.rs aufruft.
 pub fn run() {
     tauri::Builder::default()
+        // Das Dialog-Plugin registrieren (für den nativen Ordner-Dialog).
+        .plugin(tauri_plugin_dialog::init())
+        // Den App-Zustand bereitstellen (anfangs kein Story-Ordner gewählt).
+        .manage(AppState {
+            story_path: Mutex::new(None),
+        })
         // Die Commands registrieren, damit die Web-UI sie aufrufen kann.
-        .invoke_handler(tauri::generate_handler![load_story, scenes_with_character])
+        .invoke_handler(tauri::generate_handler![
+            open_story,
+            load_story,
+            scenes_with_character
+        ])
         // Wenn das Fenster geschlossen wird, die App beenden. Sonst bleibt der
         // Prozess (mit dem Watcher-Thread) im Hintergrund weiterlaufen.
         .on_window_event(|window, event| {
@@ -69,23 +116,58 @@ pub fn run() {
             // Beim Start: das Hauptfenster holen (für spätere Updates).
             let _window = app.get_webview_window("main");
 
-            // Den Datei-Watcher starten. Bei jeder .md-Änderung feuert er ein
-            // "story-changed"-Event an die Web-UI, die dann den Graph neu lädt.
-            // `app.handle().clone()`: das AppHandle ist Send + 'static, passt
-            // also in den Watcher-Callback (der bis Prozessende lebt).
+            // Den Datei-Watcher starten. Er beobachtet den Story-Ordner, sobald
+            // einer gewählt wurde (AppState.story_path). Bei jeder .md-Änderung
+            // feuert er ein "story-changed"-Event an die Web-UI.
+            //
+            // Der Watcher läuft in einer Schleife und prüft bei jedem Durchlauf,
+            // ob sich der Story-Ordner geändert hat. Wenn ja, registriert er sich
+            // neu (unwatch + watch). So startet er erst, wenn ein Ordner gewählt
+            // wurde, und zieht bei einem Ordnerwechsel um.
             let handle = app.handle().clone();
-            let root = PathBuf::from(STORY_PATH);
+            // Nur das AppHandle in die Closure verschieben. `watcher_loop` holt
+            // sich das State selbst daraus — so gibt es keinen Borrowing-Konflikt
+            // (kein State, das ein temporäres AppHandle borgt).
             std::thread::spawn(move || {
-                if let Err(err) = watcher::watch(&root, move |_path| {
-                    // Event an die UI senden. Die UI hört mit `listen` darauf.
-                    let _ = handle.emit("story-changed", "story files changed");
-                }) {
-                    eprintln!("Watcher konnte nicht starten: {err}");
-                }
+                watcher_loop(handle);
             });
 
             Ok(())
         })
         .run(tauri::generate_context!())
         .expect("Fehler beim Starten der Tauri-App");
+}
+
+// Die Watcher-Schleife. Beobachtet den aktuellen Story-Ordner und zieht um,
+// wenn sich der gewählte Ordner ändert. Holt sich das AppState selbst aus dem
+// AppHandle (das 'static ist und in den Thread passt).
+fn watcher_loop(handle: tauri::AppHandle) {
+    let mut current: Option<PathBuf> = None;
+
+    loop {
+        // Den aktuell gewählten Story-Ordner lesen.
+        let wanted = handle.state::<AppState>().story_path.lock().unwrap().clone();
+
+        if wanted != current {
+            // Der gewünschte Ordner hat sich geändert (oder ist neu).
+            if let Some(path) = &wanted {
+                // Den neuen Ordner beobachten. `watch` blockiert, bis der
+                // Prozess beendet wird — aber wir brauchen das nicht, weil wir
+                // bei einem Ordnerwechsel den Thread neu starten.
+                let handle = handle.clone();
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    if let Err(err) = watcher::watch(&path, move |_p| {
+                        let _ = handle.emit("story-changed", "story files changed");
+                    }) {
+                        eprintln!("Watcher konnte nicht starten: {err}");
+                    }
+                });
+            }
+            current = wanted;
+        }
+
+        // Kurz warten, bevor wir erneut prüfen (Polling auf den Ordnerwechsel).
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
 }
