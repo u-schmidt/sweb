@@ -1,300 +1,73 @@
-use serde::Deserialize;
+mod graph;
+mod model;
+mod parser;
 
-// Die gemeinsamen Felder, die alle Entitäten teilen.
-// In C# wäre das die Basisklasse MarkdownEntity.
-#[derive(Debug, Deserialize)]
-struct Common {
-    #[serde(rename = "type")]
-    entity_type: String,
-    id: String,
-    #[serde(default)]
-    title: String,
-    #[serde(default)]
-    story: Option<String>,
-}
-
-// Eine Scene-Version: eigene Datei, referenziert ihre Scene über `scene:`.
-// Beats + Ausformulierung leben atomar in der Version (Variante 3).
-#[derive(Debug, Deserialize)]
-struct SceneVersion {
-    #[serde(flatten)]
-    common: Common,
-    scene: String,                  // Referenz auf die zugehörige Scene (direkter Vorgänger)
-    #[serde(default)]
-    label: String,
-    #[serde(default)]
-    status: String,
-}
-
-// Jede konkrete Entität. In C# wären das Subklassen von MarkdownEntity.
-#[derive(Debug, Deserialize)]
-struct Scene {
-    #[serde(flatten)]
-    common: Common,
-    #[serde(default)]
-    focus: Option<String>,          // Referenz auf einen Character (Perspektive)
-    #[serde(default)]
-    characters: Vec<String>,        // alle Anwesenden
-    #[serde(default)]
-    location: Option<String>,       // Referenz auf eine Location
-    #[serde(default)]
-    chapter: Option<String>,        // Referenz auf ein Chapter
-    #[serde(rename = "timeline-after", default)]
-    timeline_after: Option<String>, // relativer Vorgänger auf der Timeline
-    #[serde(default)]
-    event: Option<String>,          // optionaler Timeline-Marker
-    #[serde(default)]
-    storylines: Vec<String>,        // zugehörige Storylines
-    #[serde(default)]
-    images: Vec<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Character {
-    #[serde(flatten)]
-    common: Common,
-    #[serde(default)]
-    role: Option<String>,           // z.B. "Ladenbesitzer, moralischer Anker"
-    #[serde(default)]
-    kind: Option<String>,           // z.B. "species"
-    #[serde(default)]
-    aliases: Vec<String>,
-    #[serde(default)]
-    images: Vec<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Location {
-    #[serde(flatten)]
-    common: Common,
-    #[serde(default)]
-    parent: Option<String>,         // Hierarchie; null im YAML -> None
-    #[serde(default)]
-    images: Vec<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Story {
-    #[serde(flatten)]
-    common: Common,
-    #[serde(default)]
-    genre: String,
-    #[serde(default)]
-    slug: String,
-    #[serde(default)]
-    status: String,
-    #[serde(rename = "world-lore", default)]
-    world_lore: Vec<String>,
-    #[serde(default)]
-    guidelines: Vec<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Chapter {
-    #[serde(flatten)]
-    common: Common,
-    #[serde(default)]
-    order: Vec<String>,             // Erzähl-Reihenfolge der Szenen
-    #[serde(default)]
-    images: Vec<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Event {
-    #[serde(flatten)]
-    common: Common,
-    #[serde(rename = "timeline-after", default)]
-    timeline_after: Option<String>, // relativer Vorgänger auf der Timeline
-    #[serde(default)]
-    description: String,
-    #[serde(default)]
-    images: Vec<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Storyline {
-    #[serde(flatten)]
-    common: Common,
-    #[serde(default)]
-    characters: Vec<String>,
-    #[serde(default)]
-    scenes: Vec<String>,
-    #[serde(default)]
-    images: Vec<String>,
-}
-
-// Concept = flexibler Restkorb (alles was nicht Chapter/Scene/Location/Event/Character ist).
-// `kind` ist frei vergebbar (species, technology, rule, ...), siehe Entities.md.
-#[derive(Debug, Deserialize)]
-struct Concept {
-    #[serde(flatten)]
-    common: Common,
-    #[serde(default)]
-    kind: Option<String>,
-    #[serde(default)]
-    images: Vec<String>,
-}
-
-// Das Enum: "Entity ist genau eine von: Scene, Character, Location, SceneVersion, ...".
-// Das ist die typsichere Alternative zu object/void*.
-#[derive(Debug)]
-enum Entity {
-    Scene(Scene),
-    Character(Character),
-    Location(Location),
-    SceneVersion(SceneVersion),
-    Story(Story),
-    Chapter(Chapter),
-    Event(Event),
-    Storyline(Storyline),
-    Concept(Concept),
-}
+use graph::EdgeKind;
+use std::path::PathBuf;
 
 fn main() {
-    // Wir lesen die Beispiel-Scene-Datei.
-    let path = "/path/to/story/scene-104.md";
-    let content = std::fs::read_to_string(path).expect("Datei konnte nicht gelesen werden");
+    let args: Vec<String> = std::env::args().collect();
+    let root = match args.get(1) {
+        Some(p) => PathBuf::from(p),
+        None => PathBuf::from("/path/to/story"),
+    };
 
-    // Frontmatter extrahieren: alles zwischen den ersten beiden --- Zeilen.
-    let frontmatter = extract_frontmatter(&content).expect("Kein Frontmatter gefunden");
+    let loaded = parser::load_entities(&root);
+    println!("{} Datei(en) als Entitäten geparst.\n", loaded.len());
 
-    // YAML parsen. Zuerst versuchen wir es als Scene.
-    // Das ist der "match"-Teil: Wir prüfen, welche Variante es ist.
-    let entity = parse_entity(&frontmatter);
+    // Nur die Entitäten (ohne Pfad) an den Graph übergeben.
+    let entities: Vec<model::Entity> = loaded.into_iter().map(|(_path, entity)| entity).collect();
 
-    // Jetzt "unboxen" wir das Enum mit match.
-    match entity {
-        Entity::Scene(s) => {
-            println!("Es ist eine Scene!");
-            println!("  id:          {}", s.common.id);
-            println!("  title:       {}", s.common.title);
-            println!("  focus:       {:?}", s.focus);
-            println!("  characters:  {:?}", s.characters);
-            println!("  location:    {:?}", s.location);
-            println!("  chapter:     {:?}", s.chapter);
-            println!("  timeline_after: {:?}", s.timeline_after);
-            println!("  event:       {:?}", s.event);
-            println!("  storylines:  {:?}", s.storylines);
-        }
-        Entity::Character(c) => {
-            println!("Es ist ein Character!");
-            println!("  id:      {}", c.common.id);
-            println!("  title:   {}", c.common.title);
-            println!("  role:    {:?}", c.role);
-            println!("  kind:    {:?}", c.kind);
-            println!("  aliases: {:?}", c.aliases);
-        }
-        Entity::Location(l) => {
-            println!("Es ist eine Location!");
-            println!("  id:     {}", l.common.id);
-            println!("  title:  {}", l.common.title);
-            println!("  parent: {:?}", l.parent);
-        }
-        Entity::SceneVersion(v) => {
-            println!("Es ist eine Scene-Version!");
-            println!("  id:      {}", v.common.id);
-            println!("  scene:   {}", v.scene);
-            println!("  label:   {}", v.label);
-            println!("  status:  {}", v.status);
-        }
-        Entity::Story(st) => {
-            println!("Es ist eine Story!");
-            println!("  id:      {}", st.common.id);
-            println!("  title:   {}", st.common.title);
-            println!("  genre:   {}", st.genre);
-            println!("  slug:    {}", st.slug);
-            println!("  status:  {}", st.status);
-            println!("  world_lore: {:?}", st.world_lore);
-        }
-        Entity::Chapter(ch) => {
-            println!("Es ist ein Chapter!");
-            println!("  id:     {}", ch.common.id);
-            println!("  title:  {}", ch.common.title);
-            println!("  order:  {:?}", ch.order);
-        }
-        Entity::Event(ev) => {
-            println!("Es ist ein Event!");
-            println!("  id:       {}", ev.common.id);
-            println!("  title:    {}", ev.common.title);
-            println!("  timeline_after: {:?}", ev.timeline_after);
-            println!("  description: {}", ev.description);
-        }
-        Entity::Storyline(sl) => {
-            println!("Es ist eine Storyline!");
-            println!("  id:         {}", sl.common.id);
-            println!("  title:      {}", sl.common.title);
-            println!("  characters: {:?}", sl.characters);
-            println!("  scenes:     {:?}", sl.scenes);
-        }
-        Entity::Concept(cn) => {
-            println!("Es ist ein Concept!");
-            println!("  id:     {}", cn.common.id);
-            println!("  title:  {}", cn.common.title);
-            println!("  kind:   {:?}", cn.kind);
-        }
+    // Graph bauen (2-Pass: indexieren, dann Kanten erzeugen).
+    let graph = graph::build_graph(entities);
+    println!("Graph: {} Knoten, {} Kanten.\n", graph.entities.len(), graph.edges.len());
+
+    for edge in &graph.edges {
+        println!("  {} --{}--> {}", edge.from, edge_kind_label(edge.kind), edge.to);
+    }
+    println!();
+
+    // ==== Graph-Abfragen demonstrieren ====
+    println!("=== Abfragen ===");
+
+    // 1. Alle Szenen mit "tom" (Fokus oder anwesend)
+    println!("Szenen mit tom:");
+    for s in graph.scenes_with_character("tom") {
+        println!("  - {} ({})", s.common.title, s.common.id);
+    }
+
+    // 2. Szenen im Chapter kap-1
+    println!("\nSzenen in Chapter kap-1:");
+    for s in graph.scenes_in_chapter("kap-1") {
+        println!("  - {} ({})", s.common.title, s.common.id);
+    }
+
+    // 3. Szenen der Storyline tom-arc
+    println!("\nSzenen in Storyline tom-arc:");
+    for s in graph.scenes_in_storyline("tom-arc") {
+        println!("  - {} ({})", s.common.title, s.common.id);
+    }
+
+    // 4. Timeline ab scene-104
+    println!("\nTimeline ab scene-104:");
+    for s in graph.timeline("scene-104") {
+        println!("  - {} ({})", s.common.title, s.common.id);
     }
 }
 
-// Extrahiert den YAML-Block zwischen den --- Markern.
-fn extract_frontmatter(content: &str) -> Option<String> {
-    let mut lines = content.lines();
-    // Erste --- Zeile überspringen
-    lines.next()?;
-    // Sammeln bis zur zweiten --- Zeile
-    let mut result = String::new();
-    for line in lines {
-        if line.trim() == "---" {
-            break;
-        }
-        result.push_str(line);
-        result.push('\n');
-    }
-    Some(result)
-}
-
-// Versucht, das YAML als eine der bekannten Entitäten zu parsen.
-// Das ist der "typeof"-Check, aber typsicher.
-fn parse_entity(frontmatter: &str) -> Entity {
-    // Zuerst den "type" auslesen, um zu wissen, welche Variante es ist.
-    let common: Common = serde_yaml::from_str(frontmatter).expect("Frontmatter ist kein gültiges YAML");
-
-    match common.entity_type.as_str() {
-        "scene" => {
-            let scene: Scene = serde_yaml::from_str(frontmatter).expect("Keine gültige Scene");
-            Entity::Scene(scene)
-        }
-        "character" => {
-            let character: Character = serde_yaml::from_str(frontmatter).expect("Kein gültiger Character");
-            Entity::Character(character)
-        }
-        "location" => {
-            let location: Location = serde_yaml::from_str(frontmatter).expect("Keine gültige Location");
-            Entity::Location(location)
-        }
-        "scene-version" => {
-            let version: SceneVersion = serde_yaml::from_str(frontmatter).expect("Keine gültige Scene-Version");
-            Entity::SceneVersion(version)
-        }
-        "story" => {
-            let story: Story = serde_yaml::from_str(frontmatter).expect("Keine gültige Story");
-            Entity::Story(story)
-        }
-        "chapter" => {
-            let chapter: Chapter = serde_yaml::from_str(frontmatter).expect("Kein gültiges Chapter");
-            Entity::Chapter(chapter)
-        }
-        "event" => {
-            let event: Event = serde_yaml::from_str(frontmatter).expect("Kein gültiges Event");
-            Entity::Event(event)
-        }
-        "storyline" => {
-            let storyline: Storyline = serde_yaml::from_str(frontmatter).expect("Keine gültige Storyline");
-            Entity::Storyline(storyline)
-        }
-        "concept" => {
-            let concept: Concept = serde_yaml::from_str(frontmatter).expect("Kein gültiges Concept");
-            Entity::Concept(concept)
-        }
-        other => panic!("Unbekannter Entitätstyp: {}", other),
+fn edge_kind_label(kind: EdgeKind) -> &'static str {
+    match kind {
+        EdgeKind::Focus => "focus",
+        EdgeKind::Present => "present",
+        EdgeKind::Located => "located",
+        EdgeKind::InChapter => "in_chapter",
+        EdgeKind::TimelineAfter => "after",
+        EdgeKind::Marks => "marks",
+        EdgeKind::BelongsTo => "belongs_to",
+        EdgeKind::VersionOf => "version_of",
+        EdgeKind::ChildOf => "child_of",
+        EdgeKind::Orders => "orders",
+        EdgeKind::HasCharacter => "has_character",
+        EdgeKind::HasScene => "has_scene",
     }
 }
