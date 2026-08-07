@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { X, Trash2 } from "lucide-react";
+import { X, Trash2, CalendarClock, BookOpen } from "lucide-react";
 import type { TimelineItem } from "../types";
+import Dropdown, { type DropdownOption } from "./Dropdown";
 
 interface Props {
   storyPath: string;
@@ -31,7 +32,7 @@ export default function EventModal({ storyPath, storySlug, items, editing, onClo
   const [description, setDescription] = useState(
     editing && editing.type === "event" ? editing.description : ""
   );
-  const [after, setAfter] = useState("");
+  const [after, setAfter] = useState(editing ? editing.after : "");
   const [date, setDate] = useState(editing ? editing.date : "");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -42,6 +43,25 @@ export default function EventModal({ storyPath, storySlug, items, editing, onClo
     setTitle(value);
     if (!isEdit) setId(slugify(value));
   }
+
+  // Die Timeline-Einträge als Dropdown-Optionen (mit Icon + Farbe).
+  // Das aktuell bearbeitete Event wird ausgeschlossen, damit man nicht
+  // "nach sich selbst" wählen kann (würde die Kette zu einem Zyklus machen).
+  const afterOptions: DropdownOption[] = items
+    .filter((item) => !isEdit || item.id !== editing.id)
+    .map((item) => {
+      const isEvent = item.type === "event";
+      return {
+        value: item.id,
+        label: item.title,
+        icon: isEvent ? (
+          <CalendarClock size={12} className="text-amber-400 shrink-0" />
+        ) : (
+          <BookOpen size={12} className="text-sky-400 shrink-0" />
+        ),
+        colorClass: isEvent ? "text-amber-300" : "text-sky-300",
+      };
+    });
 
   async function save() {
     if (!title.trim()) {
@@ -146,18 +166,12 @@ export default function EventModal({ storyPath, storySlug, items, editing, onClo
             <label className="block text-xs text-zinc-500 mb-1">
               Nach welchem Element? (optional)
             </label>
-            <select
+            <Dropdown
               value={after}
-              onChange={(e) => setAfter(e.target.value)}
-              className="w-full bg-zinc-950 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:border-zinc-500 outline-none"
-            >
-              <option value="">— Anfang (vor allem) —</option>
-              {items.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.title}
-                </option>
-              ))}
-            </select>
+              options={afterOptions}
+              onChange={setAfter}
+              placeholder="— Anfang (vor allem) —"
+            />
           </div>
 
           <div>

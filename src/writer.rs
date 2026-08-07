@@ -11,6 +11,41 @@ use std::path::{Path, PathBuf};
 // Nachfolger von X automatisch auf das neue Event umgehängt (Auto-Repoint).
 // So bleibt die Timeline linear — kein manuelles Umhängen nötig.
 
+// Schreibt eine komplette Entitäts-Datei: Frontmatter (aus der Entity via serde
+// generiert) + Body. Findet den Dateipfad über die ID im Story-Root.
+// Das ist der generische Schreib-Pfad für das Editing aller Entitäten.
+pub fn write_entity(root: &Path, entity: &Entity, body: &str) -> Result<PathBuf, String> {
+    // Dateipfad über die ID finden.
+    let id = entity.id();
+    let path = parser::load_entities(root)
+        .into_iter()
+        .find(|le| le.entity.id() == id)
+        .map(|le| le.path)
+        .ok_or_else(|| format!("Entität '{id}' nicht gefunden"))?;
+
+    write_entity_to(&path, entity, body)?;
+    Ok(path)
+}
+
+// Schreibt die Entity + Body in eine bekannte Datei (kein Lookup nötig).
+// Frontmatter via serde_yaml aus der Entity (flach, `type`-Feld inklusive).
+pub fn write_entity_to(path: &Path, entity: &Entity, body: &str) -> Result<(), String> {
+    let yaml = serde_yaml::to_string(entity)
+        .map_err(|e| format!("Frontmatter konnte nicht generiert werden: {e}"))?;
+    let mut content = String::from("---\n");
+    content.push_str(&yaml);
+    content.push_str("---\n");
+    // Body nur anhängen, wenn er nicht leer ist.
+    if !body.trim().is_empty() {
+        content.push_str("\n");
+        content.push_str(body.trim_end());
+        content.push('\n');
+    }
+    std::fs::write(path, content)
+        .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
+    Ok(())
+}
+
 // Baut das Frontmatter eines Events als YAML-String.
 // Leere optionale Felder (after, date) werden weggelassen.
 fn event_frontmatter(id: &str, story: &str, title: &str, description: &str, after: &str, date: &str) -> String {
@@ -46,12 +81,12 @@ fn event_body(title: &str) -> String {
 fn find_successor(root: &Path, after_id: &str) -> Option<(PathBuf, String)> {
     parser::load_entities(root)
         .into_iter()
-        .find(|(_p, e)| match e {
+        .find(|le| match &le.entity {
             Entity::Event(ev) => ev.timeline_after.as_deref() == Some(after_id),
             Entity::Scene(s) => s.timeline_after.as_deref() == Some(after_id),
             _ => false,
         })
-        .map(|(p, e)| (p, e.id().to_string()))
+        .map(|le| (le.path, le.entity.id().to_string()))
 }
 
 // Ändert das `timeline-after`-Feld einer Datei auf einen neuen Wert.
@@ -181,8 +216,8 @@ pub fn delete_event(root: &Path, id: &str) -> Result<(), String> {
     // Die Event-Datei finden.
     let event_path = parser::load_entities(root)
         .into_iter()
-        .find(|(_p, e)| matches!(e, Entity::Event(ev) if ev.common.id == id))
-        .map(|(p, _)| p)
+        .find(|le| matches!(&le.entity, Entity::Event(ev) if ev.common.id == id))
+        .map(|le| le.path)
         .ok_or_else(|| format!("Event '{id}' nicht gefunden"))?;
 
     // Vorgänger (B's timeline-after) und Nachfolger (wer zeigt auf B) VOR dem
@@ -448,6 +483,77 @@ mod tests {
 
         let result = delete_event(&dir, "gibt-es-nicht");
         assert!(result.is_err());
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn write_entity_schreibt_frontmatter_und_body() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_entity_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // Einen Character anlegen (Frontmatter + Body).
+        let path = dir.join("char-tom.md");
+        let entity = Entity::Character(crate::model::Character {
+            common: crate::model::Common {
+                entity_type: "character".into(),
+                id: "tom".into(),
+                title: "Tom".into(),
+                story: Some("beispielstory".into()),
+                created: "".into(),
+            },
+            role: Some("Reisender".into()),
+            kind: Some("species".into()),
+            aliases: vec![],
+            images: vec![],
+        });
+        std::fs::write(&path, "vorläufig").unwrap();
+
+        // Über write_entity_to schreiben (Frontmatter + Body).
+        write_entity_to(&path, &entity, "## Physical Appearance\nblabla").unwrap();
+
+        let content = std::fs::read_to_string(&path).unwrap();
+        assert!(content.contains("type: character"));
+        assert!(content.contains("id: tom"));
+        assert!(content.contains("title: Tom"));
+        assert!(content.contains("role: Reisender"));
+        assert!(content.contains("## Physical Appearance"));
+        assert!(content.contains("blabla"));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn write_entity_roundtrip_parsebar() {
+        // Nach write_entity_to muss load_entities die Datei wieder lesen können.
+        let dir = std::env::temp_dir().join(format!("sweb_writer_roundtrip_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let path = dir.join("char-tom.md");
+        let entity = Entity::Character(crate::model::Character {
+            common: crate::model::Common {
+                entity_type: "character".into(),
+                id: "tom".into(),
+                title: "Tom".into(),
+                story: Some("beispielstory".into()),
+                created: "".into(),
+            },
+            role: Some("Reisender".into()),
+            kind: Some("species".into()),
+            aliases: vec![],
+            images: vec![],
+        });
+        std::fs::write(&path, "vorläufig").unwrap();
+        write_entity_to(&path, &entity, "## Body\ninhalt").unwrap();
+
+        // Wieder einlesen und prüfen, dass die Entity + Body erhalten sind.
+        let loaded = parser::load_entities(&dir);
+        assert_eq!(loaded.len(), 1);
+        match &loaded[0].entity {
+            Entity::Character(c) => assert_eq!(c.common.id, "tom"),
+            other => panic!("erwartete Character, bekam {other:?}"),
+        }
+        assert!(loaded[0].body.contains("## Body"));
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

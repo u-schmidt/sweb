@@ -23,9 +23,11 @@ where
 // Die gemeinsamen Felder, die alle Entitäten teilen.
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Common {
-    // Beim Serialisieren überspringen: das `type`-Feld liefert das Entity-Enum
-    // über `#[serde(tag = "type")]`. Beim Deserialisieren bleibt es erhalten.
-    #[serde(rename = "type", skip_serializing)]
+    // Beim Serialisieren übersprungen: das `type`-Feld liefert das Entity-Enum
+    // über `#[serde(tag = "type")]`. Beim Deserialisieren ebenfalls übersprungen
+    // (skip, mit Default) — sonst kollidiert es mit dem Enum-Tag, der `type`
+    // schon konsumiert hat (Fehler "missing field `type`" beim update_entity).
+    #[serde(skip)]
     pub entity_type: String,
     pub id: String,
     #[serde(default)]
@@ -170,7 +172,7 @@ pub struct Concept {
 // `#[serde(tag = "type")]` serialisiert das Enum als flaches Objekt mit einem
 // `type`-Feld (z.B. {"type":"scene","id":"scene-104",...}). Die Varianten-Namen
 // werden in snake_case serialisiert (Scene -> "scene"), passend zum Frontmatter.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Entity {
     Scene(Scene),

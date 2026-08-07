@@ -39,10 +39,12 @@ export interface Edge {
 export interface StoryData {
   entities: Entity[];
   edges: Edge[];
+  bodies: Record<string, string>; // id -> Body (Inhalt nach dem Frontmatter)
 }
 
 // Ein Eintrag auf der gemischten Timeline (Events + Szenen).
 // `type` kommt vom serde-tag, `date` ist optional (leer = relativ).
+// `after` ist der direkte Vorgänger auf der Timeline (leer = Anfang).
 export type TimelineItem =
-  | { type: "event"; id: string; title: string; date: string; description: string }
-  | { type: "scene"; id: string; title: string; date: string };
+  | { type: "event"; id: string; title: string; date: string; description: string; after: string }
+  | { type: "scene"; id: string; title: string; date: string; after: string };

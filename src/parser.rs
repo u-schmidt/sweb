@@ -1,22 +1,51 @@
-use crate::model::{Character, Chapter, Common, Concept, Entity, Event, Location, Scene, SceneVersion, Story, Storyline};
+use crate::model::{Character, Chapter, Concept, Entity, Event, Location, Scene, SceneVersion, Story, Storyline};
 use std::path::{Path, PathBuf};
 
 // ============ Ordner laden ============
 
+// Eine geladene Datei: Pfad + geparste Entity + der Body (Inhalt nach dem Frontmatter).
+// Der Body wird für die Anzeige und das Editieren benötigt.
+#[derive(Debug)]
+pub struct LoadedEntity {
+    pub path: PathBuf,
+    pub entity: Entity,
+    pub body: String,
+}
+
 // Scannt root rekursiv nach *.md-Dateien und parst jede als Entity.
 // KEINE Annahme über die Ordnerstruktur: Dateien werden nur über ihr `type:`-Frontmatter
 // klassifiziert. Fehlerhafte/entitätslose Dateien werden gemeldet und übersprungen.
-pub fn load_entities(root: &Path) -> Vec<(PathBuf, Entity)> {
+pub fn load_entities(root: &Path) -> Vec<LoadedEntity> {
     let mut entities = Vec::new();
     for path in collect_md_files(root) {
         let Ok(content) = std::fs::read_to_string(&path) else { continue };
         let Some(frontmatter) = extract_frontmatter(&content) else { continue };
         match parse_entity(&frontmatter) {
-            Ok(entity) => entities.push((path, entity)),
+            Ok(entity) => entities.push(LoadedEntity {
+                path,
+                entity,
+                body: extract_body(&content),
+            }),
             Err(msg) => eprintln!("Übersprungen — {}: {}", path.display(), msg),
         }
     }
     entities
+}
+
+// Extrahiert den Body: alles nach dem schließenden --- des Frontmatters.
+// Liefert einen String (leer, wenn kein Frontmatter/kein Body).
+fn extract_body(content: &str) -> String {
+    let lines: Vec<&str> = content.lines().collect();
+    if lines.first().map(|l| l.trim() != "---").unwrap_or(true) {
+        return String::new();
+    }
+    // Ab Index 1 suchen: die zweite --- Zeile schließt das Frontmatter.
+    for (i, line) in lines.iter().enumerate().skip(1) {
+        if line.trim() == "---" {
+            return lines[i + 1..].join("\n");
+        }
+    }
+    String::new()
 }
 
 // Sammelt rekursiv alle Dateien mit .md-Endung unterhalb von dir.
@@ -61,10 +90,17 @@ fn extract_frontmatter(content: &str) -> Option<String> {
 // Liefert Err statt zu crashen, damit ein kaputtes Dokument den Scan nicht stoppt.
 pub fn parse_entity(frontmatter: &str) -> Result<Entity, String> {
     // Zuerst den "type" auslesen, um zu wissen, welche Variante es ist.
-    let common: Common = serde_yaml::from_str(frontmatter)
+    // Nutzt einen minimalen Reader (nur `type`-Feld), weil `Common.entity_type`
+    // via `#[serde(skip)]` beim Deserialisieren leer bleibt (Enum-Tag-Konflikt).
+    #[derive(serde::Deserialize)]
+    struct TypeReader {
+        #[serde(rename = "type")]
+        t: String,
+    }
+    let type_reader: TypeReader = serde_yaml::from_str(frontmatter)
         .map_err(|e| format!("kein gültiges YAML: {e}"))?;
 
-    match common.entity_type.as_str() {
+    match type_reader.t.as_str() {
         "scene" => serde_yaml::from_str::<Scene>(frontmatter)
             .map(Entity::Scene)
             .map_err(|e| format!("keine gültige Scene: {e}")),
@@ -395,6 +431,20 @@ mod tests {
     fn kein_frontmatter_gibt_none() {
         let content = "# Nur ein Heading\nkein Frontmatter\n";
         assert!(extract_frontmatter(content).is_none());
+    }
+
+    #[test]
+    fn extrahiert_body_nach_frontmatter() {
+        let content = "---\ntype: character\nid: tom\ntitle: Tom\n---\n\n## Physical Appearance\nblabla\n";
+        let body = extract_body(content);
+        assert!(body.contains("Physical Appearance"));
+        assert!(body.contains("blabla"));
+        assert!(!body.contains("type: character"));
+    }
+
+    #[test]
+    fn extrahiert_leeren_body_ohne_frontmatter() {
+        assert_eq!(extract_body("# kein frontmatter"), "");
     }
 
     // ============ Rekursiver Scan ============

@@ -5,6 +5,7 @@ import { FolderOpen } from "lucide-react";
 import Sidebar from "./components/Sidebar";
 import StoryPage from "./components/StoryPage";
 import TimelinePage from "./components/TimelinePage";
+import CharactersPage from "./components/CharactersPage";
 import type { StoryData } from "./types";
 
 function App() {
@@ -97,7 +98,16 @@ function App() {
             />
           )}
 
-          {story && currentView !== "story" && currentView !== "timeline" && (
+          {story && currentView === "characters" && (
+            <CharactersPage
+              entities={story.entities}
+              bodies={story.bodies}
+              storyPath={storyPath ?? ""}
+              onReload={() => loadStory(storyPath ?? "")}
+            />
+          )}
+
+          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "characters" && (
             <div className="p-6 text-zinc-500">
               Sicht "{currentView}" kommt noch.
             </div>

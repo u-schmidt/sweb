@@ -9,6 +9,7 @@ use sweb::model::Entity;
 use sweb::parser;
 use sweb::watcher;
 use tauri::{Emitter, Manager, State};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -27,6 +28,8 @@ struct AppState {
 struct StoryData {
     entities: Vec<Entity>,
     edges: Vec<Edge>,
+    // Bodies nach Entitäts-ID (der Inhalt nach dem Frontmatter), für Anzeige/Editing.
+    bodies: HashMap<String, String>,
 }
 
 // ============ IPC-Commands ============
@@ -70,11 +73,16 @@ async fn open_story(app: tauri::AppHandle, state: State<'_, AppState>) -> Result
 fn load_story(path: String) -> Result<StoryData, String> {
     let root = PathBuf::from(&path);
     let loaded = parser::load_entities(&root);
-    let entities: Vec<Entity> = loaded.into_iter().map(|(_p, e)| e).collect();
+    let bodies: HashMap<String, String> = loaded
+        .iter()
+        .map(|le| (le.entity.id().to_string(), le.body.clone()))
+        .collect();
+    let entities: Vec<Entity> = loaded.into_iter().map(|le| le.entity).collect();
     let graph = sweb::graph::build_graph(entities);
     Ok(StoryData {
         entities: graph.entities,
         edges: graph.edges,
+        bodies,
     })
 }
 
@@ -84,7 +92,7 @@ fn load_story(path: String) -> Result<StoryData, String> {
 fn scenes_with_character(path: String, character_id: String) -> Result<Vec<String>, String> {
     let root = PathBuf::from(&path);
     let loaded = parser::load_entities(&root);
-    let entities: Vec<Entity> = loaded.into_iter().map(|(_p, e)| e).collect();
+    let entities: Vec<Entity> = loaded.into_iter().map(|le| le.entity).collect();
     let graph = sweb::graph::build_graph(entities);
     let scenes = graph.scenes_with_character(&character_id);
     Ok(scenes.iter().map(|s| s.common.id.clone()).collect())
@@ -96,7 +104,7 @@ fn scenes_with_character(path: String, character_id: String) -> Result<Vec<Strin
 fn full_timeline(path: String) -> Result<Vec<TimelineItem>, String> {
     let root = PathBuf::from(&path);
     let loaded = parser::load_entities(&root);
-    let entities: Vec<Entity> = loaded.into_iter().map(|(_p, e)| e).collect();
+    let entities: Vec<Entity> = loaded.into_iter().map(|le| le.entity).collect();
     let graph = sweb::graph::build_graph(entities);
     Ok(graph.full_timeline())
 }
@@ -117,8 +125,8 @@ fn update_event(path: String, id: String, title: String, description: String, af
     let loaded = parser::load_entities(&root);
     let event_path = loaded
         .into_iter()
-        .find(|(_p, e)| matches!(e, Entity::Event(ev) if ev.common.id == id))
-        .map(|(p, _)| p)
+        .find(|le| matches!(&le.entity, Entity::Event(ev) if ev.common.id == id))
+        .map(|le| le.path)
         .ok_or_else(|| format!("Event '{id}' nicht gefunden"))?;
     sweb::writer::update_event(&root, &event_path, &title, &description, &after, &date)
 }
@@ -128,6 +136,15 @@ fn update_event(path: String, id: String, title: String, description: String, af
 fn delete_event(path: String, id: String) -> Result<(), String> {
     let root = PathBuf::from(&path);
     sweb::writer::delete_event(&root, &id)
+}
+
+// Generisches Schreiben einer Entität (Frontmatter + Body).
+// Das ist der Schreib-Pfad für das Editing aller Entitäten (Charaktere, Szenen, ...).
+#[tauri::command]
+fn update_entity(path: String, entity: Entity, body: String) -> Result<(), String> {
+    let root = PathBuf::from(&path);
+    sweb::writer::write_entity(&root, &entity, &body)?;
+    Ok(())
 }
 
 // Baut die Tauri-App. `run()` ist der Einstiegspunkt, den main.rs aufruft.
@@ -147,15 +164,17 @@ pub fn run() {
             full_timeline,
             create_event,
             update_event,
-            delete_event
+            delete_event,
+            update_entity
         ])
         // Wenn das Fenster geschlossen wird, die App beenden. Sonst bleibt der
         // Prozess (mit dem Watcher-Thread) im Hintergrund weiterlaufen.
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { .. } = event {
-                window.app_handle().exit(0);
-            }
-        })
+        // WICHTIG: `on_window_event` + `CloseRequested` + `AppHandle::exit(0)`
+        // reicht NICHT zuverlässig — Tauri versucht einen graceful shutdown, der
+        // von den blockierenden Watcher-Threads (`watcher_loop` + `watch`)
+        // aufgehalten wird. Der robuste Weg ist `RunEvent::ExitRequested` im
+        // `.run()`-Callback (feuert bei JEDEM Exit-Versuch) + `std::process::exit(0)`
+        // (beendet hart, wie Strg+C, und tötet alle Threads).
         .setup(|app| {
             // Beim Start: das Hauptfenster holen (für spätere Updates).
             let _window = app.get_webview_window("main");
@@ -178,8 +197,14 @@ pub fn run() {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("Fehler beim Starten der Tauri-App");
+        .build(tauri::generate_context!())
+        .expect("Fehler beim Erstellen der Tauri-App")
+        .run(|_app_handle, event| {
+            // Bei JEDEM Exit-Versuch hart beenden (tötet auch die Watcher-Threads).
+            if let tauri::RunEvent::ExitRequested { .. } = event {
+                std::process::exit(0);
+            }
+        });
 }
 
 // Die Watcher-Schleife. Beobachtet den aktuellen Story-Ordner und zieht um,

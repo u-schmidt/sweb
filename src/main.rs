@@ -36,7 +36,7 @@ fn reload(root: &PathBuf) {
     println!("{} Datei(en) als Entitäten geparst.\n", loaded.len());
 
     // Nur die Entitäten (ohne Pfad) an den Graph übergeben.
-    let entities: Vec<sweb::model::Entity> = loaded.into_iter().map(|(_path, entity)| entity).collect();
+    let entities: Vec<sweb::model::Entity> = loaded.into_iter().map(|le| le.entity).collect();
 
     // Graph bauen (2-Pass: indexieren, dann Kanten erzeugen).
     let graph = sweb::graph::build_graph(entities);

@@ -45,6 +45,7 @@ pub struct Graph {
 
 // Ein Eintrag auf der gemischten Timeline: entweder ein Event oder eine Scene.
 // `date` ist die optionale absolute Position (leer = relativ zum Vorgänger).
+// `after` ist der direkte Vorgänger auf der Timeline (leer = Anfang).
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum TimelineItem {
@@ -53,11 +54,13 @@ pub enum TimelineItem {
         title: String,
         date: String,
         description: String,
+        after: String,
     },
     Scene {
         id: String,
         title: String,
         date: String,
+        after: String,
     },
 }
 
@@ -211,11 +214,13 @@ impl Graph {
                     title: ev.common.title.clone(),
                     date: ev.date.clone(),
                     description: ev.description.clone(),
+                    after: ev.timeline_after.clone().unwrap_or_default(),
                 }),
                 Some(Entity::Scene(s)) => Some(TimelineItem::Scene {
                     id: s.common.id.clone(),
                     title: s.common.title.clone(),
                     date: s.date.clone(),
+                    after: s.timeline_after.clone().unwrap_or_default(),
                 }),
                 _ => None,
             })
