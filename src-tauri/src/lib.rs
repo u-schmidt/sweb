@@ -189,6 +189,25 @@ fn delete_event(path: String, id: String) -> Result<(), String> {
     sweb::writer::delete_event(&root, &id)
 }
 
+// Erstellt eine neue Entität (Character/Location) als `<prefix>-<id>.md`.
+// `prefix` = Datei-Präfix ("char"/"loc"), `entity_type` = YAML-`type`-Wert.
+// WICHTIG: Parameter NICHT `type_` nennen — Tauri strippt trailing Underscores
+// beim JSON-Argument-Namen, sodass `type_` als `type` erwartet würde (Bug
+// "missing required key type"). `entity_type` ist eindeutig.
+#[tauri::command]
+fn create_entity(path: String, prefix: String, entity_type: String, id: String, story: String, title: String) -> Result<String, String> {
+    let root = PathBuf::from(&path);
+    let p = sweb::writer::create_entity(&root, &prefix, &entity_type, &id, &story, &title)?;
+    Ok(p.display().to_string())
+}
+
+// Löscht eine Entitäts-Datei (Character/Location) über ihre ID.
+#[tauri::command]
+fn delete_entity(path: String, id: String) -> Result<(), String> {
+    let root = PathBuf::from(&path);
+    sweb::writer::delete_entity(&root, &id)
+}
+
 // Generisches Schreiben einer Entität (Frontmatter + Body).
 // Das ist der Schreib-Pfad für das Editing aller Entitäten (Charaktere, Szenen, ...).
 #[tauri::command]
@@ -217,6 +236,8 @@ pub fn run() {
             update_event,
             delete_event,
             update_entity,
+            create_entity,
+            delete_entity,
             load_settings,
             save_settings
         ])

@@ -248,6 +248,56 @@ pub fn delete_event(root: &Path, id: &str) -> Result<(), String> {
     Ok(())
 }
 
+// ============ Generisches Erstellen/Löschen von Entitäten ============
+// Für Character und Location (kein Timeline-Auto-Repoint nötig — das ist nur
+// bei Events relevant). Erstellt eine Datei `<prefix>-<id>.md` im Story-Root.
+// `prefix` ist das Datei-Präfix ("char" / "loc"), `type` der YAML-`type`-Wert.
+pub fn create_entity(
+    root: &Path,
+    prefix: &str,
+    type_: &str,
+    id: &str,
+    story: &str,
+    title: &str,
+) -> Result<PathBuf, String> {
+    let path = root.join(format!("{prefix}-{id}.md"));
+    if path.exists() {
+        return Err(format!("Datei existiert bereits: {}", path.display()));
+    }
+
+    let mut fm = String::from("---\n");
+    fm.push_str(&format!("type: {type_}\n"));
+    fm.push_str(&format!("id: {id}\n"));
+    if !story.is_empty() {
+        fm.push_str(&format!("story: {story}\n"));
+    }
+    fm.push_str(&format!("title: {title}\n"));
+    fm.push_str("images: []\n");
+    fm.push_str("---\n");
+
+    // Standard-Body: ein Heading mit dem Titel.
+    let body = format!("\n# {title}\n");
+
+    let content = format!("{fm}{body}");
+    std::fs::write(&path, content)
+        .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
+    Ok(path)
+}
+
+// Löscht eine Entitäts-Datei (Character/Location) über ihre ID.
+// Kein Auto-Repoint — nur die Datei selbst wird entfernt. Referenzen anderer
+// Entitäten darauf bleiben (dangling) und werden vom Graph gemeldet.
+pub fn delete_entity(root: &Path, id: &str) -> Result<(), String> {
+    let path = parser::load_entities(root)
+        .into_iter()
+        .find(|le| le.entity.id() == id)
+        .map(|le| le.path)
+        .ok_or_else(|| format!("Entität '{id}' nicht gefunden"))?;
+    std::fs::remove_file(&path)
+        .map_err(|e| format!("Fehler beim Löschen von {}: {e}", path.display()))?;
+    Ok(())
+}
+
 // Liest den Wert eines Felds aus Frontmatter-Text (z.B. "story: beispielstory" -> "beispielstory").
 fn extract_field(content: &str, key: &str) -> String {
     for line in content.lines() {
@@ -560,6 +610,59 @@ mod tests {
             other => panic!("erwartete Character, bekam {other:?}"),
         }
         assert!(loaded[0].body.contains("## Body"));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn create_entity_schreibt_character_datei() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_ce_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let path = create_entity(&dir, "char", "character", "felix", "beispielstory", "Felix").unwrap();
+        assert!(path.ends_with("char-felix.md"));
+
+        let content = std::fs::read_to_string(&path).unwrap();
+        assert!(content.contains("type: character"));
+        assert!(content.contains("id: felix"));
+        assert!(content.contains("title: Felix"));
+        assert!(content.contains("images: []"));
+
+        // Doppelt anlegen -> Fehler.
+        let again = create_entity(&dir, "char", "character", "felix", "beispielstory", "Felix");
+        assert!(again.is_err());
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn create_entity_schreibt_location_datei() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_loc_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let path = create_entity(&dir, "loc", "location", "hafenbar", "beispielstory", "Hafenbar").unwrap();
+        assert!(path.ends_with("loc-hafenbar.md"));
+
+        let content = std::fs::read_to_string(&path).unwrap();
+        assert!(content.contains("type: location"));
+        assert!(content.contains("id: hafenbar"));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn delete_entity_loescht_datei() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_de_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // Anlegen + Löschen.
+        create_entity(&dir, "char", "character", "felix", "beispielstory", "Felix").unwrap();
+        delete_entity(&dir, "felix").unwrap();
+        assert!(!dir.join("char-felix.md").exists());
+
+        // Nicht gefunden -> Fehler.
+        let result = delete_entity(&dir, "gibt-es-nicht");
+        assert!(result.is_err());
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

@@ -4,14 +4,16 @@
 
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Users, BookOpen, MapPin, Pencil, ExternalLink } from "lucide-react";
+import { Users, BookOpen, MapPin, Pencil, ExternalLink, Plus, Trash2 } from "lucide-react";
 import type { Entity } from "../types";
 import MarkdownEditor from "./MarkdownEditor";
+import EntityModal from "./EntityModal";
 
 interface Props {
   entities: Entity[];
   bodies: Record<string, string>;
   storyPath: string;
+  storySlug: string;
   onReload: () => Promise<void>;
 }
 
@@ -51,16 +53,17 @@ function InlineField({
   );
 }
 
-export default function CharactersPage({ entities, bodies, storyPath, onReload }: Props) {
+export default function CharactersPage({ entities, bodies, storyPath, storySlug, onReload }: Props) {
   const characters = entities.filter((e) => e.type === "character");
   const [selectedId, setSelectedId] = useState<string | null>(
     characters[0]?.id ?? null
   );
-  const [editing, setEditing] = useState(false);       // Inline-Edit-Modus
-  const [editorOpen, setEditorOpen] = useState(false); // Markdown-Editor-Modal
+  const [editing, setEditing] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  // Zentrale Drafts für die Inline-Felder (nur im Edit-Modus relevant).
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
 
   const selected = characters.find((c) => c.id === selectedId) ?? null;
@@ -146,6 +149,24 @@ export default function CharactersPage({ entities, bodies, storyPath, onReload }
     }
   }
 
+  // Löscht den gewählten Charakter (2-Stufen-Bestätigung).
+  async function deleteCharacter() {
+    if (!selected) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await invoke("delete_entity", { path: storyPath, id: selected.id });
+      setConfirmDelete(false);
+      setSelectedId(null);
+      await onReload();
+    } catch (e) {
+      setError(String(e));
+      setConfirmDelete(false);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <div className="flex h-full">
       {/* Linke Spalte: Charaktere-Liste */}
@@ -154,6 +175,13 @@ export default function CharactersPage({ entities, bodies, storyPath, onReload }
           <Users size={14} className="text-zinc-500" />
           <span className="text-sm font-semibold text-zinc-200">Charaktere</span>
           <span className="text-xs text-zinc-600 ml-auto">{characters.length}</span>
+          <button
+            onClick={() => setCreateOpen(true)}
+            title="Neuer Charakter"
+            className="text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 p-1 rounded transition-colors"
+          >
+            <Plus size={14} />
+          </button>
         </div>
         {characters.length === 0 && (
           <p className="p-4 text-sm text-zinc-500">Noch keine Charaktere.</p>
@@ -188,25 +216,54 @@ export default function CharactersPage({ entities, bodies, storyPath, onReload }
             {/* Titel + Edit-Buttons */}
             <div className="flex items-center gap-3">
               <h1 className="text-2xl font-bold tracking-tight">{selected.title}</h1>
-              <button
-                onClick={() => (editing ? finishEditing() : startEditing())}
-                disabled={saving}
-                className={`ml-auto text-xs border px-2 py-1 rounded inline-flex items-center gap-1 transition-colors disabled:opacity-50 ${
-                  editing
-                    ? "border-zinc-400 text-zinc-100"
-                    : "border-zinc-700 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200"
-                }`}
-              >
-                <Pencil size={12} />
-                {editing ? (saving ? "Speichern…" : "Fertig") : "Bearbeiten"}
-              </button>
-              <button
-                onClick={() => setEditorOpen(true)}
-                className="text-xs border border-zinc-700 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200 px-2 py-1 rounded inline-flex items-center gap-1"
-              >
-                <ExternalLink size={12} />
-                Editor
-              </button>
+              {confirmDelete ? (
+                <div className="ml-auto flex items-center gap-2">
+                  <span className="text-xs text-red-400">Wirklich löschen?</span>
+                  <button
+                    onClick={deleteCharacter}
+                    disabled={saving}
+                    className="text-xs bg-red-600 hover:bg-red-500 text-white px-2 py-1 rounded disabled:opacity-50"
+                  >
+                    Ja, löschen
+                  </button>
+                  <button
+                    onClick={() => setConfirmDelete(false)}
+                    className="text-xs text-zinc-400 hover:text-zinc-200 px-2 py-1"
+                  >
+                    Abbrechen
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <button
+                    onClick={() => (editing ? finishEditing() : startEditing())}
+                    disabled={saving}
+                    className={`text-xs border px-2 py-1 rounded inline-flex items-center gap-1 transition-colors disabled:opacity-50 ${
+                      editing
+                        ? "border-zinc-400 text-zinc-100"
+                        : "border-zinc-700 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200"
+                    }`}
+                  >
+                    <Pencil size={12} />
+                    {editing ? (saving ? "Speichern…" : "Fertig") : "Bearbeiten"}
+                  </button>
+                  <button
+                    onClick={() => setEditorOpen(true)}
+                    className="text-xs border border-zinc-700 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200 px-2 py-1 rounded inline-flex items-center gap-1"
+                  >
+                    <ExternalLink size={12} />
+                    Editor
+                  </button>
+                  <button
+                    onClick={() => setConfirmDelete(true)}
+                    title="Charakter löschen"
+                    className="text-xs border border-zinc-800 text-zinc-600 hover:text-red-400 hover:border-red-500/50 px-2 py-1 rounded inline-flex items-center gap-1 ml-auto"
+                  >
+                    <Trash2 size={12} />
+                    Löschen
+                  </button>
+                </>
+              )}
             </div>
 
             {/* Metadaten (inline editierbar) */}
@@ -293,6 +350,22 @@ export default function CharactersPage({ entities, bodies, storyPath, onReload }
           initialBody={bodies[selected.id] ?? ""}
           onSave={saveBody}
           onClose={() => setEditorOpen(false)}
+        />
+      )}
+
+      {/* Neuer-Charakter-Modal */}
+      {createOpen && (
+        <EntityModal
+          title="Neuer Charakter"
+          prefix="char"
+          type="character"
+          storySlug={storySlug}
+          storyPath={storyPath}
+          onSaved={async () => {
+            setCreateOpen(false);
+            await onReload();
+          }}
+          onClose={() => setCreateOpen(false)}
         />
       )}
     </div>

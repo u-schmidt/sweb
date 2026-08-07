@@ -6,6 +6,7 @@ import Sidebar from "./components/Sidebar";
 import StoryPage from "./components/StoryPage";
 import TimelinePage from "./components/TimelinePage";
 import CharactersPage from "./components/CharactersPage";
+import LocationsPage from "./components/LocationsPage";
 import type { StoryData } from "./types";
 
 function App() {
@@ -121,11 +122,22 @@ function App() {
               entities={story.entities}
               bodies={story.bodies}
               storyPath={storyPath ?? ""}
+              storySlug={story.entities.find((e) => e.type === "story")?.slug ?? ""}
               onReload={() => loadStory(storyPath ?? "")}
             />
           )}
 
-          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "characters" && (
+          {story && currentView === "locations" && (
+            <LocationsPage
+              entities={story.entities}
+              bodies={story.bodies}
+              storyPath={storyPath ?? ""}
+              storySlug={story.entities.find((e) => e.type === "story")?.slug ?? ""}
+              onReload={() => loadStory(storyPath ?? "")}
+            />
+          )}
+
+          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "characters" && currentView !== "locations" && (
             <div className="p-6 text-zinc-500">
               Sicht "{currentView}" kommt noch.
             </div>

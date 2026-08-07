@@ -22,6 +22,8 @@ export interface Entity {
   role?: string;
   kind?: string;
   aliases?: string[];
+  // Location-spezifisch
+  parent?: string;
   // Story-spezifisch
   genre?: string;
   slug?: string;
