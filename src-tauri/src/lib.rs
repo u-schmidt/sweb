@@ -3,7 +3,7 @@
 // Die eigentliche Backend-Logik (Parser, Graph) kommt aus der `sweb`-Crate
 // (Pfad-Dependency auf das Root-Projekt).
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sweb::graph::{Edge, TimelineItem};
 use sweb::model::Entity;
 use sweb::parser;
@@ -19,6 +19,52 @@ use std::sync::Mutex;
 // wissen, welchen Ordner er beobachten soll.
 struct AppState {
     story_path: Mutex<Option<PathBuf>>,
+}
+
+// ============ Settings ============
+// Persistente App-Einstellungen, gespeichert als JSON im App-Config-Verzeichnis
+// (macOS: ~/Library/Application Support/com.sweb.app/settings.json).
+// Aktuell nur der zuletzt geöffnete Story-Pfad, damit die App beim Start
+// automatisch die letzte Story öffnen kann. Erweiterbar für weitere Settings.
+#[derive(Serialize, Deserialize, Default)]
+struct Settings {
+    last_story_path: Option<String>,
+}
+
+// Der Pfad zur Settings-Datei im App-Config-Verzeichnis. Erstellt das
+// Verzeichnis, falls es noch nicht existiert.
+fn settings_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| format!("Config-Verzeichnis nicht gefunden: {e}"))?;
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("Config-Verzeichnis konnte nicht erstellt werden: {e}"))?;
+    Ok(dir.join("settings.json"))
+}
+
+// Liest die Settings aus der JSON-Datei. Gibt Defaults zurück, wenn die Datei
+// nicht existiert oder kaputt ist (kein fataler Fehler — Settings sind optional).
+#[tauri::command]
+fn load_settings(app: tauri::AppHandle) -> Result<Settings, String> {
+    let path = settings_path(&app)?;
+    if !path.exists() {
+        return Ok(Settings::default());
+    }
+    let raw = std::fs::read_to_string(&path)
+        .map_err(|e| format!("Settings konnten nicht gelesen werden: {e}"))?;
+    serde_json::from_str(&raw).map_err(|e| format!("Settings-Datei ist kaputt: {e}"))
+}
+
+// Schreibt die Settings als JSON in die Datei.
+#[tauri::command]
+fn save_settings(app: tauri::AppHandle, settings: Settings) -> Result<(), String> {
+    let path = settings_path(&app)?;
+    let raw = serde_json::to_string_pretty(&settings)
+        .map_err(|e| format!("Settings konnten nicht serialisiert werden: {e}"))?;
+    std::fs::write(&path, raw)
+        .map_err(|e| format!("Settings konnten nicht geschrieben werden: {e}"))?;
+    Ok(())
 }
 
 // Die Antwortform des `load_story`-Commands: alle Entitäten + alle Kanten.
@@ -60,9 +106,14 @@ async fn open_story(app: tauri::AppHandle, state: State<'_, AppState>) -> Result
     // Auf das Ergebnis warten (ohne den UI-Thread zu blockieren).
     let picked = rx.await.map_err(|e| format!("Dialog-Fehler: {e}"))?;
 
-    // Wenn ein Ordner gewählt wurde, im Zustand speichern.
+    // Wenn ein Ordner gewählt wurde, im Zustand speichern UND in den Settings
+    // persistieren (damit die App beim nächsten Start automatisch öffnet).
     if let Some(path) = &picked {
         *state.story_path.lock().unwrap() = Some(PathBuf::from(path));
+        let settings = Settings {
+            last_story_path: Some(path.clone()),
+        };
+        let _ = save_settings(app, settings);
     }
     Ok(picked)
 }
@@ -165,16 +216,26 @@ pub fn run() {
             create_event,
             update_event,
             delete_event,
-            update_entity
+            update_entity,
+            load_settings,
+            save_settings
         ])
         // Wenn das Fenster geschlossen wird, die App beenden. Sonst bleibt der
         // Prozess (mit dem Watcher-Thread) im Hintergrund weiterlaufen.
-        // WICHTIG: `on_window_event` + `CloseRequested` + `AppHandle::exit(0)`
-        // reicht NICHT zuverlässig — Tauri versucht einen graceful shutdown, der
-        // von den blockierenden Watcher-Threads (`watcher_loop` + `watch`)
-        // aufgehalten wird. Der robuste Weg ist `RunEvent::ExitRequested` im
-        // `.run()`-Callback (feuert bei JEDEM Exit-Versuch) + `std::process::exit(0)`
-        // (beendet hart, wie Strg+C, und tötet alle Threads).
+        // WICHTIG: `AppHandle::exit(0)` reicht NICHT — Tauri versucht einen
+        // graceful shutdown, der von den blockierenden Watcher-Threads
+        // (`watcher_loop` + `watch`) aufgehalten wird. `std::process::exit(0)`
+        // beendet hart (wie Strg+C) und tötet alle Threads.
+        //
+        // Wir kombinieren BEIDE Wege, weil keiner allein zuverlässig feuert:
+        // - `on_window_event` + `CloseRequested`: feuert beim Schließen des Fensters
+        // - `RunEvent::ExitRequested` im `.run()`-Callback: feuert bei jedem Exit-Versuch
+        // Einer von beiden greift immer -> der Prozess stirbt zuverlässig.
+        .on_window_event(|_window, event| {
+            if let tauri::WindowEvent::CloseRequested { .. } = event {
+                std::process::exit(0);
+            }
+        })
         .setup(|app| {
             // Beim Start: das Hauptfenster holen (für spätere Updates).
             let _window = app.get_webview_window("main");

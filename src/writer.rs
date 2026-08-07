@@ -36,9 +36,15 @@ pub fn write_entity_to(path: &Path, entity: &Entity, body: &str) -> Result<(), S
     content.push_str(&yaml);
     content.push_str("---\n");
     // Body nur anhängen, wenn er nicht leer ist.
+    // WICHTIG: `body.trim()` (nicht trim_end) — der Parser liefert den Body
+    // inkl. führender Leerzeilen nach dem schließenden `---` (z.B. "\n\n## ...").
+    // Mit trim_end würden diese führenden Leerzeilen bei jedem Speichern
+    // akkumulieren (Leerzeilen-Wachstum im Content-Block). trim() entfernt
+    // führende UND trailing Leerzeilen; wir fügen genau EINE saubere Leerzeile
+    // nach dem `---` ein.
     if !body.trim().is_empty() {
         content.push_str("\n");
-        content.push_str(body.trim_end());
+        content.push_str(body.trim());
         content.push('\n');
     }
     std::fs::write(path, content)

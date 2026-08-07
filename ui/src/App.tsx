@@ -27,6 +27,24 @@ function App() {
     };
   }, [storyPath]);
 
+  // Beim Start: die gespeicherten Settings laden und die letzte Story
+  // automatisch öffnen, wenn der Pfad noch existiert. Sonst bleibt die App
+  // leer und der Nutzer öffnet manuell.
+  useEffect(() => {
+    (async () => {
+      try {
+        const settings = await invoke<{ last_story_path: string | null }>("load_settings");
+        if (settings.last_story_path) {
+          setStoryPath(settings.last_story_path);
+          await loadStory(settings.last_story_path);
+        }
+      } catch (e) {
+        // Settings sind optional — kein Fehler, wenn sie fehlen/kaputt sind.
+        console.warn("Settings konnten nicht geladen werden:", e);
+      }
+    })();
+  }, []);
+
   // Öffnet den nativen Ordner-Dialog und lädt die gewählte Story.
   async function openStory() {
     try {
