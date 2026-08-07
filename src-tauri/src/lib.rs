@@ -4,7 +4,7 @@
 // (Pfad-Dependency auf das Root-Projekt).
 
 use serde::Serialize;
-use sweb::graph::Edge;
+use sweb::graph::{Edge, TimelineItem};
 use sweb::model::Entity;
 use sweb::parser;
 use sweb::watcher;
@@ -90,6 +90,46 @@ fn scenes_with_character(path: String, character_id: String) -> Result<Vec<Strin
     Ok(scenes.iter().map(|s| s.common.id.clone()).collect())
 }
 
+// Gibt die gemischte Timeline zurück: alle Events + Szenen, in der Reihenfolge,
+// die die `after:`-Ketten respektiert. `date` bleibt als Label erhalten.
+#[tauri::command]
+fn full_timeline(path: String) -> Result<Vec<TimelineItem>, String> {
+    let root = PathBuf::from(&path);
+    let loaded = parser::load_entities(&root);
+    let entities: Vec<Entity> = loaded.into_iter().map(|(_p, e)| e).collect();
+    let graph = sweb::graph::build_graph(entities);
+    Ok(graph.full_timeline())
+}
+
+// Legt eine neue Event-Datei an (event-<id>.md im Story-Root).
+#[tauri::command]
+fn create_event(path: String, id: String, story: String, title: String, description: String, after: String, date: String) -> Result<String, String> {
+    let root = PathBuf::from(&path);
+    let p = sweb::writer::create_event(&root, &id, &story, &title, &description, &after, &date)?;
+    Ok(p.display().to_string())
+}
+
+// Aktualisiert das Frontmatter eines bestehenden Events (Body bleibt erhalten).
+// Findet die Event-Datei über ihre ID im Story-Root.
+#[tauri::command]
+fn update_event(path: String, id: String, title: String, description: String, after: String, date: String) -> Result<(), String> {
+    let root = PathBuf::from(&path);
+    let loaded = parser::load_entities(&root);
+    let event_path = loaded
+        .into_iter()
+        .find(|(_p, e)| matches!(e, Entity::Event(ev) if ev.common.id == id))
+        .map(|(p, _)| p)
+        .ok_or_else(|| format!("Event '{id}' nicht gefunden"))?;
+    sweb::writer::update_event(&root, &event_path, &title, &description, &after, &date)
+}
+
+// Löscht eine Event-Datei. Der Nachfolger wird auf den Vorgänger umgehängt.
+#[tauri::command]
+fn delete_event(path: String, id: String) -> Result<(), String> {
+    let root = PathBuf::from(&path);
+    sweb::writer::delete_event(&root, &id)
+}
+
 // Baut die Tauri-App. `run()` ist der Einstiegspunkt, den main.rs aufruft.
 pub fn run() {
     tauri::Builder::default()
@@ -103,7 +143,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             open_story,
             load_story,
-            scenes_with_character
+            scenes_with_character,
+            full_timeline,
+            create_event,
+            update_event,
+            delete_event
         ])
         // Wenn das Fenster geschlossen wird, die App beenden. Sonst bleibt der
         // Prozess (mit dem Watcher-Thread) im Hintergrund weiterlaufen.

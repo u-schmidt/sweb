@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { FolderOpen } from "lucide-react";
 import Sidebar from "./components/Sidebar";
 import StoryPage from "./components/StoryPage";
+import TimelinePage from "./components/TimelinePage";
 import type { StoryData } from "./types";
 
 function App() {
@@ -89,7 +90,14 @@ function App() {
             <StoryPage entities={story.entities} />
           )}
 
-          {story && currentView !== "story" && (
+          {storyPath && currentView === "timeline" && (
+            <TimelinePage
+              storyPath={storyPath}
+              storySlug={story?.entities.find((e) => e.type === "story")?.slug ?? ""}
+            />
+          )}
+
+          {story && currentView !== "story" && currentView !== "timeline" && (
             <div className="p-6 text-zinc-500">
               Sicht "{currentView}" kommt noch.
             </div>

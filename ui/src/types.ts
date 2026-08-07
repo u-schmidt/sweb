@@ -40,3 +40,9 @@ export interface StoryData {
   entities: Entity[];
   edges: Edge[];
 }
+
+// Ein Eintrag auf der gemischten Timeline (Events + Szenen).
+// `type` kommt vom serde-tag, `date` ist optional (leer = relativ).
+export type TimelineItem =
+  | { type: "event"; id: string; title: string; date: string; description: string }
+  | { type: "scene"; id: string; title: string; date: string };

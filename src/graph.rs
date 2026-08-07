@@ -43,6 +43,24 @@ pub struct Graph {
     pub edges: Vec<Edge>,
 }
 
+// Ein Eintrag auf der gemischten Timeline: entweder ein Event oder eine Scene.
+// `date` ist die optionale absolute Position (leer = relativ zum Vorgänger).
+#[derive(Debug, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum TimelineItem {
+    Event {
+        id: String,
+        title: String,
+        date: String,
+        description: String,
+    },
+    Scene {
+        id: String,
+        title: String,
+        date: String,
+    },
+}
+
 impl Graph {
     // Löst eine ID zu einer Entität auf. None, wenn die ID nicht existiert.
     // Das kapselt den HashMap-Lookup, damit Aufrufer nicht selbst suchen müssen.
@@ -132,6 +150,76 @@ impl Graph {
             .iter()
             .find(|e| e.from == id && e.kind == EdgeKind::TimelineAfter)
             .map(|e| e.to.as_str())
+    }
+
+    // Die gemischte Timeline: alle Events UND Szenen, in einer Reihenfolge,
+    // die die `after:`-Ketten respektiert (topologische Sortierung).
+    // Items ohne Vorgänger (oder mit dangling `after:`) kommen zuerst.
+    // `date` bleibt als Label erhalten; echte Zeitabstände sind ein späterer Schritt.
+    pub fn full_timeline(&self) -> Vec<TimelineItem> {
+        // Alle Timeline-Knoten: Events + Szenen.
+        let mut nodes: Vec<String> = Vec::new();
+        for e in &self.entities {
+            match e {
+                Entity::Event(ev) => nodes.push(ev.common.id.clone()),
+                Entity::Scene(s) => nodes.push(s.common.id.clone()),
+                _ => {}
+            }
+        }
+
+        // Indegree + Adjazenz über die TimelineAfter-Kanten.
+        let mut indegree: HashMap<&str, usize> = nodes.iter().map(|n| (n.as_str(), 0)).collect();
+        let mut adj: HashMap<&str, Vec<&str>> = HashMap::new();
+        for e in &self.edges {
+            if e.kind == EdgeKind::TimelineAfter && indegree.contains_key(e.from.as_str()) {
+                // `to` ist der Vorgänger; Kante from -> to bedeutet: from kommt NACH to.
+                // Für die topologische Ordnung zählen wir, wie viele Vorgänger ein Knoten hat.
+                if let Some(d) = indegree.get_mut(e.from.as_str()) {
+                    *d += 1;
+                }
+                adj.entry(e.to.as_str()).or_default().push(e.from.as_str());
+            }
+        }
+
+        // Kahn's Algorithmus: Knoten mit indegree 0 zuerst.
+        let mut queue: Vec<&str> = indegree
+            .iter()
+            .filter(|(_, &d)| d == 0)
+            .map(|(&id, _)| id)
+            .collect();
+        queue.sort();
+        let mut order: Vec<&str> = Vec::new();
+        while let Some(id) = queue.pop() {
+            order.push(id);
+            if let Some(nexts) = adj.get(id) {
+                for &n in nexts {
+                    let d = indegree.get_mut(n).unwrap();
+                    *d -= 1;
+                    if *d == 0 {
+                        queue.push(n);
+                    }
+                }
+            }
+        }
+
+        // In TimelineItems umwandeln, in der berechneten Reihenfolge.
+        order
+            .into_iter()
+            .filter_map(|id| match self.entity_by_id(id) {
+                Some(Entity::Event(ev)) => Some(TimelineItem::Event {
+                    id: ev.common.id.clone(),
+                    title: ev.common.title.clone(),
+                    date: ev.date.clone(),
+                    description: ev.description.clone(),
+                }),
+                Some(Entity::Scene(s)) => Some(TimelineItem::Scene {
+                    id: s.common.id.clone(),
+                    title: s.common.title.clone(),
+                    date: s.date.clone(),
+                }),
+                _ => None,
+            })
+            .collect()
     }
 }
 
@@ -449,5 +537,46 @@ mod tests {
         let timeline = g.timeline("scene-104");
         assert_eq!(timeline.len(), 1);
         assert_eq!(timeline[0].common.id, "scene-104");
+    }
+
+    // ============ Gemischte Timeline (Events + Szenen) ============
+
+    #[test]
+    fn full_timeline_mischt_events_und_szenen() {
+        // raid (event) <- stadtrat-treffen (event) <- scene-104 (scene)
+        // Die Scene zeigt per `after:` auf das Event -> echte gemischte Kette.
+        let raid = "type: event\nid: raid\ntitle: Raid\n";
+        let scene = "type: scene\nid: scene-104\ntitle: Treffen\ntimeline-after: stadtrat-treffen\n";
+        let g = graph_from(&[raid, beispiel_event(), scene]);
+        let tl = g.full_timeline();
+        let ids: Vec<&str> = tl.iter().map(|i| match i {
+            TimelineItem::Event { id, .. } => id.as_str(),
+            TimelineItem::Scene { id, .. } => id.as_str(),
+        }).collect();
+        assert_eq!(ids, vec!["raid", "stadtrat-treffen", "scene-104"]);
+    }
+
+    #[test]
+    fn full_timeline_ohne_events_nur_szenen() {
+        let s1 = "type: scene\nid: scene-101\ntitle: S1\n";
+        let s2 = "type: scene\nid: scene-102\ntitle: S2\ntimeline-after: scene-101\n";
+        let g = graph_from(&[s1, s2]);
+        let tl = g.full_timeline();
+        let ids: Vec<&str> = tl.iter().map(|i| match i {
+            TimelineItem::Scene { id, .. } => id.as_str(),
+            _ => "",
+        }).collect();
+        assert_eq!(ids, vec!["scene-101", "scene-102"]);
+    }
+
+    #[test]
+    fn full_timeline_behaelt_date_label() {
+        let ev = "type: event\nid: raid\ntitle: Raid\ndate: 2024-05-04\n";
+        let g = graph_from(&[ev]);
+        let tl = g.full_timeline();
+        match &tl[0] {
+            TimelineItem::Event { date, .. } => assert_eq!(date, "2024-05-04"),
+            _ => panic!("erwartet Event"),
+        }
     }
 }

@@ -1,0 +1,226 @@
+/** EventModal — Anlegen/Bearbeiten eines Events auf der Timeline. */
+
+import { useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { X, Trash2 } from "lucide-react";
+import type { TimelineItem } from "../types";
+
+interface Props {
+  storyPath: string;
+  storySlug: string;
+  items: TimelineItem[];      // für das "nach Element"-Dropdown (after)
+  editing: TimelineItem | null; // null = neues Event, sonst Bearbeiten-Modus
+  onClose: () => void;
+  onSaved: () => void;        // nach dem Speichern neu laden
+  onDeleted: () => void;      // nach dem Löschen neu laden
+}
+
+// Macht aus einem Titel einen menschenlesbaren Slug (nur [a-z0-9-]).
+function slugify(title: string): string {
+  return title
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+export default function EventModal({ storyPath, storySlug, items, editing, onClose, onSaved, onDeleted }: Props) {
+  const isEdit = editing !== null;
+  const [id, setId] = useState(editing ? editing.id : "");
+  const [title, setTitle] = useState(editing ? editing.title : "");
+  const [description, setDescription] = useState(
+    editing && editing.type === "event" ? editing.description : ""
+  );
+  const [after, setAfter] = useState("");
+  const [date, setDate] = useState(editing ? editing.date : "");
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+
+  // Beim Anlegen: ID aus dem Titel ableiten, sobald er getippt wird.
+  function onTitleChange(value: string) {
+    setTitle(value);
+    if (!isEdit) setId(slugify(value));
+  }
+
+  async function save() {
+    if (!title.trim()) {
+      setError("Titel darf nicht leer sein.");
+      return;
+    }
+    if (!isEdit && !id.trim()) {
+      setError("ID darf nicht leer sein (wird aus dem Titel abgeleitet).");
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      if (isEdit) {
+        await invoke("update_event", {
+          path: storyPath,
+          id: editing.id,
+          title: title.trim(),
+          description: description.trim(),
+          after: after.trim(),
+          date: date.trim(),
+        });
+      } else {
+        await invoke("create_event", {
+          path: storyPath,
+          id: id.trim(),
+          story: storySlug,
+          title: title.trim(),
+          description: description.trim(),
+          after: after.trim(),
+          date: date.trim(),
+        });
+      }
+      onSaved();
+    } catch (e) {
+      setError(String(e));
+      setSaving(false);
+    }
+  }
+
+  async function remove() {
+    if (!isEdit) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await invoke("delete_event", { path: storyPath, id: editing.id });
+      onDeleted();
+    } catch (e) {
+      setError(String(e));
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+      <div className="w-[420px] max-h-[80vh] overflow-auto border border-zinc-700 bg-zinc-900 rounded-lg shadow-xl">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800">
+          <h2 className="text-sm font-semibold text-zinc-100">
+            {isEdit ? "Event bearbeiten" : "Neues Event"}
+          </h2>
+          <button onClick={onClose} className="text-zinc-500 hover:text-zinc-200">
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="p-4 space-y-3">
+          <div>
+            <label className="block text-xs text-zinc-500 mb-1">Titel</label>
+            <input
+              value={title}
+              onChange={(e) => onTitleChange(e.target.value)}
+              placeholder="z.B. Erstkontakt"
+              className="w-full bg-zinc-950 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:border-zinc-500 outline-none"
+            />
+          </div>
+
+          {!isEdit && (
+            <div>
+              <label className="block text-xs text-zinc-500 mb-1">ID</label>
+              <input
+                value={id}
+                onChange={(e) => setId(e.target.value)}
+                placeholder="z.B. erstkontakt"
+                className="w-full bg-zinc-950 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:border-zinc-500 outline-none"
+              />
+              <p className="text-[11px] text-zinc-600 mt-1">Datei wird event-{id || "…"}.md</p>
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs text-zinc-500 mb-1">Beschreibung</label>
+            <textarea
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              rows={3}
+              placeholder="Was passiert in diesem Event?"
+              className="w-full bg-zinc-950 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:border-zinc-500 outline-none resize-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs text-zinc-500 mb-1">
+              Nach welchem Element? (optional)
+            </label>
+            <select
+              value={after}
+              onChange={(e) => setAfter(e.target.value)}
+              className="w-full bg-zinc-950 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:border-zinc-500 outline-none"
+            >
+              <option value="">— Anfang (vor allem) —</option>
+              {items.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.title}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs text-zinc-500 mb-1">Datum (optional)</label>
+            <input
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              placeholder="z.B. 2024-05-04"
+              className="w-full bg-zinc-950 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:border-zinc-500 outline-none"
+            />
+          </div>
+
+          {error && <p className="text-red-400 text-xs">{error}</p>}
+        </div>
+
+        <div className="flex items-center justify-between gap-2 px-4 py-3 border-t border-zinc-800">
+          {/* Löschen (nur im Bearbeiten-Modus) */}
+          {isEdit && (
+            confirmingDelete ? (
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-zinc-400">Wirklich löschen?</span>
+                <button
+                  onClick={remove}
+                  disabled={saving}
+                  className="text-xs bg-red-600 hover:bg-red-500 text-white px-2 py-1.5 rounded font-medium disabled:opacity-50"
+                >
+                  Ja, löschen
+                </button>
+                <button
+                  onClick={() => setConfirmingDelete(false)}
+                  className="text-xs text-zinc-500 hover:text-zinc-300 px-2 py-1.5 rounded"
+                >
+                  Nein
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={() => setConfirmingDelete(true)}
+                className="text-xs text-red-400 hover:text-red-300 px-2 py-1.5 rounded inline-flex items-center gap-1"
+              >
+                <Trash2 size={12} />
+                Löschen
+              </button>
+            )
+          )}
+
+          <div className="flex items-center gap-2 ml-auto">
+            <button
+              onClick={onClose}
+              className="text-xs text-zinc-500 hover:text-zinc-300 px-3 py-1.5 rounded"
+            >
+              Abbrechen
+            </button>
+            <button
+              onClick={save}
+              disabled={saving}
+              className="text-xs bg-zinc-200 hover:bg-white text-zinc-900 px-3 py-1.5 rounded font-medium disabled:opacity-50"
+            >
+              {saving ? "Speichern…" : isEdit ? "Änderungen speichern" : "Event anlegen"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -70,6 +70,10 @@ pub struct Scene {
     pub storylines: Vec<String>,        // zugehörige Storylines
     #[serde(default)]
     pub images: Vec<String>,
+    // Absolute Zeitposition (optional). Wenn gesetzt, bestimmt `date` die
+    // Position auf der Timeline; sonst hängt die Scene am `after:`-Vorgänger.
+    #[serde(default, deserialize_with = "de_string_or_yaml")]
+    pub date: String,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -132,6 +136,10 @@ pub struct Event {
     pub description: String,
     #[serde(default)]
     pub images: Vec<String>,
+    // Absolute Zeitposition (optional). Wie bei Scene: `date` bestimmt die
+    // Position, sonst hängt das Event am `after:`-Vorgänger.
+    #[serde(default, deserialize_with = "de_string_or_yaml")]
+    pub date: String,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -235,6 +243,7 @@ mod tests {
             event: Some("stadtrat-treffen".into()),
             storylines: vec!["tom-arc".into()],
             images: vec![],
+            date: "".into(),
         };
         let entity = Entity::Scene(scene);
         let json = serde_json::to_value(&entity).expect("muss serialisieren");

@@ -10,3 +10,4 @@ pub mod graph;
 pub mod model;
 pub mod parser;
 pub mod watcher;
+pub mod writer;
