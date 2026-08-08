@@ -18,6 +18,9 @@ export interface Entity {
   event?: string;
   storylines?: string[];
   images?: string[];
+  // Scene-Version-spezifisch
+  scene?: string;
+  label?: string;
   // Character-spezifisch
   role?: string;
   kind?: string;

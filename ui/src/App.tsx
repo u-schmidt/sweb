@@ -5,6 +5,7 @@ import { FolderOpen, Loader2 } from "lucide-react";
 import Sidebar from "./components/Sidebar";
 import StoryPage from "./components/StoryPage";
 import TimelinePage from "./components/TimelinePage";
+import ScenesView from "./components/ScenesView";
 import CharactersPage from "./components/CharactersPage";
 import LocationsPage from "./components/LocationsPage";
 import type { StoryData } from "./types";
@@ -147,6 +148,18 @@ function App() {
             <TimelinePage
               storyPath={storyPath}
               storySlug={story?.entities.find((e) => e.type === "story")?.slug ?? ""}
+            />
+          )}
+
+          {story && currentView === "scenes" && (
+            <ScenesView
+              entities={story.entities}
+              bodies={story.bodies}
+              storyPath={storyPath ?? ""}
+              imagePoolPath={imagePoolPath}
+              onPickImagePool={pickImagePool}
+              onImagePoolLoading={setLoading}
+              onReload={() => loadStory(storyPath ?? "")}
             />
           )}
 

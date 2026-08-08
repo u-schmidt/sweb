@@ -155,9 +155,19 @@ async fn pick_image_pool(app: tauri::AppHandle, state: State<'_, AppState>) -> R
 fn load_story(path: String) -> Result<StoryData, String> {
     let root = PathBuf::from(&path);
     let loaded = parser::load_entities(&root);
+    // Bodies keyed nach ID. Für Scene-Versionen NICHT die reine ID nutzen
+    // (Versions-IDs wie "v1" kollidieren über Szenen hinweg), sondern einen
+    // zusammengesetzten Key "<scene-id>::<version-id>". So findet die UI den
+    // Body der richtigen Version jeder Szene zuverlässig.
     let bodies: HashMap<String, String> = loaded
         .iter()
-        .map(|le| (le.entity.id().to_string(), le.body.clone()))
+        .map(|le| {
+            let key = match &le.entity {
+                Entity::SceneVersion(v) => format!("{}::{}", v.scene, v.common.id),
+                _ => le.entity.id().to_string(),
+            };
+            (key, le.body.clone())
+        })
         .collect();
     let entities: Vec<Entity> = loaded.into_iter().map(|le| le.entity).collect();
     let graph = sweb::graph::build_graph(entities);
