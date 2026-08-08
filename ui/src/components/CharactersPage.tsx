@@ -17,6 +17,7 @@ interface Props {
   storySlug: string;
   imagePoolPath: string;
   onPickImagePool: () => Promise<void>;
+  onImagePoolLoading: (msg: string | null) => void;
   onReload: () => Promise<void>;
 }
 
@@ -56,7 +57,7 @@ function InlineField({
   );
 }
 
-export default function CharactersPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onReload }: Props) {
+export default function CharactersPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload }: Props) {
   const characters = entities.filter((e) => e.type === "character");
   const [selectedId, setSelectedId] = useState<string | null>(
     characters[0]?.id ?? null
@@ -326,6 +327,7 @@ export default function CharactersPage({ entities, bodies, storyPath, storySlug,
               imagePoolPath={imagePoolPath}
               onChange={saveImages}
               onPickPool={onPickImagePool}
+              onLoading={onImagePoolLoading}
             />
 
             {/* Szenen des Charakters */}

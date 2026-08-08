@@ -1,10 +1,21 @@
-/** StoryPage — Startseite: Story-Daten + Übersicht über die anderen Entitäten. */
+/** StoryPage — Startseite: Story-Cover + Story-Daten + Übersicht über die
+ *  anderen Entitäten. Das Cover nutzt die wiederverwendbare ImagesSection
+ *  (Bild-Pool), so dass die Story genauso `images: []`-Hashes trägt wie
+ *  Character/Location. */
 
+import { invoke } from "@tauri-apps/api/core";
 import { BookOpen, Map, Users, MapPin, GitBranch, CalendarClock } from "lucide-react";
 import type { Entity } from "../types";
+import ImagesSection from "./ImagesSection";
 
 interface Props {
   entities: Entity[];
+  bodies: Record<string, string>;
+  storyPath: string;
+  imagePoolPath: string;
+  onPickImagePool: () => Promise<void>;
+  onImagePoolLoading: (msg: string | null) => void;
+  onReload: () => Promise<void>;
 }
 
 // Zählt Entitäten nach Typ und liefert eine Übersicht.
@@ -26,10 +37,33 @@ const TYPE_META: Record<string, { label: string; icon: typeof BookOpen }> = {
   concept: { label: "Konzepte", icon: GitBranch },
 };
 
-export default function StoryPage({ entities }: Props) {
+export default function StoryPage({
+  entities,
+  bodies,
+  storyPath,
+  imagePoolPath,
+  onPickImagePool,
+  onImagePoolLoading,
+  onReload,
+}: Props) {
   // Die Story-Entität (type: "story") — es sollte genau eine geben.
   const story = entities.find((e) => e.type === "story");
   const overview = entityOverview(entities);
+
+  // Speichert die Bilder-Referenzen der Story (Cover).
+  async function saveImages(newImages: string[]) {
+    if (!story) return;
+    try {
+      await invoke("update_entity", {
+        path: storyPath,
+        entity: { ...story, images: newImages },
+        body: bodies[story.id] ?? "",
+      });
+      await onReload();
+    } catch (e) {
+      console.error("Cover konnte nicht gespeichert werden:", e);
+    }
+  }
 
   return (
     <div className="p-6 max-w-3xl">
@@ -48,6 +82,19 @@ export default function StoryPage({ entities }: Props) {
         </>
       ) : (
         <h1 className="text-2xl font-bold tracking-tight">Story</h1>
+      )}
+
+      {/* Cover: zeigt das erste verknüpfte Bild der Story groß an */}
+      {story && (
+        <div className="mt-4">
+          <ImagesSection
+            images={story.images ?? []}
+            imagePoolPath={imagePoolPath}
+            onChange={saveImages}
+            onPickPool={onPickImagePool}
+            onLoading={onImagePoolLoading}
+          />
+        </div>
       )}
 
       {/* Übersicht über die anderen Entitäten */}

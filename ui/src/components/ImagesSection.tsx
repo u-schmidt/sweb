@@ -10,7 +10,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { Image as ImageIcon, Plus, X, FolderOpen } from "lucide-react";
+import { Image as ImageIcon, Plus, X, FolderOpen, Star } from "lucide-react";
 import type { PoolImage } from "../types";
 
 interface Props {
@@ -18,9 +18,10 @@ interface Props {
   imagePoolPath: string;       // Pool-Ordner (aus Settings; "" wenn nicht gesetzt)
   onChange: (hashes: string[]) => void; // wird beim Hinzufügen/Entfernen aufgerufen
   onPickPool: () => Promise<void>;      // öffnet den Pool-Datei-Dialog
+  onLoading: (msg: string | null) => void; // meldet Ladezustand an den globalen Header
 }
 
-export default function ImagesSection({ images, imagePoolPath, onChange, onPickPool }: Props) {
+export default function ImagesSection({ images, imagePoolPath, onChange, onPickPool, onLoading }: Props) {
   const [pool, setPool] = useState<PoolImage[]>([]);       // verfügbare Bilder im Pool
   const [pickerOpen, setPickerOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,6 +35,8 @@ export default function ImagesSection({ images, imagePoolPath, onChange, onPickP
       return;
     }
     (async () => {
+      // Dem Header melden, dass der Bild-Index gebaut wird.
+      onLoading("Lade Bild-Index…");
       try {
         const items = await invoke<PoolImage[]>("list_images", { poolPath: imagePoolPath });
         setPool(items);
@@ -41,6 +44,7 @@ export default function ImagesSection({ images, imagePoolPath, onChange, onPickP
         setError(String(e));
       } finally {
         setLoaded(true);
+        onLoading(null);
       }
     })();
   }, [imagePoolPath]);
@@ -57,6 +61,17 @@ export default function ImagesSection({ images, imagePoolPath, onChange, onPickP
       onChange([...images, hash]);
     }
   }
+
+  // "Als Cover festlegen": das Bild ans Listenanfang schieben (erstes Bild =
+  // Cover-Konvention). Nur relevant, wenn es nicht schon vorne ist.
+  function makeCover(hash: string) {
+    if (images[0] === hash) return;
+    const rest = images.filter((h) => h !== hash);
+    onChange([hash, ...rest]);
+  }
+
+  const coverHash = images[0] ?? null;
+  const restHashes = images.slice(1);
 
   return (
     <div className="mt-6">
@@ -85,36 +100,80 @@ export default function ImagesSection({ images, imagePoolPath, onChange, onPickP
 
       {error && <p className="text-red-400 text-xs mb-2">{error}</p>}
 
-      {/* Verknüpfte Bilder anzeigen */}
+      {/* Verknüpfte Bilder anzeigen: erstes Bild = Cover (groß), Rest als Thumbnails */}
       {images.length === 0 ? (
         <p className="text-sm text-zinc-600">Keine Bilder verknüpft.</p>
       ) : (
-        <div className="flex flex-wrap gap-3">
-          {images.map((hash) => {
-            const img = resolve(hash);
-            return (
-              <div key={hash} className="relative group">
-                {img ? (
+        <div className="space-y-3">
+          {/* Cover (erstes Bild) — groß */}
+          {coverHash && (
+            <div className="relative group">
+              {(() => {
+                const img = resolve(coverHash);
+                return img ? (
                   <img
                     src={convertFileSrc(img.path)}
                     alt={img.filename}
-                    className="h-24 w-24 object-cover rounded-lg border border-zinc-800 group-hover:border-zinc-600 transition-colors"
+                    className="w-full max-h-72 object-cover rounded-lg border border-zinc-800 group-hover:border-zinc-600 transition-colors"
                   />
                 ) : (
-                  <div className="h-24 w-24 flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-600">
-                    <ImageIcon size={16} />
+                  <div className="w-full h-48 flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-600">
+                    <ImageIcon size={20} />
                   </div>
-                )}
-                <button
-                  onClick={() => toggle(hash)}
-                  title="Bild entfernen"
-                  className="absolute -top-2 -right-2 bg-red-600 hover:bg-red-500 text-white rounded-full p-1 shadow opacity-0 group-hover:opacity-100 transition-opacity"
-                >
-                  <X size={12} />
-                </button>
+                );
+              })()}
+              <div className="absolute bottom-2 left-2 flex items-center gap-1">
+                <span className="text-[10px] uppercase tracking-wide bg-zinc-900/80 text-zinc-300 px-2 py-0.5 rounded">
+                  Cover
+                </span>
               </div>
-            );
-          })}
+              <button
+                onClick={() => toggle(coverHash)}
+                title="Bild entfernen"
+                className="absolute top-2 right-2 bg-red-600 hover:bg-red-500 text-white rounded-full p-1.5 shadow opacity-0 group-hover:opacity-100 transition-opacity"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
+
+          {/* Restliche Bilder als Thumbnails */}
+          {restHashes.length > 0 && (
+            <div className="flex flex-wrap gap-3">
+              {restHashes.map((hash) => {
+                const img = resolve(hash);
+                return (
+                  <div key={hash} className="relative group">
+                    {img ? (
+                      <img
+                        src={convertFileSrc(img.path)}
+                        alt={img.filename}
+                        className="h-20 w-20 object-cover rounded-lg border border-zinc-800 group-hover:border-zinc-600 transition-colors"
+                      />
+                    ) : (
+                      <div className="h-20 w-20 flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-600">
+                        <ImageIcon size={16} />
+                      </div>
+                    )}
+                    <button
+                      onClick={() => toggle(hash)}
+                      title="Bild entfernen"
+                      className="absolute -top-2 -right-2 bg-red-600 hover:bg-red-500 text-white rounded-full p-1 shadow opacity-0 group-hover:opacity-100 transition-opacity"
+                    >
+                      <X size={12} />
+                    </button>
+                    <button
+                      onClick={() => makeCover(hash)}
+                      title="Als Cover festlegen"
+                      className="absolute -bottom-2 -right-2 bg-zinc-700 hover:bg-zinc-500 text-white rounded-full p-1 shadow opacity-0 group-hover:opacity-100 transition-opacity"
+                    >
+                      <Star size={12} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 

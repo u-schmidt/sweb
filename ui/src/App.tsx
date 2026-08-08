@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { FolderOpen } from "lucide-react";
+import { FolderOpen, Loader2 } from "lucide-react";
 import Sidebar from "./components/Sidebar";
 import StoryPage from "./components/StoryPage";
 import TimelinePage from "./components/TimelinePage";
@@ -15,6 +15,8 @@ function App() {
   const [imagePoolPath, setImagePoolPath] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   const [currentView, setCurrentView] = useState("story");
+  // Globaler Ladezustand für den Header-Indikator (null = nichts lädt).
+  const [loading, setLoading] = useState<string | null>(null);
 
   // Auf das "story-changed"-Event hören: Wenn der Watcher eine .md-Änderung
   // meldet, den Graph automatisch neu laden. So wird die App live.
@@ -63,12 +65,15 @@ function App() {
   }
 
   async function loadStory(path: string) {
+    setLoading("Lade Story…");
     try {
       setError(null);
       const result = await invoke<StoryData>("load_story", { path });
       setStory(result);
     } catch (e) {
       setError(String(e));
+    } finally {
+      setLoading(null);
     }
   }
 
@@ -97,6 +102,13 @@ function App() {
           </span>
         )}
 
+        {loading && (
+          <span className="text-xs text-zinc-400 inline-flex items-center gap-2">
+            <Loader2 size={12} className="animate-spin" />
+            {loading}
+          </span>
+        )}
+
         <button
           className="text-xs border border-zinc-700 hover:border-zinc-500 px-2 py-1 rounded inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200"
           onClick={openStory}
@@ -120,7 +132,15 @@ function App() {
           )}
 
           {story && currentView === "story" && (
-            <StoryPage entities={story.entities} />
+            <StoryPage
+              entities={story.entities}
+              bodies={story.bodies}
+              storyPath={storyPath ?? ""}
+              imagePoolPath={imagePoolPath}
+              onPickImagePool={pickImagePool}
+              onImagePoolLoading={setLoading}
+              onReload={() => loadStory(storyPath ?? "")}
+            />
           )}
 
           {storyPath && currentView === "timeline" && (
@@ -138,6 +158,7 @@ function App() {
               storySlug={story.entities.find((e) => e.type === "story")?.slug ?? ""}
               imagePoolPath={imagePoolPath}
               onPickImagePool={pickImagePool}
+              onImagePoolLoading={setLoading}
               onReload={() => loadStory(storyPath ?? "")}
             />
           )}
@@ -150,6 +171,7 @@ function App() {
               storySlug={story.entities.find((e) => e.type === "story")?.slug ?? ""}
               imagePoolPath={imagePoolPath}
               onPickImagePool={pickImagePool}
+              onImagePoolLoading={setLoading}
               onReload={() => loadStory(storyPath ?? "")}
             />
           )}
