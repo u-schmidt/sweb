@@ -178,6 +178,7 @@ pub enum Entity {
     Scene(Scene),
     Character(Character),
     Location(Location),
+    #[serde(rename = "scene-version")]
     SceneVersion(SceneVersion),
     Story(Story),
     Chapter(Chapter),
@@ -260,5 +261,28 @@ mod tests {
         assert_eq!(json["location"], "hafenbar");
         // Kein verschachteltes "common"-Objekt.
         assert!(json.get("common").is_none());
+    }
+
+    #[test]
+    fn entity_scene_version_serialisiert_mit_bindestrich_typ() {
+        // Wichtig: Im YAML-Frontmatter heißt es `type: scene-version`, daher muss
+        // das Entity-Enum diese Variante explizit so serialisieren (`rename`).
+        let version = SceneVersion {
+            common: Common {
+                entity_type: "scene-version".into(),
+                id: "v1".into(),
+                title: "".into(),
+                story: None,
+                created: "2026-08-05".into(),
+            },
+            scene: "scene-104".into(),
+            label: "Erster Entwurf".into(),
+            status: "draft".into(),
+        };
+        let entity = Entity::SceneVersion(version);
+        let json = serde_json::to_value(&entity).expect("muss serialisieren");
+        assert_eq!(json["type"], "scene-version");
+        assert_eq!(json["id"], "v1");
+        assert_eq!(json["scene"], "scene-104");
     }
 }

@@ -13,7 +13,8 @@ use std::path::{Path, PathBuf};
 
 // Schreibt eine komplette Entitäts-Datei: Frontmatter (aus der Entity via serde
 // generiert) + Body. Findet den Dateipfad über die ID im Story-Root.
-// Das ist der generische Schreib-Pfad für das Editing aller Entitäten.
+// Für Scene-Versionen wird stattdessen `write_scene_version` genutzt, weil deren
+// reine ID (`v1`, `v2`) über Szenen hinweg kollidiert.
 pub fn write_entity(root: &Path, entity: &Entity, body: &str) -> Result<PathBuf, String> {
     // Dateipfad über die ID finden.
     let id = entity.id();
@@ -23,6 +24,21 @@ pub fn write_entity(root: &Path, entity: &Entity, body: &str) -> Result<PathBuf,
         .map(|le| le.path)
         .ok_or_else(|| format!("Entität '{id}' nicht gefunden"))?;
 
+    write_entity_to(&path, entity, body)?;
+    Ok(path)
+}
+
+// Schreibt eine Scene-Version. Der Pfad wird aus `scene:` + `id:` gebildet
+// (z.B. `scene-104_v1.md`), weil die reine Versions-ID nicht eindeutig ist.
+pub fn write_scene_version(root: &Path, entity: &Entity, body: &str) -> Result<PathBuf, String> {
+    let (scene_id, version_id) = match entity {
+        Entity::SceneVersion(v) => (&v.scene, &v.common.id),
+        _ => return Err("write_scene_version erwartet eine SceneVersion-Entity".into()),
+    };
+    let path = root.join(format!("{scene_id}_{version_id}.md"));
+    if !path.exists() {
+        return Err(format!("Scene-Version '{version_id}' von '{scene_id}' nicht gefunden"));
+    }
     write_entity_to(&path, entity, body)?;
     Ok(path)
 }
@@ -293,6 +309,130 @@ pub fn delete_entity(root: &Path, id: &str) -> Result<(), String> {
         .find(|le| le.entity.id() == id)
         .map(|le| le.path)
         .ok_or_else(|| format!("Entität '{id}' nicht gefunden"))?;
+    std::fs::remove_file(&path)
+        .map_err(|e| format!("Fehler beim Löschen von {}: {e}", path.display()))?;
+    Ok(())
+}
+
+// ============ Szenen ============
+// Eine Szene ist eine Entity mit `type: scene` in einer Datei `scene-<id>.md`.
+
+// Legt eine neue Scene-Datei an. `scene_id` ist die vollständige ID (z.B. "scene-105").
+pub fn create_scene(
+    root: &Path,
+    scene_id: &str,
+    story: &str,
+    title: &str,
+    focus: &str,
+    location: &str,
+    characters: &[String],
+) -> Result<PathBuf, String> {
+    let path = root.join(format!("{scene_id}.md"));
+    if path.exists() {
+        return Err(format!("Szene existiert bereits: {}", path.display()));
+    }
+
+    let mut fm = String::from("---\n");
+    fm.push_str("type: scene\n");
+    fm.push_str(&format!("id: {scene_id}\n"));
+    if !story.is_empty() {
+        fm.push_str(&format!("story: {story}\n"));
+    }
+    fm.push_str(&format!("title: {title}\n"));
+    if !focus.is_empty() {
+        fm.push_str(&format!("focus: {focus}\n"));
+    }
+    if !location.is_empty() {
+        fm.push_str(&format!("location: {location}\n"));
+    }
+    if !characters.is_empty() {
+        fm.push_str("characters:\n");
+        for c in characters {
+            fm.push_str(&format!("  - {c}\n"));
+        }
+    }
+    fm.push_str("images: []\n");
+    fm.push_str("---\n");
+
+    let body = format!("\n# {title}\n");
+    let content = format!("{fm}{body}");
+    std::fs::write(&path, content)
+        .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
+    Ok(path)
+}
+
+// Löscht eine Szene und ALLE ihre Versionen. Dangling-Referenzen anderer
+// Entitäten bleiben und werden vom Graph gemeldet.
+pub fn delete_scene(root: &Path, scene_id: &str) -> Result<(), String> {
+    let entities = parser::load_entities(root);
+    let scene_path = entities
+        .iter()
+        .find(|le| le.entity.id() == scene_id)
+        .map(|le| le.path.clone())
+        .ok_or_else(|| format!("Szene '{scene_id}' nicht gefunden"))?;
+    let version_paths: Vec<_> = entities
+        .iter()
+        .filter(|le| matches!(&le.entity,
+            Entity::SceneVersion(v) if v.scene == scene_id
+        ))
+        .map(|le| le.path.clone())
+        .collect();
+
+    for p in version_paths {
+        std::fs::remove_file(&p)
+            .map_err(|e| format!("Fehler beim Löschen von {}: {e}", p.display()))?;
+    }
+    std::fs::remove_file(&scene_path)
+        .map_err(|e| format!("Fehler beim Löschen von {}: {e}", scene_path.display()))?;
+    Ok(())
+}
+
+// ============ Scene-Versionen ============
+// Eine Scene-Version ist eine eigene Datei `<scene-id>_<version-id>.md`,
+// die ihre Scene über `scene:` referenziert.
+// Beats + Ausformulierung leben ATOMAR im Body der Version —
+// sie sind nicht getrennt editierbar, sondern gehören zusammen.
+pub fn create_scene_version(
+    root: &Path,
+    scene_id: &str,
+    version_id: &str,
+    label: &str,
+    status: &str,
+) -> Result<PathBuf, String> {
+    let path = root.join(format!("{scene_id}_{version_id}.md"));
+    if path.exists() {
+        return Err(format!("Version existiert bereits: {}", path.display()));
+    }
+
+    let mut fm = String::from("---\n");
+    fm.push_str("type: scene-version\n");
+    fm.push_str(&format!("id: {version_id}\n"));
+    fm.push_str(&format!("scene: {scene_id}\n"));
+    if !label.is_empty() {
+        fm.push_str(&format!("label: \"{label}\"\n"));
+    }
+    if !status.is_empty() {
+        fm.push_str(&format!("status: {status}\n"));
+    }
+    fm.push_str("---\n");
+
+    // Standard-Body: Beats + Ausformulierung als leere Sektionen (atomar).
+    let body = format!(
+        "\n# Version {version_id}\n\n## Beats\n\n1. \n\n## Ausformulierung\n\n"
+    );
+
+    let content = format!("{fm}{body}");
+    std::fs::write(&path, content)
+        .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
+    Ok(path)
+}
+
+// Löscht eine Scene-Version-Datei über Scene-ID + Versions-ID.
+pub fn delete_scene_version(root: &Path, scene_id: &str, version_id: &str) -> Result<(), String> {
+    let path = root.join(format!("{scene_id}_{version_id}.md"));
+    if !path.exists() {
+        return Err(format!("Version '{version_id}' von '{scene_id}' nicht gefunden"));
+    }
     std::fs::remove_file(&path)
         .map_err(|e| format!("Fehler beim Löschen von {}: {e}", path.display()))?;
     Ok(())
@@ -662,6 +802,47 @@ mod tests {
 
         // Nicht gefunden -> Fehler.
         let result = delete_entity(&dir, "gibt-es-nicht");
+        assert!(result.is_err());
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn create_scene_version_schreibt_datei_mit_beats_und_ausformulierung() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_csv_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let path = create_scene_version(&dir, "scene-104", "v2", "Zweiter Entwurf", "draft").unwrap();
+        assert!(path.ends_with("scene-104_v2.md"));
+
+        let content = std::fs::read_to_string(&path).unwrap();
+        assert!(content.contains("type: scene-version"));
+        assert!(content.contains("id: v2"));
+        assert!(content.contains("scene: scene-104"));
+        assert!(content.contains("label: \"Zweiter Entwurf\""));
+        assert!(content.contains("status: draft"));
+        // Beats + Ausformulierung atomar im Body.
+        assert!(content.contains("## Beats"));
+        assert!(content.contains("## Ausformulierung"));
+
+        // Doppelt anlegen -> Fehler.
+        let again = create_scene_version(&dir, "scene-104", "v2", "Zweiter Entwurf", "draft");
+        assert!(again.is_err());
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn delete_scene_version_loescht_datei() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_dsv_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        create_scene_version(&dir, "scene-104", "v2", "Zweiter Entwurf", "draft").unwrap();
+        delete_scene_version(&dir, "scene-104", "v2").unwrap();
+        assert!(!dir.join("scene-104_v2.md").exists());
+
+        // Nicht gefunden -> Fehler.
+        let result = delete_scene_version(&dir, "scene-104", "v9");
         assert!(result.is_err());
 
         std::fs::remove_dir_all(&dir).unwrap();

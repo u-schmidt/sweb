@@ -189,7 +189,7 @@ function App() {
             />
           )}
 
-          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "characters" && currentView !== "locations" && (
+          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "scenes" && currentView !== "characters" && currentView !== "locations" && (
             <div className="p-6 text-zinc-500">
               Sicht "{currentView}" kommt noch.
             </div>

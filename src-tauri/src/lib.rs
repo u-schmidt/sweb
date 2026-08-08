@@ -249,6 +249,52 @@ fn delete_entity(path: String, id: String) -> Result<(), String> {
     sweb::writer::delete_entity(&root, &id)
 }
 
+// Legt eine neue Scene-Version an (Datei <scene-id>_<version-id>.md).
+#[tauri::command]
+fn create_scene_version(path: String, scene_id: String, version_id: String, label: String, status: String) -> Result<String, String> {
+    let root = PathBuf::from(&path);
+    let p = sweb::writer::create_scene_version(&root, &scene_id, &version_id, &label, &status)?;
+    Ok(p.display().to_string())
+}
+
+// Löscht eine Scene-Version-Datei über Scene-ID + Versions-ID.
+#[tauri::command]
+fn delete_scene_version(path: String, scene_id: String, version_id: String) -> Result<(), String> {
+    let root = PathBuf::from(&path);
+    sweb::writer::delete_scene_version(&root, &scene_id, &version_id)
+}
+
+// Legt eine neue Szene an.
+#[tauri::command]
+fn create_scene(
+    path: String,
+    scene_id: String,
+    story: String,
+    title: String,
+    focus: String,
+    location: String,
+    characters: Vec<String>,
+) -> Result<String, String> {
+    let root = PathBuf::from(&path);
+    let p = sweb::writer::create_scene(
+        &root,
+        &scene_id,
+        &story,
+        &title,
+        &focus,
+        &location,
+        &characters,
+    )?;
+    Ok(p.display().to_string())
+}
+
+// Löscht eine Szene inkl. aller ihrer Versionen.
+#[tauri::command]
+fn delete_scene(path: String, scene_id: String) -> Result<(), String> {
+    let root = PathBuf::from(&path);
+    sweb::writer::delete_scene(&root, &scene_id)
+}
+
 // Listet alle Bilder im Pool-Ordner mit ihrem Content-Hash auf. Baut den
 // flüchtigen In-Memory-Index (Hash -> Pfad) und gibt ihn als Liste zurück.
 // WICHTIG: `async` — der Scan+Hash großer Bilder dauert Sekunden und darf
@@ -288,11 +334,15 @@ async fn list_images(
 }
 
 // Generisches Schreiben einer Entität (Frontmatter + Body).
-// Das ist der Schreib-Pfad für das Editing aller Entitäten (Charaktere, Szenen, ...).
+// Für Scene-Versionen muss der Frontend `type: "scene-version"` im Entity setzen;
+// das Backend wählt automatisch `write_scene_version`, da die reine ID kollidiert.
 #[tauri::command]
 fn update_entity(path: String, entity: Entity, body: String) -> Result<(), String> {
     let root = PathBuf::from(&path);
-    sweb::writer::write_entity(&root, &entity, &body)?;
+    match &entity {
+        Entity::SceneVersion(_) => sweb::writer::write_scene_version(&root, &entity, &body)?,
+        _ => sweb::writer::write_entity(&root, &entity, &body)?,
+    };
     Ok(())
 }
 
@@ -318,6 +368,10 @@ pub fn run() {
             update_entity,
             create_entity,
             delete_entity,
+            create_scene,
+            delete_scene,
+            create_scene_version,
+            delete_scene_version,
             list_images,
             pick_image_pool,
             load_settings,
