@@ -10,12 +10,15 @@ import { MapPin, BookOpen, FolderTree, Pencil, ExternalLink, Plus, Trash2 } from
 import type { Entity } from "../types";
 import MarkdownEditor from "./MarkdownEditor";
 import EntityModal from "./EntityModal";
+import ImagesSection from "./ImagesSection";
 
 interface Props {
   entities: Entity[];
   bodies: Record<string, string>;
   storyPath: string;
   storySlug: string;
+  imagePoolPath: string;
+  onPickImagePool: () => Promise<void>;
   onReload: () => Promise<void>;
 }
 
@@ -51,7 +54,7 @@ function InlineField({
   );
 }
 
-export default function LocationsPage({ entities, bodies, storyPath, storySlug, onReload }: Props) {
+export default function LocationsPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onReload }: Props) {
   const locations = entities.filter((e) => e.type === "location");
   const [selectedId, setSelectedId] = useState<string | null>(
     locations[0]?.id ?? null
@@ -153,6 +156,25 @@ export default function LocationsPage({ entities, bodies, storyPath, storySlug, 
     } catch (e) {
       setError(String(e));
       setConfirmDelete(false);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  // Speichert die Bilder-Referenzen (Hashes) eines Orts.
+  async function saveImages(newImages: string[]) {
+    if (!selected) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await invoke("update_entity", {
+        path: storyPath,
+        entity: { ...selected, images: newImages },
+        body: bodies[selected.id] ?? "",
+      });
+      await onReload();
+    } catch (e) {
+      setError(String(e));
     } finally {
       setSaving(false);
     }
@@ -289,6 +311,14 @@ export default function LocationsPage({ entities, bodies, storyPath, storySlug, 
                 <p className="text-sm text-zinc-600">Keine Beschreibung.</p>
               )}
             </div>
+
+            {/* Bilder */}
+            <ImagesSection
+              images={selected.images ?? []}
+              imagePoolPath={imagePoolPath}
+              onChange={saveImages}
+              onPickPool={onPickImagePool}
+            />
 
             {/* Kind-Orte */}
             <div className="mt-6">

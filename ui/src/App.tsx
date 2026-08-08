@@ -12,6 +12,7 @@ import type { StoryData } from "./types";
 function App() {
   const [story, setStory] = useState<StoryData | null>(null);
   const [storyPath, setStoryPath] = useState<string | null>(null);
+  const [imagePoolPath, setImagePoolPath] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   const [currentView, setCurrentView] = useState("story");
 
@@ -34,7 +35,8 @@ function App() {
   useEffect(() => {
     (async () => {
       try {
-        const settings = await invoke<{ last_story_path: string | null }>("load_settings");
+        const settings = await invoke<{ last_story_path: string | null; image_pool_path: string | null }>("load_settings");
+        if (settings.image_pool_path) setImagePoolPath(settings.image_pool_path);
         if (settings.last_story_path) {
           setStoryPath(settings.last_story_path);
           await loadStory(settings.last_story_path);
@@ -65,6 +67,17 @@ function App() {
       setError(null);
       const result = await invoke<StoryData>("load_story", { path });
       setStory(result);
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  // Öffnet den Datei-Dialog für den Bild-Pool und aktualisiert den Pfad.
+  async function pickImagePool() {
+    try {
+      setError(null);
+      const path = await invoke<string | null>("pick_image_pool");
+      if (path) setImagePoolPath(path);
     } catch (e) {
       setError(String(e));
     }
@@ -123,6 +136,8 @@ function App() {
               bodies={story.bodies}
               storyPath={storyPath ?? ""}
               storySlug={story.entities.find((e) => e.type === "story")?.slug ?? ""}
+              imagePoolPath={imagePoolPath}
+              onPickImagePool={pickImagePool}
               onReload={() => loadStory(storyPath ?? "")}
             />
           )}
@@ -133,6 +148,8 @@ function App() {
               bodies={story.bodies}
               storyPath={storyPath ?? ""}
               storySlug={story.entities.find((e) => e.type === "story")?.slug ?? ""}
+              imagePoolPath={imagePoolPath}
+              onPickImagePool={pickImagePool}
               onReload={() => loadStory(storyPath ?? "")}
             />
           )}

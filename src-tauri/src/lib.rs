@@ -19,16 +19,22 @@ use std::sync::Mutex;
 // wissen, welchen Ordner er beobachten soll.
 struct AppState {
     story_path: Mutex<Option<PathBuf>>,
+    // Cache des Bild-Pool-Indexes: (pool_path, ImagePool). Wird nur gebaut,
+    // wenn sich der Pool-Pfad ändert — nicht bei jedem View-Wechsel neu
+    // gescannt (das Hashen großer Bilder dauert Sekunden).
+    image_pool: Mutex<Option<(String, sweb::images::ImagePool)>>,
 }
 
 // ============ Settings ============
 // Persistente App-Einstellungen, gespeichert als JSON im App-Config-Verzeichnis
 // (macOS: ~/Library/Application Support/com.sweb.app/settings.json).
-// Aktuell nur der zuletzt geöffnete Story-Pfad, damit die App beim Start
-// automatisch die letzte Story öffnen kann. Erweiterbar für weitere Settings.
+// Aktuell: letzter Story-Pfad (Auto-Open) + Bild-Pool-Pfad (für images:[]-Hashes).
 #[derive(Serialize, Deserialize, Default)]
 struct Settings {
+    #[serde(default)]
     last_story_path: Option<String>,
+    #[serde(default)]
+    image_pool_path: Option<String>,
 }
 
 // Der Pfad zur Settings-Datei im App-Config-Verzeichnis. Erstellt das
@@ -108,12 +114,37 @@ async fn open_story(app: tauri::AppHandle, state: State<'_, AppState>) -> Result
 
     // Wenn ein Ordner gewählt wurde, im Zustand speichern UND in den Settings
     // persistieren (damit die App beim nächsten Start automatisch öffnet).
+    // Bestehende Settings laden und nur last_story_path ändern (image_pool_path
+    // bleibt erhalten, sonst würde es beim Story-Wechsel gelöscht).
     if let Some(path) = &picked {
         *state.story_path.lock().unwrap() = Some(PathBuf::from(path));
-        let settings = Settings {
-            last_story_path: Some(path.clone()),
-        };
+        let mut settings = load_settings(app.clone()).unwrap_or_default();
+        settings.last_story_path = Some(path.clone());
         let _ = save_settings(app, settings);
+    }
+    Ok(picked)
+}
+
+// Öffnet den nativen Ordner-Dialog für den Bild-Pool und speichert den gewählten
+// Pfad in den Settings. Gleiches Muster wie `open_story` (oneshot-Channel,
+// damit der Dialog nicht den UI-Thread blockiert).
+#[tauri::command]
+async fn pick_image_pool(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let (tx, rx) = tokio::sync::oneshot::channel::<Option<String>>();
+    app.dialog().file().pick_folder(move |picked| {
+        let _ = tx.send(picked.map(|p| p.to_string()));
+    });
+    let picked = rx.await.map_err(|e| format!("Dialog-Fehler: {e}"))?;
+
+    if let Some(path) = &picked {
+        let mut settings = load_settings(app.clone()).unwrap_or_default();
+        settings.image_pool_path = Some(path.clone());
+        let _ = save_settings(app, settings);
+        // Pool-Pfad hat sich geändert -> Cache invalidieren, damit beim nächsten
+        // list_images der neue Pool gescannt wird.
+        *state.image_pool.lock().unwrap() = None;
     }
     Ok(picked)
 }
@@ -208,6 +239,44 @@ fn delete_entity(path: String, id: String) -> Result<(), String> {
     sweb::writer::delete_entity(&root, &id)
 }
 
+// Listet alle Bilder im Pool-Ordner mit ihrem Content-Hash auf. Baut den
+// flüchtigen In-Memory-Index (Hash -> Pfad) und gibt ihn als Liste zurück.
+// WICHTIG: `async` — der Scan+Hash großer Bilder dauert Sekunden und darf
+// NICHT den Haupt-Thread blockieren (sonst friert die UI ein). Läuft auf dem
+// Tokio-Thread-Pool. Außerdem wird der Index gecacht: Nur bei einem geänderten
+// Pool-Pfad wird neu gescannt, nicht bei jedem View-Wechsel.
+#[tauri::command]
+async fn list_images(
+    pool_path: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<sweb::images::PoolImage>, String> {
+    // Cache-Hit: gleicher Pool-Pfad wie zuletzt -> gescannten Index wiederverwenden.
+    {
+        let guard = state.image_pool.lock().unwrap();
+        if let Some((cached_path, cached)) = &*guard {
+            if cached_path == &pool_path {
+                let mut items: Vec<_> = cached.index.values().cloned().collect();
+                items.sort_by(|a, b| a.filename.cmp(&b.filename));
+                return Ok(items);
+            }
+        }
+    }
+
+    // Cache-Miss: neu bauen. Das dauert (Hashen) — deshalb async (nicht Haupt-Thread).
+    let pool = sweb::images::ImagePool::new(&PathBuf::from(&pool_path));
+
+    let mut items: Vec<_> = pool.index.values().cloned().collect();
+    items.sort_by(|a, b| a.filename.cmp(&b.filename));
+
+    // Cache aktualisieren, damit der nächste Aufruf (View-Wechsel) sofort geht.
+    {
+        let mut guard = state.image_pool.lock().unwrap();
+        *guard = Some((pool_path, pool));
+    }
+
+    Ok(items)
+}
+
 // Generisches Schreiben einer Entität (Frontmatter + Body).
 // Das ist der Schreib-Pfad für das Editing aller Entitäten (Charaktere, Szenen, ...).
 #[tauri::command]
@@ -225,6 +294,7 @@ pub fn run() {
         // Den App-Zustand bereitstellen (anfangs kein Story-Ordner gewählt).
         .manage(AppState {
             story_path: Mutex::new(None),
+            image_pool: Mutex::new(None),
         })
         // Die Commands registrieren, damit die Web-UI sie aufrufen kann.
         .invoke_handler(tauri::generate_handler![
@@ -238,6 +308,8 @@ pub fn run() {
             update_entity,
             create_entity,
             delete_entity,
+            list_images,
+            pick_image_pool,
             load_settings,
             save_settings
         ])

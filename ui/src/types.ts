@@ -50,3 +50,10 @@ export interface StoryData {
 export type TimelineItem =
   | { type: "event"; id: string; title: string; date: string; description: string; after: string }
   | { type: "scene"; id: string; title: string; date: string; after: string };
+
+// Ein Bild im externen Pool, wie `list_images` es liefert.
+export interface PoolImage {
+  hash: string;
+  path: string;
+  filename: string;
+}

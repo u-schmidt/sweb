@@ -8,12 +8,15 @@ import { Users, BookOpen, MapPin, Pencil, ExternalLink, Plus, Trash2 } from "luc
 import type { Entity } from "../types";
 import MarkdownEditor from "./MarkdownEditor";
 import EntityModal from "./EntityModal";
+import ImagesSection from "./ImagesSection";
 
 interface Props {
   entities: Entity[];
   bodies: Record<string, string>;
   storyPath: string;
   storySlug: string;
+  imagePoolPath: string;
+  onPickImagePool: () => Promise<void>;
   onReload: () => Promise<void>;
 }
 
@@ -53,7 +56,7 @@ function InlineField({
   );
 }
 
-export default function CharactersPage({ entities, bodies, storyPath, storySlug, onReload }: Props) {
+export default function CharactersPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onReload }: Props) {
   const characters = entities.filter((e) => e.type === "character");
   const [selectedId, setSelectedId] = useState<string | null>(
     characters[0]?.id ?? null
@@ -144,6 +147,25 @@ export default function CharactersPage({ entities, bodies, storyPath, storySlug,
     } catch (e) {
       setError(String(e));
       throw e; // an den MarkdownEditor weiterreichen (zeigt den Fehler dort)
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  // Speichert die Bilder-Referenzen (Hashes) einer Entität.
+  async function saveImages(newImages: string[]) {
+    if (!selected) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await invoke("update_entity", {
+        path: storyPath,
+        entity: { ...selected, images: newImages },
+        body: bodies[selected.id] ?? "",
+      });
+      await onReload();
+    } catch (e) {
+      setError(String(e));
     } finally {
       setSaving(false);
     }
@@ -297,6 +319,14 @@ export default function CharactersPage({ entities, bodies, storyPath, storySlug,
                 <p className="text-sm text-zinc-600">Keine Notizen.</p>
               )}
             </div>
+
+            {/* Bilder */}
+            <ImagesSection
+              images={selected.images ?? []}
+              imagePoolPath={imagePoolPath}
+              onChange={saveImages}
+              onPickPool={onPickImagePool}
+            />
 
             {/* Szenen des Charakters */}
             <div className="mt-6">
