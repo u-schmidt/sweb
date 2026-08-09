@@ -87,6 +87,7 @@ function ReferenceList({
             options={options.map((o) => ({ value: o.id, label: o.title || o.id }))}
             onChange={(id) => onAdd(id)}
             placeholder="Hinzufügen…"
+            showEmptyOption={false}
             className="w-full"
           />
         </div>

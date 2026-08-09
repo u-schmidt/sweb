@@ -147,6 +147,40 @@ async fn open_story(app: tauri::AppHandle, state: State<'_, AppState>) -> Result
     Ok(picked)
 }
 
+// Legt eine neue Story an. Flow: Ordner-Dialog öffnen -> im gewählten Ordner
+// eine Story-Datei (type: story) mit dem übergebenen Titel erzeugen -> State +
+// Settings setzen. Gibt den Story-Ordnerpfad zurück (None = abgebrochen).
+// Gleiches oneshot-Muster wie `open_story`.
+#[tauri::command]
+async fn create_story(app: tauri::AppHandle, state: State<'_, AppState>, title: String) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let (tx, rx) = tokio::sync::oneshot::channel::<Option<String>>();
+    let default_folder = load_settings(app.clone())
+        .ok()
+        .and_then(|s| s.default_story_folder)
+        .filter(|p| !p.is_empty());
+    let mut dialog = app.dialog().file();
+    if let Some(dir) = default_folder {
+        dialog = dialog.set_directory(dir);
+    }
+    dialog.pick_folder(move |picked| {
+        let _ = tx.send(picked.map(|p| p.to_string()));
+    });
+
+    let picked = rx.await.map_err(|e| format!("Dialog-Fehler: {e}"))?;
+    if let Some(dir) = &picked {
+        let root = PathBuf::from(dir);
+        sweb::writer::create_story(&root, &title)?;
+        // State + Settings setzen (wie open_story).
+        *state.story_path.lock().unwrap() = Some(root.clone());
+        let mut settings = load_settings(app.clone()).unwrap_or_default();
+        settings.last_story_path = Some(root.display().to_string());
+        let _ = save_settings(app, settings);
+    }
+    Ok(picked)
+}
+
 // Öffnet den nativen Ordner-Dialog für den Bild-Pool und speichert den gewählten
 // Pfad in den Settings. Gleiches Muster wie `open_story` (oneshot-Channel,
 // damit der Dialog nicht den UI-Thread blockiert).
@@ -385,6 +419,43 @@ async fn list_images(
     Ok(items)
 }
 
+// Löst einen einzelnen Content-Hash zu einem Bildpfad auf. Nutzt den gecachten
+// Pool-Index (baut ihn nur bei Bedarf neu). Deutlich schlanker als `list_images`
+// für den Fall, dass die UI nur einen Hash anzeigen will (z.B. Cover-Bild).
+#[tauri::command]
+async fn resolve_image(
+    app: tauri::AppHandle,
+    pool_path: String,
+    hash: String,
+    state: State<'_, AppState>,
+) -> Result<Option<sweb::images::PoolImage>, String> {
+    // Cache-Hit: gleicher Pool-Pfad -> im gecachten Index nachschlagen.
+    {
+        let guard = state.image_pool.lock().unwrap();
+        if let Some((cached_path, cached)) = &*guard {
+            if cached_path == &pool_path {
+                return Ok(cached.get(&hash).cloned());
+            }
+        }
+    }
+
+    // Cache-Miss: Pool bauen (nutzt den serialisierten Cache-Index) und suchen.
+    let cache_path = image_cache_path(&app, &pool_path);
+    let pool = sweb::images::ImagePool::new_cached(
+        &PathBuf::from(&pool_path),
+        cache_path.as_deref(),
+    );
+    let result = pool.get(&hash).cloned();
+
+    // Cache aktualisieren, damit der nächste Aufruf sofort geht.
+    {
+        let mut guard = state.image_pool.lock().unwrap();
+        *guard = Some((pool_path, pool));
+    }
+
+    Ok(result)
+}
+
 // Liefert den Pfad zur serialisierten Cache-Datei für einen Pool-Ordner.
 // Die Datei liegt im App-Config-Verzeichnis und ist pro Pool-Pfad eindeutig
 // (Hash des Pfads im Dateinamen), damit verschiedene Pools nicht kollidieren.
@@ -427,6 +498,7 @@ pub fn run() {
         // Die Commands registrieren, damit die Web-UI sie aufrufen kann.
         .invoke_handler(tauri::generate_handler![
             open_story,
+            create_story,
             load_story,
             scenes_with_character,
             full_timeline,
@@ -441,6 +513,7 @@ pub fn run() {
             create_scene_version,
             delete_scene_version,
             list_images,
+            resolve_image,
             pick_image_pool,
             pick_folder,
             load_settings,

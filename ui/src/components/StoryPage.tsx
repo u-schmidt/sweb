@@ -49,6 +49,9 @@ const QUICK_LINKS: { view: string; label: string; icon: typeof BookOpen; color: 
   { view: "scenes", label: "Szenen", icon: BookOpen, color: "text-blue-400" },
   { view: "characters", label: "Charaktere", icon: Users, color: "text-amber-400" },
   { view: "locations", label: "Orte", icon: MapPin, color: "text-rose-400" },
+  { view: "chapters", label: "Kapitel", icon: Map, color: "text-purple-400" },
+  { view: "storylines", label: "Storylines", icon: GitBranch, color: "text-cyan-400" },
+  { view: "concepts", label: "Konzepte", icon: GitBranch, color: "text-zinc-400" },
 ];
 
 function entityOverview(entities: Entity[]) {
@@ -93,8 +96,10 @@ function CoverImage({
     if (!hash || !imagePoolPath) return;
     (async () => {
       try {
-        const pool = await invoke<PoolImage[]>("list_images", { poolPath: imagePoolPath });
-        const item = pool.find((p) => p.hash === hash);
+        const item = await invoke<PoolImage | null>("resolve_image", {
+          poolPath: imagePoolPath,
+          hash,
+        });
         if (item) {
           setSrc(convertFileSrc(item.path));
         } else {

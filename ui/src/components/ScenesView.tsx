@@ -51,6 +51,7 @@ export default function ScenesView({
   const characters = entities.filter((e) => e.type === "character");
   const locations = entities.filter((e) => e.type === "location");
   const events = entities.filter((e) => e.type === "event");
+  const storylines = entities.filter((e) => e.type === "storyline");
 
   const [selectedId, setSelectedId] = useState<string | null>(scenes[0]?.id ?? null);
   const [activeVersion, setActiveVersion] = useState<string | null>(null);
@@ -314,6 +315,7 @@ export default function ScenesView({
                   characters={characters}
                   locations={locations}
                   events={events}
+                  storylines={storylines}
                   onChange={setSceneDrafts}
                 />
               ) : (
@@ -555,6 +557,7 @@ function SceneMetaEditor({
   characters,
   locations,
   events,
+  storylines,
   onChange,
 }: {
   draft: Partial<Entity>;
@@ -562,6 +565,7 @@ function SceneMetaEditor({
   characters: Entity[];
   locations: Entity[];
   events: Entity[];
+  storylines: Entity[];
   onChange: (d: Partial<Entity>) => void;
 }) {
   const title = draft.title ?? entity.title ?? "";
@@ -580,7 +584,7 @@ function SceneMetaEditor({
       ? (draft.timeline_after ?? "")
       : (entity.timeline_after ?? "");
   const present = draft.characters ?? entity.characters ?? [];
-  const storylines = draft.storylines ?? entity.storylines ?? [];
+  const selectedStorylines = draft.storylines ?? entity.storylines ?? [];
 
   // Wenn ein Event gewählt wird, darf es kein eigenes timeline_after geben.
   function setEvent(id: string) {
@@ -671,18 +675,52 @@ function SceneMetaEditor({
       </div>
 
       <div className="col-span-2">
-        <label className="block text-xs text-zinc-500 mb-1">Storylines (kommagetrennt)</label>
-        <input
-          value={storylines.join(", ")}
-          onChange={(e) => {
-            const ids = e.target.value
-              .split(",")
-              .map((s) => s.trim())
-              .filter(Boolean);
-            onChange({ ...draft, storylines: ids });
-          }}
-          className="w-full bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-sm text-zinc-100 focus:outline-none focus:border-zinc-500"
-        />
+        <label className="block text-xs text-zinc-500 mb-1">Storylines</label>
+        {storylines.length === 0 ? (
+          <p className="text-xs text-zinc-600">Noch keine Storylines angelegt.</p>
+        ) : (
+          <div className="flex flex-wrap gap-1.5">
+            {storylines.map((sl) => {
+              const active = selectedStorylines.includes(sl.id);
+              return (
+                <button
+                  key={sl.id}
+                  onClick={() => {
+                    const next = active
+                      ? selectedStorylines.filter((id) => id !== sl.id)
+                      : [...selectedStorylines, sl.id];
+                    onChange({ ...draft, storylines: next });
+                  }}
+                  className={`text-xs px-2 py-1 rounded border transition-colors ${
+                    active
+                      ? "bg-cyan-200 text-zinc-900 border-cyan-200"
+                      : "bg-zinc-900 text-zinc-400 border-zinc-700 hover:border-zinc-500"
+                  }`}
+                >
+                  {sl.title}
+                </button>
+              );
+            })}
+            {/* Verwaiste Storyline-Referenzen (ID zeigt auf keine existierende Storyline) */}
+            {selectedStorylines
+              .filter((id) => !storylines.some((sl) => sl.id === id))
+              .map((orphanId) => (
+                <button
+                  key={orphanId}
+                  onClick={() =>
+                    onChange({
+                      ...draft,
+                      storylines: selectedStorylines.filter((id) => id !== orphanId),
+                    })
+                  }
+                  title="Storyline existiert nicht mehr — Klick zum Entfernen"
+                  className="text-xs px-2 py-1 rounded border border-red-500/40 bg-red-950/30 text-red-400 inline-flex items-center gap-1 hover:bg-red-900/30"
+                >
+                  {orphanId} <X size={11} />
+                </button>
+              ))}
+          </div>
+        )}
       </div>
     </div>
   );

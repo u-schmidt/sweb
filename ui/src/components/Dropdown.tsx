@@ -18,9 +18,13 @@ interface Props {
   onChange: (value: string) => void;
   placeholder?: string;         // Text, wenn kein Wert gewählt
   className?: string;
+  // Ob der "kein Wert"-Eintrag (der onChange("") aufruft) im Panel erscheint.
+  // Für "Hinzufügen…"-Dropdowns auf false setzen, damit der Placeholder nicht
+  // doppelt erscheint (als Trigger UND als erster Menüeintrag).
+  showEmptyOption?: boolean;
 }
 
-export default function Dropdown({ value, options, onChange, placeholder = "Auswählen…", className = "" }: Props) {
+export default function Dropdown({ value, options, onChange, placeholder = "Auswählen…", className = "", showEmptyOption = true }: Props) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -69,16 +73,18 @@ export default function Dropdown({ value, options, onChange, placeholder = "Ausw
       {/* Panel */}
       {open && (
         <div className="absolute left-0 right-0 top-full mt-1 z-50 max-h-64 overflow-auto border border-zinc-700 bg-zinc-900 rounded-md shadow-xl">
-          {/* "kein Wert" Option */}
-          <button
-            type="button"
-            onClick={() => select({ value: "", label: "" })}
-            className={`w-full flex items-center px-2 py-1.5 text-sm text-left hover:bg-zinc-800 ${
-              value === "" ? "text-zinc-100 bg-zinc-800/50" : "text-zinc-500"
-            }`}
-          >
-            {placeholder}
-          </button>
+          {/* "kein Wert" Option (nur wenn gewünscht) */}
+          {showEmptyOption && (
+            <button
+              type="button"
+              onClick={() => select({ value: "", label: "" })}
+              className={`w-full flex items-center px-2 py-1.5 text-sm text-left hover:bg-zinc-800 ${
+                value === "" ? "text-zinc-100 bg-zinc-800/50" : "text-zinc-500"
+              }`}
+            >
+              {placeholder}
+            </button>
+          )}
 
           {options.map((option) => (
             <button

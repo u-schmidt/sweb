@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { FolderOpen, Loader2 } from "lucide-react";
+import { FolderOpen, Plus, Loader2, X } from "lucide-react";
 import Sidebar from "./components/Sidebar";
 import StoryPage from "./components/StoryPage";
 import TimelinePage from "./components/TimelinePage";
@@ -22,6 +22,8 @@ function App() {
   const [currentView, setCurrentView] = useState("story");
   // Globaler Ladezustand für den Header-Indikator (null = nichts lädt).
   const [loading, setLoading] = useState<string | null>(null);
+  // Modal für "Neue Story": fragt den Titel ab, danach Ordner wählen + anlegen.
+  const [newStoryOpen, setNewStoryOpen] = useState(false);
 
   // Auf das "story-changed"-Event hören: Wenn der Watcher eine .md-Änderung
   // meldet, den Graph automatisch neu laden. So wird die App live.
@@ -69,6 +71,24 @@ function App() {
     }
   }
 
+  // Legt eine neue Story an: fragt den Titel ab, öffnet den Ordner-Dialog,
+  // erstellt die Story-Datei und lädt sie.
+  async function createStory(title: string) {
+    try {
+      setError(null);
+      setLoading("Lege Story an…");
+      const path = await invoke<string | null>("create_story", { title });
+      if (path) {
+        setStoryPath(path);
+        await loadStory(path);
+      }
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setLoading(null);
+    }
+  }
+
   async function loadStory(path: string) {
     setLoading("Lade Story…");
     try {
@@ -93,6 +113,21 @@ function App() {
     }
   }
 
+  // Gemeinsame Props für alle Master-Detail-Views (Szenen, Charaktere, Orte,
+  // Kapitel, Konzepte, Storylines). Vermeidet 6× duplizierte Prop-Zeilen.
+  const storySlug = story?.entities.find((e) => e.type === "story")?.slug ?? "";
+  const entityViewProps = story
+    ? {
+        entities: story.entities,
+        bodies: story.bodies,
+        storyPath: storyPath ?? "",
+        imagePoolPath,
+        onPickImagePool: pickImagePool,
+        onImagePoolLoading: setLoading,
+        onReload: () => loadStory(storyPath ?? ""),
+      }
+    : null;
+
   return (
     <div className="h-screen flex flex-col bg-zinc-950 text-zinc-100">
       {/* Header */}
@@ -114,6 +149,13 @@ function App() {
           </span>
         )}
 
+        <button
+          className="text-xs border border-zinc-700 hover:border-zinc-500 px-2 py-1 rounded inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200"
+          onClick={() => setNewStoryOpen(true)}
+        >
+          <Plus size={12} />
+          Neue Story…
+        </button>
         <button
           className="text-xs border border-zinc-700 hover:border-zinc-500 px-2 py-1 rounded inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200"
           onClick={openStory}
@@ -153,86 +195,33 @@ function App() {
           {storyPath && currentView === "timeline" && (
             <TimelinePage
               storyPath={storyPath}
-              storySlug={story?.entities.find((e) => e.type === "story")?.slug ?? ""}
+              storySlug={storySlug}
               onReload={() => loadStory(storyPath)}
             />
           )}
 
-          {story && currentView === "scenes" && (
-            <ScenesView
-              entities={story.entities}
-              bodies={story.bodies}
-              storyPath={storyPath ?? ""}
-              imagePoolPath={imagePoolPath}
-              onPickImagePool={pickImagePool}
-              onImagePoolLoading={setLoading}
-              onReload={() => loadStory(storyPath ?? "")}
-            />
+          {story && currentView === "scenes" && entityViewProps && (
+            <ScenesView {...entityViewProps} />
           )}
 
-          {story && currentView === "characters" && (
-            <CharactersPage
-              entities={story.entities}
-              bodies={story.bodies}
-              storyPath={storyPath ?? ""}
-              storySlug={story.entities.find((e) => e.type === "story")?.slug ?? ""}
-              imagePoolPath={imagePoolPath}
-              onPickImagePool={pickImagePool}
-              onImagePoolLoading={setLoading}
-              onReload={() => loadStory(storyPath ?? "")}
-            />
+          {story && currentView === "characters" && entityViewProps && (
+            <CharactersPage {...entityViewProps} storySlug={storySlug} />
           )}
 
-          {story && currentView === "locations" && (
-            <LocationsPage
-              entities={story.entities}
-              bodies={story.bodies}
-              storyPath={storyPath ?? ""}
-              storySlug={story.entities.find((e) => e.type === "story")?.slug ?? ""}
-              imagePoolPath={imagePoolPath}
-              onPickImagePool={pickImagePool}
-              onImagePoolLoading={setLoading}
-              onReload={() => loadStory(storyPath ?? "")}
-            />
+          {story && currentView === "locations" && entityViewProps && (
+            <LocationsPage {...entityViewProps} storySlug={storySlug} />
           )}
 
-          {story && currentView === "chapters" && (
-            <ChaptersPage
-              entities={story.entities}
-              bodies={story.bodies}
-              storyPath={storyPath ?? ""}
-              storySlug={story.entities.find((e) => e.type === "story")?.slug ?? ""}
-              imagePoolPath={imagePoolPath}
-              onPickImagePool={pickImagePool}
-              onImagePoolLoading={setLoading}
-              onReload={() => loadStory(storyPath ?? "")}
-            />
+          {story && currentView === "chapters" && entityViewProps && (
+            <ChaptersPage {...entityViewProps} storySlug={storySlug} />
           )}
 
-          {story && currentView === "concepts" && (
-            <ConceptsPage
-              entities={story.entities}
-              bodies={story.bodies}
-              storyPath={storyPath ?? ""}
-              storySlug={story.entities.find((e) => e.type === "story")?.slug ?? ""}
-              imagePoolPath={imagePoolPath}
-              onPickImagePool={pickImagePool}
-              onImagePoolLoading={setLoading}
-              onReload={() => loadStory(storyPath ?? "")}
-            />
+          {story && currentView === "concepts" && entityViewProps && (
+            <ConceptsPage {...entityViewProps} storySlug={storySlug} />
           )}
 
-          {story && currentView === "storylines" && (
-            <StorylinesPage
-              entities={story.entities}
-              bodies={story.bodies}
-              storyPath={storyPath ?? ""}
-              storySlug={story.entities.find((e) => e.type === "story")?.slug ?? ""}
-              imagePoolPath={imagePoolPath}
-              onPickImagePool={pickImagePool}
-              onImagePoolLoading={setLoading}
-              onReload={() => loadStory(storyPath ?? "")}
-            />
+          {story && currentView === "storylines" && entityViewProps && (
+            <StorylinesPage {...entityViewProps} storySlug={storySlug} />
           )}
 
           {currentView === "settings" && <SettingsPage />}
@@ -242,6 +231,77 @@ function App() {
               Sicht "{currentView}" kommt noch.
             </div>
           )}
+        </div>
+      </div>
+
+      {/* Neue-Story-Modal: Titel abfragen, dann Ordner wählen + anlegen */}
+      {newStoryOpen && (
+        <NewStoryModal
+          onCancel={() => setNewStoryOpen(false)}
+          onCreate={async (title) => {
+            setNewStoryOpen(false);
+            await createStory(title);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// Modal, das den Titel einer neuen Story abfragt. Nach "Anlegen" wird der
+// Ordner-Dialog geöffnet (im Backend) und die Story erstellt.
+function NewStoryModal({
+  onCancel,
+  onCreate,
+}: {
+  onCancel: () => void;
+  onCreate: (title: string) => Promise<void>;
+}) {
+  const [title, setTitle] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit() {
+    if (!title.trim() || busy) return;
+    setBusy(true);
+    try {
+      await onCreate(title.trim());
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70">
+      <div className="w-[26rem] max-w-[90vw] border border-zinc-700 bg-zinc-900 rounded-lg shadow-xl p-5">
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-sm font-semibold text-zinc-100">Neue Story</h3>
+          <button onClick={onCancel} className="text-zinc-500 hover:text-zinc-200">
+            <X size={16} />
+          </button>
+        </div>
+        <label className="block text-xs text-zinc-500 mb-1">Titel</label>
+        <input
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && submit()}
+          autoFocus
+          placeholder="z.B. Beispielstory"
+          className="w-full bg-zinc-950 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:border-zinc-500 outline-none"
+        />
+        <div className="flex items-center justify-end gap-2 mt-5">
+          <button
+            onClick={onCancel}
+            className="text-xs text-zinc-500 hover:text-zinc-300 px-3 py-1.5 rounded"
+          >
+            Abbrechen
+          </button>
+          <button
+            onClick={submit}
+            disabled={!title.trim() || busy}
+            className="text-xs bg-zinc-200 hover:bg-white text-zinc-900 px-3 py-1.5 rounded font-medium disabled:opacity-50"
+          >
+            {busy ? "Anlegen…" : "Anlegen"}
+          </button>
         </div>
       </div>
     </div>

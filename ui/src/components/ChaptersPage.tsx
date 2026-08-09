@@ -420,6 +420,7 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
                     }))}
                     onChange={(id) => addScene(id)}
                     placeholder="Szene hinzufügen…"
+                    showEmptyOption={false}
                     className="w-full"
                   />
                 </div>

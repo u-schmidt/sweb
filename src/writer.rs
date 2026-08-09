@@ -397,15 +397,98 @@ pub fn create_entity(
     Ok(path)
 }
 
-// Löscht eine Entitäts-Datei (Character/Location) über ihre ID.
-// Kein Auto-Repoint — nur die Datei selbst wird entfernt. Referenzen anderer
-// Entitäten darauf bleiben (dangling) und werden vom Graph gemeldet.
+// Legt eine neue Story an: erzeugt eine Datei `<slug>.md` mit `type: story`
+// im Story-Root und gibt deren Pfad zurück. Der Slug wird aus dem Titel
+// abgeleitet (menschenlesbar, Obsidian-kompatibel). Existiert bereits eine
+// Story-Datei im Ordner, wird ein Fehler gemeldet.
+pub fn create_story(root: &Path, title: &str) -> Result<PathBuf, String> {
+    let slug = slugify(title);
+    if slug.is_empty() {
+        return Err("Story-Titel darf nicht leer sein".into());
+    }
+    let path = root.join(format!("{slug}.md"));
+    if path.exists() {
+        return Err(format!("Story-Datei existiert bereits: {}", path.display()));
+    }
+
+    let content = format!(
+        "---\ntype: story\nid: {slug}\ntitle: {title}\nstory: null\ncreated: 2026-08-09\ngenre: \nslug: {slug}\nstatus: active\nworld-lore: []\nguidelines: []\nimages: []\n---\n\n# {title}\n"
+    );
+    std::fs::write(&path, content)
+        .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
+    Ok(path)
+}
+
+// Leitet einen menschenlesbaren Slug aus einem Titel ab: Kleinbuchstaben,
+// nicht-alphanumerische Zeichen -> Bindestrich, führende/trailing entfernt.
+pub fn slugify(s: &str) -> String {
+    s.to_lowercase()
+        .trim()
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { '-' })
+        .collect::<String>()
+        .split('-')
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
+// Löscht eine Entitäts-Datei über ihre ID.
+// Beim Löschen eines Chapters oder einer Storyline werden referenzierende
+// Szenen mitbereinigt, damit keine Dangling References entstehen:
+//   - Chapter gelöscht  -> scene.chapter des betroffenen Szenen auf None
+//   - Storyline gelöscht -> id aus scene.storylines entfernen
+// Für andere Entitätstypen (Character, Location, ...) wird nur die Datei
+// selbst entfernt; Referenzen darauf bleiben (dangling) und werden vom Graph
+// gemeldet (bewusst, da z.B. gelöschte Characters in vielen Szenen stehen).
 pub fn delete_entity(root: &Path, id: &str) -> Result<(), String> {
-    let path = parser::load_entities(root)
-        .into_iter()
+    let loaded = parser::load_entities(root);
+    let path = loaded
+        .iter()
         .find(|le| le.entity.id() == id)
-        .map(|le| le.path)
+        .map(|le| le.path.clone())
         .ok_or_else(|| format!("Entität '{id}' nicht gefunden"))?;
+
+    // Welcher Typ wird gelöscht? (für die Bereinigung der Szenen)
+    let entity_type = loaded
+        .iter()
+        .find(|le| le.entity.id() == id)
+        .map(|le| match &le.entity {
+            Entity::Scene(_) => "scene",
+            Entity::Character(_) => "character",
+            Entity::Location(_) => "location",
+            Entity::SceneVersion(_) => "scene-version",
+            Entity::Story(_) => "story",
+            Entity::Chapter(_) => "chapter",
+            Entity::Event(_) => "event",
+            Entity::Storyline(_) => "storyline",
+            Entity::Concept(_) => "concept",
+        });
+
+    // Referenzierende Szenen bereinigen, BEVOR die Datei gelöscht wird.
+    match entity_type {
+        Some("chapter") | Some("storyline") => {
+            for le in loaded.iter() {
+                let Entity::Scene(scene) = &le.entity else { continue };
+                let needs_chapter = scene.chapter.as_deref() == Some(id);
+                let needs_storyline = scene.storylines.iter().any(|s| s == id);
+                if !needs_chapter && !needs_storyline {
+                    continue;
+                }
+                let mut updated = (*scene).clone();
+                if needs_chapter {
+                    updated.chapter = None;
+                }
+                if needs_storyline {
+                    updated.storylines.retain(|s| s != id);
+                }
+                let entity = Entity::Scene(updated);
+                write_entity_to(&le.path, &entity, &le.body)?;
+            }
+        }
+        _ => {}
+    }
+
     std::fs::remove_file(&path)
         .map_err(|e| format!("Fehler beim Löschen von {}: {e}", path.display()))?;
     Ok(())
@@ -575,6 +658,7 @@ fn split_after_frontmatter(content: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::{Common, Scene};
 
     #[test]
     fn create_event_schreibt_datei() {
@@ -958,5 +1042,100 @@ mod tests {
         assert!(result.is_err());
 
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn delete_chapter_bereinigt_szenen_referenzen() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_delchap_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // Eine Scene mit chapter + storyline + eine ohne.
+        let scene_with = Entity::Scene(Scene {
+            common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "Szene 1".into(), story: Some("beispielstory".into()), created: String::new() },
+            focus: None, characters: vec![], location: None,
+            chapter: Some("kap-1".into()),
+            timeline_after: None, event: None,
+            storylines: vec!["tom-arc".into()],
+            images: vec![], date: String::new(),
+        });
+        let scene_plain = Entity::Scene(Scene {
+            common: Common { id: "scene-2".into(), entity_type: "scene".into(), title: "Szene 2".into(), story: Some("beispielstory".into()), created: String::new() },
+            focus: None, characters: vec![], location: None,
+            chapter: None, timeline_after: None, event: None,
+            storylines: vec![], images: vec![], date: String::new(),
+        });
+        write_entity_to(&dir.join("scene-1.md"), &scene_with, "").unwrap();
+        write_entity_to(&dir.join("scene-2.md"), &scene_plain, "").unwrap();
+
+        // Chapter anlegen und löschen.
+        create_entity(&dir, "chap", "chapter", "kap-1", "beispielstory", "Kapitel 1").unwrap();
+        delete_entity(&dir, "kap-1").unwrap();
+
+        // scene-1 muss chapter bereinigt haben (None); scene-2 unverändert.
+        let loaded = parser::load_entities(&dir);
+        let s1 = loaded.iter().find(|le| le.entity.id() == "scene-1").unwrap();
+        let Entity::Scene(sc1) = &s1.entity else { panic!("scene-1 ist keine Scene") };
+        assert_eq!(sc1.chapter, None, "chapter-Referenz muss entfernt werden");
+        let s2 = loaded.iter().find(|le| le.entity.id() == "scene-2").unwrap();
+        let Entity::Scene(sc2) = &s2.entity else { panic!("scene-2 ist keine Scene") };
+        assert_eq!(sc2.chapter, None);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn delete_storyline_bereinigt_szenen_referenzen() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_delarc_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // Scene mit storyline-Referenz auf die zu löschende Arc.
+        let scene = Entity::Scene(Scene {
+            common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "Szene 1".into(), story: Some("beispielstory".into()), created: String::new() },
+            focus: None, characters: vec![], location: None,
+            chapter: None, timeline_after: None, event: None,
+            storylines: vec!["tom-arc".into(), "andere-arc".into()],
+            images: vec![], date: String::new(),
+        });
+        write_entity_to(&dir.join("scene-1.md"), &scene, "").unwrap();
+
+        create_entity(&dir, "arc", "storyline", "tom-arc", "beispielstory", "Tom-Arc").unwrap();
+        delete_entity(&dir, "tom-arc").unwrap();
+
+        let loaded = parser::load_entities(&dir);
+        let s1 = loaded.iter().find(|le| le.entity.id() == "scene-1").unwrap();
+        let Entity::Scene(sc1) = &s1.entity else { panic!("scene-1 ist keine Scene") };
+        assert!(!sc1.storylines.contains(&"tom-arc".to_string()), "tom-arc muss entfernt sein");
+        assert!(sc1.storylines.contains(&"andere-arc".to_string()), "andere-arc muss bleiben");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn create_story_erzeugt_story_datei() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_cst_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let path = create_story(&dir, "Meine neue Story").unwrap();
+        assert!(path.ends_with("meine-neue-story.md"));
+
+        // Inhalt muss eine Story-Entity sein (frontmatter parsebar).
+        let content = std::fs::read_to_string(&path).unwrap();
+        assert!(content.contains("type: story"));
+        assert!(content.contains("id: meine-neue-story"));
+        assert!(content.contains("title: Meine neue Story"));
+
+        // Doppelt anlegen -> Fehler.
+        let again = create_story(&dir, "Meine neue Story");
+        assert!(again.is_err());
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn slugify_macht_menschenlesbaren_slug() {
+        assert_eq!(slugify("Meine neue Story"), "meine-neue-story");
+        assert_eq!(slugify("  Neue  Geschichte (Dual)  "), "neue-geschichte-dual");
+        assert_eq!(slugify("Tom & Felix — Konflikt"), "tom-felix-konflikt");
+        assert_eq!(slugify(""), "");
     }
 }

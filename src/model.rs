@@ -21,7 +21,7 @@ where
 }
 
 // Die gemeinsamen Felder, die alle Entitäten teilen.
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct Common {
     // Beim Serialisieren übersprungen: das `type`-Feld liefert das Entity-Enum
     // über `#[serde(tag = "type")]`. Beim Deserialisieren ebenfalls übersprungen
@@ -52,7 +52,7 @@ pub struct SceneVersion {
     pub status: String,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct Scene {
     #[serde(flatten)]
     pub common: Common,
