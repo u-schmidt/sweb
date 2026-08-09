@@ -2,7 +2,7 @@
  *  Editierfunktion (2 Ebenen): Inline-Edit der kurzen Metadaten + "Open in Editor"
  *  für den langen Markdown-Body. */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Users, BookOpen, MapPin, Pencil, ExternalLink, Plus, Trash2 } from "lucide-react";
 import type { Entity } from "../types";
@@ -19,6 +19,7 @@ interface Props {
   onPickImagePool: () => Promise<void>;
   onImagePoolLoading: (msg: string | null) => void;
   onReload: () => Promise<void>;
+  onFocusChange?: (id: string | null) => void;
 }
 
 // Inline-Feld als EIGENE Top-Level-Komponente (NICHT verschachtelt in CharactersPage).
@@ -57,7 +58,7 @@ function InlineField({
   );
 }
 
-export default function CharactersPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload }: Props) {
+export default function CharactersPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange }: Props) {
   const characters = entities.filter((e) => e.type === "character");
   const [selectedId, setSelectedId] = useState<string | null>(
     characters[0]?.id ?? null
@@ -72,6 +73,12 @@ export default function CharactersPage({ entities, bodies, storyPath, storySlug,
 
   const selected = characters.find((c) => c.id === selectedId) ?? null;
   const body = selected ? (bodies[selected.id] ?? "") : "";
+
+  // Beim Mount die initiale Auswahl dem Chat-Kontext melden.
+  useEffect(() => {
+    if (selectedId) onFocusChange?.(selectedId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Alle Szenen, in denen der Charakter vorkommt (als Fokus ODER anwesend).
   const scenes = selected
@@ -88,6 +95,7 @@ export default function CharactersPage({ entities, bodies, storyPath, storySlug,
     setEditing(false);
     setEditorOpen(false);
     setDrafts({});
+    onFocusChange?.(id);
   }
 
   // "Bearbeiten": Drafts aus der aktuellen Entity initialisieren.

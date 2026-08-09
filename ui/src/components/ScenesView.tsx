@@ -8,7 +8,7 @@
  *  - Events koppeln über `event:` und `timeline_after:` in den Metadaten.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   BookOpen,
@@ -35,6 +35,7 @@ interface Props {
   onPickImagePool: () => Promise<void>;
   onImagePoolLoading: (msg: string | null) => void;
   onReload: () => Promise<void>;
+  onFocusChange?: (id: string | null) => void;
 }
 
 export default function ScenesView({
@@ -45,6 +46,7 @@ export default function ScenesView({
   onPickImagePool,
   onImagePoolLoading,
   onReload,
+  onFocusChange,
 }: Props) {
   const scenes = entities.filter((e) => e.type === "scene");
   const versions = entities.filter((e) => e.type === "scene-version");
@@ -56,6 +58,12 @@ export default function ScenesView({
   const [selectedId, setSelectedId] = useState<string | null>(scenes[0]?.id ?? null);
   const [activeVersion, setActiveVersion] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Beim Mount die initiale Auswahl dem Chat-Kontext melden.
+  useEffect(() => {
+    if (selectedId) onFocusChange?.(selectedId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Modals / Edit-States
   const [createSceneOpen, setCreateSceneOpen] = useState(false);
@@ -128,6 +136,7 @@ export default function ScenesView({
     setSelectedId(id);
     setActiveVersion(null);
     resetEditors();
+    onFocusChange?.(id);
   }
 
   function resetEditors() {

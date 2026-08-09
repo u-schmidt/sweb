@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { FolderOpen, Plus, Loader2, X, MessageSquare } from "lucide-react";
 import Sidebar from "./components/Sidebar";
-import ChatPanel from "./components/ChatPanel";
+import ChatPanel, { type Message as ChatMessage } from "./components/ChatPanel";
 import StoryPage from "./components/StoryPage";
 import TimelinePage from "./components/TimelinePage";
 import ScenesView from "./components/ScenesView";
@@ -27,6 +27,11 @@ function App() {
   const [newStoryOpen, setNewStoryOpen] = useState(false);
   // Chat-Sidepanel sichtbar? (global, in allen Sichten)
   const [chatOpen, setChatOpen] = useState(false);
+  // Chat-Verlauf (in App.tsx gehalten, damit er Panel-Close/Open überlebt).
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  // Die Entität, die der Nutzer gerade in der Hauptansicht fokussiert hat
+  // (für den Chat-Kontext). Views melden sie per onFocusChange.
+  const [focusedEntity, setFocusedEntity] = useState<string | null>(null);
 
   // Auf das "story-changed"-Event hören: Wenn der Watcher eine .md-Änderung
   // meldet, den Graph automatisch neu laden. So wird die App live.
@@ -128,12 +133,23 @@ function App() {
         onPickImagePool: pickImagePool,
         onImagePoolLoading: setLoading,
         onReload: () => loadStory(storyPath ?? ""),
+        onFocusChange: setFocusedEntity,
       }
     : null;
 
   // Der Kontext, den der Agent im Chat-Panel erhält: welche Sicht gerade aktiv
-  // ist. So weiß der Agent, woran der Nutzer gerade arbeitet.
-  const chatContext = `Ansicht: ${currentView}${storyPath ? ` | Story: ${storyPath}` : ""}`;
+  // ist + welche Entität der Nutzer fokussiert hat. So weiß der Agent, woran
+  // der Nutzer gerade arbeitet.
+  const focused = focusedEntity && story
+    ? story.entities.find((e) => e.id === focusedEntity)
+    : null;
+  const chatContext = [
+    `Ansicht: ${currentView}`,
+    storyPath ? `Story: ${storyPath}` : null,
+    focused ? `Fokussierte Entität: ${focused.type} "${focused.title}" (${focused.id})` : null,
+  ]
+    .filter(Boolean)
+    .join(" | ");
 
   return (
     <div className="h-screen flex flex-col bg-zinc-950 text-zinc-100">
@@ -252,7 +268,14 @@ function App() {
         </div>
 
         {/* Chat-Sidepanel (global, in allen Sichten) */}
-        {chatOpen && <ChatPanel onClose={() => setChatOpen(false)} context={chatContext} />}
+        {chatOpen && (
+          <ChatPanel
+            onClose={() => setChatOpen(false)}
+            context={chatContext}
+            messages={chatMessages}
+            onMessagesChange={setChatMessages}
+          />
+        )}
       </div>
 
       {/* Neue-Story-Modal: Titel abfragen, dann Ordner wählen + anlegen */}

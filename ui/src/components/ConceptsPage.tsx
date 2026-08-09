@@ -4,7 +4,7 @@
  *  rule, ...): die UI schlägt bekannte Werte vor (Autocomplete), erlaubt aber
  *  Freitext. In v1 keine Verknüpfungen — nur Titel, kind, Notizen, Bilder. */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Lightbulb, Pencil, ExternalLink, Plus, Trash2 } from "lucide-react";
 import type { Entity } from "../types";
@@ -21,6 +21,7 @@ interface Props {
   onPickImagePool: () => Promise<void>;
   onImagePoolLoading: (msg: string | null) => void;
   onReload: () => Promise<void>;
+  onFocusChange?: (id: string | null) => void;
 }
 
 // Inline-Feld als EIGENE Top-Level-Komponente (NICHT verschachtelt) — ein
@@ -127,11 +128,17 @@ function KindField({
   );
 }
 
-export default function ConceptsPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload }: Props) {
+export default function ConceptsPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange }: Props) {
   const concepts = entities.filter((e) => e.type === "concept");
   const [selectedId, setSelectedId] = useState<string | null>(
     concepts[0]?.id ?? null
   );
+
+  // Beim Mount die initiale Auswahl dem Chat-Kontext melden.
+  useEffect(() => {
+    if (selectedId) onFocusChange?.(selectedId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [editing, setEditing] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -154,6 +161,7 @@ export default function ConceptsPage({ entities, bodies, storyPath, storySlug, i
     setEditing(false);
     setEditorOpen(false);
     setDrafts({});
+    onFocusChange?.(id);
   }
 
   // "Bearbeiten": Drafts aus der aktuellen Entity initialisieren.

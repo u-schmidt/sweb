@@ -2,25 +2,40 @@
  *  mit dem Agenten spricht. Nutzt die Settings (api_base_url + api_key), die
  *  in der SettingsPage hinterlegt werden. Global in allen Sichten sichtbar.
  *
- *  Stufe 3: Session-Kontinuität über eine stabile Session-ID (X-Hermes-Session-Id)
- *  + Kontext-Injektion (was gerade in Sweb angezeigt wird, als System-Prompt). */
+ *  Stufe A: Session-Reset (neue Session-ID) + Verlauf wird in App.tsx gehalten
+ *  (überlebt Panel-Close/Open). Der Verlauf ist kontrolliert (Props), damit er
+ *  nicht beim Unmounten verloren geht. */
 
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Bot, Send, Loader2, X } from "lucide-react";
+import { Bot, Send, Loader2, Plus, X } from "lucide-react";
 
-type Message = {
+export type Message = {
   role: "user" | "assistant";
   content: string;
 };
 
-// Stabile Session-ID für den gesamten Chat-Verlauf. Bleibt gleich, damit der
-// Agent den Kontext über alle Nachrichten hinweg behält — unabhängig davon,
-// welcher Kontext (View) gerade injiziert wird.
-const SESSION_ID = "sweb-story-chat";
+// Startwert der Session-ID. Wird beim App-Start verwendet; ein "Neue Session"
+// setzt eine frische ID (timestamp-basiert), um das Token-Window zurückzusetzen.
+const INITIAL_SESSION_ID = "sweb-story-chat";
 
-export default function ChatPanel({ onClose, context }: { onClose: () => void; context: string }) {
-  const [messages, setMessages] = useState<Message[]>([]);
+// Erzeugt eine neue, eindeutige Session-ID.
+function freshSessionId(): string {
+  return `sweb-story-${Date.now()}`;
+}
+
+export default function ChatPanel({
+  onClose,
+  context,
+  messages,
+  onMessagesChange,
+}: {
+  onClose: () => void;
+  context: string;
+  messages: Message[];
+  onMessagesChange: React.Dispatch<React.SetStateAction<Message[]>>;
+}) {
+  const [sessionId, setSessionId] = useState<string>(INITIAL_SESSION_ID);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,13 +46,20 @@ export default function ChatPanel({ onClose, context }: { onClose: () => void; c
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
   }, [messages, busy]);
 
+  // Neue Session: frische ID + Verlauf leeren. Setzt das Token-Window zurück.
+  function resetSession() {
+    setSessionId(freshSessionId());
+    onMessagesChange([]);
+    setError(null);
+  }
+
   async function send() {
     const text = input.trim();
     if (!text || busy) return;
 
     setInput("");
     setError(null);
-    setMessages((m) => [...m, { role: "user", content: text }]);
+    onMessagesChange((m) => [...m, { role: "user", content: text }]);
     setBusy(true);
 
     try {
@@ -48,9 +70,9 @@ export default function ChatPanel({ onClose, context }: { onClose: () => void; c
       ];
       const reply = await invoke<string>("chat_completion", {
         messages: history,
-        sessionId: SESSION_ID,
+        sessionId,
       });
-      setMessages((m) => [...m, { role: "assistant", content: reply }]);
+      onMessagesChange((m) => [...m, { role: "assistant", content: reply }]);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -59,8 +81,7 @@ export default function ChatPanel({ onClose, context }: { onClose: () => void; c
   }
 
   // Der Kontext wird dem Agenten als System-Prompt mitgegeben, damit er weiß,
-  // was gerade in Sweb angezeigt wird. Das hilft, gemeinsam an der Story zu
-  // arbeiten (z.B. "Ich schaue gerade auf die Szene X").
+  // was gerade in Sweb angezeigt wird.
   const systemPrompt = context
     ? `Du bist der Sweb-Begleiter und arbeitest gemeinsam mit dem Nutzer an seiner Story. Aktueller Kontext in Sweb:\n${context}\n\nNutze diesen Kontext, um zu verstehen, woran der Nutzer gerade arbeitet, und hilf ihm gezielt dabei.`
     : `Du bist der Sweb-Begleiter und arbeitest gemeinsam mit dem Nutzer an seiner Story.`;
@@ -72,6 +93,13 @@ export default function ChatPanel({ onClose, context }: { onClose: () => void; c
         <Bot size={15} className="text-zinc-400" />
         <span className="text-sm font-semibold">Hermes-Chat</span>
         <div className="flex-1" />
+        <button
+          onClick={resetSession}
+          className="text-zinc-500 hover:text-zinc-200 inline-flex items-center gap-1 text-xs"
+          title="Neue Session starten (Kontext zurücksetzen)"
+        >
+          <Plus size={13} /> Neu
+        </button>
         <button onClick={onClose} className="text-zinc-500 hover:text-zinc-200" title="Panel schließen">
           <X size={15} />
         </button>

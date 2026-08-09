@@ -7,7 +7,7 @@
  *  `scene.storylines`-Feld wird als synchroner Cache mitgezogen, damit andere
  *  Sichten die Zugehörigkeit weiter anzeigen. */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { GitBranch, Pencil, ExternalLink, Plus, Trash2, X } from "lucide-react";
 import type { Entity } from "../types";
@@ -25,6 +25,7 @@ interface Props {
   onPickImagePool: () => Promise<void>;
   onImagePoolLoading: (msg: string | null) => void;
   onReload: () => Promise<void>;
+  onFocusChange?: (id: string | null) => void;
 }
 
 // Inline-Feld als EIGENE Top-Level-Komponente (NICHT verschachtelt) — ein
@@ -120,11 +121,17 @@ function ReferenceList({
   );
 }
 
-export default function StorylinesPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload }: Props) {
+export default function StorylinesPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange }: Props) {
   const storylines = entities.filter((e) => e.type === "storyline");
   const [selectedId, setSelectedId] = useState<string | null>(
     storylines[0]?.id ?? null
   );
+
+  // Beim Mount die initiale Auswahl dem Chat-Kontext melden.
+  useEffect(() => {
+    if (selectedId) onFocusChange?.(selectedId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [editing, setEditing] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -165,6 +172,7 @@ export default function StorylinesPage({ entities, bodies, storyPath, storySlug,
     setEditing(false);
     setEditorOpen(false);
     setDrafts({});
+    onFocusChange?.(id);
   }
 
   function startEditing() {

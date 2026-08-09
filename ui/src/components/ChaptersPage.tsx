@@ -4,7 +4,7 @@
  *  CharactersPage/LocationsPage — verifiziert das generische Editing-Muster
  *  für die Chapter-Entität. */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { BookOpen, Pencil, ExternalLink, Plus, Trash2, ChevronUp, ChevronDown, X } from "lucide-react";
 import type { Entity } from "../types";
@@ -22,6 +22,7 @@ interface Props {
   onPickImagePool: () => Promise<void>;
   onImagePoolLoading: (msg: string | null) => void;
   onReload: () => Promise<void>;
+  onFocusChange?: (id: string | null) => void;
 }
 
 // Inline-Feld als EIGENE Top-Level-Komponente (NICHT verschachtelt) — ein
@@ -56,11 +57,17 @@ function InlineField({
   );
 }
 
-export default function ChaptersPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload }: Props) {
+export default function ChaptersPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange }: Props) {
   const chapters = entities.filter((e) => e.type === "chapter");
   const [selectedId, setSelectedId] = useState<string | null>(
     chapters[0]?.id ?? null
   );
+
+  // Beim Mount die initiale Auswahl dem Chat-Kontext melden.
+  useEffect(() => {
+    if (selectedId) onFocusChange?.(selectedId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [editing, setEditing] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -102,6 +109,7 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
     setEditing(false);
     setEditorOpen(false);
     setDrafts({});
+    onFocusChange?.(id);
   }
 
   // "Bearbeiten": Drafts aus der aktuellen Entity initialisieren.
