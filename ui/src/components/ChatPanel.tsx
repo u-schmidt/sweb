@@ -112,6 +112,9 @@ export default function ChatPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorKind, setErrorKind] = useState<string | null>(null);
+  // Ab wie vielen Nachrichten die "Neue Session empfohlen"-Warnung erscheint
+  // (aus den Settings, Default 20).
+  const [warningThreshold, setWarningThreshold] = useState<number>(20);
   const [elapsed, setElapsed] = useState(0); // Stoppuhr in Sekunden
   const [streamText, setStreamText] = useState<string | null>(null); // laufender Stream
   const runIdRef = useRef<string | null>(null);
@@ -129,6 +132,16 @@ export default function ChatPanel({
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
   }, [messages, busy, streamText]);
+
+  // Session-Warnungs-Schwelle aus den Settings laden (Default 20).
+  useEffect(() => {
+    invoke<{ chat_session_warning_threshold?: number | null }>("load_settings")
+      .then((s) => {
+        const t = s?.chat_session_warning_threshold;
+        if (typeof t === "number" && t > 0) setWarningThreshold(t);
+      })
+      .catch(() => {});
+  }, []);
 
   // Auf SSE-Events vom Backend lauschen.
   useEffect(() => {
@@ -314,6 +327,12 @@ export default function ChatPanel({
 
       {/* Nachrichten */}
       <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto px-4 py-3 space-y-3">
+        {messages.length >= warningThreshold && (
+          <div className="text-xs text-amber-400 bg-amber-950/40 border border-amber-800 rounded-lg px-3 py-2">
+            Diese Session hat {messages.length} Nachrichten. Eine neue Session wird empfohlen
+            (Token-Window). <button onClick={resetSession} className="underline underline-offset-2 hover:text-amber-200">Neu starten</button>
+          </div>
+        )}
         {messages.length === 0 && !busy && (
           <p className="text-xs text-zinc-600">
             Sprich mit dem Hermes-Agenten, um gemeinsam an der Story zu arbeiten.

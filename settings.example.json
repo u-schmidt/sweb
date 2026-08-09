@@ -5,5 +5,6 @@
   "auto_copy_images": false,
   "theme": "dark",
   "api_key": "",
-  "api_base_url": "http://127.0.0.1:8643"
+  "api_base_url": "http://127.0.0.1:8643",
+  "chat_session_warning_threshold": 20
 }

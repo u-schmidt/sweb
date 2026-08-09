@@ -27,6 +27,7 @@ const EMPTY: Settings = {
   theme: "dark",
   api_key: null,
   api_base_url: null,
+  chat_session_warning_threshold: null,
 };
 
 export default function SettingsPage() {
@@ -219,6 +220,24 @@ export default function SettingsPage() {
                 placeholder="API_SERVER_KEY aus der Hermes-.env"
                 className="mt-1 w-full bg-zinc-900 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:outline-none focus:border-zinc-500"
               />
+            </label>
+            <label className="block text-sm">
+              <span className="text-zinc-500 text-xs">Session-Warnung ab (Nachrichten)</span>
+              <input
+                type="number"
+                min={1}
+                value={draft.chat_session_warning_threshold ?? 20}
+                onChange={(e) =>
+                  setDraft((d) => ({
+                    ...d,
+                    chat_session_warning_threshold: e.target.value ? Number(e.target.value) : null,
+                  }))
+                }
+                className="mt-1 w-full bg-zinc-900 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:outline-none focus:border-zinc-500"
+              />
+              <span className="text-zinc-600 text-xs">
+                Ab dieser Nachrichtenanzahl zeigt das Chat-Panel eine „Neue Session empfohlen"-Warnung.
+              </span>
             </label>
             <p className="text-xs text-zinc-600">
               Verbindet das Chat-Sidepanel mit dem Hermes-API-Server (Port 8643), um gemeinsam an der Story zu arbeiten.

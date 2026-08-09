@@ -47,15 +47,19 @@ struct Settings {
     // Darstellung; aktuell nur "dark" (Sweb ist dunkel), als Feld vorbereitet.
     #[serde(default)]
     theme: String,
-    // API-Key für den Hermes-API-Server (Port 8642), den das Chat-Sidepanel
+    // API-Key für den Hermes-API-Server (Port 8643), den das Chat-Sidepanel
     // nutzt. Wird NUR in der echten Settings-Datei (App-Config-Verzeichnis)
     // gespeichert — nie im Repo. Die eingecheckte settings.example.json ist
     // nur eine Vorlage ohne Key.
     #[serde(default)]
     api_key: Option<String>,
-    // Basis-URL des Hermes-API-Servers (Standard: http://127.0.0.1:8642).
+    // Basis-URL des Hermes-API-Servers (Standard: http://127.0.0.1:8643).
     #[serde(default)]
     api_base_url: Option<String>,
+    // Ab wie vielen Nachrichten das Chat-Panel eine "Neue Session empfohlen"-
+    // Warnung zeigt (gegen das Token-Window). Default: 20.
+    #[serde(default)]
+    chat_session_warning_threshold: Option<usize>,
 }
 
 // Der Pfad zur Settings-Datei im App-Config-Verzeichnis. Erstellt das
