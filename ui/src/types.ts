@@ -29,6 +29,8 @@ export interface Entity {
   parent?: string;
   // Chapter-spezifisch
   order?: string[];
+  // Storyline-spezifisch
+  scenes?: string[];
   // Story-spezifisch
   genre?: string;
   slug?: string;

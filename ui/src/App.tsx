@@ -10,6 +10,7 @@ import CharactersPage from "./components/CharactersPage";
 import LocationsPage from "./components/LocationsPage";
 import ChaptersPage from "./components/ChaptersPage";
 import ConceptsPage from "./components/ConceptsPage";
+import StorylinesPage from "./components/StorylinesPage";
 import SettingsPage from "./components/SettingsPage";
 import type { StoryData } from "./types";
 
@@ -221,9 +222,22 @@ function App() {
             />
           )}
 
+          {story && currentView === "storylines" && (
+            <StorylinesPage
+              entities={story.entities}
+              bodies={story.bodies}
+              storyPath={storyPath ?? ""}
+              storySlug={story.entities.find((e) => e.type === "story")?.slug ?? ""}
+              imagePoolPath={imagePoolPath}
+              onPickImagePool={pickImagePool}
+              onImagePoolLoading={setLoading}
+              onReload={() => loadStory(storyPath ?? "")}
+            />
+          )}
+
           {currentView === "settings" && <SettingsPage />}
 
-          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "scenes" && currentView !== "characters" && currentView !== "locations" && currentView !== "chapters" && currentView !== "concepts" && currentView !== "settings" && (
+          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "scenes" && currentView !== "characters" && currentView !== "locations" && currentView !== "chapters" && currentView !== "concepts" && currentView !== "storylines" && currentView !== "settings" && (
             <div className="p-6 text-zinc-500">
               Sicht "{currentView}" kommt noch.
             </div>
