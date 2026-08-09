@@ -2,24 +2,22 @@
  *  mit dem Agenten spricht. Nutzt die Settings (api_base_url + api_key), die
  *  in der SettingsPage hinterlegt werden. Global in allen Sichten sichtbar.
  *
- *  Stufe A: Session-Reset (neue Session-ID) + Verlauf wird in App.tsx gehalten
- *  (überlebt Panel-Close/Open). Der Verlauf ist kontrolliert (Props), damit er
- *  nicht beim Unmounten verloren geht. */
+ *  Stufe A: Session-Reset + Verlauf wird in App.tsx gehalten (überlebt Close/Open).
+ *  Stufe B: Asynchrones Streaming über /v1/runs — Live-Chunks (chat-delta-Event),
+ *           Stoppuhr, Abbrechen (stop_chat), Abbruch beim Schließen. */
 
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Bot, Send, Loader2, Plus, X } from "lucide-react";
+import { listen } from "@tauri-apps/api/event";
+import { Bot, Send, Loader2, Plus, X, Square } from "lucide-react";
 
 export type Message = {
   role: "user" | "assistant";
   content: string;
 };
 
-// Startwert der Session-ID. Wird beim App-Start verwendet; ein "Neue Session"
-// setzt eine frische ID (timestamp-basiert), um das Token-Window zurückzusetzen.
 const INITIAL_SESSION_ID = "sweb-story-chat";
 
-// Erzeugt eine neue, eindeutige Session-ID.
 function freshSessionId(): string {
   return `sweb-story-${Date.now()}`;
 }
@@ -39,19 +37,114 @@ export default function ChatPanel({
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [elapsed, setElapsed] = useState(0); // Stoppuhr in Sekunden
+  const [streamText, setStreamText] = useState<string | null>(null); // laufender Stream
+  const runIdRef = useRef<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Hält den aktuell akkumulierten Stream-Text, damit die Event-Callbacks
+  // (chat-done) ihn als finale Antwort in den Verlauf schreiben können.
+  const streamTextRef = useRef("");
+  // Fallback-Timeout: falls kein chat-done/chat-cancelled ankommt (z.B. Event
+  // verloren), wird busy nach 90s trotzdem beendet, damit die UI nicht ewig
+  // auf "Agent denkt…" hängen bleibt.
+  const sendTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Bei neuen Nachrichten nach unten scrollen.
+  // Bei neuen Nachrichten / Stream nach unten scrollen.
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
-  }, [messages, busy]);
+  }, [messages, busy, streamText]);
 
-  // Neue Session: frische ID + Verlauf leeren. Setzt das Token-Window zurück.
-  function resetSession() {
-    setSessionId(freshSessionId());
-    onMessagesChange([]);
-    setError(null);
+  // Auf SSE-Events vom Backend lauschen.
+  useEffect(() => {
+    let unlistenDelta: (() => void) | null = null;
+    let unlistenDone: (() => void) | null = null;
+    let unlistenCancelled: (() => void) | null = null;
+
+    let active = true;
+    const setup = async () => {
+      const [a, b, c] = await Promise.all([
+        listen<string>("chat-delta", (e) => {
+          console.log("[chat] delta:", e.payload);
+          streamTextRef.current += e.payload;
+          setStreamText(streamTextRef.current);
+        }),
+        listen("chat-done", () => {
+          console.log("[chat] done");
+          const final = streamTextRef.current.trim();
+          streamTextRef.current = "";
+          setStreamText(null);
+          setBusy(false);
+          stopTimer();
+          if (final) onMessagesChange((m) => [...m, { role: "assistant", content: final }]);
+        }),
+        listen("chat-cancelled", () => {
+          console.log("[chat] cancelled");
+          streamTextRef.current = "";
+          setStreamText(null);
+          setBusy(false);
+          stopTimer();
+          setError("Abgebrochen.");
+        }),
+      ]);
+      if (!active) {
+        // Komponente wurde unmountet, während setup() lief (React StrictMode
+        // mountet in dev doppelt). Die gerade registrierten Listener sofort
+        // entfernen, sonst bleiben sie aktiv und jedes Delta wird doppelt
+        // verarbeitet (zerstückelter, wiederholter Text).
+        a();
+        b();
+        c();
+        return;
+      }
+      unlistenDelta = a;
+      unlistenDone = b;
+      unlistenCancelled = c;
+    };
+    setup();
+    return () => {
+      active = false;
+      unlistenDelta?.();
+      unlistenDone?.();
+      unlistenCancelled?.();
+    };
+  }, []);
+
+  function stopTimer() {
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    if (sendTimeoutRef.current) {
+      clearTimeout(sendTimeoutRef.current);
+      sendTimeoutRef.current = null;
+    }
   }
+
+  // Abbruch: stop_chat aufrufen. Der chat-cancelled-Event beendet busy.
+  async function cancel() {
+    const runId = runIdRef.current;
+    if (runId) {
+      try {
+        await invoke("stop_chat", { runId });
+      } catch (e) {
+        // Stop-Fehler ignorieren — der Stream endet eh.
+        console.warn("Stop fehlgeschlagen:", e);
+      }
+    }
+    // Fallback: UI direkt zurücksetzen.
+    setStreamText(null);
+    setBusy(false);
+    stopTimer();
+  }
+
+  // Abbruch beim Unmount (Panel schließen während laufender Antwort).
+  useEffect(() => {
+    return () => {
+      if (runIdRef.current) cancel();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function send() {
     const text = input.trim();
@@ -59,8 +152,21 @@ export default function ChatPanel({
 
     setInput("");
     setError(null);
+    setStreamText(null);
+    streamTextRef.current = "";
     onMessagesChange((m) => [...m, { role: "user", content: text }]);
     setBusy(true);
+    setElapsed(0);
+    timerRef.current = setInterval(() => setElapsed((s) => s + 1), 1000);
+    // Fallback: falls kein chat-done/chat-cancelled ankommt, nach 90s beenden.
+    sendTimeoutRef.current = setTimeout(() => {
+      console.warn("[chat] Timeout nach 90s — busy wird zurückgesetzt");
+      streamTextRef.current = "";
+      setStreamText(null);
+      setBusy(false);
+      stopTimer();
+      setError("Zeitüberschreitung — keine Antwort vom Agenten.");
+    }, 90000);
 
     try {
       const history = [
@@ -68,20 +174,26 @@ export default function ChatPanel({
         ...messages,
         { role: "user", content: text },
       ];
-      const reply = await invoke<string>("chat_completion", {
+      const runId = await invoke<string>("start_chat", {
         messages: history,
         sessionId,
       });
-      onMessagesChange((m) => [...m, { role: "assistant", content: reply }]);
+      runIdRef.current = runId;
     } catch (e) {
       setError(String(e));
-    } finally {
       setBusy(false);
+      stopTimer();
     }
   }
 
-  // Der Kontext wird dem Agenten als System-Prompt mitgegeben, damit er weiß,
-  // was gerade in Sweb angezeigt wird.
+  // Neue Session: frische ID + Verlauf leeren.
+  function resetSession() {
+    if (busy) cancel();
+    setSessionId(freshSessionId());
+    onMessagesChange([]);
+    setError(null);
+  }
+
   const systemPrompt = context
     ? `Du bist der Sweb-Begleiter und arbeitest gemeinsam mit dem Nutzer an seiner Story. Aktueller Kontext in Sweb:\n${context}\n\nNutze diesen Kontext, um zu verstehen, woran der Nutzer gerade arbeitet, und hilf ihm gezielt dabei.`
     : `Du bist der Sweb-Begleiter und arbeitest gemeinsam mit dem Nutzer an seiner Story.`;
@@ -124,10 +236,20 @@ export default function ChatPanel({
             {m.content}
           </div>
         ))}
+
+        {/* Live-Stream der aktuellen Antwort */}
+        {busy && streamText && (
+          <div className="text-sm text-zinc-300 whitespace-pre-wrap">{streamText}</div>
+        )}
+
+        {/* Warte-Indikator + Stoppuhr + Abbrechen */}
         {busy && (
           <div className="text-sm text-zinc-500 inline-flex items-center gap-2">
             <Loader2 size={12} className="animate-spin" />
-            Agent denkt…
+            Agent denkt… ({elapsed}s)
+            <button onClick={cancel} className="text-zinc-500 hover:text-red-400 inline-flex items-center gap-1 text-xs" title="Antwort abbrechen">
+              <Square size={11} /> Abbrechen
+            </button>
           </div>
         )}
         {error && <p className="text-xs text-red-400">{error}</p>}

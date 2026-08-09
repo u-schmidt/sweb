@@ -4,6 +4,7 @@
 // (Pfad-Dependency auf das Root-Projekt).
 
 use serde::{Deserialize, Serialize};
+use std::io::Read;
 use sweb::graph::{Edge, TimelineItem};
 use sweb::model::Entity;
 use sweb::parser;
@@ -94,7 +95,7 @@ fn save_settings(app: tauri::AppHandle, settings: Settings) -> Result<(), String
 }
 
 // Ein Chat-Nachrichtenpaar für den Hermes-API-Server.
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 struct ChatMessage {
     role: String,
     content: String,
@@ -155,6 +156,173 @@ fn chat_completion(
         .ok_or_else(|| "Unerwartete Antwort vom API-Server".to_string())?;
 
     Ok(reply.to_string())
+}
+
+// ─── Stufe B: Asynchrones Streaming über /v1/runs ───
+// Startet einen Agent-Run, gibt run_id sofort zurück und streamt die
+// Live-Chunks (message.delta) per `chat-delta`-Tauri-Event an die UI. Der
+// Client kann den Run mit `stop_chat` abbrechen.
+#[tauri::command]
+fn start_chat(
+    app: tauri::AppHandle,
+    messages: Vec<ChatMessage>,
+    session_id: String,
+) -> Result<String, String> {
+    let settings = load_settings(app.clone())?;
+    let base_url = settings
+        .api_base_url
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "http://127.0.0.1:8643".to_string());
+    let api_key = settings.api_key.unwrap_or_default();
+    let base = base_url.trim_end_matches('/').to_string();
+
+    // System-Prompt extrahieren (letzte system-Nachricht) — wird als instructions übergeben.
+    let mut instructions: Option<String> = None;
+    let mut conversation: Vec<ChatMessage> = Vec::new();
+    let mut last_user: Option<String> = None;
+    for m in &messages {
+        match m.role.as_str() {
+            "system" => instructions = Some(m.content.clone()),
+            "user" => {
+                last_user = Some(m.content.clone());
+            }
+            _ => {}
+        }
+    }
+    // conversation_history = alles vor der letzten user-Nachricht.
+    if let Some(last) = &last_user {
+        let mut found_last = false;
+        for m in &messages {
+            if m.role == "user" && !found_last {
+                if &m.content == last {
+                    found_last = true;
+                    continue;
+                }
+            }
+            if m.role != "system" {
+                conversation.push(m.clone());
+            }
+        }
+    }
+
+    let user_message = last_user.unwrap_or_default();
+    if user_message.is_empty() {
+        return Err("Keine User-Nachricht gefunden".to_string());
+    }
+
+    let url = format!("{base}/v1/runs");
+    let body = serde_json::json!({
+        "model": "deepseek-v4-flash:0731-cloud",
+        "input": user_message,
+        "instructions": instructions,
+        "conversation_history": conversation,
+    });
+
+    let resp = ureq::post(&url)
+        .header("Content-Type", "application/json")
+        .header("Authorization", &format!("Bearer {api_key}"))
+        .header("X-Hermes-Session-Id", &session_id)
+        .config()
+        .timeout_per_call(Some(std::time::Duration::from_secs(10)))
+        .build()
+        .send_json(body)
+        .map_err(|e| format!("Run-Start fehlgeschlagen: {e}"))?;
+
+    let body_str = resp
+        .into_body()
+        .read_to_string()
+        .map_err(|e| format!("Run-Antwort nicht lesbar: {e}"))?;
+    let json: serde_json::Value =
+        serde_json::from_str(&body_str).map_err(|e| format!("Run-Antwort nicht parsebar: {e}"))?;
+    let run_id = json
+        .get("run_id")
+        .and_then(|r| r.as_str())
+        .ok_or_else(|| "Keine run_id in der Antwort".to_string())?;
+
+    // SSE-Stream in einem Thread lesen und deltas als `chat-delta`-Event emittieren.
+    let stream_url = format!("{base}/v1/runs/{run_id}/events");
+    let api_key2 = api_key.clone();
+    std::thread::spawn(move || {
+        eprintln!("[sweb-chat] SSE-Thread gestartet für {stream_url}");
+        let resp = match ureq::get(&stream_url)
+            .header("Authorization", &format!("Bearer {api_key2}"))
+            .config()
+            .timeout_per_call(Some(std::time::Duration::from_secs(180)))
+            .build()
+            .call()
+        {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("[sweb-chat] SSE-Stream-Fehler: {e}");
+                return;
+            }
+        };
+        eprintln!("[sweb-chat] SSE-Stream verbunden, lese Events…");
+        let mut reader = resp.into_body().into_reader();
+        let mut buf = [0u8; 4096];
+        let mut acc = String::new();
+        loop {
+            let n = match reader.read(&mut buf) {
+                Ok(n) if n > 0 => n,
+                Ok(_) => {
+                    eprintln!("[sweb-chat] SSE-Stream zu Ende (EOF)");
+                    break;
+                }
+                Err(e) => {
+                    eprintln!("[sweb-chat] SSE-Read-Fehler: {e}");
+                    break;
+                }
+            };
+            acc.push_str(&String::from_utf8_lossy(&buf[..n]));
+            // Datenzeilen aus dem SSE-Stream extrahieren.
+            while let Some(pos) = acc.find('\n') {
+                let line = acc[..pos].trim().to_string();
+                acc = acc[pos + 1..].to_string();
+                if let Some(data) = line.strip_prefix("data: ") {
+                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(data) {
+                        if let Some(ev) = v.get("event").and_then(|e| e.as_str()) {
+                            eprintln!("[sweb-chat] Event: {ev}");
+                            if ev == "message.delta" {
+                                if let Some(delta) = v.get("delta").and_then(|d| d.as_str()) {
+                                    let _ = app.emit("chat-delta", delta.to_string());
+                                }
+                            }
+                            if ev == "run.completed" {
+                                let _ = app.emit("chat-done", ());
+                            }
+                            if ev == "run.cancelled" {
+                                let _ = app.emit("chat-cancelled", ());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    });
+
+    Ok(run_id.to_string())
+}
+
+// Bricht einen laufenden Agent-Run ab.
+#[tauri::command]
+fn stop_chat(app: tauri::AppHandle, run_id: String) -> Result<(), String> {
+    let settings = load_settings(app)?;
+    let base_url = settings
+        .api_base_url
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "http://127.0.0.1:8643".to_string());
+    let api_key = settings.api_key.unwrap_or_default();
+    let base = base_url.trim_end_matches('/').to_string();
+
+    let url = format!("{base}/v1/runs/{run_id}/stop");
+    ureq::post(&url)
+        .header("Authorization", &format!("Bearer {api_key}"))
+        .config()
+        .timeout_per_call(Some(std::time::Duration::from_secs(10)))
+        .build()
+        .send_empty()
+        .map_err(|e| format!("Stop fehlgeschlagen: {e}"))?;
+    Ok(())
 }
 
 // Die Antwortform des `load_story`-Commands: alle Entitäten + alle Kanten.
@@ -591,7 +759,9 @@ pub fn run() {
             pick_folder,
             load_settings,
             save_settings,
-            chat_completion
+            chat_completion,
+            start_chat,
+            stop_chat
         ])
         // Beim Schließen wird der Prozess im `.run()`-Callback hart beendet.
         // Dort ist der AppHandle verfügbar, um das running-Flag zu setzen und
