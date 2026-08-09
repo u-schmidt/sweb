@@ -27,6 +27,8 @@ export interface Entity {
   aliases?: string[];
   // Location-spezifisch
   parent?: string;
+  // Chapter-spezifisch
+  order?: string[];
   // Story-spezifisch
   genre?: string;
   slug?: string;
