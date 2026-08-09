@@ -43,9 +43,10 @@ pub struct Graph {
     pub edges: Vec<Edge>,
 }
 
-// Ein Eintrag auf der gemischten Timeline: entweder ein Event oder eine Scene.
-// `date` ist die optionale absolute Position (leer = relativ zum Vorgänger).
-// `after` ist der direkte Vorgänger auf der Timeline (leer = Anfang).
+// Ein Eintrag auf der Timeline. Events sind die primären Knoten; Szenen sind
+// jeweils einem Event zugeordnet (`event:`). Szenen ohne Event landen in einem
+// impliziten Bucket `__unassigned`, damit die Timeline immer eine konsistente
+// Baumstruktur hat.
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum TimelineItem {
@@ -55,13 +56,19 @@ pub enum TimelineItem {
         date: String,
         description: String,
         after: String,
+        scenes: Vec<SceneStub>,
     },
-    Scene {
-        id: String,
-        title: String,
-        date: String,
-        after: String,
+    UnassignedBucket {
+        scenes: Vec<SceneStub>,
     },
+}
+
+// Kleiner Stub einer Szene, die unter einem Event dargestellt wird.
+#[derive(Debug, Serialize)]
+pub struct SceneStub {
+    pub id: String,
+    pub title: String,
+    pub date: String,
 }
 
 impl Graph {
@@ -155,28 +162,51 @@ impl Graph {
             .map(|e| e.to.as_str())
     }
 
-    // Die gemischte Timeline: alle Events UND Szenen, in einer Reihenfolge,
-    // die die `after:`-Ketten respektiert (topologische Sortierung).
-    // Items ohne Vorgänger (oder mit dangling `after:`) kommen zuerst.
-    // `date` bleibt als Label erhalten; echte Zeitabstände sind ein späterer Schritt.
+    // Die Timeline: Events sind die primären Zeit-Knoten. Jede Szene hängt an
+    // einem Event (explizit über `event:`). Szenen ohne Event landen im
+    // impliziten `__unassigned`-Bucket.
+    //
+    // Die Events werden topologisch nach ihren `after:`-Ketten sortiert. Zyklen
+    // (z.B. ein Event zeigt auf sich selbst) werden ignoriert; übrig gebliebene
+    // Events kommen trotzdem ans Ende, damit die Timeline nie leer wird.
     pub fn full_timeline(&self) -> Vec<TimelineItem> {
-        // Alle Timeline-Knoten: Events + Szenen.
-        let mut nodes: Vec<String> = Vec::new();
+        // 1. Alle Events sammeln.
+        let mut event_ids: Vec<String> = Vec::new();
         for e in &self.entities {
-            match e {
-                Entity::Event(ev) => nodes.push(ev.common.id.clone()),
-                Entity::Scene(s) => nodes.push(s.common.id.clone()),
-                _ => {}
+            if let Entity::Event(ev) = e {
+                event_ids.push(ev.common.id.clone());
             }
         }
 
-        // Indegree + Adjazenz über die TimelineAfter-Kanten.
-        let mut indegree: HashMap<&str, usize> = nodes.iter().map(|n| (n.as_str(), 0)).collect();
+        // 2. Szenen ihrem Event zuordnen (oder dem __unassigned Bucket).
+        let mut scenes_by_event: HashMap<&str, Vec<SceneStub>> = HashMap::new();
+        for e in &self.entities {
+            if let Entity::Scene(s) = e {
+                let event_id = s.event.as_deref().unwrap_or("__unassigned");
+                let stub = SceneStub {
+                    id: s.common.id.clone(),
+                    title: s.common.title.clone(),
+                    date: s.date.clone(),
+                };
+                scenes_by_event.entry(event_id).or_default().push(stub);
+            }
+        }
+
+        // Szenen innerhalb eines Events nach ID sortieren.
+        for stubs in scenes_by_event.values_mut() {
+            stubs.sort_by(|a, b| a.id.cmp(&b.id));
+        }
+
+        // 3. Events topologisch nach `timeline-after` sortieren.
+        let mut indegree: HashMap<&str, usize> =
+            event_ids.iter().map(|n| (n.as_str(), 0)).collect();
         let mut adj: HashMap<&str, Vec<&str>> = HashMap::new();
         for e in &self.edges {
             if e.kind == EdgeKind::TimelineAfter && indegree.contains_key(e.from.as_str()) {
-                // `to` ist der Vorgänger; Kante from -> to bedeutet: from kommt NACH to.
-                // Für die topologische Ordnung zählen wir, wie viele Vorgänger ein Knoten hat.
+                // Selbstreferenzen und Kanten auf nicht-existente Events ignorieren.
+                if e.from == e.to || !indegree.contains_key(e.to.as_str()) {
+                    continue;
+                }
                 if let Some(d) = indegree.get_mut(e.from.as_str()) {
                     *d += 1;
                 }
@@ -184,7 +214,6 @@ impl Graph {
             }
         }
 
-        // Kahn's Algorithmus: Knoten mit indegree 0 zuerst.
         let mut queue: Vec<&str> = indegree
             .iter()
             .filter(|(_, &d)| d == 0)
@@ -205,26 +234,43 @@ impl Graph {
             }
         }
 
-        // In TimelineItems umwandeln, in der berechneten Reihenfolge.
-        order
+        // 4. Übrig gebliebene Events (Zyklus-Rest) alphabetisch ans Ende hängen,
+        //    damit die Timeline nie leer wird.
+        let mut remaining: Vec<&str> = indegree
+            .iter()
+            .filter(|(_, &d)| d > 0)
+            .map(|(&id, _)| id)
+            .collect();
+        remaining.sort();
+        order.append(&mut remaining);
+
+        // 5. In TimelineItems umwandeln.
+        let mut result: Vec<TimelineItem> = order
             .into_iter()
             .filter_map(|id| match self.entity_by_id(id) {
-                Some(Entity::Event(ev)) => Some(TimelineItem::Event {
-                    id: ev.common.id.clone(),
-                    title: ev.common.title.clone(),
-                    date: ev.date.clone(),
-                    description: ev.description.clone(),
-                    after: ev.timeline_after.clone().unwrap_or_default(),
-                }),
-                Some(Entity::Scene(s)) => Some(TimelineItem::Scene {
-                    id: s.common.id.clone(),
-                    title: s.common.title.clone(),
-                    date: s.date.clone(),
-                    after: s.timeline_after.clone().unwrap_or_default(),
-                }),
+                Some(Entity::Event(ev)) => {
+                    let scenes = scenes_by_event.remove(id).unwrap_or_default();
+                    Some(TimelineItem::Event {
+                        id: ev.common.id.clone(),
+                        title: ev.common.title.clone(),
+                        date: ev.date.clone(),
+                        description: ev.description.clone(),
+                        after: ev.timeline_after.clone().unwrap_or_default(),
+                        scenes,
+                    })
+                }
                 _ => None,
             })
-            .collect()
+            .collect();
+
+        // 6. Unzugeordnete Szenen am Ende anhängen.
+        if let Some(unassigned) = scenes_by_event.remove("__unassigned") {
+            if !unassigned.is_empty() {
+                result.push(TimelineItem::UnassignedBucket { scenes: unassigned });
+            }
+        }
+
+        result
     }
 }
 
@@ -544,34 +590,60 @@ mod tests {
         assert_eq!(timeline[0].common.id, "scene-104");
     }
 
-    // ============ Gemischte Timeline (Events + Szenen) ============
+    // ============ Timeline (Events mit Szenen als Kindern) ============
 
     #[test]
-    fn full_timeline_mischt_events_und_szenen() {
-        // raid (event) <- stadtrat-treffen (event) <- scene-104 (scene)
-        // Die Scene zeigt per `after:` auf das Event -> echte gemischte Kette.
+    fn full_timeline_gruppiert_szenen_unter_events() {
+        // raid (event) <- stadtrat-treffen (event)
+        // scene-104 ist an stadtrat-treffen gekoppelt.
         let raid = "type: event\nid: raid\ntitle: Raid\n";
-        let scene = "type: scene\nid: scene-104\ntitle: Treffen\ntimeline-after: stadtrat-treffen\n";
-        let g = graph_from(&[raid, beispiel_event(), scene]);
+        let ev = "type: event\nid: stadtrat-treffen\ntitle: Treffen durch den Stadtrat\ntimeline-after: raid\n";
+        let scene = "type: scene\nid: scene-104\ntitle: Treffen\nevent: stadtrat-treffen\n";
+        let g = graph_from(&[raid, ev, scene]);
         let tl = g.full_timeline();
-        let ids: Vec<&str> = tl.iter().map(|i| match i {
-            TimelineItem::Event { id, .. } => id.as_str(),
-            TimelineItem::Scene { id, .. } => id.as_str(),
-        }).collect();
-        assert_eq!(ids, vec!["raid", "stadtrat-treffen", "scene-104"]);
+
+        assert_eq!(tl.len(), 2);
+        match &tl[0] {
+            TimelineItem::Event { id, .. } => assert_eq!(id, "raid"),
+            _ => panic!("erwartet Event"),
+        }
+        match &tl[1] {
+            TimelineItem::Event { id, scenes, .. } => {
+                assert_eq!(id, "stadtrat-treffen");
+                assert_eq!(scenes.len(), 1);
+                assert_eq!(scenes[0].id, "scene-104");
+            }
+            _ => panic!("erwartet Event"),
+        }
     }
 
     #[test]
-    fn full_timeline_ohne_events_nur_szenen() {
+    fn full_timeline_ignoriert_selbstreferenz_und_zyklen() {
+        let ev = "type: event\nid: loop-event\ntitle: Loop\ntimeline-after: loop-event\n";
+        let g = graph_from(&[ev]);
+        let tl = g.full_timeline();
+        assert_eq!(tl.len(), 1);
+        match &tl[0] {
+            TimelineItem::Event { id, .. } => assert_eq!(id, "loop-event"),
+            _ => panic!("erwartet Event"),
+        }
+    }
+
+    #[test]
+    fn full_timeline_unzugeordnete_szenen_am_ende() {
         let s1 = "type: scene\nid: scene-101\ntitle: S1\n";
-        let s2 = "type: scene\nid: scene-102\ntitle: S2\ntimeline-after: scene-101\n";
+        let s2 = "type: scene\nid: scene-102\ntitle: S2\n";
         let g = graph_from(&[s1, s2]);
         let tl = g.full_timeline();
-        let ids: Vec<&str> = tl.iter().map(|i| match i {
-            TimelineItem::Scene { id, .. } => id.as_str(),
-            _ => "",
-        }).collect();
-        assert_eq!(ids, vec!["scene-101", "scene-102"]);
+
+        assert_eq!(tl.len(), 1);
+        match &tl[0] {
+            TimelineItem::UnassignedBucket { scenes } => {
+                let ids: Vec<&str> = scenes.iter().map(|s| s.id.as_str()).collect();
+                assert_eq!(ids, vec!["scene-101", "scene-102"]);
+            }
+            _ => panic!("erwartet UnassignedBucket"),
+        }
     }
 
     #[test]

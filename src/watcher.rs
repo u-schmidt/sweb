@@ -1,5 +1,5 @@
 use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -20,54 +20,80 @@ use std::time::Duration;
 // Wie lange wir nach dem letzten Event warten, bevor wir den Callback aufrufen.
 const DEBOUNCE: Duration = Duration::from_millis(300);
 
-// Beobachtet `root` rekursiv. `on_change` wird bei jeder .md-Änderung aufgerufen
-// (mit dem Pfad der geänderten Datei). Läuft, bis der Prozess beendet wird.
-pub fn watch(root: &Path, on_change: impl Fn(&Path) + Send + 'static) -> notify::Result<()> {
-    // Channel: notify liefert Events über einen Sender, wir empfangen sie hier.
-    let (tx, rx) = mpsc::channel::<notify::Result<Event>>();
+// Hält einen laufenden Watcher + seinen Empfänger-Thread.
+// Wird gedroppt, wenn der Ordner wechselt — das beendet den Thread sauber,
+// weil der notify-Watcher seinen Sender schließt.
+pub struct ManagedWatcher {
+    #[allow(dead_code)]
+    watcher: RecommendedWatcher,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
 
-    // RecommendedWatcher = die beste verfügbare Backend-Implementierung
-    // (inotify/FSEvents/...). Der Sender wird in den Watcher geklont.
-    let mut watcher = RecommendedWatcher::new(tx, Config::default())?;
-    watcher.watch(root, RecursiveMode::Recursive)?;
-
-    println!("Watcher läuft auf: {}", root.display());
-    println!("(Strg+C zum Beenden)\n");
-
-    // Der Empfänger-Loop. Wir sammeln Events und debouncen.
-    let mut pending: Option<std::path::PathBuf> = None;
-    loop {
-        // Warten auf das nächste Event ODER auf den Debounce-Timeout.
-        match rx.recv_timeout(DEBOUNCE) {
-            Ok(Ok(event)) => {
-                // Nur .md-Dateien interessieren uns.
-                if let Some(path) = relevant_path(&event) {
-                    pending = Some(path);
-                }
-            }
-            Ok(Err(err)) => {
-                // Einzelnes Event-Fehler (z.B. Datei weg) — nicht fatal.
-                eprintln!("Watcher-Fehler: {err}");
-            }
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                // Nichts kam in DEBOUNCE — wenn was pending ist, feuern.
-                if let Some(path) = pending.take() {
-                    on_change(&path);
-                }
-            }
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                // Sender weg = Watcher beendet. Wir beenden auch.
-                break;
-            }
+impl Drop for ManagedWatcher {
+    fn drop(&mut self) {
+        // Watcher droppen passiert automatisch bei struct-drop. Der Thread joint
+        // sich selbst, weil der notify-Sender geschlossen wird.
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
         }
     }
+}
+
+// Startet einen rekursiven Watcher auf `root` und ruft `on_change` bei jeder
+// relevanten .md-Änderung auf. Der zurückgegebene `ManagedWatcher` lebt so lange
+// wie nötig; beim Drop stoppt der Thread.
+pub fn spawn_watcher(
+    root: PathBuf,
+    on_change: impl Fn(&Path) + Send + 'static,
+) -> notify::Result<ManagedWatcher> {
+    let (tx, rx) = mpsc::channel::<notify::Result<Event>>();
+
+    let mut watcher = RecommendedWatcher::new(tx, Config::default())?;
+    watcher.watch(&root, RecursiveMode::Recursive)?;
+
+    let thread = std::thread::spawn(move || {
+        let mut pending: Option<PathBuf> = None;
+        loop {
+            match rx.recv_timeout(DEBOUNCE) {
+                Ok(Ok(event)) => {
+                    if let Some(path) = relevant_path(&event) {
+                        pending = Some(path);
+                    }
+                }
+                Ok(Err(err)) => {
+                    eprintln!("Watcher-Fehler: {err}");
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    if let Some(path) = pending.take() {
+                        on_change(&path);
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    break;
+                }
+            }
+        }
+    });
+
+    Ok(ManagedWatcher {
+        watcher,
+        thread: Some(thread),
+    })
+}
+
+// Legacy-Funktion: blockiert, bis der Prozess beendet wird. Wird in der CLI
+// verwendet (cargo run im Root), nicht in Tauri.
+pub fn watch(root: &Path, on_change: impl Fn(&Path) + Send + 'static) -> notify::Result<()> {
+    let w = spawn_watcher(root.to_path_buf(), on_change)?;
+    // Blockieren, bis der Watcher zerstört wird (d.h. nie in der CLI).
+    drop(w);
     Ok(())
 }
 
 // Filtert ein notify-Event auf eine relevante .md-Datei.
 // Gibt Some(path) zurück, wenn es eine .md-Datei ist, die erstellt, geändert
 // oder gelöscht wurde. Ignoriert Verzeichnisse und Nicht-Markdown-Dateien.
-fn relevant_path(event: &Event) -> Option<std::path::PathBuf> {
+fn relevant_path(event: &Event) -> Option<PathBuf> {
     // Nur Create/Modify/Remove — ignorieren z.B. Access-Events.
     let relevant = matches!(
         event.kind,

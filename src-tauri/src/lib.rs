@@ -23,6 +23,9 @@ struct AppState {
     // wenn sich der Pool-Pfad ändert — nicht bei jedem View-Wechsel neu
     // gescannt (das Hashen großer Bilder dauert Sekunden).
     image_pool: Mutex<Option<(String, sweb::images::ImagePool)>>,
+    // Aktueller Datei-Watcher. Wird bei Ordnerwechsel ersetzt; das Droppen
+    // des alten Watchers beendet den zugehörigen Thread sauber.
+    watcher: Mutex<Option<watcher::ManagedWatcher>>,
 }
 
 // ============ Settings ============
@@ -151,8 +154,13 @@ async fn pick_image_pool(app: tauri::AppHandle, state: State<'_, AppState>) -> R
 
 // Lädt einen Story-Ordner, baut den Graph und gibt alle Entitäten + Kanten zurück.
 // Die UI ruft das nach der Ordnerwahl auf, um den Graph anzuzeigen.
+// Setzt gleichzeitig den Story-Pfad im AppState, damit der Watcher den Ordner
+// beobachtet — auch beim Auto-Open über die Settings.
 #[tauri::command]
-fn load_story(path: String) -> Result<StoryData, String> {
+fn load_story(state: State<'_, AppState>, path: String) -> Result<StoryData, String> {
+    // Zustand aktualisieren, damit der Watcher den Ordner sieht.
+    *state.story_path.lock().unwrap() = Some(PathBuf::from(&path));
+
     let root = PathBuf::from(&path);
     let loaded = parser::load_entities(&root);
     // Bodies keyed nach ID. Für Scene-Versionen NICHT die reine ID nutzen
@@ -355,6 +363,7 @@ pub fn run() {
         .manage(AppState {
             story_path: Mutex::new(None),
             image_pool: Mutex::new(None),
+            watcher: Mutex::new(None),
         })
         // Die Commands registrieren, damit die Web-UI sie aufrufen kann.
         .invoke_handler(tauri::generate_handler![
@@ -377,19 +386,19 @@ pub fn run() {
             load_settings,
             save_settings
         ])
-        // Wenn das Fenster geschlossen wird, die App beenden. Sonst bleibt der
-        // Prozess (mit dem Watcher-Thread) im Hintergrund weiterlaufen.
-        // WICHTIG: `AppHandle::exit(0)` reicht NICHT — Tauri versucht einen
-        // graceful shutdown, der von den blockierenden Watcher-Threads
-        // (`watcher_loop` + `watch`) aufgehalten wird. `std::process::exit(0)`
-        // beendet hart (wie Strg+C) und tötet alle Threads.
-        //
-        // Wir kombinieren BEIDE Wege, weil keiner allein zuverlässig feuert:
-        // - `on_window_event` + `CloseRequested`: feuert beim Schließen des Fensters
-        // - `RunEvent::ExitRequested` im `.run()`-Callback: feuert bei jedem Exit-Versuch
-        // Einer von beiden greift immer -> der Prozess stirbt zuverlässig.
-        .on_window_event(|_window, event| {
-            if let tauri::WindowEvent::CloseRequested { .. } = event {
+        // Wenn das Fenster geschlossen wird, die App sofort beenden. Auf macOS
+        // feuert manchmal nur eines der Events zuverlässig; wir hören auf alle
+        // relevanten und beenden hart mit `std::process::exit(0)` (tötet auch
+        // blockierende Watcher-Threads sofort).
+        .on_window_event(|window, event| {
+            if matches!(
+                event,
+                tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
+            ) {
+                eprintln!("Fenster schließt ({event:?}) — beende Prozess");
+                // Zuerst das Tauri-eigene Exit signalisieren (damit Plugins aufräumen
+                // können), dann hart beenden.
+                let _ = window.app_handle().exit(0);
                 std::process::exit(0);
             }
         })
@@ -419,42 +428,49 @@ pub fn run() {
         .expect("Fehler beim Erstellen der Tauri-App")
         .run(|_app_handle, event| {
             // Bei JEDEM Exit-Versuch hart beenden (tötet auch die Watcher-Threads).
-            if let tauri::RunEvent::ExitRequested { .. } = event {
+            if matches!(
+                event,
+                tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
+            ) {
+                eprintln!("Tauri Exit-Event ({event:?}) — beende Prozess");
                 std::process::exit(0);
             }
         });
 }
 
 // Die Watcher-Schleife. Beobachtet den aktuellen Story-Ordner und zieht um,
-// wenn sich der gewählte Ordner ändert. Holt sich das AppState selbst aus dem
-// AppHandle (das 'static ist und in den Thread passt).
+// wenn sich der gewählte Ordner ändert. Der aktuelle Watcher lebt im AppState
+// (`state.watcher`); beim Ordnerwechsel wird der alte Watcher gedroppt und ein
+// neuer gestartet. So gibt es keine akkumulierenden Watcher-Threads.
 fn watcher_loop(handle: tauri::AppHandle) {
     let mut current: Option<PathBuf> = None;
 
     loop {
-        // Den aktuell gewählten Story-Ordner lesen.
-        let wanted = handle.state::<AppState>().story_path.lock().unwrap().clone();
+        let state = handle.state::<AppState>();
+        let wanted = state.story_path.lock().unwrap().clone();
 
         if wanted != current {
-            // Der gewünschte Ordner hat sich geändert (oder ist neu).
+            // Alten Watcher fallenlassen (beendet dessen Thread).
+            {
+                let _old = state.watcher.lock().unwrap().take();
+            }
+
             if let Some(path) = &wanted {
-                // Den neuen Ordner beobachten. `watch` blockiert, bis der
-                // Prozess beendet wird — aber wir brauchen das nicht, weil wir
-                // bei einem Ordnerwechsel den Thread neu starten.
-                let handle = handle.clone();
-                let path = path.clone();
-                std::thread::spawn(move || {
-                    if let Err(err) = watcher::watch(&path, move |_p| {
-                        let _ = handle.emit("story-changed", "story files changed");
-                    }) {
+                let h = handle.clone();
+                match watcher::spawn_watcher(path.clone(), move |_p| {
+                    let _ = h.emit("story-changed", "story files changed");
+                }) {
+                    Ok(w) => {
+                        *state.watcher.lock().unwrap() = Some(w);
+                    }
+                    Err(err) => {
                         eprintln!("Watcher konnte nicht starten: {err}");
                     }
-                });
+                }
             }
             current = wanted;
         }
 
-        // Kurz warten, bevor wir erneut prüfen (Polling auf den Ordnerwechsel).
         std::thread::sleep(std::time::Duration::from_millis(500));
     }
 }

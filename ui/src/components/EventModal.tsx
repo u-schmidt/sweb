@@ -2,15 +2,15 @@
 
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { X, Trash2, CalendarClock, BookOpen } from "lucide-react";
+import { X, Trash2, CalendarClock } from "lucide-react";
 import type { TimelineItem } from "../types";
 import Dropdown, { type DropdownOption } from "./Dropdown";
 
 interface Props {
   storyPath: string;
   storySlug: string;
-  items: TimelineItem[];      // für das "nach Element"-Dropdown (after)
-  editing: TimelineItem | null; // null = neues Event, sonst Bearbeiten-Modus
+  items: TimelineItem[];      // für das "nach Element"-Dropdown (after) — nur Events
+  editing: Extract<TimelineItem, { type: "event" }> | null; // null = neues Event, sonst Bearbeiten-Modus
   onClose: () => void;
   onSaved: () => void;        // nach dem Speichern neu laden
   onDeleted: () => void;      // nach dem Löschen neu laden
@@ -48,20 +48,14 @@ export default function EventModal({ storyPath, storySlug, items, editing, onClo
   // Das aktuell bearbeitete Event wird ausgeschlossen, damit man nicht
   // "nach sich selbst" wählen kann (würde die Kette zu einem Zyklus machen).
   const afterOptions: DropdownOption[] = items
+    .filter((item): item is Extract<TimelineItem, { type: "event" }> => item.type === "event")
     .filter((item) => !isEdit || item.id !== editing.id)
-    .map((item) => {
-      const isEvent = item.type === "event";
-      return {
-        value: item.id,
-        label: item.title,
-        icon: isEvent ? (
-          <CalendarClock size={12} className="text-amber-400 shrink-0" />
-        ) : (
-          <BookOpen size={12} className="text-sky-400 shrink-0" />
-        ),
-        colorClass: isEvent ? "text-amber-300" : "text-sky-300",
-      };
-    });
+    .map((item) => ({
+      value: item.id,
+      label: item.title,
+      icon: <CalendarClock size={12} className="text-amber-400 shrink-0" />,
+      colorClass: "text-amber-300",
+    }));
 
   async function save() {
     if (!title.trim()) {

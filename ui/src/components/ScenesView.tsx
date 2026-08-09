@@ -568,9 +568,19 @@ function SceneMetaEditor({
   const focusId = draft.focus ?? entity.focus ?? "";
   const locationId = draft.location ?? entity.location ?? "";
   const eventId = draft.event ?? entity.event ?? "";
-  const afterId = draft.timeline_after ?? entity.timeline_after ?? "";
+  const afterId =
+    eventId ? "" : (draft.timeline_after ?? entity.timeline_after ?? "");
   const present = draft.characters ?? entity.characters ?? [];
   const storylines = draft.storylines ?? entity.storylines ?? [];
+
+  // Wenn ein Event gewählt wird, darf es kein eigenes timeline_after geben.
+  function setEvent(id: string) {
+    if (id) {
+      onChange({ ...draft, event: id, timeline_after: undefined });
+    } else {
+      onChange({ ...draft, event: undefined });
+    }
+  }
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-sm">
@@ -609,11 +619,11 @@ function SceneMetaEditor({
           value={eventId}
           options={events}
           placeholder="— Event —"
-          onChange={(id) => onChange({ ...draft, event: id || undefined })}
+          onChange={setEvent}
         />
       </div>
 
-      <div>
+      <div className={`${eventId ? "opacity-50 pointer-events-none" : ""}`}>
         <label className="block text-xs text-zinc-500 mb-1">Timeline nach</label>
         <EntityDropdown
           value={afterId}
@@ -622,6 +632,7 @@ function SceneMetaEditor({
           onChange={(id) => onChange({ ...draft, timeline_after: id || undefined })}
         />
       </div>
+      {eventId && <p className="col-span-2 text-xs text-zinc-500 -mt-1"><GitBranch size={10} className="inline mr-1" />Timeline-Position kommt vom gekoppelten Event.</p>}
 
       <div className="col-span-2">
         <label className="block text-xs text-zinc-500 mb-1">Anwesende Charaktere</label>

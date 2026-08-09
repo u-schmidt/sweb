@@ -1,10 +1,27 @@
-/** TimelinePage — die gemischte Timeline (Events + Szenen) als horizontale Achse. */
+/** TimelinePage — vertikale Timeline mit echter Zeitachse.
+ *
+ *  Layout:
+ *  - Eine vertikale Linie in der Mitte verbindet alle Event-Knoten.
+ *  - Jedes Event ist ein kompakter Knoten auf der Linie.
+ *  - Szenen des Events zweigen links oder rechts von der Linie ab.
+ *  - Unzugeordnete Szenen erscheinen unten in einer separaten Box.
+ *  - Keine großen, gestreckten Listbox-Karten mehr.
+ */
 
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { CalendarClock, BookOpen, Plus, Pencil } from "lucide-react";
-import type { TimelineItem } from "../types";
+import {
+  BookOpen,
+  Plus,
+  Pencil,
+  ChevronDown,
+  ChevronUp,
+  AlertCircle,
+  CalendarClock,
+} from "lucide-react";
+import type { Entity, EntityWithBody, TimelineItem } from "../types";
 import EventModal from "./EventModal";
+import Dropdown from "./Dropdown";
 
 interface Props {
   storyPath: string;
@@ -13,15 +30,21 @@ interface Props {
 
 export default function TimelinePage({ storyPath, storySlug }: Props) {
   const [items, setItems] = useState<TimelineItem[]>([]);
-  const [showScenes, setShowScenes] = useState(true);
+  const [entities, setEntities] = useState<Entity[]>([]);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // null = Modal zu; "new" = neues Event; sonst = das zu bearbeitende Event
-  const [modal, setModal] = useState<"new" | TimelineItem | null>(null);
+  const [modal, setModal] = useState<
+    "new" | Extract<TimelineItem, { type: "event" }> | null
+  >(null);
 
   const load = useCallback(() => {
+    setError(null);
     invoke<TimelineItem[]>("full_timeline", { path: storyPath })
       .then(setItems)
+      .catch((e) => setError(String(e)));
+    invoke<{ entities: Entity[] }>("load_story", { path: storyPath })
+      .then((r) => setEntities(r.entities))
       .catch((e) => setError(String(e)));
   }, [storyPath]);
 
@@ -29,25 +52,52 @@ export default function TimelinePage({ storyPath, storySlug }: Props) {
     load();
   }, [load]);
 
-  const visible = showScenes ? items : items.filter((i) => i.type === "event");
+  const eventItems: Extract<TimelineItem, { type: "event" }>[] = items.filter(
+    (i): i is Extract<TimelineItem, { type: "event" }> => i.type === "event"
+  );
+
+  const unassigned =
+    items.find(
+      (i): i is Extract<TimelineItem, { type: "unassigned_bucket" }> =>
+        i.type === "unassigned_bucket"
+    ) ?? null;
+
+  function toggleExpanded(id: string) {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  async function assignSceneToEvent(sceneId: string, eventId: string | null) {
+    const scene = entities.find(
+      (e): e is EntityWithBody => e.id === sceneId && e.type === "scene"
+    );
+    if (!scene) return;
+    const body = scene._body ?? "";
+    const updated: EntityWithBody = {
+      ...scene,
+      event: eventId ?? undefined,
+    };
+    try {
+      await invoke("update_entity", {
+        path: storyPath,
+        entity: updated,
+        body,
+      });
+      load();
+    } catch (e) {
+      setError(String(e));
+    }
+  }
 
   return (
     <div className="p-6 flex flex-col h-full">
       <div className="flex items-center gap-3 mb-4">
         <h1 className="text-xl font-bold tracking-tight">Timeline</h1>
         <div className="flex-1" />
-        {/* Switch: Szenen ein-/ausblenden */}
-        <button
-          onClick={() => setShowScenes((s) => !s)}
-          className={`text-xs border px-2 py-1 rounded inline-flex items-center gap-1 transition-colors ${
-            showScenes
-              ? "border-zinc-600 text-zinc-200"
-              : "border-zinc-800 text-zinc-500 hover:text-zinc-300"
-          }`}
-        >
-          <BookOpen size={12} />
-          Szenen
-        </button>
         <button
           onClick={() => setModal("new")}
           className="text-xs border border-zinc-700 hover:border-zinc-500 px-2 py-1 rounded inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200"
@@ -57,76 +107,198 @@ export default function TimelinePage({ storyPath, storySlug }: Props) {
         </button>
       </div>
 
-      {error && <p className="text-red-400 text-sm">Fehler: {error}</p>}
+      {error && (
+        <div className="mb-4 flex items-center gap-2 text-red-400 text-sm bg-red-950/30 border border-red-900/50 rounded px-3 py-2">
+          <AlertCircle size={14} />
+          {error}
+        </div>
+      )}
 
-      {!error && visible.length === 0 && (
+      {eventItems.length === 0 && !unassigned && (
         <p className="text-zinc-500 text-sm">Noch keine Timeline-Einträge.</p>
       )}
 
-      {/* Horizontale Achse */}
-      {!error && visible.length > 0 && (
-        <div className="flex-1 overflow-auto">
-          <div className="relative flex items-start gap-2 min-w-max pb-6">
-            {/* Die Achsenlinie: verläuft durch die Zentren der Punkt-Kopfbereiche (h-6 -> 12px). */}
-            <div className="absolute left-0 right-0 top-3 h-px bg-zinc-800" />
+      {/* Vertikale Timeline */}
+      {eventItems.length > 0 && (
+        <div className="flex-1 overflow-auto min-h-0">
+          <div className="relative max-w-3xl mx-auto py-4">
+            {/* Vertikale Achsenlinie */}
+            <div className="absolute left-1/2 top-0 bottom-0 w-0.5 bg-zinc-700 -translate-x-1/2" />
 
-            {visible.map((item) => {
-              const isEvent = item.type === "event";
-              const selected = item.id === selectedId;
+            {eventItems.map((item, index) => {
+              const isSelected = item.id === selectedId;
+              const isExpanded =
+                expanded.has(item.id) || item.scenes.length <= 3;
+              const isFirst = index === 0;
+              const isLast = index === eventItems.length - 1;
+              const scenesLeft = item.scenes.filter((_, i) => i % 2 === 0);
+              const scenesRight = item.scenes.filter((_, i) => i % 2 === 1);
+
               return (
-                <div key={item.id} className="w-48 shrink-0">
-                  {/* Kopfbereich: hält den Punkt exakt auf der Achse */}
-                  <div className="relative h-6">
-                    <div
-                      className={`absolute left-1/2 -translate-x-1/2 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full border-2 ${
-                        isEvent
-                          ? "bg-amber-500 border-amber-400"
-                          : "bg-sky-500 border-sky-400"
-                      }`}
-                    />
+                <div key={item.id} className="relative flex items-stretch min-h-[80px]">
+                  {/* Linke Spur: Szenen */}
+                  <div className="flex-1 pr-6 flex flex-col justify-center items-end gap-1.5">
+                    {isExpanded &&
+                      scenesLeft.map((scene) => (
+                        <SceneChip key={scene.id} scene={scene} />
+                      ))}
                   </div>
-                  <button
-                    onClick={() => {
-                      setSelectedId(item.id);
-                      // Nur Events lassen sich bearbeiten (Szenen später).
-                      if (isEvent) setModal(item);
-                    }}
-                    className={`relative w-full border rounded-lg p-3 text-left transition-colors group ${
-                      selected
-                        ? "border-zinc-400 bg-zinc-900"
-                        : "border-zinc-800 hover:border-zinc-600 bg-zinc-950"
-                    }`}
-                  >
-                    {isEvent && (
-                      <span className="absolute top-2 right-2 text-zinc-600 opacity-0 group-hover:opacity-100">
-                        <Pencil size={12} />
-                      </span>
+
+                  {/* Mittelachse mit Event-Knoten */}
+                  <div className="relative w-10 shrink-0 flex flex-col items-center">
+                    {!isFirst && (
+                      <div className="flex-1 w-0.5 bg-zinc-700" />
                     )}
-                    <div className="flex items-center gap-1.5 mb-1">
-                      {isEvent ? (
-                        <CalendarClock size={12} className="text-amber-400" />
-                      ) : (
-                        <BookOpen size={12} className="text-sky-400" />
-                      )}
+
+                    {/* Event-Punkt auf der Achse */}
+                    <button
+                      onClick={() => {
+                        setSelectedId(item.id);
+                        setModal(item);
+                      }}
+                      className={`relative z-10 w-8 h-8 rounded-full border-2 flex items-center justify-center transition-colors ${
+                        isSelected
+                          ? "border-amber-400 bg-amber-500 text-zinc-900"
+                          : "border-amber-500 bg-zinc-900 text-amber-500 hover:bg-zinc-800"
+                      }`}
+                      title={item.title}
+                    >
+                      <CalendarClock size={14} />
+                    </button>
+
+                    {!isLast && (
+                      <div className="flex-1 w-0.5 bg-zinc-700" />
+                    )}
+                  </div>
+
+                  {/* Rechte Spur: Event-Info + Szenen */}
+                  <div className="flex-1 pl-6 flex flex-col justify-center gap-1.5">
+                    {/* Event-Info */}
+                    <button
+                      onClick={() => {
+                        setSelectedId(item.id);
+                        setModal(item);
+                      }}
+                      className={`text-left inline-flex flex-col border rounded-md px-3 py-2 transition-colors group ${
+                        isSelected
+                          ? "border-amber-500/60 bg-zinc-900"
+                          : "border-zinc-800 bg-zinc-950 hover:border-zinc-600"
+                      }`}
+                    >
                       <span className="text-[10px] uppercase tracking-wide text-zinc-500">
-                        {isEvent ? "Event" : "Szene"}
+                        Event
                       </span>
-                    </div>
-                    <div className="text-sm font-medium text-zinc-200 leading-snug">
-                      {item.title}
-                    </div>
-                    {item.date && (
-                      <div className="text-[11px] text-zinc-500 mt-1">{item.date}</div>
+                      <span className="text-sm font-medium text-zinc-200">
+                        {item.title}
+                      </span>
+                      {item.date && (
+                        <span className="text-[10px] text-zinc-500 mt-0.5">
+                          {item.date}
+                        </span>
+                      )}
+                      {item.description && (
+                        <span className="text-xs text-zinc-400 mt-1 line-clamp-1">
+                          {item.description}
+                        </span>
+                      )}
+                      <span className="absolute top-2 right-2 text-zinc-600 opacity-0 group-hover:opacity-100">
+                        <Pencil size={10} />
+                      </span>
+                    </button>
+
+                    {/* Rechte Szenen-Spur */}
+                    {isExpanded &&
+                      scenesRight.map((scene) => (
+                        <SceneChip key={scene.id} scene={scene} />
+                      ))}
+
+                    {/* Toggle, wenn es sehr viele Szenen gibt */}
+                    {item.scenes.length > 6 && (
+                      <button
+                        onClick={() => toggleExpanded(item.id)}
+                        className="text-[10px] text-zinc-500 hover:text-zinc-300 inline-flex items-center gap-0.5 mt-1"
+                      >
+                        {isExpanded ? (
+                          <>
+                            <ChevronUp size={10} /> Weniger
+                          </>
+                        ) : (
+                          <>
+                            <ChevronDown size={10} /> Alle{" "}
+                            {item.scenes.length} Szenen
+                          </>
+                        )}
+                      </button>
                     )}
-                    {isEvent && item.description && (
-                      <div className="text-xs text-zinc-400 mt-1 line-clamp-2">
-                        {item.description}
-                      </div>
-                    )}
-                  </button>
+                  </div>
                 </div>
               );
             })}
+          </div>
+
+          {/* Unzugeordnete Szenen */}
+          {unassigned && unassigned.scenes.length > 0 && (
+            <div className="mt-8 border-t border-zinc-800 pt-4 max-w-3xl mx-auto">
+              <div className="flex items-center gap-2 mb-3">
+                <AlertCircle size={14} className="text-zinc-500" />
+                <span className="text-xs font-medium text-zinc-400 uppercase tracking-wide">
+                  Unzugeordnete Szenen
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {unassigned.scenes.map((scene) => (
+                  <div
+                    key={scene.id}
+                    className="flex items-center gap-2 border border-dashed border-zinc-700 rounded px-2 py-1.5 bg-zinc-950"
+                  >
+                    <BookOpen size={12} className="text-sky-400" />
+                    <span className="text-xs text-zinc-300">
+                      {scene.title || scene.id}
+                    </span>
+                    <Dropdown
+                      value=""
+                      options={eventItems.map((opt) => ({
+                        value: opt.id,
+                        label: opt.title,
+                        icon: <div className="w-2 h-2 rounded-full bg-amber-500" />,
+                        colorClass: "text-zinc-300",
+                      }))}
+                      onChange={(id) => assignSceneToEvent(scene.id, id)}
+                      placeholder="Zuweisen…"
+                      className="w-32"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Nur unzugeordnete Szenen, keine Events */}
+      {eventItems.length === 0 && unassigned && unassigned.scenes.length > 0 && (
+        <div className="flex-1 overflow-auto">
+          <div className="flex items-center gap-2 mb-3">
+            <AlertCircle size={14} className="text-zinc-500" />
+            <span className="text-xs font-medium text-zinc-400 uppercase tracking-wide">
+              Unzugeordnete Szenen
+            </span>
+          </div>
+          <p className="text-zinc-500 text-sm mb-3">
+            Erstelle ein Event, um Szenen auf der Timeline anzuordnen.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {unassigned.scenes.map((scene) => (
+              <div
+                key={scene.id}
+                className="flex items-center gap-2 border border-dashed border-zinc-700 rounded px-2 py-1.5 bg-zinc-950"
+              >
+                <BookOpen size={12} className="text-sky-400" />
+                <span className="text-xs text-zinc-300">
+                  {scene.title || scene.id}
+                </span>
+              </div>
+            ))}
           </div>
         </div>
       )}
@@ -135,7 +307,7 @@ export default function TimelinePage({ storyPath, storySlug }: Props) {
         <EventModal
           storyPath={storyPath}
           storySlug={storySlug}
-          items={items}
+          items={eventItems}
           editing={modal === "new" ? null : modal}
           onClose={() => setModal(null)}
           onSaved={() => {
@@ -152,3 +324,20 @@ export default function TimelinePage({ storyPath, storySlug }: Props) {
   );
 }
 
+function SceneChip({
+  scene,
+}: {
+  scene: { id: string; title: string; date: string };
+}) {
+  return (
+    <div className="flex items-center gap-1.5 border border-zinc-700 bg-zinc-900/80 rounded px-2 py-1 max-w-[220px]">
+      <BookOpen size={10} className="text-sky-400 shrink-0" />
+      <div className="min-w-0">
+        <div className="text-[11px] text-zinc-300 truncate">
+          {scene.title || scene.id}
+        </div>
+        {scene.date && <div className="text-[9px] text-zinc-600">{scene.date}</div>}
+      </div>
+    </div>
+  );
+}

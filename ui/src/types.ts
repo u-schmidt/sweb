@@ -47,12 +47,30 @@ export interface StoryData {
   bodies: Record<string, string>; // id -> Body (Inhalt nach dem Frontmatter)
 }
 
-// Ein Eintrag auf der gemischten Timeline (Events + Szenen).
-// `type` kommt vom serde-tag, `date` ist optional (leer = relativ).
-// `after` ist der direkte Vorgänger auf der Timeline (leer = Anfang).
+export interface EntityWithBody extends Entity {
+  _body?: string;
+}
+
+// Ein Eintrag auf der Timeline. Events sind primäre Zeit-Knoten; Szenen hängen
+// als Stubs unter dem Event, dem sie per `event:` zugeordnet sind. Szenen ohne
+// Event landen im `unassigned_bucket`.
 export type TimelineItem =
-  | { type: "event"; id: string; title: string; date: string; description: string; after: string }
-  | { type: "scene"; id: string; title: string; date: string; after: string };
+  | {
+      type: "event";
+      id: string;
+      title: string;
+      date: string;
+      description: string;
+      after: string;
+      scenes: TimelineSceneStub[];
+    }
+  | { type: "unassigned_bucket"; scenes: TimelineSceneStub[] };
+
+export interface TimelineSceneStub {
+  id: string;
+  title: string;
+  date: string;
+}
 
 // Ein Bild im externen Pool, wie `list_images` es liefert.
 export interface PoolImage {

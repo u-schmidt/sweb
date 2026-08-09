@@ -97,15 +97,15 @@ fn event_body(title: &str) -> String {
     format!("\n# Event: {title}\n\nWeltenlauf-Marker.\n")
 }
 
-// Findet den direkten Nachfolger von `after_id` auf der Timeline (das Element,
-// dessen `timeline-after` auf `after_id` zeigt). Gibt den Dateipfad + die ID
-// des Nachfolgers zurück. None, wenn `after_id` keinen Nachfolger hat.
+// Findet den direkten Event-Nachfolger von `after_id` auf der Timeline (das
+// Event, dessen `timeline-after` auf `after_id` zeigt). Gibt den Dateipfad +
+// die ID des Nachfolgers zurück. None, wenn `after_id` keinen Event-
+// Nachfolger hat.
 fn find_successor(root: &Path, after_id: &str) -> Option<(PathBuf, String)> {
     parser::load_entities(root)
         .into_iter()
         .find(|le| match &le.entity {
             Entity::Event(ev) => ev.timeline_after.as_deref() == Some(after_id),
-            Entity::Scene(s) => s.timeline_after.as_deref() == Some(after_id),
             _ => false,
         })
         .map(|le| (le.path, le.entity.id().to_string()))
@@ -149,7 +149,79 @@ fn set_timeline_after(path: &Path, new_after: &str) -> Result<(), String> {
     Ok(())
 }
 
+// Findet das aktuelle Ende der Event-Kette (das Event, auf das kein anderes
+// Event mehr zeigt). Gibt (Pfad, ID) zurück oder None, wenn keine Events
+// existieren.
+fn find_chain_end(root: &Path) -> Option<(PathBuf, String)> {
+    let events: Vec<_> = parser::load_entities(root)
+        .into_iter()
+        .filter(|le| matches!(&le.entity, Entity::Event(_)))
+        .collect();
+    events
+        .iter()
+        .find(|candidate| {
+            !events.iter().any(|other| {
+                other.entity.id() != candidate.entity.id()
+                    && matches!(
+                        &other.entity,
+                        Entity::Event(ev) if ev.timeline_after.as_deref() == Some(candidate.entity.id())
+                    )
+            })
+        })
+        .map(|le| (le.path.clone(), le.entity.id().to_string()))
+}
+
+// Findet das aktuelle Anfang der Event-Kette (das Event, das auf kein anderes
+// Event zeigt). Gibt (Pfad, ID) zurück oder None, wenn keine Events existieren.
+fn find_chain_beginning(root: &Path) -> Option<(PathBuf, String)> {
+    parser::load_entities(root)
+        .into_iter()
+        .find(|le| match &le.entity {
+            Entity::Event(ev) => ev.timeline_after.as_deref().unwrap_or("").is_empty(),
+            _ => false,
+        })
+        .map(|le| (le.path, le.entity.id().to_string()))
+}
+
+// Prüft, ob das Setzen von `from_id -> after_id` einen Zyklus erzeugen würde.
+// Dabei wird der aktuelle Graph verwendet, aber die Kante von `from_id` selbst
+// wird ausgelassen (die wird ja gerade neu gesetzt). Ein Zyklus entsteht
+// genau dann, wenn `after_id` von `from_id` aus über bestehende timeline-after
+// Kanten erreichbar ist.
+fn would_create_cycle(root: &Path, from_id: &str, after_id: &str) -> bool {
+    if from_id == after_id || after_id.is_empty() {
+        return after_id == from_id;
+    }
+    let edges: Vec<(String, String)> = parser::load_entities(root)
+        .into_iter()
+        .filter_map(|le| match le.entity {
+            Entity::Event(ev) if ev.common.id != from_id => {
+                ev.timeline_after.map(|t| (ev.common.id, t))
+            }
+            _ => None,
+        })
+        .collect();
+
+    let mut visited: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    let mut current = from_id;
+    while !current.is_empty() {
+        if current == after_id {
+            return true;
+        }
+        if !visited.insert(current) {
+            return true; // bereits besuchter Knoten -> Zyklus
+        }
+        current = edges
+            .iter()
+            .find(|(from, _)| from == current)
+            .map(|(_, to)| to.as_str())
+            .unwrap_or("");
+    }
+    false
+}
+
 // Legt eine neue Event-Datei an: `event-<id>.md` im Story-Root.
+// Wenn `after` leer ist, wird das Event ans Ende der bestehenden Kette gehängt.
 // Wenn `after` gesetzt ist, wird der bisherige Nachfolger von `after` automatisch
 // auf das neue Event umgehängt (Auto-Repoint, verkettete Liste).
 // Gibt den Pfad der neuen Datei zurück.
@@ -159,17 +231,34 @@ pub fn create_event(root: &Path, id: &str, story: &str, title: &str, description
         return Err(format!("Datei existiert bereits: {}", path.display()));
     }
 
-    // Auto-Repoint: den bisherigen Nachfolger von `after` VOR dem Schreiben finden.
-    // (Nach dem Schreiben würde die neue Datei selbst als Nachfolger gefunden.)
-    let successor = if after.is_empty() {
+    // Wenn kein Vorgänger gewählt wurde, automatisch ans Ende der Kette hängen.
+    let effective_after = if after.is_empty() {
+        find_chain_end(root).map(|(_, id)| id).unwrap_or_default()
+    } else {
+        after.to_string()
+    };
+
+    if !effective_after.is_empty() {
+        if would_create_cycle(root, id, &effective_after) {
+            return Err(format!(
+                "Einfügen nach '{}' würde einen Zyklus erzeugen."
+                , effective_after
+            ));
+        }
+    }
+
+    // Auto-Repoint: den bisherigen Nachfolger von `effective_after` VOR dem
+    // Schreiben finden. (Nach dem Schreiben würde die neue Datei selbst als
+    // Nachfolger gefunden.)
+    let successor = if effective_after.is_empty() {
         None
     } else {
-        find_successor(root, after)
+        find_successor(root, &effective_after)
     };
 
     let content = format!(
         "{}{}",
-        event_frontmatter(id, story, title, description, after, date),
+        event_frontmatter(id, story, title, description, &effective_after, date),
         event_body(title)
     );
     std::fs::write(&path, content)
@@ -185,49 +274,57 @@ pub fn create_event(root: &Path, id: &str, story: &str, title: &str, description
 // Aktualisiert das Frontmatter einer bestehenden Event-Datei.
 // Der Body (nach dem schließenden ---) bleibt erhalten.
 //
-// Beim Umhängen (after ändert sich) werden die Nachfolger mit angepasst
-// (verkettete Liste): der alte Nachfolger dieses Events wird auf das alte
-// `after` zurückgehängt, und der Nachfolger des neuen `after` wird auf
-// dieses Event umgehängt.
-pub fn update_event(root: &Path, path: &Path, title: &str, description: &str, after: &str, date: &str) -> Result<(), String> {
+// Beim Umhängen (after ändert sich) wird das Event zuerst aus der alten
+// Position herausgenommen (alter Nachfolger zeigt auf alten Vorgänger) und
+// dann an der neuen Position eingefügt (neuer Nachfolger von `after` zeigt
+// auf dieses Event). So bleibt die verkettete Liste immer konsistent und
+// zyklenfrei.
+pub fn update_event(
+    root: &Path,
+    path: &Path,
+    title: &str,
+    description: &str,
+    after: &str,
+    date: &str,
+) -> Result<(), String> {
     let content = std::fs::read_to_string(path)
         .map_err(|e| format!("Fehler beim Lesen von {}: {e}", path.display()))?;
 
-    // Story-Slug, ID und das AKTUELLE after aus dem bestehenden Frontmatter ziehen.
     let story = extract_field(&content, "story:");
     let id = extract_field(&content, "id:");
     let old_after = extract_field(&content, "timeline-after:");
 
-    // Repoint-Plan VOR dem Schreiben berechnen (sonst findet find_successor
-    // die gerade geschriebene Datei selbst).
-    // 1) Der alte Nachfolger dieses Events (S, war "nach B") -> zurück auf old_after.
-    let old_successor = if old_after.is_empty() {
-        None
-    } else {
-        find_successor(root, &id)
-    };
-    // 2) Der Nachfolger des neuen after (T, war "nach C") -> auf dieses Event.
+    // Schritt 1: Event aus der alten Position herausnehmen.
+    // Der alte Nachfolger (S) zeigt jetzt auf den alten Vorgänger (old_after).
+    if let Some((succ_path, _)) = find_successor(root, &id) {
+        set_timeline_after(&succ_path, &old_after)?;
+    }
+
+    // Schritt 2: Event an neuer Position einfügen.
+    // Der neue Nachfolger (T) von `after` wird auf dieses Event umgebogen.
     let new_successor = if after.is_empty() {
         None
     } else {
         find_successor(root, after)
     };
 
-    let fm = event_frontmatter(&id, &story, title, description, after, date);
-
-    // Body extrahieren: alles nach dem schließenden ---.
+    let fm = event_frontmatter(&id, &story, title, description, after, date,
+    );
     let body = split_after_frontmatter(&content);
-
     let new_content = format!("{fm}{body}");
     std::fs::write(path, new_content)
         .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
 
-    // Nachfolger umhängen.
-    if let Some((succ_path, _succ_id)) = old_successor {
-        set_timeline_after(&succ_path, &old_after)?;
-    }
-    if let Some((succ_path, _succ_id)) = new_successor {
-        set_timeline_after(&succ_path, &id)?;
+    if let Some((succ_path, _)) = new_successor {
+        // Nicht auf sich selbst umhängen.
+        let succ_id = extract_field(
+            &std::fs::read_to_string(&succ_path)
+                .map_err(|e| format!("Fehler beim Lesen von {}: {e}", succ_path.display()))?,
+            "id:",
+        );
+        if succ_id != id {
+            set_timeline_after(&succ_path, &id)?;
+        }
     }
     Ok(())
 }
@@ -557,89 +654,69 @@ mod tests {
 
     #[test]
     fn create_event_hängt_nachfolger_automatisch_um() {
-        // Szenario aus der Diskussion: Event A, Szene 1 "nach A".
-        // Dann Event B "nach A" -> Szene 1 muss automatisch "nach B" werden.
+        // Kette: A, dann B "nach A". Dann kommt Event C "nach A" dazwischen.
+        // Der bisherige Nachfolger von A (B) muss auf C umgebogen werden.
         let dir = std::env::temp_dir().join(format!("sweb_writer_repoint_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        // Event A anlegen.
-        create_event(&dir, "event-a", "beispielstory", "Event A", "", "", "").unwrap();
-        // Szene 1 anlegen, die "nach event-a" zeigt.
-        std::fs::write(
-            dir.join("scene-1.md"),
-            "---\ntype: scene\nid: scene-1\ntitle: Szene 1\ntimeline-after: event-a\n---\n\n# Szene 1\n",
-        )
-        .unwrap();
+        create_event(&dir, "event-a", "beispielstory", "A", "", "", "").unwrap();
+        create_event(&dir, "event-b", "beispielstory", "B", "", "", "").unwrap(); // haengt ans Ende -> nach A
+        create_event(&dir, "event-c", "beispielstory", "C", "", "event-a", "").unwrap(); // dazwischen
 
-        // Event B "nach event-a" einfügen.
-        create_event(&dir, "event-b", "beispielstory", "Event B", "", "event-a", "").unwrap();
-
-        // Szene 1 muss jetzt "nach event-b" zeigen.
-        let scene = std::fs::read_to_string(dir.join("scene-1.md")).unwrap();
-        assert!(scene.contains("timeline-after: event-b"), "Szene 1 muss auf event-b zeigen, war: {scene}");
-
-        // Event B selbst zeigt "nach event-a".
-        let event_b = std::fs::read_to_string(dir.join("event-event-b.md")).unwrap();
-        assert!(event_b.contains("timeline-after: event-a"));
+        // B muss jetzt auf C zeigen; C auf A.
+        let b = std::fs::read_to_string(dir.join("event-event-b.md")).unwrap();
+        assert!(b.contains("timeline-after: event-c"), "B muss auf C zeigen, war: {b}");
+        let c = std::fs::read_to_string(dir.join("event-event-c.md")).unwrap();
+        assert!(c.contains("timeline-after: event-a"), "C muss auf A zeigen, war: {c}");
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
-    fn create_event_ohne_after_hängt_nichts_um() {
+    fn create_event_ohne_after_hängt_ans_ende_der_kette() {
         let dir = std::env::temp_dir().join(format!("sweb_writer_norepoint_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        create_event(&dir, "event-a", "beispielstory", "Event A", "", "", "").unwrap();
-        std::fs::write(
-            dir.join("scene-1.md"),
-            "---\ntype: scene\nid: scene-1\ntitle: Szene 1\ntimeline-after: event-a\n---\n\n# Szene 1\n",
-        )
-        .unwrap();
+        create_event(&dir, "event-a", "beispielstory", "A", "", "", "").unwrap();
 
-        // Event B OHNE after -> Szene 1 bleibt unverändert.
-        create_event(&dir, "event-b", "beispielstory", "Event B", "", "", "").unwrap();
+        // Event B OHNE after -> wird ans Ende (nach event-a) gehängt.
+        create_event(&dir, "event-b", "beispielstory", "B", "", "", "").unwrap();
 
-        let scene = std::fs::read_to_string(dir.join("scene-1.md")).unwrap();
-        assert!(scene.contains("timeline-after: event-a"));
+        // B zeigt auf A.
+        let event_b = std::fs::read_to_string(dir.join("event-event-b.md")).unwrap();
+        assert!(event_b.contains("timeline-after: event-a"));
+
+        // C OHNE after -> wird ans Ende (nach B) gehängt.
+        create_event(&dir, "event-c", "beispielstory", "C", "", "", "").unwrap();
+        let event_c = std::fs::read_to_string(dir.join("event-event-c.md")).unwrap();
+        assert!(event_c.contains("timeline-after: event-b"));
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn update_event_hängt_nachfolger_beim_umhängen_um() {
-        // Kette: A -> B -> S, und C -> T.
+        // Aufbau: A, B (nach A), C (nach B). Reihenfolge: C -> B -> A.
         // B von "nach A" auf "nach C" umhängen:
-        //   S (war "nach B") -> zurück auf "nach A"
-        //   T (war "nach C") -> auf "nach B"
+        //   C (war "nach B") -> zurueck auf "nach A"
+        //   B zeigt auf C
         let dir = std::env::temp_dir().join(format!("sweb_writer_upd_repoint_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
         create_event(&dir, "event-a", "beispielstory", "A", "", "", "").unwrap();
-        create_event(&dir, "event-b", "beispielstory", "B", "", "event-a", "").unwrap();
-        create_event(&dir, "event-c", "beispielstory", "C", "", "", "").unwrap();
-        // S: Szene nach B; T: Szene nach C.
-        std::fs::write(
-            dir.join("scene-s.md"),
-            "---\ntype: scene\nid: scene-s\ntitle: S\ntimeline-after: event-b\n---\n\n# S\n",
-        )
-        .unwrap();
-        std::fs::write(
-            dir.join("scene-t.md"),
-            "---\ntype: scene\nid: scene-t\ntitle: T\ntimeline-after: event-c\n---\n\n# T\n",
-        )
-        .unwrap();
+        create_event(&dir, "event-b", "beispielstory", "B", "", "", "").unwrap(); // haengt ans Ende -> nach A
+        create_event(&dir, "event-c", "beispielstory", "C", "", "", "").unwrap(); // haengt ans Ende -> nach B
 
-        // B umhängen: von "nach event-a" auf "nach event-c".
+        // B umhaengen: von "nach event-a" auf "nach event-c".
         let b_path = dir.join("event-event-b.md");
         update_event(&dir, &b_path, "B", "", "event-c", "").unwrap();
 
-        // S muss zurück auf "nach event-a".
-        let s = std::fs::read_to_string(dir.join("scene-s.md")).unwrap();
-        assert!(s.contains("timeline-after: event-a"), "S muss auf event-a zeigen, war: {s}");
-        // T muss auf "nach event-b".
-        let t = std::fs::read_to_string(dir.join("scene-t.md")).unwrap();
-        assert!(t.contains("timeline-after: event-b"), "T muss auf event-b zeigen, war: {t}");
+        // C muss zurueck auf "nach event-a" (war Nachfolger von B).
+        let c = std::fs::read_to_string(dir.join("event-event-c.md")).unwrap();
+        assert!(
+            c.contains("timeline-after: event-a"),
+            "C muss auf event-a zeigen, war: {c}"
+        );
         // B selbst zeigt "nach event-c".
         let b = std::fs::read_to_string(&b_path).unwrap();
         assert!(b.contains("timeline-after: event-c"));
@@ -649,25 +726,21 @@ mod tests {
 
     #[test]
     fn delete_event_hängt_nachfolger_auf_vorgänger_um() {
-        // Kette: A -> B -> S. B löschen -> S wird "nach A".
+        // Kette: A -> B -> C. B löschen -> C zeigt auf A.
         let dir = std::env::temp_dir().join(format!("sweb_writer_del_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
         create_event(&dir, "event-a", "beispielstory", "A", "", "", "").unwrap();
-        create_event(&dir, "event-b", "beispielstory", "B", "", "event-a", "").unwrap();
-        std::fs::write(
-            dir.join("scene-s.md"),
-            "---\ntype: scene\nid: scene-s\ntitle: S\ntimeline-after: event-b\n---\n\n# S\n",
-        )
-        .unwrap();
+        create_event(&dir, "event-b", "beispielstory", "B", "", "", "").unwrap(); // nach A
+        create_event(&dir, "event-c", "beispielstory", "C", "", "", "").unwrap(); // nach B
 
         delete_event(&dir, "event-b").unwrap();
 
         // B-Datei ist weg.
         assert!(!dir.join("event-event-b.md").exists());
-        // S zeigt jetzt "nach event-a".
-        let s = std::fs::read_to_string(dir.join("scene-s.md")).unwrap();
-        assert!(s.contains("timeline-after: event-a"), "S muss auf event-a zeigen, war: {s}");
+        // C zeigt jetzt auf A.
+        let c = std::fs::read_to_string(dir.join("event-event-c.md")).unwrap();
+        assert!(c.contains("timeline-after: event-a"), "C muss auf event-a zeigen, war: {c}");
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
