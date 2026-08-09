@@ -94,6 +94,45 @@ fn save_settings(app: tauri::AppHandle, settings: Settings) -> Result<(), String
     Ok(())
 }
 
+// ─── Chat-History-Persistenz (Stufe C) ───
+// Der Chat-Verlauf wird als JSON im App-Config-Verzeichnis gespeichert, damit
+// er App-Neustarts überlebt. Nutzt dieselbe ChatMessage-Struct wie der Chat.
+
+// Der Pfad zur Chat-History-Datei im App-Config-Verzeichnis.
+fn chat_history_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| format!("Config-Verzeichnis nicht gefunden: {e}"))?;
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("Config-Verzeichnis konnte nicht erstellt werden: {e}"))?;
+    Ok(dir.join("chat_history.json"))
+}
+
+// Liest den gespeicherten Chat-Verlauf. Gibt eine leere Liste zurück, wenn
+// keine Datei existiert oder sie kaputt ist (kein fataler Fehler).
+#[tauri::command]
+fn load_chat_history(app: tauri::AppHandle) -> Result<Vec<ChatMessage>, String> {
+    let path = chat_history_path(&app)?;
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let raw = std::fs::read_to_string(&path)
+        .map_err(|e| format!("Chat-Verlauf konnte nicht gelesen werden: {e}"))?;
+    serde_json::from_str(&raw).map_err(|e| format!("Chat-Verlauf-Datei ist kaputt: {e}"))
+}
+
+// Speichert den Chat-Verlauf als JSON.
+#[tauri::command]
+fn save_chat_history(app: tauri::AppHandle, messages: Vec<ChatMessage>) -> Result<(), String> {
+    let path = chat_history_path(&app)?;
+    let raw = serde_json::to_string_pretty(&messages)
+        .map_err(|e| format!("Chat-Verlauf konnte nicht serialisiert werden: {e}"))?;
+    std::fs::write(&path, raw)
+        .map_err(|e| format!("Chat-Verlauf konnte nicht geschrieben werden: {e}"))?;
+    Ok(())
+}
+
 // Ein Chat-Nachrichtenpaar für den Hermes-API-Server.
 #[derive(Serialize, Deserialize, Clone)]
 struct ChatMessage {
@@ -799,6 +838,8 @@ pub fn run() {
             pick_folder,
             load_settings,
             save_settings,
+            load_chat_history,
+            save_chat_history,
             chat_completion,
             start_chat,
             stop_chat

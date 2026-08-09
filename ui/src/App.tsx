@@ -29,6 +29,24 @@ function App() {
   const [chatOpen, setChatOpen] = useState(false);
   // Chat-Verlauf (in App.tsx gehalten, damit er Panel-Close/Open überlebt).
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+
+  // Stufe C: Chat-Verlauf beim Start aus der Datei laden (überlebt App-Neustart).
+  useEffect(() => {
+    invoke<ChatMessage[]>("load_chat_history")
+      .then((h) => {
+        if (Array.isArray(h) && h.length) setChatMessages(h);
+      })
+      .catch(() => {
+        // kein gespeicherter Verlauf — kein Fehler
+      });
+  }, []);
+
+  // Stufe C: Chat-Verlauf bei jeder Änderung speichern.
+  useEffect(() => {
+    if (chatMessages.length > 0) {
+      invoke("save_chat_history", { messages: chatMessages }).catch(() => {});
+    }
+  }, [chatMessages]);
   // Die Entität, die der Nutzer gerade in der Hauptansicht fokussiert hat
   // (für den Chat-Kontext). Views melden sie per onFocusChange.
   const [focusedEntity, setFocusedEntity] = useState<string | null>(null);
