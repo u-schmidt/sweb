@@ -162,13 +162,41 @@ fn chat_completion(
 // Startet einen Agent-Run, gibt run_id sofort zurück und streamt die
 // Live-Chunks (message.delta) per `chat-delta`-Tauri-Event an die UI. Der
 // Client kann den Run mit `stop_chat` abbrechen.
+
+// Strukturierter Fehler für den Chat: `kind` erlaubt der UI, gezielt zu
+// reagieren (Auth-Fehler → Settings prüfen, Network → Server down, Timeout).
+#[derive(Serialize)]
+struct ChatError {
+    kind: String,
+    message: String,
+}
+
+// Ordnet einen ureq-Fehler einer ChatError-Kategorie zu.
+fn map_ureq_error(e: ureq::Error) -> ChatError {
+    use ureq::Error as U;
+    let kind = match &e {
+        U::StatusCode(code) if *code == 401 || *code == 403 => "auth",
+        U::StatusCode(_) => "http",
+        U::Timeout(_) => "timeout",
+        U::ConnectionFailed | U::Io(_) | U::HostNotFound => "network",
+        _ => "unknown",
+    };
+    ChatError {
+        kind: kind.to_string(),
+        message: format!("{e}"),
+    }
+}
+
 #[tauri::command]
 fn start_chat(
     app: tauri::AppHandle,
     messages: Vec<ChatMessage>,
     session_id: String,
-) -> Result<String, String> {
-    let settings = load_settings(app.clone())?;
+) -> Result<String, ChatError> {
+    let settings = load_settings(app.clone()).map_err(|e| ChatError {
+        kind: "settings".to_string(),
+        message: e,
+    })?;
     let base_url = settings
         .api_base_url
         .filter(|s| !s.is_empty())
@@ -207,7 +235,10 @@ fn start_chat(
 
     let user_message = last_user.unwrap_or_default();
     if user_message.is_empty() {
-        return Err("Keine User-Nachricht gefunden".to_string());
+        return Err(ChatError {
+            kind: "input".to_string(),
+            message: "Keine User-Nachricht gefunden".to_string(),
+        });
     }
 
     let url = format!("{base}/v1/runs");
@@ -226,18 +257,27 @@ fn start_chat(
         .timeout_per_call(Some(std::time::Duration::from_secs(10)))
         .build()
         .send_json(body)
-        .map_err(|e| format!("Run-Start fehlgeschlagen: {e}"))?;
+        .map_err(map_ureq_error)?;
 
     let body_str = resp
         .into_body()
         .read_to_string()
-        .map_err(|e| format!("Run-Antwort nicht lesbar: {e}"))?;
+        .map_err(|e| ChatError {
+            kind: "http".to_string(),
+            message: format!("Run-Antwort nicht lesbar: {e}"),
+        })?;
     let json: serde_json::Value =
-        serde_json::from_str(&body_str).map_err(|e| format!("Run-Antwort nicht parsebar: {e}"))?;
+        serde_json::from_str(&body_str).map_err(|e| ChatError {
+            kind: "http".to_string(),
+            message: format!("Run-Antwort nicht parsebar: {e}"),
+        })?;
     let run_id = json
         .get("run_id")
         .and_then(|r| r.as_str())
-        .ok_or_else(|| "Keine run_id in der Antwort".to_string())?;
+        .ok_or_else(|| ChatError {
+            kind: "http".to_string(),
+            message: "Keine run_id in der Antwort".to_string(),
+        })?;
 
     // SSE-Stream in einem Thread lesen und deltas als `chat-delta`-Event emittieren.
     let stream_url = format!("{base}/v1/runs/{run_id}/events");

@@ -16,6 +16,80 @@ export type Message = {
   content: string;
 };
 
+// Minimales Markdown-Rendering für Agent-Antworten (ohne extra Dependency):
+// Absätze, Listen, Bold, Inline-Code, Code-Blöcke. Bewusst schlank gehalten —
+// kein vollständiger Markdown-Parser, nur die häufigsten Elemente.
+function renderMarkdown(text: string): React.ReactNode[] {
+  const nodes: React.ReactNode[] = [];
+  const lines = text.split("\n");
+  let i = 0;
+  let key = 0;
+
+  // Inline-Formatierung: **bold** und `code`
+  function inline(s: string): React.ReactNode[] {
+    const parts: React.ReactNode[] = [];
+    const regex = /(\*\*[^*]+\*\*|`[^`]+`)/g;
+    let last = 0;
+    let m: RegExpExecArray | null;
+    while ((m = regex.exec(s)) !== null) {
+      if (m.index > last) parts.push(s.slice(last, m.index));
+      const tok = m[0];
+      if (tok.startsWith("**")) {
+        parts.push(<strong key={key++} className="font-semibold text-zinc-100">{tok.slice(2, -2)}</strong>);
+      } else {
+        parts.push(<code key={key++} className="bg-zinc-800 rounded px-1 text-zinc-200">{tok.slice(1, -1)}</code>);
+      }
+      last = m.index + tok.length;
+    }
+    if (last < s.length) parts.push(s.slice(last));
+    return parts;
+  }
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    // Code-Block (``` ... ```)
+    if (line.trim().startsWith("```")) {
+      const buf: string[] = [];
+      i++;
+      while (i < lines.length && !lines[i].trim().startsWith("```")) {
+        buf.push(lines[i]);
+        i++;
+      }
+      i++; // schließende ```
+      nodes.push(
+        <pre key={key++} className="bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-zinc-200 overflow-x-auto my-1">
+          {buf.join("\n")}
+        </pre>
+      );
+      continue;
+    }
+
+    // Leerzeile → Absatz-Trenner
+    if (line.trim() === "") {
+      i++;
+      continue;
+    }
+
+    // Liste (- oder * oder 1.)
+    if (/^\s*[-*]\s+/.test(line) || /^\s*\d+\.\s+/.test(line)) {
+      const items: React.ReactNode[] = [];
+      while (i < lines.length && (/^\s*[-*]\s+/.test(lines[i]) || /^\s*\d+\.\s+/.test(lines[i]))) {
+        const item = lines[i].replace(/^\s*[-*]\s+/, "").replace(/^\s*\d+\.\s+/, "");
+        items.push(<li key={key++}>{inline(item)}</li>);
+        i++;
+      }
+      nodes.push(<ul key={key++} className="list-disc pl-5 my-1 space-y-0.5">{items}</ul>);
+      continue;
+    }
+
+    // Normaler Absatz
+    nodes.push(<p key={key++} className="my-1">{inline(line)}</p>);
+    i++;
+  }
+  return nodes;
+}
+
 const INITIAL_SESSION_ID = "sweb-story-chat";
 
 function freshSessionId(): string {
@@ -37,6 +111,7 @@ export default function ChatPanel({
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorKind, setErrorKind] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0); // Stoppuhr in Sekunden
   const [streamText, setStreamText] = useState<string | null>(null); // laufender Stream
   const runIdRef = useRef<string | null>(null);
@@ -146,12 +221,13 @@ export default function ChatPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function send() {
-    const text = input.trim();
+  async function send(textOverride?: string) {
+    const text = (textOverride ?? input).trim();
     if (!text || busy) return;
 
     setInput("");
     setError(null);
+    setErrorKind(null);
     setStreamText(null);
     streamTextRef.current = "";
     onMessagesChange((m) => [...m, { role: "user", content: text }]);
@@ -180,10 +256,29 @@ export default function ChatPanel({
       });
       runIdRef.current = runId;
     } catch (e) {
-      setError(String(e));
+      // Tauri liefert den ChatError als JSON-String: { kind, message }.
+      let kind = "unknown";
+      let message = String(e);
+      try {
+        const parsed = JSON.parse(String(e));
+        if (parsed && typeof parsed === "object") {
+          kind = parsed.kind ?? "unknown";
+          message = parsed.message ?? message;
+        }
+      } catch {
+        // kein JSON — roher Fehlertext verwenden
+      }
+      setErrorKind(kind);
+      setError(message);
       setBusy(false);
       stopTimer();
     }
+  }
+
+  // Erneut versuchen: die letzte User-Nachricht erneut senden.
+  function retry() {
+    const last = [...messages].reverse().find((m) => m.role === "user");
+    if (last) send(last.content);
   }
 
   // Neue Session: frische ID + Verlauf leeren.
@@ -227,19 +322,19 @@ export default function ChatPanel({
         {messages.map((m, i) => (
           <div
             key={i}
-            className={`text-sm whitespace-pre-wrap ${
+            className={`text-sm ${
               m.role === "user"
-                ? "text-zinc-100 bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2"
+                ? "text-zinc-100 bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 whitespace-pre-wrap"
                 : "text-zinc-300"
             }`}
           >
-            {m.content}
+            {m.role === "assistant" ? renderMarkdown(m.content) : m.content}
           </div>
         ))}
 
         {/* Live-Stream der aktuellen Antwort */}
         {busy && streamText && (
-          <div className="text-sm text-zinc-300 whitespace-pre-wrap">{streamText}</div>
+          <div className="text-sm text-zinc-300">{renderMarkdown(streamText)}</div>
         )}
 
         {/* Warte-Indikator + Stoppuhr + Abbrechen */}
@@ -252,7 +347,32 @@ export default function ChatPanel({
             </button>
           </div>
         )}
-        {error && <p className="text-xs text-red-400">{error}</p>}
+        {error && (
+          <div className="text-xs text-red-400 space-y-1">
+            <p>{error}</p>
+            {errorKind === "auth" && (
+              <p className="text-zinc-500">
+                Prüfe den API-Key in den Einstellungen (Settings → Hermes-Chat).
+              </p>
+            )}
+            {errorKind === "network" && (
+              <p className="text-zinc-500">
+                Der Hermes-API-Server ist nicht erreichbar. Läuft er? (Port 8643)
+              </p>
+            )}
+            {errorKind === "timeout" && (
+              <p className="text-zinc-500">Der Server hat nicht rechtzeitig geantwortet.</p>
+            )}
+            {(errorKind === "network" || errorKind === "timeout" || errorKind === "http") && (
+              <button
+                onClick={retry}
+                className="text-zinc-300 hover:text-white underline underline-offset-2"
+              >
+                Erneut versuchen
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Eingabe */}
@@ -266,7 +386,7 @@ export default function ChatPanel({
             className="flex-1 bg-zinc-900 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:outline-none focus:border-zinc-500"
           />
           <button
-            onClick={send}
+            onClick={() => send()}
             disabled={!input.trim() || busy}
             className="text-xs bg-zinc-200 hover:bg-white text-zinc-900 px-2.5 py-1.5 rounded font-medium disabled:opacity-50"
           >
