@@ -131,6 +131,10 @@ function App() {
       }
     : null;
 
+  // Der Kontext, den der Agent im Chat-Panel erhält: welche Sicht gerade aktiv
+  // ist. So weiß der Agent, woran der Nutzer gerade arbeitet.
+  const chatContext = `Ansicht: ${currentView}${storyPath ? ` | Story: ${storyPath}` : ""}`;
+
   return (
     <div className="h-screen flex flex-col bg-zinc-950 text-zinc-100">
       {/* Header */}
@@ -248,7 +252,7 @@ function App() {
         </div>
 
         {/* Chat-Sidepanel (global, in allen Sichten) */}
-        {chatOpen && <ChatPanel onClose={() => setChatOpen(false)} />}
+        {chatOpen && <ChatPanel onClose={() => setChatOpen(false)} context={chatContext} />}
       </div>
 
       {/* Neue-Story-Modal: Titel abfragen, dann Ordner wählen + anlegen */}

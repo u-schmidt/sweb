@@ -1,10 +1,9 @@
-/** ChatPanel — Rechtes Sidepanel, das über den Hermes-API-Server (Port 8642)
+/** ChatPanel — Rechtes Sidepanel, das über den Hermes-API-Server (Port 8643)
  *  mit dem Agenten spricht. Nutzt die Settings (api_base_url + api_key), die
  *  in der SettingsPage hinterlegt werden. Global in allen Sichten sichtbar.
  *
- *  Stufe 2: einfacher Request/Response über POST /v1/chat/completions.
- *  Session-Kontinuität (X-Hermes-Session-Id) + Kontext-Injektion folgen in
- *  Stufe 3. */
+ *  Stufe 3: Session-Kontinuität über eine stabile Session-ID (X-Hermes-Session-Id)
+ *  + Kontext-Injektion (was gerade in Sweb angezeigt wird, als System-Prompt). */
 
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -15,7 +14,12 @@ type Message = {
   content: string;
 };
 
-export default function ChatPanel({ onClose }: { onClose: () => void }) {
+// Stabile Session-ID für den gesamten Chat-Verlauf. Bleibt gleich, damit der
+// Agent den Kontext über alle Nachrichten hinweg behält — unabhängig davon,
+// welcher Kontext (View) gerade injiziert wird.
+const SESSION_ID = "sweb-story-chat";
+
+export default function ChatPanel({ onClose, context }: { onClose: () => void; context: string }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -37,8 +41,15 @@ export default function ChatPanel({ onClose }: { onClose: () => void }) {
     setBusy(true);
 
     try {
-      const history = [...messages, { role: "user", content: text }];
-      const reply = await invoke<string>("chat_completion", { messages: history });
+      const history = [
+        { role: "system", content: systemPrompt },
+        ...messages,
+        { role: "user", content: text },
+      ];
+      const reply = await invoke<string>("chat_completion", {
+        messages: history,
+        sessionId: SESSION_ID,
+      });
       setMessages((m) => [...m, { role: "assistant", content: reply }]);
     } catch (e) {
       setError(String(e));
@@ -46,6 +57,13 @@ export default function ChatPanel({ onClose }: { onClose: () => void }) {
       setBusy(false);
     }
   }
+
+  // Der Kontext wird dem Agenten als System-Prompt mitgegeben, damit er weiß,
+  // was gerade in Sweb angezeigt wird. Das hilft, gemeinsam an der Story zu
+  // arbeiten (z.B. "Ich schaue gerade auf die Szene X").
+  const systemPrompt = context
+    ? `Du bist der Sweb-Begleiter und arbeitest gemeinsam mit dem Nutzer an seiner Story. Aktueller Kontext in Sweb:\n${context}\n\nNutze diesen Kontext, um zu verstehen, woran der Nutzer gerade arbeitet, und hilf ihm gezielt dabei.`
+    : `Du bist der Sweb-Begleiter und arbeitest gemeinsam mit dem Nutzer an seiner Story.`;
 
   return (
     <aside className="w-80 shrink-0 border-l border-zinc-800 flex flex-col min-h-0 bg-zinc-950">

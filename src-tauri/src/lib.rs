@@ -104,8 +104,18 @@ struct ChatMessage {
 // die Antwort des Agenten zurück. Läuft im Rust-Backend, weil die Tauri-WebView
 // `fetch` zu http://127.0.0.1:8643 per CORS blockiert. Nutzt die Settings
 // (api_base_url + api_key) für die Verbindung.
+//
+// `session_id` wird als `X-Hermes-Session-Id`-Header gesendet, damit der Agent
+// den Kontext über mehrere Nachrichten hinweg behält. Das ist wichtig, weil die
+// sonst automatisch abgeleitete Session-ID (Hash aus System-Prompt + erster
+// Nachricht) brechen würde, sobald wir Kontext injizieren (der System-Prompt
+// ändert sich bei jedem View-Wechsel).
 #[tauri::command]
-fn chat_completion(app: tauri::AppHandle, messages: Vec<ChatMessage>) -> Result<String, String> {
+fn chat_completion(
+    app: tauri::AppHandle,
+    messages: Vec<ChatMessage>,
+    session_id: String,
+) -> Result<String, String> {
     let settings = load_settings(app)?;
     let base_url = settings
         .api_base_url
@@ -122,6 +132,7 @@ fn chat_completion(app: tauri::AppHandle, messages: Vec<ChatMessage>) -> Result<
     let resp = ureq::post(&url)
         .header("Content-Type", "application/json")
         .header("Authorization", &format!("Bearer {api_key}"))
+        .header("X-Hermes-Session-Id", &session_id)
         .config()
         .timeout_per_call(Some(std::time::Duration::from_secs(120)))
         .build()
