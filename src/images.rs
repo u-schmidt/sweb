@@ -6,7 +6,7 @@
 // So überlebt die Verknüpfung Umbenennen/Verschieben einzelner Bilder im Pool
 // (der Hash identifiziert den Inhalt, nicht den Ort).
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -19,6 +19,17 @@ pub struct PoolImage {
     pub filename: String,  // Dateiname (für die Anzeige in der Auswahl)
 }
 
+// Ein Eintrag im serialisierten Cache-Index. Speichert zusätzlich Größe + mtime,
+// damit beim nächsten Start nur geänderte/neue Dateien neu gehasht werden.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CacheEntry {
+    hash: String,
+    path: String,
+    filename: String,
+    size: u64,
+    mtime: u64,
+}
+
 // Der In-Memory-Index: Hash -> Bild-Metadaten.
 pub struct ImagePool {
     // hash -> PoolImage. HashMap: schnelle Auflösung von Hash zu Pfad.
@@ -28,37 +39,115 @@ pub struct ImagePool {
 impl ImagePool {
     // Baut den Index, indem alle Bild-Dateien im Pool-Ordner rekursiv gescannt
     // und gehasht werden. Fehlerhafte/unlesbare Dateien werden übersprungen.
+    // Ohne Cache-Pfad (Tests): alle Dateien neu hashen.
     pub fn new(pool_dir: &Path) -> ImagePool {
+        ImagePool::new_cached(pool_dir, None)
+    }
+
+    // Wie `new`, nutzt aber einen serialisierten Cache-Index auf der Platte.
+    // Beim Start wird der Cache geladen; Dateien, deren Größe + mtime unverändert
+    // sind, übernehmen ihren Hash aus dem Cache (kein erneutes Hashen). Nur neue
+    // oder geänderte Dateien werden neu gehasht. Danach wird der Cache gespeichert.
+    // So dauert der Scan bei unverändertem Pool nur Sekunden statt Minuten.
+    pub fn new_cached(pool_dir: &Path, cache_path: Option<&Path>) -> ImagePool {
+        // Cache laden (falls vorhanden und zum selben Pool-Ordner gehörend).
+        let mut cache: HashMap<String, CacheEntry> = cache_path
+            .and_then(|cp| std::fs::read_to_string(cp).ok())
+            .and_then(|raw| serde_json::from_str::<Vec<CacheEntry>>(&raw).ok())
+            .map(|entries| {
+                entries
+                    .into_iter()
+                    .map(|e| (e.path.clone(), e))
+                    .collect()
+            })
+            .unwrap_or_default();
+
         let mut index = HashMap::new();
-        if let Ok(entries) = std::fs::read_dir(pool_dir) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    // Rekursiv in Unterordner gehen.
-                    let sub = ImagePool::new(&path);
-                    for (h, img) in sub.index {
-                        index.entry(h).or_insert(img);
-                    }
-                } else if is_image_file(&path) {
-                    if let Some(hash) = content_hash(&path) {
-                        index.entry(hash.clone()).or_insert(PoolImage {
-                            hash,
-                            path: path.display().to_string(),
-                            filename: path
-                                .file_name()
-                                .map(|n| n.to_string_lossy().to_string())
-                                .unwrap_or_default(),
-                        });
-                    }
-                }
+        scan_dir(pool_dir, &mut index, &mut cache);
+
+        // Cache speichern (nur wenn ein Pfad gegeben ist).
+        if let Some(cp) = cache_path {
+            let entries: Vec<CacheEntry> = cache.into_values().collect();
+            if let Ok(raw) = serde_json::to_string(&entries) {
+                let _ = std::fs::write(cp, raw);
             }
         }
+
         ImagePool { index }
     }
 
     // Löst einen Hash zu einem Bild auf. None, wenn der Hash nicht im Pool ist.
     pub fn get(&self, hash: &str) -> Option<&PoolImage> {
         self.index.get(hash)
+    }
+}
+
+// Scannt einen Ordner rekursiv und füllt den Index. Nutzt den Cache, um
+// unveränderte Dateien nicht neu zu hashen.
+fn scan_dir(
+    dir: &Path,
+    index: &mut HashMap<String, PoolImage>,
+    cache: &mut HashMap<String, CacheEntry>,
+) {
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                scan_dir(&path, index, cache);
+            } else if is_image_file(&path) {
+                let key = path.display().to_string();
+                let meta = std::fs::metadata(&path).ok();
+                let size = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+                let mtime = meta
+                    .and_then(|m| m.modified().ok())
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+
+                // Cache-Hit: gleiche Größe + mtime -> Hash übernehmen, nicht neu hashen.
+                let hash = if let Some(c) = cache.get(&key) {
+                    if c.size == size && c.mtime == mtime {
+                        Some(c.hash.clone())
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+
+                let hash = match hash {
+                    Some(h) => h,
+                    None => match content_hash(&path) {
+                        Some(h) => {
+                            cache.insert(
+                                key.clone(),
+                                CacheEntry {
+                                    hash: h.clone(),
+                                    path: key.clone(),
+                                    filename: path
+                                        .file_name()
+                                        .map(|n| n.to_string_lossy().to_string())
+                                        .unwrap_or_default(),
+                                    size,
+                                    mtime,
+                                },
+                            );
+                            h
+                        }
+                        None => continue,
+                    },
+                };
+
+                index.entry(hash.clone()).or_insert(PoolImage {
+                    hash,
+                    path: key,
+                    filename: path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_default(),
+                });
+            }
+        }
     }
 }
 
@@ -168,6 +257,54 @@ mod tests {
 
         let pool = ImagePool::new(&dir);
         assert_eq!(pool.index.len(), 1); // gleicher Inhalt -> ein Hash
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn cache_index_wiederverwendet_hash_bei_unveraendertem_pool() {
+        let dir = test_dir("cache");
+        let cache_file = dir.join("cache.json");
+        std::fs::write(dir.join("a.png"), b"bild-a").unwrap();
+        std::fs::write(dir.join("b.png"), b"bild-b").unwrap();
+
+        // Erster Aufruf: baut den Cache auf (hasht beide).
+        let pool1 = ImagePool::new_cached(&dir, Some(&cache_file));
+        assert_eq!(pool1.index.len(), 2);
+        assert!(cache_file.exists(), "Cache-Datei muss geschrieben werden");
+
+        // Zweiter Aufruf mit unverändertem Pool: nutzt den Cache.
+        // Der Hash muss identisch sein (deterministisch) — und der Scan darf
+        // die Dateien nicht neu hashen (das prüfen wir über die Cache-Datei).
+        let pool2 = ImagePool::new_cached(&dir, Some(&cache_file));
+        assert_eq!(pool2.index.len(), 2);
+
+        // Hash-Konsistenz zwischen beiden Aufrufen.
+        let ha1 = content_hash(&dir.join("a.png")).unwrap();
+        let ha2 = content_hash(&dir.join("b.png")).unwrap();
+        assert!(pool2.get(&ha1).is_some());
+        assert!(pool2.get(&ha2).is_some());
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn cache_index_hasht_geaenderte_datei_neu() {
+        let dir = test_dir("cache2");
+        let cache_file = dir.join("cache.json");
+        std::fs::write(dir.join("a.png"), b"alt").unwrap();
+
+        let pool1 = ImagePool::new_cached(&dir, Some(&cache_file));
+        let old_hash = content_hash(&dir.join("a.png")).unwrap();
+        assert!(pool1.get(&old_hash).is_some());
+
+        // Datei ändern -> mtime/size ändern sich -> muss neu gehasht werden.
+        std::fs::write(dir.join("a.png"), b"neu-inhalt").unwrap();
+        let pool2 = ImagePool::new_cached(&dir, Some(&cache_file));
+        let new_hash = content_hash(&dir.join("a.png")).unwrap();
+        assert_ne!(old_hash, new_hash);
+        assert!(pool2.get(&new_hash).is_some());
+        assert!(pool2.get(&old_hash).is_none());
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

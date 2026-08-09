@@ -343,9 +343,12 @@ fn delete_scene(path: String, scene_id: String) -> Result<(), String> {
 // WICHTIG: `async` — der Scan+Hash großer Bilder dauert Sekunden und darf
 // NICHT den Haupt-Thread blockieren (sonst friert die UI ein). Läuft auf dem
 // Tokio-Thread-Pool. Außerdem wird der Index gecacht: Nur bei einem geänderten
-// Pool-Pfad wird neu gescannt, nicht bei jedem View-Wechsel.
+// Pool-Pfad wird neu gescannt, nicht bei jedem View-Wechsel. Zusätzlich wird ein
+// serialisierter Cache-Index auf der Platte genutzt, damit beim App-Start nicht
+// alle Bilder neu gehasht werden müssen (nur geänderte/neue Dateien).
 #[tauri::command]
 async fn list_images(
+    app: tauri::AppHandle,
     pool_path: String,
     state: State<'_, AppState>,
 ) -> Result<Vec<sweb::images::PoolImage>, String> {
@@ -361,8 +364,14 @@ async fn list_images(
         }
     }
 
-    // Cache-Miss: neu bauen. Das dauert (Hashen) — deshalb async (nicht Haupt-Thread).
-    let pool = sweb::images::ImagePool::new(&PathBuf::from(&pool_path));
+    // Cache-Miss: neu bauen. Nutzt den serialisierten Cache-Index, damit nur
+    // geänderte/neue Dateien neu gehasht werden. Das dauert beim ersten Mal
+    // (Hashen) — deshalb async (nicht Haupt-Thread).
+    let cache_path = image_cache_path(&app, &pool_path);
+    let pool = sweb::images::ImagePool::new_cached(
+        &PathBuf::from(&pool_path),
+        cache_path.as_deref(),
+    );
 
     let mut items: Vec<_> = pool.index.values().cloned().collect();
     items.sort_by(|a, b| a.filename.cmp(&b.filename));
@@ -374,6 +383,20 @@ async fn list_images(
     }
 
     Ok(items)
+}
+
+// Liefert den Pfad zur serialisierten Cache-Datei für einen Pool-Ordner.
+// Die Datei liegt im App-Config-Verzeichnis und ist pro Pool-Pfad eindeutig
+// (Hash des Pfads im Dateinamen), damit verschiedene Pools nicht kollidieren.
+fn image_cache_path(app: &tauri::AppHandle, pool_path: &str) -> Option<PathBuf> {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+
+    let dir = app.path().app_config_dir().ok()?;
+    let mut hasher = DefaultHasher::new();
+    pool_path.hash(&mut hasher);
+    let name = format!("image-pool-{:016x}.json", hasher.finish());
+    Some(dir.join(name))
 }
 
 // Generisches Schreiben einer Entität (Frontmatter + Body).

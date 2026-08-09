@@ -1,6 +1,6 @@
 /** Sidebar — linke Icon-Navigation für Sweb (angelehnt an Cull). */
 
-import { Home, BookOpen, Map, MapPin, Users, Layers, Settings, LucideIcon } from "lucide-react";
+import { Home, BookOpen, Map, MapPin, Users, Layers, Lightbulb, Settings, LucideIcon } from "lucide-react";
 
 type NavItem = {
   icon: LucideIcon;
@@ -15,6 +15,7 @@ const NAV_ITEMS: NavItem[] = [
   { icon: Layers, label: "Kapitel", view: "chapters" },
   { icon: MapPin, label: "Orte", view: "locations" },
   { icon: Users, label: "Charaktere", view: "characters" },
+  { icon: Lightbulb, label: "Konzepte", view: "concepts" },
 ];
 
 const BOTTOM_ITEMS: NavItem[] = [
