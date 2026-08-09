@@ -115,6 +115,8 @@ export default function ChatPanel({
   // Ab wie vielen Nachrichten die "Neue Session empfohlen"-Warnung erscheint
   // (aus den Settings, Default 20).
   const [warningThreshold, setWarningThreshold] = useState<number>(20);
+  // Bestätigungs-Schritt für den "Neu"-Button: erst "Wirklich?" zeigen, dann löschen.
+  const [confirmReset, setConfirmReset] = useState(false);
   const [elapsed, setElapsed] = useState(0); // Stoppuhr in Sekunden
   const [streamText, setStreamText] = useState<string | null>(null); // laufender Stream
   const runIdRef = useRef<string | null>(null);
@@ -128,9 +130,14 @@ export default function ChatPanel({
   // auf "Agent denkt…" hängen bleibt.
   const sendTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Bei neuen Nachrichten / Stream nach unten scrollen.
+  // Bei neuen Nachrichten / Stream nach unten scrollen — aber NUR wenn der
+  // Nutzer bereits unten ist (oder kurz davor). Sonst wird er beim Lesen einer
+  // älteren Antwort durch jedes Stream-Delta nach unten gerissen.
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
+    const el = scrollRef.current;
+    if (!el) return;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    if (nearBottom) el.scrollTo({ top: el.scrollHeight });
   }, [messages, busy, streamText]);
 
   // Session-Warnungs-Schwelle aus den Settings laden (Default 20).
@@ -153,12 +160,10 @@ export default function ChatPanel({
     const setup = async () => {
       const [a, b, c] = await Promise.all([
         listen<string>("chat-delta", (e) => {
-          console.log("[chat] delta:", e.payload);
           streamTextRef.current += e.payload;
           setStreamText(streamTextRef.current);
         }),
         listen("chat-done", () => {
-          console.log("[chat] done");
           const final = streamTextRef.current.trim();
           streamTextRef.current = "";
           setStreamText(null);
@@ -167,12 +172,12 @@ export default function ChatPanel({
           if (final) onMessagesChange((m) => [...m, { role: "assistant", content: final }]);
         }),
         listen("chat-cancelled", () => {
-          console.log("[chat] cancelled");
           streamTextRef.current = "";
           setStreamText(null);
           setBusy(false);
           stopTimer();
-          setError("Abgebrochen.");
+          setError("Antwort abgebrochen.");
+          setErrorKind("cancelled");
         }),
       ]);
       if (!active) {
@@ -241,6 +246,7 @@ export default function ChatPanel({
     setInput("");
     setError(null);
     setErrorKind(null);
+    setConfirmReset(false);
     setStreamText(null);
     streamTextRef.current = "";
     onMessagesChange((m) => [...m, { role: "user", content: text }]);
@@ -294,12 +300,23 @@ export default function ChatPanel({
     if (last) send(last.content);
   }
 
-  // Neue Session: frische ID + Verlauf leeren.
+  // "Neu" klicken: erst den Bestätigungs-Modus aktivieren (nicht sofort löschen).
   function resetSession() {
+    setConfirmReset(true);
+  }
+
+  // "Wirklich?" klicken: Session wirklich zurücksetzen.
+  function doResetSession() {
+    setConfirmReset(false);
     if (busy) cancel();
     setSessionId(freshSessionId());
     onMessagesChange([]);
     setError(null);
+  }
+
+  // "Abbrechen" klicken: Bestätigungs-Modus verlassen, Verlauf behalten.
+  function cancelReset() {
+    setConfirmReset(false);
   }
 
   const systemPrompt = context
@@ -313,17 +330,44 @@ export default function ChatPanel({
         <Bot size={15} className="text-zinc-400" />
         <span className="text-sm font-semibold">Hermes-Chat</span>
         <div className="flex-1" />
-        <button
-          onClick={resetSession}
-          className="text-zinc-500 hover:text-zinc-200 inline-flex items-center gap-1 text-xs"
-          title="Neue Session starten (Kontext zurücksetzen)"
-        >
-          <Plus size={13} /> Neu
-        </button>
+        {confirmReset ? (
+          <>
+            <button
+              onClick={doResetSession}
+              className="inline-flex items-center gap-1 text-xs text-red-400 hover:text-red-300"
+              title="Verlauf wirklich löschen und neue Session starten"
+            >
+              <X size={13} /> Wirklich?
+            </button>
+            <button
+              onClick={cancelReset}
+              className="inline-flex items-center gap-1 text-xs text-zinc-500 hover:text-zinc-200"
+              title="Abbrechen, Verlauf behalten"
+            >
+              Abbrechen
+            </button>
+          </>
+        ) : (
+          <button
+            onClick={resetSession}
+            className="inline-flex items-center gap-1 text-xs text-zinc-500 hover:text-zinc-200"
+            title="Neue Session starten (Kontext zurücksetzen)"
+          >
+            <Plus size={13} /> Neu
+          </button>
+        )}
         <button onClick={onClose} className="text-zinc-500 hover:text-zinc-200" title="Panel schließen">
           <X size={15} />
         </button>
       </div>
+
+      {/* Kontext-Anzeige: was der Agent gerade "sieht" */}
+      {context && (
+        <div className="px-4 py-1.5 border-b border-zinc-800 bg-zinc-900/50 text-[11px] text-zinc-500 truncate" title={context}>
+          <span className="text-zinc-600">Kontext: </span>
+          {context}
+        </div>
+      )}
 
       {/* Nachrichten */}
       <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto px-4 py-3 space-y-3">
@@ -367,7 +411,7 @@ export default function ChatPanel({
           </div>
         )}
         {error && (
-          <div className="text-xs text-red-400 space-y-1">
+          <div className={`text-xs space-y-1 ${errorKind === "cancelled" ? "text-zinc-500" : "text-red-400"}`}>
             <p>{error}</p>
             {errorKind === "auth" && (
               <p className="text-zinc-500">
