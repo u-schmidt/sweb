@@ -37,6 +37,15 @@ struct Settings {
     last_story_path: Option<String>,
     #[serde(default)]
     image_pool_path: Option<String>,
+    // Standard-Ordner, den der Story-Dialog beim Öffnen vorschlägt.
+    #[serde(default)]
+    default_story_folder: Option<String>,
+    // Bilder beim Import automatisch in den Story-Ordner kopieren.
+    #[serde(default)]
+    auto_copy_images: bool,
+    // Darstellung; aktuell nur "dark" (Sweb ist dunkel), als Feld vorbereitet.
+    #[serde(default)]
+    theme: String,
 }
 
 // Der Pfad zur Settings-Datei im App-Config-Verzeichnis. Erstellt das
@@ -108,8 +117,17 @@ async fn open_story(app: tauri::AppHandle, state: State<'_, AppState>) -> Result
     let (tx, rx) = tokio::sync::oneshot::channel::<Option<String>>();
 
     // Den nativen macOS-Ordner-Dialog öffnen. Der Callback wird aufgerufen,
-    // wenn der Nutzer einen Ordner wählt (oder abbricht).
-    app.dialog().file().pick_folder(move |picked| {
+    // wenn der Nutzer einen Ordner wählt (oder abbricht). Startet im
+    // Standard-Ordner (default_story_folder), falls gesetzt.
+    let default_folder = load_settings(app.clone())
+        .ok()
+        .and_then(|s| s.default_story_folder)
+        .filter(|p| !p.is_empty());
+    let mut dialog = app.dialog().file();
+    if let Some(dir) = default_folder {
+        dialog = dialog.set_directory(dir);
+    }
+    dialog.pick_folder(move |picked| {
         let _ = tx.send(picked.map(|p| p.to_string()));
     });
 
@@ -151,6 +169,21 @@ async fn pick_image_pool(app: tauri::AppHandle, state: State<'_, AppState>) -> R
         *state.image_pool.lock().unwrap() = None;
     }
     Ok(picked)
+}
+
+// Öffnet den nativen Ordner-Dialog und gibt den gewählten Pfad zurück, OHNE ihn
+// in den Settings zu speichern. Wird vom Settings-Screen für die Pfad-Felder
+// (Standard-Ordner, Bild-Pool) genutzt — dort entscheidet die UI, was gespeichert
+// wird. Gleiches oneshot-Muster wie `open_story`.
+#[tauri::command]
+async fn pick_folder(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let (tx, rx) = tokio::sync::oneshot::channel::<Option<String>>();
+    app.dialog().file().pick_folder(move |picked| {
+        let _ = tx.send(picked.map(|p| p.to_string()));
+    });
+    rx.await.map_err(|e| format!("Dialog-Fehler: {e}"))
 }
 
 // Lädt einen Story-Ordner, baut den Graph und gibt alle Entitäten + Kanten zurück.
@@ -386,6 +419,7 @@ pub fn run() {
             delete_scene_version,
             list_images,
             pick_image_pool,
+            pick_folder,
             load_settings,
             save_settings
         ])

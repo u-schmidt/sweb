@@ -8,6 +8,7 @@ import TimelinePage from "./components/TimelinePage";
 import ScenesView from "./components/ScenesView";
 import CharactersPage from "./components/CharactersPage";
 import LocationsPage from "./components/LocationsPage";
+import SettingsPage from "./components/SettingsPage";
 import type { StoryData } from "./types";
 
 function App() {
@@ -150,6 +151,7 @@ function App() {
             <TimelinePage
               storyPath={storyPath}
               storySlug={story?.entities.find((e) => e.type === "story")?.slug ?? ""}
+              onReload={() => loadStory(storyPath)}
             />
           )}
 
@@ -191,7 +193,9 @@ function App() {
             />
           )}
 
-          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "scenes" && currentView !== "characters" && currentView !== "locations" && (
+          {currentView === "settings" && <SettingsPage />}
+
+          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "scenes" && currentView !== "characters" && currentView !== "locations" && currentView !== "settings" && (
             <div className="p-6 text-zinc-500">
               Sicht "{currentView}" kommt noch.
             </div>

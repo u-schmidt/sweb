@@ -79,3 +79,12 @@ export interface PoolImage {
   path: string;
   filename: string;
 }
+
+// Persistente App-Einstellungen (Settings-Struct im Backend).
+export interface Settings {
+  last_story_path: string | null;
+  image_pool_path: string | null;
+  default_story_folder: string | null;
+  auto_copy_images: boolean;
+  theme: string;
+}

@@ -27,9 +27,13 @@ import Dropdown from "./Dropdown";
 interface Props {
   storyPath: string;
   storySlug: string;
+  // Wird nach jeder Änderung aufgerufen, damit der zentrale `story`-State in
+  // App.tsx (den Story-/Szenen-/Charaktere-/Orte-Views lesen) mitzieht. Ohne
+  // das bliebe der App-State veraltet, wenn hier ein Event geändert wird.
+  onReload: () => Promise<void>;
 }
 
-export default function TimelinePage({ storyPath, storySlug }: Props) {
+export default function TimelinePage({ storyPath, storySlug, onReload }: Props) {
   const [items, setItems] = useState<TimelineItem[]>([]);
   const [entities, setEntities] = useState<Entity[]>([]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -89,6 +93,7 @@ export default function TimelinePage({ storyPath, storySlug }: Props) {
         body,
       });
       load();
+      await onReload();
     } catch (e) {
       setError(String(e));
     }
@@ -344,10 +349,12 @@ export default function TimelinePage({ storyPath, storySlug }: Props) {
           onSaved={() => {
             setModal(null);
             load();
+            onReload();
           }}
           onDeleted={() => {
             setModal(null);
             load();
+            onReload();
           }}
         />
       )}
