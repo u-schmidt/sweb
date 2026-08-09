@@ -24,15 +24,17 @@ const DEBOUNCE: Duration = Duration::from_millis(300);
 // Wird gedroppt, wenn der Ordner wechselt — das beendet den Thread sauber,
 // weil der notify-Watcher seinen Sender schließt.
 pub struct ManagedWatcher {
-    #[allow(dead_code)]
-    watcher: RecommendedWatcher,
+    watcher: Option<RecommendedWatcher>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Drop for ManagedWatcher {
     fn drop(&mut self) {
-        // Watcher droppen passiert automatisch bei struct-drop. Der Thread joint
-        // sich selbst, weil der notify-Sender geschlossen wird.
+        // WICHTIG: erst den notify-Watcher droppen. Das schließt den Sender,
+        // woraufhin der Empfänger-Thread ein `Disconnected` bekommt und sich
+        // selbst beendet. Erst DANN joinen — sonst wartet join() ewig auf einen
+        // Thread, der nie endet (Deadlock beim Shutdown).
+        self.watcher.take();
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
@@ -76,7 +78,7 @@ pub fn spawn_watcher(
     });
 
     Ok(ManagedWatcher {
-        watcher,
+        watcher: Some(watcher),
         thread: Some(thread),
     })
 }
@@ -110,5 +112,43 @@ fn relevant_path(event: &Event) -> Option<PathBuf> {
         Some(path.clone())
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    // Beweis-Test für den Shutdown-Deadlock: Ein ManagedWatcher muss beim Drop
+    // seinen Empfänger-Thread beenden. Vor dem Fix wartete drop() ewig auf den
+    // Thread (join vor dem Watcher-Drop), was die App beim Schließen einfror.
+    // Dieser Test schlägt fehl (Timeout), wenn drop() nicht zurückkehrt.
+    #[test]
+    fn watcher_drop_beendet_thread() {
+        let dir = std::env::temp_dir().join(format!("sweb-watcher-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let w = spawn_watcher(dir.clone(), |_| {}).expect("Watcher starten");
+
+        // drop() in einem eigenen Thread ausführen und mit Timeout prüfen,
+        // dass es zurückkehrt (kein Deadlock). Der Test-Thread selbst darf
+        // nicht blockieren, sonst hängt die Test-Suite.
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            drop(w);
+            let _ = tx.send(());
+        });
+
+        let start = Instant::now();
+        let dropped = rx.recv_timeout(Duration::from_secs(2)).is_ok();
+        let elapsed = start.elapsed();
+
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(dropped, "drop() kehrte nicht zurück (Deadlock beim Shutdown)");
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "drop() brauchte zu lange: {elapsed:?}"
+        );
     }
 }

@@ -565,11 +565,20 @@ function SceneMetaEditor({
   onChange: (d: Partial<Entity>) => void;
 }) {
   const title = draft.title ?? entity.title ?? "";
-  const focusId = draft.focus ?? entity.focus ?? "";
-  const locationId = draft.location ?? entity.location ?? "";
-  const eventId = draft.event ?? entity.event ?? "";
-  const afterId =
-    eventId ? "" : (draft.timeline_after ?? entity.timeline_after ?? "");
+  // WICHTIG: `draft.focus ?? entity.focus` würde bei undefined auf den alten
+  // entity-Wert zurückfallen — dann ließe sich ein Feld nicht auf "kein Wert"
+  // zurücksetzen (Dropdown bliebe auf dem alten Eintrag). Stattdessen prüfen,
+  // ob der Key im Draft überhaupt gesetzt ist (auch auf undefined).
+  const draftHas = (k: keyof Entity) => Object.prototype.hasOwnProperty.call(draft, k);
+  const focusId = draftHas("focus") ? (draft.focus ?? "") : (entity.focus ?? "");
+  const locationId = draftHas("location") ? (draft.location ?? "") : (entity.location ?? "");
+  const eventId = draftHas("event") ? (draft.event ?? "") : (entity.event ?? "");
+  // "Timeline nach" ist nur relevant, wenn kein Event gekoppelt ist.
+  const afterId = eventId
+    ? ""
+    : draftHas("timeline_after")
+      ? (draft.timeline_after ?? "")
+      : (entity.timeline_after ?? "");
   const present = draft.characters ?? entity.characters ?? [];
   const storylines = draft.storylines ?? entity.storylines ?? [];
 

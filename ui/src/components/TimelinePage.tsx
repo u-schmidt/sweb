@@ -9,6 +9,7 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   BookOpen,
@@ -93,6 +94,20 @@ export default function TimelinePage({ storyPath, storySlug }: Props) {
     }
   }
 
+  // Alle Events als Dropdown-Optionen (für Umhängen/Abhängen von Szenen).
+  const eventOptions = eventItems.map((opt) => ({
+    value: opt.id,
+    label: opt.title,
+    icon: <div className="w-2 h-2 rounded-full bg-amber-500" />,
+    colorClass: "text-zinc-300",
+  }));
+
+  // Der aktuelle Event-Wert einer Szene (fürs Dropdown-Vorauswählen).
+  function sceneEventId(sceneId: string): string {
+    const scene = entities.find((e) => e.id === sceneId && e.type === "scene");
+    return (scene as EntityWithBody | undefined)?.event ?? "";
+  }
+
   return (
     <div className="p-6 flex flex-col h-full">
       <div className="flex items-center gap-3 mb-4">
@@ -140,7 +155,15 @@ export default function TimelinePage({ storyPath, storySlug }: Props) {
                   <div className="flex-1 pr-6 flex flex-col justify-center items-end gap-1.5">
                     {isExpanded &&
                       scenesLeft.map((scene) => (
-                        <SceneChip key={scene.id} scene={scene} />
+                        <SceneChip
+                          key={scene.id}
+                          scene={scene}
+                          eventOptions={eventOptions}
+                          currentEventId={sceneEventId(scene.id)}
+                          onAssign={(eventId) =>
+                            assignSceneToEvent(scene.id, eventId)
+                          }
+                        />
                       ))}
                   </div>
 
@@ -209,7 +232,15 @@ export default function TimelinePage({ storyPath, storySlug }: Props) {
                     {/* Rechte Szenen-Spur */}
                     {isExpanded &&
                       scenesRight.map((scene) => (
-                        <SceneChip key={scene.id} scene={scene} />
+                        <SceneChip
+                          key={scene.id}
+                          scene={scene}
+                          eventOptions={eventOptions}
+                          currentEventId={sceneEventId(scene.id)}
+                          onAssign={(eventId) =>
+                            assignSceneToEvent(scene.id, eventId)
+                          }
+                        />
                       ))}
 
                     {/* Toggle, wenn es sehr viele Szenen gibt */}
@@ -326,8 +357,14 @@ export default function TimelinePage({ storyPath, storySlug }: Props) {
 
 function SceneChip({
   scene,
+  eventOptions,
+  currentEventId,
+  onAssign,
 }: {
   scene: { id: string; title: string; date: string };
+  eventOptions: { value: string; label: string; icon: ReactNode; colorClass: string }[];
+  currentEventId: string;
+  onAssign: (eventId: string | null) => void;
 }) {
   return (
     <div className="flex items-center gap-1.5 border border-zinc-700 bg-zinc-900/80 rounded px-2 py-1 max-w-[220px]">
@@ -338,6 +375,14 @@ function SceneChip({
         </div>
         {scene.date && <div className="text-[9px] text-zinc-600">{scene.date}</div>}
       </div>
+      {/* Dropdown: Szene umhängen (anderes Event) oder abhängen ("kein Event"). */}
+      <Dropdown
+        value={currentEventId}
+        options={eventOptions}
+        onChange={(id) => onAssign(id === "" ? null : id)}
+        placeholder="kein Event"
+        className="w-28 shrink-0"
+      />
     </div>
   );
 }

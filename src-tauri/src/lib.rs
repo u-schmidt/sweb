@@ -11,6 +11,7 @@ use sweb::watcher;
 use tauri::{Emitter, Manager, State};
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 // ============ App-Zustand ============
@@ -21,6 +22,9 @@ struct AppState {
     story_path: Mutex<Option<PathBuf>>,
     image_pool: Mutex<Option<(String, sweb::images::ImagePool)>>,
     watcher: Mutex<Option<watcher::ManagedWatcher>>,
+    // Shutdown-Flag: wird beim Beenden auf false gesetzt, damit die
+    // watcher_loop ihren letzten Watcher fallenlassen und sauber enden kann.
+    running: AtomicBool,
 }
 
 // ============ Settings ============
@@ -362,6 +366,7 @@ pub fn run() {
             story_path: Mutex::new(None),
             image_pool: Mutex::new(None),
             watcher: Mutex::new(None),
+            running: AtomicBool::new(true),
         })
         // Die Commands registrieren, damit die Web-UI sie aufrufen kann.
         .invoke_handler(tauri::generate_handler![
@@ -384,17 +389,10 @@ pub fn run() {
             load_settings,
             save_settings
         ])
-        // Beim Schließen/Fenster-Event wird direkt in `run()` hart beendet,
-        // da dort der AppHandle verfügbar ist, um den Watcher sauber zu stoppen.
-        .on_window_event(|_window, event| {
-            if matches!(
-                event,
-                tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
-            ) {
-                eprintln!("Fenster schließt ({event:?}) — beende Prozess");
-                std::process::exit(0);
-            }
-        })
+        // Beim Schließen wird der Prozess im `.run()`-Callback hart beendet.
+        // Dort ist der AppHandle verfügbar, um das running-Flag zu setzen und
+        // den Watcher sauber zu stoppen. Kein on_window_event-Listener: ein
+        // exit() dort kann mit der Tauri-Event-Loop kollidieren und hängen.
         .setup(|app| {
             // Den Datei-Watcher starten. Er beobachtet den Story-Ordner, sobald
             // einer gewählt wurde (AppState.story_path). Bei jeder .md-Änderung
@@ -408,12 +406,27 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("Fehler beim Erstellen der Tauri-App")
-        .run(|_app_handle, event| {
-            if matches!(
+        .run(|app_handle, event| {
+            // Shutdown ausschließlich hier: Fenster schließen (CloseRequested),
+            // ExitRequested oder Exit. running-Flag setzen, Watcher fallenlassen,
+            // dann hart beenden. Das stoppt die watcher_loop und ihren Thread.
+            let should_exit = matches!(
                 event,
-                tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
-            ) {
-                eprintln!("Tauri Exit-Event ({event:?}) — beende Prozess");
+                tauri::RunEvent::ExitRequested { .. }
+                    | tauri::RunEvent::Exit
+                    | tauri::RunEvent::WindowEvent {
+                        event: tauri::WindowEvent::CloseRequested { .. },
+                        ..
+                    }
+            );
+
+            if should_exit {
+                eprintln!("Shutdown angefordert ({event:?}) — stoppe Watcher und beende Prozess");
+                let state = app_handle.state::<AppState>();
+                state.running.store(false, Ordering::Relaxed);
+                {
+                    let _old = state.watcher.lock().unwrap().take();
+                }
                 std::process::exit(0);
             }
         });
@@ -428,6 +441,11 @@ fn watcher_loop(handle: tauri::AppHandle) {
 
     loop {
         let state = handle.state::<AppState>();
+        // Shutdown-Flag prüfen: Wenn die App beendet wird, den letzten Watcher
+        // fallenlassen (beendet dessen Thread) und die Schleife verlassen.
+        if !state.running.load(Ordering::Relaxed) {
+            break;
+        }
         let wanted = state.story_path.lock().unwrap().clone();
 
         if wanted != current {
@@ -452,5 +470,11 @@ fn watcher_loop(handle: tauri::AppHandle) {
         }
 
         std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+
+    // Aufräumen: letzten Watcher fallenlassen, damit sein Thread beendet wird.
+    let state = handle.state::<AppState>();
+    {
+        let _old = state.watcher.lock().unwrap().take();
     }
 }

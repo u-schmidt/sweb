@@ -757,6 +757,45 @@ mod tests {
     }
 
     #[test]
+    fn scene_event_auf_none_entfernt_event_zeile() {
+        // Beweis-Test: Was passiert, wenn man `event` einer Scene auf None setzt
+        // und über write_entity_to schreibt? Erwartung: die `event:`-Zeile
+        // verschwindet sauber aus dem Frontmatter (kein `event: null`).
+        let dir = std::env::temp_dir().join(format!("sweb_writer_event_none_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let path = dir.join("scene-104.md");
+        let entity = Entity::Scene(crate::model::Scene {
+            common: crate::model::Common {
+                entity_type: "scene".into(),
+                id: "scene-104".into(),
+                title: "Treffen".into(),
+                story: Some("beispielstory".into()),
+                created: "".into(),
+            },
+            focus: Some("tom".into()),
+            characters: vec!["tom".into(), "felix".into()],
+            location: Some("hafenbar".into()),
+            chapter: Some("kap-1".into()),
+            timeline_after: Some("scene-103".into()),
+            event: None, // abgehängt
+            storylines: vec!["tom-arc".into()],
+            images: vec![],
+            date: "".into(),
+        });
+        std::fs::write(&path, "vorläufig").unwrap();
+        write_entity_to(&path, &entity, "## Body\ninhalt").unwrap();
+
+        let content = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            !content.contains("event:"),
+            "event: None darf keine event:-Zeile hinterlassen, war:\n{content}"
+        );
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn write_entity_schreibt_frontmatter_und_body() {
         let dir = std::env::temp_dir().join(format!("sweb_writer_entity_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

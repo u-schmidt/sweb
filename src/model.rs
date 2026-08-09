@@ -66,7 +66,7 @@ pub struct Scene {
     pub chapter: Option<String>,        // Referenz auf ein Chapter
     #[serde(rename = "timeline-after", default)]
     pub timeline_after: Option<String>, // relativer Vorgänger auf der Timeline
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event: Option<String>,          // optionaler Timeline-Marker
     #[serde(default)]
     pub storylines: Vec<String>,        // zugehörige Storylines
