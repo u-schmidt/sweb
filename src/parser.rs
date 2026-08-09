@@ -3,13 +3,14 @@ use std::path::{Path, PathBuf};
 
 // ============ Ordner laden ============
 
-// Eine geladene Datei: Pfad + geparste Entity + der Body (Inhalt nach dem Frontmatter).
-// Der Body wird für die Anzeige und das Editieren benötigt.
+// Eine geladene Datei: Pfad + geparste Entity + der Body (Inhalt nach dem Frontmatter)
+// + Zeitpunkt der letzten Dateiänderung.
 #[derive(Debug)]
 pub struct LoadedEntity {
     pub path: PathBuf,
     pub entity: Entity,
     pub body: String,
+    pub modified_at: String,
 }
 
 // Scannt root rekursiv nach *.md-Dateien und parst jede als Entity.
@@ -19,12 +20,20 @@ pub fn load_entities(root: &Path) -> Vec<LoadedEntity> {
     let mut entities = Vec::new();
     for path in collect_md_files(root) {
         let Ok(content) = std::fs::read_to_string(&path) else { continue };
+        let Ok(metadata) = std::fs::metadata(&path) else { continue };
+        let modified_at = metadata
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs().to_string())
+            .unwrap_or_default();
         let Some(frontmatter) = extract_frontmatter(&content) else { continue };
         match parse_entity(&frontmatter) {
             Ok(entity) => entities.push(LoadedEntity {
                 path,
                 entity,
                 body: extract_body(&content),
+                modified_at,
             }),
             Err(msg) => eprintln!("Übersprungen — {}: {}", path.display(), msg),
         }

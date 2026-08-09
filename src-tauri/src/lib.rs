@@ -19,12 +19,7 @@ use std::sync::Mutex;
 // wissen, welchen Ordner er beobachten soll.
 struct AppState {
     story_path: Mutex<Option<PathBuf>>,
-    // Cache des Bild-Pool-Indexes: (pool_path, ImagePool). Wird nur gebaut,
-    // wenn sich der Pool-Pfad ändert — nicht bei jedem View-Wechsel neu
-    // gescannt (das Hashen großer Bilder dauert Sekunden).
     image_pool: Mutex<Option<(String, sweb::images::ImagePool)>>,
-    // Aktueller Datei-Watcher. Wird bei Ordnerwechsel ersetzt; das Droppen
-    // des alten Watchers beendet den zugehörigen Thread sauber.
     watcher: Mutex<Option<watcher::ManagedWatcher>>,
 }
 
@@ -85,6 +80,8 @@ struct StoryData {
     edges: Vec<Edge>,
     // Bodies nach Entitäts-ID (der Inhalt nach dem Frontmatter), für Anzeige/Editing.
     bodies: HashMap<String, String>,
+    // Zeitpunkt der letzten Dateiänderung pro Entitäts-ID (Unix-Timestamp als String).
+    modified_at: HashMap<String, String>,
 }
 
 // ============ IPC-Commands ============
@@ -167,22 +164,23 @@ fn load_story(state: State<'_, AppState>, path: String) -> Result<StoryData, Str
     // (Versions-IDs wie "v1" kollidieren über Szenen hinweg), sondern einen
     // zusammengesetzten Key "<scene-id>::<version-id>". So findet die UI den
     // Body der richtigen Version jeder Szene zuverlässig.
-    let bodies: HashMap<String, String> = loaded
-        .iter()
-        .map(|le| {
-            let key = match &le.entity {
-                Entity::SceneVersion(v) => format!("{}::{}", v.scene, v.common.id),
-                _ => le.entity.id().to_string(),
-            };
-            (key, le.body.clone())
-        })
-        .collect();
+    let mut bodies: HashMap<String, String> = HashMap::new();
+    let mut modified_at: HashMap<String, String> = HashMap::new();
+    for le in &loaded {
+        let key = match &le.entity {
+            Entity::SceneVersion(v) => format!("{}::{}", v.scene, v.common.id),
+            _ => le.entity.id().to_string(),
+        };
+        bodies.insert(key.clone(), le.body.clone());
+        modified_at.insert(key, le.modified_at.clone());
+    }
     let entities: Vec<Entity> = loaded.into_iter().map(|le| le.entity).collect();
     let graph = sweb::graph::build_graph(entities);
     Ok(StoryData {
         entities: graph.entities,
         edges: graph.edges,
         bodies,
+        modified_at,
     })
 }
 
@@ -386,38 +384,22 @@ pub fn run() {
             load_settings,
             save_settings
         ])
-        // Wenn das Fenster geschlossen wird, die App sofort beenden. Auf macOS
-        // feuert manchmal nur eines der Events zuverlässig; wir hören auf alle
-        // relevanten und beenden hart mit `std::process::exit(0)` (tötet auch
-        // blockierende Watcher-Threads sofort).
-        .on_window_event(|window, event| {
+        // Beim Schließen/Fenster-Event wird direkt in `run()` hart beendet,
+        // da dort der AppHandle verfügbar ist, um den Watcher sauber zu stoppen.
+        .on_window_event(|_window, event| {
             if matches!(
                 event,
                 tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
             ) {
                 eprintln!("Fenster schließt ({event:?}) — beende Prozess");
-                // Zuerst das Tauri-eigene Exit signalisieren (damit Plugins aufräumen
-                // können), dann hart beenden.
-                let _ = window.app_handle().exit(0);
                 std::process::exit(0);
             }
         })
         .setup(|app| {
-            // Beim Start: das Hauptfenster holen (für spätere Updates).
-            let _window = app.get_webview_window("main");
-
             // Den Datei-Watcher starten. Er beobachtet den Story-Ordner, sobald
             // einer gewählt wurde (AppState.story_path). Bei jeder .md-Änderung
             // feuert er ein "story-changed"-Event an die Web-UI.
-            //
-            // Der Watcher läuft in einer Schleife und prüft bei jedem Durchlauf,
-            // ob sich der Story-Ordner geändert hat. Wenn ja, registriert er sich
-            // neu (unwatch + watch). So startet er erst, wenn ein Ordner gewählt
-            // wurde, und zieht bei einem Ordnerwechsel um.
             let handle = app.handle().clone();
-            // Nur das AppHandle in die Closure verschieben. `watcher_loop` holt
-            // sich das State selbst daraus — so gibt es keinen Borrowing-Konflikt
-            // (kein State, das ein temporäres AppHandle borgt).
             std::thread::spawn(move || {
                 watcher_loop(handle);
             });
@@ -427,7 +409,6 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("Fehler beim Erstellen der Tauri-App")
         .run(|_app_handle, event| {
-            // Bei JEDEM Exit-Versuch hart beenden (tötet auch die Watcher-Threads).
             if matches!(
                 event,
                 tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
@@ -450,7 +431,6 @@ fn watcher_loop(handle: tauri::AppHandle) {
         let wanted = state.story_path.lock().unwrap().clone();
 
         if wanted != current {
-            // Alten Watcher fallenlassen (beendet dessen Thread).
             {
                 let _old = state.watcher.lock().unwrap().take();
             }

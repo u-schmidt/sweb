@@ -116,6 +116,8 @@ pub struct Story {
     pub world_lore: Vec<String>,
     #[serde(default)]
     pub guidelines: Vec<String>,
+    #[serde(default)]
+    pub images: Vec<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

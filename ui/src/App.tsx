@@ -136,11 +136,13 @@ function App() {
             <StoryPage
               entities={story.entities}
               bodies={story.bodies}
+              modifiedAt={story.modified_at}
               storyPath={storyPath ?? ""}
               imagePoolPath={imagePoolPath}
               onPickImagePool={pickImagePool}
               onImagePoolLoading={setLoading}
               onReload={() => loadStory(storyPath ?? "")}
+              onNavigate={setCurrentView}
             />
           )}
 

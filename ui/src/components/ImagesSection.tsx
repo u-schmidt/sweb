@@ -1,6 +1,6 @@
 /** ImagesSection — zeigt verknüpfte Bilder einer Entität (über Content-Hashes in
  *  `images: []`), erlaubt das Hinzufügen aus dem Bild-Pool und das Entfernen.
- *  Wiederverwendbar für Character + Location (+ später Szenen).
+ *  Wiederverwendbar für Character + Location + Story.
  *
  *  Bild-Anzeige: Der Pool-Pfad kommt aus den Settings. Ein lokaler Dateipfad
  *  wird per `convertFileSrc` in eine Tauri-Asset-URL gewandelt, damit die
@@ -14,28 +14,34 @@ import { Image as ImageIcon, Plus, X, FolderOpen, Star } from "lucide-react";
 import type { PoolImage } from "../types";
 
 interface Props {
-  images: string[];            // Content-Hashes (aus images:[])
-  imagePoolPath: string;       // Pool-Ordner (aus Settings; "" wenn nicht gesetzt)
-  onChange: (hashes: string[]) => void; // wird beim Hinzufügen/Entfernen aufgerufen
-  onPickPool: () => Promise<void>;      // öffnet den Pool-Datei-Dialog
-  onLoading: (msg: string | null) => void; // meldet Ladezustand an den globalen Header
+  images: string[];
+  imagePoolPath: string;
+  onChange: (hashes: string[]) => Promise<void> | void;
+  onPickPool: () => Promise<void>;
+  onLoading: (msg: string | null) => void;
 }
 
-export default function ImagesSection({ images, imagePoolPath, onChange, onPickPool, onLoading }: Props) {
-  const [pool, setPool] = useState<PoolImage[]>([]);       // verfügbare Bilder im Pool
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+export default function ImagesSection({
+  images,
+  imagePoolPath,
+  onChange,
+  onPickPool,
+  onLoading,
+}: Props) {
+  const [pool, setPool] = useState<PoolImage[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
 
-  // Beim Öffnen (oder wenn sich der Pool-Pfad ändert) die Bilder aus dem Pool laden.
   useEffect(() => {
     if (!imagePoolPath) {
       setPool([]);
       setLoaded(true);
       return;
     }
+    setLoaded(false);
+    setError(null);
     (async () => {
-      // Dem Header melden, dass der Bild-Index gebaut wird.
       onLoading("Lade Bild-Index…");
       try {
         const items = await invoke<PoolImage[]>("list_images", { poolPath: imagePoolPath });
@@ -47,9 +53,8 @@ export default function ImagesSection({ images, imagePoolPath, onChange, onPickP
         onLoading(null);
       }
     })();
-  }, [imagePoolPath]);
+  }, [imagePoolPath, onLoading]);
 
-  // Hash -> PoolImage auflösen (für die Anzeige).
   function resolve(hash: string): PoolImage | undefined {
     return pool.find((p) => p.hash === hash);
   }
@@ -62,8 +67,6 @@ export default function ImagesSection({ images, imagePoolPath, onChange, onPickP
     }
   }
 
-  // "Als Cover festlegen": das Bild ans Listenanfang schieben (erstes Bild =
-  // Cover-Konvention). Nur relevant, wenn es nicht schon vorne ist.
   function makeCover(hash: string) {
     if (images[0] === hash) return;
     const rest = images.filter((h) => h !== hash);
@@ -74,7 +77,7 @@ export default function ImagesSection({ images, imagePoolPath, onChange, onPickP
   const restHashes = images.slice(1);
 
   return (
-    <div className="mt-6">
+    <div className="mt-6 relative z-10">
       <div className="flex items-center gap-2 mb-2">
         <h2 className="text-sm font-semibold text-zinc-400 uppercase tracking-wide">
           Bilder ({images.length})
@@ -100,12 +103,10 @@ export default function ImagesSection({ images, imagePoolPath, onChange, onPickP
 
       {error && <p className="text-red-400 text-xs mb-2">{error}</p>}
 
-      {/* Verknüpfte Bilder anzeigen: erstes Bild = Cover (groß), Rest als Thumbnails */}
       {images.length === 0 ? (
         <p className="text-sm text-zinc-600">Keine Bilder verknüpft.</p>
       ) : (
         <div className="space-y-3">
-          {/* Cover (erstes Bild) — groß */}
           {coverHash && (
             <div className="relative group">
               {(() => {
@@ -137,7 +138,6 @@ export default function ImagesSection({ images, imagePoolPath, onChange, onPickP
             </div>
           )}
 
-          {/* Restliche Bilder als Thumbnails */}
           {restHashes.length > 0 && (
             <div className="flex flex-wrap gap-3">
               {restHashes.map((hash) => {
@@ -177,13 +177,15 @@ export default function ImagesSection({ images, imagePoolPath, onChange, onPickP
         </div>
       )}
 
-      {/* Pool-Auswahl-Modal */}
       {pickerOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70">
           <div className="w-[40rem] max-w-[90vw] border border-zinc-700 bg-zinc-900 rounded-lg shadow-xl p-5">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-sm font-semibold text-zinc-100">Bild aus Pool wählen</h3>
-              <button onClick={() => setPickerOpen(false)} className="text-zinc-500 hover:text-zinc-200">
+              <button
+                onClick={() => setPickerOpen(false)}
+                className="text-zinc-500 hover:text-zinc-200"
+              >
                 <X size={16} />
               </button>
             </div>
@@ -201,9 +203,12 @@ export default function ImagesSection({ images, imagePoolPath, onChange, onPickP
                   return (
                     <button
                       key={img.hash}
+                      type="button"
                       onClick={() => toggle(img.hash)}
                       className={`relative rounded-lg overflow-hidden border-2 transition-colors ${
-                        selected ? "border-zinc-200" : "border-zinc-800 hover:border-zinc-500"
+                        selected
+                          ? "border-zinc-200"
+                          : "border-zinc-800 hover:border-zinc-500"
                       }`}
                       title={img.filename}
                     >

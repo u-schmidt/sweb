@@ -45,6 +45,7 @@ export interface StoryData {
   entities: Entity[];
   edges: Edge[];
   bodies: Record<string, string>; // id -> Body (Inhalt nach dem Frontmatter)
+  modified_at: Record<string, string>; // id -> Unix-Timestamp (String)
 }
 
 export interface EntityWithBody extends Entity {
