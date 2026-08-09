@@ -24,3 +24,4 @@ tokio = { version = "1", features = ["sync"] }
 # `path = "../"` verweist auf das Root-Cargo-Projekt. So kann Tauri dieselbe
 # Logik nutzen wie die CLI (cargo run im Root).
 sweb = { path = "../" }
+ureq = { version = "3", features = ["json"] }

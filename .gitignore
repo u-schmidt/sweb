@@ -11,3 +11,7 @@ src-tauri/gen/
 
 # OS
 .DS_Store
+
+# Echte Settings-Datei (enthält ggf. den API-Key) — NIE einchecken.
+# Nur die settings.example.json (ohne Key) gehört ins Repo.
+settings.json

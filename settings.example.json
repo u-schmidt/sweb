@@ -1,0 +1,9 @@
+{
+  "last_story_path": null,
+  "image_pool_path": null,
+  "default_story_folder": null,
+  "auto_copy_images": false,
+  "theme": "dark",
+  "api_key": "",
+  "api_base_url": "http://127.0.0.1:8643"
+}

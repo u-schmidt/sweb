@@ -14,6 +14,7 @@ import {
   Check,
   AlertCircle,
   FolderSearch,
+  Bot,
 } from "lucide-react";
 import type { Settings } from "../types";
 import Dropdown from "./Dropdown";
@@ -24,6 +25,8 @@ const EMPTY: Settings = {
   default_story_folder: null,
   auto_copy_images: false,
   theme: "dark",
+  api_key: null,
+  api_base_url: null,
 };
 
 export default function SettingsPage() {
@@ -190,6 +193,37 @@ export default function SettingsPage() {
               />
             </div>
           </label>
+        </section>
+
+        {/* ── Hermes-Chat ── */}
+        <section>
+          <h2 className="text-xs font-medium text-zinc-400 uppercase tracking-wide mb-3 flex items-center gap-2">
+            <Bot size={13} /> Hermes-Chat
+          </h2>
+          <div className="space-y-3">
+            <label className="block text-sm">
+              <span className="text-zinc-500 text-xs">API-Server-URL</span>
+              <input
+                value={draft.api_base_url ?? ""}
+                onChange={(e) => setDraft((d) => ({ ...d, api_base_url: e.target.value || null }))}
+                placeholder="http://127.0.0.1:8643"
+                className="mt-1 w-full bg-zinc-900 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:outline-none focus:border-zinc-500"
+              />
+            </label>
+            <label className="block text-sm">
+              <span className="text-zinc-500 text-xs">API-Key (wird nur lokal in der Settings-Datei gespeichert)</span>
+              <input
+                type="password"
+                value={draft.api_key ?? ""}
+                onChange={(e) => setDraft((d) => ({ ...d, api_key: e.target.value || null }))}
+                placeholder="API_SERVER_KEY aus der Hermes-.env"
+                className="mt-1 w-full bg-zinc-900 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:outline-none focus:border-zinc-500"
+              />
+            </label>
+            <p className="text-xs text-zinc-600">
+              Verbindet das Chat-Sidepanel mit dem Hermes-API-Server (Port 8643), um gemeinsam an der Story zu arbeiten.
+            </p>
+          </div>
         </section>
       </div>
     </div>

@@ -91,4 +91,6 @@ export interface Settings {
   default_story_folder: string | null;
   auto_copy_images: boolean;
   theme: string;
+  api_key: string | null;
+  api_base_url: string | null;
 }

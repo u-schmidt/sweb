@@ -46,6 +46,15 @@ struct Settings {
     // Darstellung; aktuell nur "dark" (Sweb ist dunkel), als Feld vorbereitet.
     #[serde(default)]
     theme: String,
+    // API-Key für den Hermes-API-Server (Port 8642), den das Chat-Sidepanel
+    // nutzt. Wird NUR in der echten Settings-Datei (App-Config-Verzeichnis)
+    // gespeichert — nie im Repo. Die eingecheckte settings.example.json ist
+    // nur eine Vorlage ohne Key.
+    #[serde(default)]
+    api_key: Option<String>,
+    // Basis-URL des Hermes-API-Servers (Standard: http://127.0.0.1:8642).
+    #[serde(default)]
+    api_base_url: Option<String>,
 }
 
 // Der Pfad zur Settings-Datei im App-Config-Verzeichnis. Erstellt das
@@ -82,6 +91,59 @@ fn save_settings(app: tauri::AppHandle, settings: Settings) -> Result<(), String
     std::fs::write(&path, raw)
         .map_err(|e| format!("Settings konnten nicht geschrieben werden: {e}"))?;
     Ok(())
+}
+
+// Ein Chat-Nachrichtenpaar für den Hermes-API-Server.
+#[derive(Serialize, Deserialize)]
+struct ChatMessage {
+    role: String,
+    content: String,
+}
+
+// Sendet eine Nachricht an den Hermes-API-Server (OpenAI-kompatibel) und gibt
+// die Antwort des Agenten zurück. Läuft im Rust-Backend, weil die Tauri-WebView
+// `fetch` zu http://127.0.0.1:8643 per CORS blockiert. Nutzt die Settings
+// (api_base_url + api_key) für die Verbindung.
+#[tauri::command]
+fn chat_completion(app: tauri::AppHandle, messages: Vec<ChatMessage>) -> Result<String, String> {
+    let settings = load_settings(app)?;
+    let base_url = settings
+        .api_base_url
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "http://127.0.0.1:8643".to_string());
+    let api_key = settings.api_key.unwrap_or_default();
+
+    let url = format!("{}/v1/chat/completions", base_url.trim_end_matches('/'));
+    let body = serde_json::json!({
+        "model": "deepseek-v4-flash:0731-cloud",
+        "messages": messages,
+    });
+
+    let resp = ureq::post(&url)
+        .header("Content-Type", "application/json")
+        .header("Authorization", &format!("Bearer {api_key}"))
+        .config()
+        .timeout_per_call(Some(std::time::Duration::from_secs(120)))
+        .build()
+        .send_json(body)
+        .map_err(|e| format!("API-Anfrage fehlgeschlagen: {e}"))?;
+
+    let body_str = resp
+        .into_body()
+        .read_to_string()
+        .map_err(|e| format!("API-Antwort nicht lesbar: {e}"))?;
+    let json: serde_json::Value =
+        serde_json::from_str(&body_str).map_err(|e| format!("API-Antwort nicht parsebar: {e}"))?;
+
+    let reply = json
+        .get("choices")
+        .and_then(|c| c.get(0))
+        .and_then(|c| c.get("message"))
+        .and_then(|m| m.get("content"))
+        .and_then(|c| c.as_str())
+        .ok_or_else(|| "Unerwartete Antwort vom API-Server".to_string())?;
+
+    Ok(reply.to_string())
 }
 
 // Die Antwortform des `load_story`-Commands: alle Entitäten + alle Kanten.
@@ -517,7 +579,8 @@ pub fn run() {
             pick_image_pool,
             pick_folder,
             load_settings,
-            save_settings
+            save_settings,
+            chat_completion
         ])
         // Beim Schließen wird der Prozess im `.run()`-Callback hart beendet.
         // Dort ist der AppHandle verfügbar, um das running-Flag zu setzen und

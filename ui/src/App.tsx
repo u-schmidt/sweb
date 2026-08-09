@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { FolderOpen, Plus, Loader2, X } from "lucide-react";
+import { FolderOpen, Plus, Loader2, X, MessageSquare } from "lucide-react";
 import Sidebar from "./components/Sidebar";
+import ChatPanel from "./components/ChatPanel";
 import StoryPage from "./components/StoryPage";
 import TimelinePage from "./components/TimelinePage";
 import ScenesView from "./components/ScenesView";
@@ -24,6 +25,8 @@ function App() {
   const [loading, setLoading] = useState<string | null>(null);
   // Modal für "Neue Story": fragt den Titel ab, danach Ordner wählen + anlegen.
   const [newStoryOpen, setNewStoryOpen] = useState(false);
+  // Chat-Sidepanel sichtbar? (global, in allen Sichten)
+  const [chatOpen, setChatOpen] = useState(false);
 
   // Auf das "story-changed"-Event hören: Wenn der Watcher eine .md-Änderung
   // meldet, den Graph automatisch neu laden. So wird die App live.
@@ -163,6 +166,17 @@ function App() {
           <FolderOpen size={12} />
           Story öffnen…
         </button>
+        <button
+          className={`text-xs border px-2 py-1 rounded inline-flex items-center gap-1 ${
+            chatOpen
+              ? "border-zinc-500 text-zinc-200"
+              : "border-zinc-700 hover:border-zinc-500 text-zinc-400 hover:text-zinc-200"
+          }`}
+          onClick={() => setChatOpen((v) => !v)}
+        >
+          <MessageSquare size={12} />
+          Chat
+        </button>
       </header>
 
       {/* Content area: sidebar + main content */}
@@ -232,6 +246,9 @@ function App() {
             </div>
           )}
         </div>
+
+        {/* Chat-Sidepanel (global, in allen Sichten) */}
+        {chatOpen && <ChatPanel onClose={() => setChatOpen(false)} />}
       </div>
 
       {/* Neue-Story-Modal: Titel abfragen, dann Ordner wählen + anlegen */}
