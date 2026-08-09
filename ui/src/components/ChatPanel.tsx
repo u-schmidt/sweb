@@ -397,7 +397,10 @@ export default function ChatPanel({
 
         {/* Live-Stream der aktuellen Antwort */}
         {busy && streamText && (
-          <div className="text-sm text-zinc-300">{renderMarkdown(streamText)}</div>
+          <div className="text-sm text-zinc-300">
+            {renderMarkdown(streamText)}
+            <span className="inline-block w-1.5 h-4 bg-zinc-400 animate-pulse align-middle ml-0.5" />
+          </div>
         )}
 
         {/* Warte-Indikator + Stoppuhr + Abbrechen */}
@@ -441,12 +444,18 @@ export default function ChatPanel({
       {/* Eingabe */}
       <div className="px-4 py-3 border-t border-zinc-800 shrink-0">
         <div className="flex gap-2">
-          <input
+          <textarea
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && send()}
-            placeholder="Nachricht an den Agenten…"
-            className="flex-1 bg-zinc-900 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:outline-none focus:border-zinc-500"
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                send();
+              }
+            }}
+            placeholder="Nachricht an den Agenten… (Enter = senden, Shift+Enter = Zeilenumbruch)"
+            rows={2}
+            className="flex-1 bg-zinc-900 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:outline-none focus:border-zinc-500 resize-none"
           />
           <button
             onClick={() => send()}
