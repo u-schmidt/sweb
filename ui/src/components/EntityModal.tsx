@@ -3,7 +3,7 @@
  *  `create_entity` auf. Wiederverwendbar für beide Entitätstypen. */
 
 import { useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../runtime/tauri";
 import { X } from "lucide-react";
 
 interface Props {

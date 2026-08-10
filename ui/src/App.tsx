@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { invoke, listen } from "./runtime/tauri";
 import { FolderOpen, Plus, Loader2, X, MessageSquare } from "lucide-react";
 import Sidebar from "./components/Sidebar";
 import ChatPanel, { type Message as ChatMessage } from "./components/ChatPanel";
@@ -253,7 +252,7 @@ function App() {
           )}
 
           {story && currentView === "scenes" && entityViewProps && (
-            <ScenesView {...entityViewProps} />
+            <ScenesView {...entityViewProps} storySlug={storySlug} />
           )}
 
           {story && currentView === "characters" && entityViewProps && (

@@ -5,7 +5,7 @@
  *  den nativen Ordner-Dialog öffnet. */
 
 import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../runtime/tauri";
 import {
   FolderOpen,
   Image,

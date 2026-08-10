@@ -31,6 +31,15 @@ export default function MarkdownEditor({ title, initialBody, onSave, onClose }: 
     }
   }
 
+  // Ungespeicherte Änderungen nicht kommentarlos verwerfen (X-Button, Abbrechen,
+  // Klick auf den Backdrop).
+  function requestClose() {
+    if (body !== initialBody && !window.confirm("Ungespeicherte Änderungen verwerfen?")) {
+      return;
+    }
+    onClose();
+  }
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70">
       <div className="w-[80vw] max-w-3xl h-[80vh] flex flex-col border border-zinc-700 bg-zinc-900 rounded-lg shadow-xl">
@@ -40,7 +49,7 @@ export default function MarkdownEditor({ title, initialBody, onSave, onClose }: 
             <h2 className="text-sm font-semibold text-zinc-100 truncate">{title}</h2>
             <p className="text-[11px] text-zinc-500">Markdown</p>
           </div>
-          <button onClick={onClose} className="text-zinc-500 hover:text-zinc-200 ml-4">
+          <button onClick={requestClose} className="text-zinc-500 hover:text-zinc-200 ml-4">
             <X size={16} />
           </button>
         </div>
@@ -59,7 +68,7 @@ export default function MarkdownEditor({ title, initialBody, onSave, onClose }: 
         {/* Footer */}
         <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-zinc-800">
           <button
-            onClick={onClose}
+            onClick={requestClose}
             className="text-xs text-zinc-500 hover:text-zinc-300 px-3 py-1.5 rounded"
           >
             Abbrechen

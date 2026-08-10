@@ -541,15 +541,30 @@ pub fn create_scene(
     Ok(path)
 }
 
-// Löscht eine Szene und ALLE ihre Versionen. Dangling-Referenzen anderer
-// Entitäten bleiben und werden vom Graph gemeldet.
+// Löscht eine Szene und ALLE ihre Versionen. Bereinigt dabei — analog zu
+// `delete_entity` bei Chapter/Storyline — alle Referenzen AUF die gelöschte
+// Szene, damit keine Dangling References in Listen-Feldern zurückbleiben:
+//   - Chapter.order: die Szenen-ID wird entfernt
+//   - Storyline.scenes: die Szenen-ID wird entfernt
+//   - andere Szenen mit timeline_after == scene_id: werden auf den Vorgänger
+//     der gelöschten Szene umgehängt (Kette bleibt zusammenhängend, wie beim
+//     Auto-Repoint in delete_event)
+// Referenzen aus anderen Entitätstypen (z.B. Scene.event) bleiben bewusst
+// dangling, wie auch sonst in Sweb (siehe delete_entity).
 pub fn delete_scene(root: &Path, scene_id: &str) -> Result<(), String> {
     let entities = parser::load_entities(root);
-    let scene_path = entities
+    let scene_entry = entities
         .iter()
         .find(|le| le.entity.id() == scene_id)
-        .map(|le| le.path.clone())
         .ok_or_else(|| format!("Szene '{scene_id}' nicht gefunden"))?;
+    let scene_path = scene_entry.path.clone();
+    // Vorgänger der gelöschten Szene auf der Timeline (für das Umhängen ihres
+    // Nachfolgers, falls einer existiert).
+    let predecessor = match &scene_entry.entity {
+        Entity::Scene(s) => s.timeline_after.clone(),
+        _ => None,
+    };
+
     let version_paths: Vec<_> = entities
         .iter()
         .filter(|le| matches!(&le.entity,
@@ -557,6 +572,30 @@ pub fn delete_scene(root: &Path, scene_id: &str) -> Result<(), String> {
         ))
         .map(|le| le.path.clone())
         .collect();
+
+    // Referenzierende Entitäten bereinigen, BEVOR die Datei gelöscht wird.
+    for le in entities.iter() {
+        match &le.entity {
+            Entity::Chapter(ch) if ch.order.iter().any(|id| id == scene_id) => {
+                let mut updated = ch.clone();
+                updated.order.retain(|id| id != scene_id);
+                write_entity_to(&le.path, &Entity::Chapter(updated), &le.body)?;
+            }
+            Entity::Storyline(sl) if sl.scenes.iter().any(|id| id == scene_id) => {
+                let mut updated = sl.clone();
+                updated.scenes.retain(|id| id != scene_id);
+                write_entity_to(&le.path, &Entity::Storyline(updated), &le.body)?;
+            }
+            Entity::Scene(s)
+                if s.common.id != scene_id && s.timeline_after.as_deref() == Some(scene_id) =>
+            {
+                let mut updated = s.clone();
+                updated.timeline_after = predecessor.clone();
+                write_entity_to(&le.path, &Entity::Scene(updated), &le.body)?;
+            }
+            _ => {}
+        }
+    }
 
     for p in version_paths {
         std::fs::remove_file(&p)
@@ -658,7 +697,7 @@ fn split_after_frontmatter(content: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Common, Scene};
+    use crate::model::{Common, Scene, Storyline};
 
     #[test]
     fn create_event_schreibt_datei() {
@@ -1040,6 +1079,110 @@ mod tests {
         // Nicht gefunden -> Fehler.
         let result = delete_scene_version(&dir, "scene-104", "v9");
         assert!(result.is_err());
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn delete_scene_loescht_datei_und_versionen() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_dels_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        create_scene(&dir, "scene-104", "beispielstory", "Treffen", "", "", &[]).unwrap();
+        create_scene_version(&dir, "scene-104", "v1", "Erster Entwurf", "draft").unwrap();
+
+        delete_scene(&dir, "scene-104").unwrap();
+
+        assert!(!dir.join("scene-104.md").exists());
+        assert!(!dir.join("scene-104_v1.md").exists());
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn delete_scene_bereinigt_chapter_order() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_delscene_chap_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        create_scene(&dir, "scene-1", "beispielstory", "Szene 1", "", "", &[]).unwrap();
+        create_scene(&dir, "scene-2", "beispielstory", "Szene 2", "", "", &[]).unwrap();
+        create_entity(&dir, "chap", "chapter", "kap-1", "beispielstory", "Kapitel 1").unwrap();
+        write_entity_to(
+            &dir.join("chap-kap-1.md"),
+            &Entity::Chapter(crate::model::Chapter {
+                common: Common { id: "kap-1".into(), entity_type: "chapter".into(), title: "Kapitel 1".into(), story: Some("beispielstory".into()), created: String::new() },
+                order: vec!["scene-1".into(), "scene-2".into()],
+                images: vec![],
+            }),
+            "",
+        ).unwrap();
+
+        delete_scene(&dir, "scene-1").unwrap();
+
+        let loaded = parser::load_entities(&dir);
+        let chapter = loaded.iter().find(|le| le.entity.id() == "kap-1").unwrap();
+        let Entity::Chapter(ch) = &chapter.entity else { panic!("kap-1 ist kein Chapter") };
+        assert_eq!(ch.order, vec!["scene-2".to_string()], "scene-1 muss aus order entfernt sein");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn delete_scene_bereinigt_storyline_scenes() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_delscene_arc_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        create_scene(&dir, "scene-1", "beispielstory", "Szene 1", "", "", &[]).unwrap();
+        write_entity_to(
+            &dir.join("arc-tom-arc.md"),
+            &Entity::Storyline(Storyline {
+                common: Common { id: "tom-arc".into(), entity_type: "storyline".into(), title: "Tom-Arc".into(), story: Some("beispielstory".into()), created: String::new() },
+                characters: vec![],
+                scenes: vec!["scene-1".into(), "scene-2".into()],
+                images: vec![],
+            }),
+            "",
+        ).unwrap();
+
+        delete_scene(&dir, "scene-1").unwrap();
+
+        let loaded = parser::load_entities(&dir);
+        let sl = loaded.iter().find(|le| le.entity.id() == "tom-arc").unwrap();
+        let Entity::Storyline(sl) = &sl.entity else { panic!("tom-arc ist keine Storyline") };
+        assert_eq!(sl.scenes, vec!["scene-2".to_string()], "scene-1 muss aus scenes entfernt sein");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn delete_scene_haengt_nachfolger_auf_vorgaenger_um() {
+        // Kette: scene-1 <- scene-2 <- scene-3 (jeweils timeline-after).
+        // scene-2 löschen -> scene-3 muss auf scene-1 zeigen.
+        let dir = std::env::temp_dir().join(format!("sweb_writer_delscene_chain_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        write_entity_to(&dir.join("scene-1.md"), &Entity::Scene(Scene {
+            common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "S1".into(), story: Some("beispielstory".into()), created: String::new() },
+            focus: None, characters: vec![], location: None, chapter: None,
+            timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(),
+        }), "").unwrap();
+        write_entity_to(&dir.join("scene-2.md"), &Entity::Scene(Scene {
+            common: Common { id: "scene-2".into(), entity_type: "scene".into(), title: "S2".into(), story: Some("beispielstory".into()), created: String::new() },
+            focus: None, characters: vec![], location: None, chapter: None,
+            timeline_after: Some("scene-1".into()), event: None, storylines: vec![], images: vec![], date: String::new(),
+        }), "").unwrap();
+        write_entity_to(&dir.join("scene-3.md"), &Entity::Scene(Scene {
+            common: Common { id: "scene-3".into(), entity_type: "scene".into(), title: "S3".into(), story: Some("beispielstory".into()), created: String::new() },
+            focus: None, characters: vec![], location: None, chapter: None,
+            timeline_after: Some("scene-2".into()), event: None, storylines: vec![], images: vec![], date: String::new(),
+        }), "").unwrap();
+
+        delete_scene(&dir, "scene-2").unwrap();
+
+        let loaded = parser::load_entities(&dir);
+        let s3 = loaded.iter().find(|le| le.entity.id() == "scene-3").unwrap();
+        let Entity::Scene(s3) = &s3.entity else { panic!("scene-3 ist keine Scene") };
+        assert_eq!(s3.timeline_after, Some("scene-1".to_string()), "scene-3 muss auf scene-1 umgehaengt sein");
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

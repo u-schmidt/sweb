@@ -1,7 +1,7 @@
 /** EventModal — Anlegen/Bearbeiten eines Events auf der Timeline. */
 
 import { useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../runtime/tauri";
 import { X, Trash2, CalendarClock } from "lucide-react";
 import type { TimelineItem } from "../types";
 import Dropdown, { type DropdownOption } from "./Dropdown";

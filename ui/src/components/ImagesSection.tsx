@@ -8,8 +8,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { invoke, convertFileSrc } from "../runtime/tauri";
 import { Image as ImageIcon, Plus, X, FolderOpen, Star } from "lucide-react";
 import type { PoolImage } from "../types";
 

@@ -1,0 +1,374 @@
+/** mockBackend — In-Memory-Ersatz für die Tauri-IPC-Commands (src-tauri/src/lib.rs),
+ *  aktiv NUR, wenn die App außerhalb des echten Tauri-Fensters läuft (siehe
+ *  ../runtime/tauri.ts). Dev-/Test-Werkzeug, kein Produktionscode: bewusst locker
+ *  typisiert (viel `any`), damit es nicht mit dem strikten Rest der App ringt.
+ *
+ *  Hält eine Fixture-Story im Speicher (angelehnt an die "beispielstory"-Beispieldaten
+ *  aus den Rust-Tests) und bildet die wichtigsten Commands so nach, dass die
+ *  komplette UI — Master-Detail-Sichten, Timeline, Bilder (ohne echte Dateien),
+ *  Chat (simuliertes Streaming) — in einem gewöhnlichen Browser-Tab klickbar ist.
+ *  Zustand lebt nur im Tab-Speicher; ein Reload setzt alles zurück auf die Fixture. */
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+type AnyEntity = Record<string, any> & { type: string; id: string; title: string };
+
+// ───────────────────────── Fixture-Daten
+
+function freshEntities(): AnyEntity[] {
+  return [
+    {
+      type: "story", id: "beispielstory", title: "Beispielstory", story: null,
+      genre: "Science-Fiction", slug: "beispielstory", status: "active",
+      world_lore: ["Die Erde wird seit Jahrzehnten von einer Vereinigung infiltriert."],
+      guidelines: ["Zeige, erzähle nicht.", "Tom bleibt bis Akt 3 ahnungslos."],
+      images: [],
+    },
+    { type: "character", id: "tom", title: "Tom", role: "Protagonist, Reisender", kind: "human", aliases: ["J."], images: [] },
+    { type: "character", id: "felix", title: "Felix", role: "Ladenbesitzer, moralischer Anker", kind: "human", aliases: [], images: [] },
+    { type: "location", id: "hafenbar", title: "Hafenbar", parent: undefined, images: [] },
+    { type: "location", id: "lager", title: "Bibliothek", parent: "hafenbar", images: [] },
+    { type: "chapter", id: "kap-1", title: "Kapitel 1 — Anfang", order: ["scene-104"], images: [] },
+    { type: "event", id: "raid", title: "Marktfest", description: "Der Stadtrat durchsucht das Viertel.", date: "2024-05-01", timeline_after: undefined, images: [] },
+    { type: "event", id: "stadtrat-treffen", title: "Treffen", description: "Tom wird vom Stadtrat kontaktiert.", date: "2024-05-04", timeline_after: "raid", images: [] },
+    {
+      type: "scene", id: "scene-104", title: "Treffen in der Hafenbar",
+      focus: "tom", characters: ["tom", "felix"], location: "hafenbar",
+      chapter: "kap-1", timeline_after: undefined, event: "stadtrat-treffen",
+      storylines: ["tom-arc"], images: [], date: "",
+    },
+    { type: "scene-version", id: "v1", title: "", scene: "scene-104", label: "Erster Entwurf", status: "draft" },
+    { type: "storyline", id: "tom-arc", title: "Tom-Arc", characters: ["tom", "felix"], scenes: ["scene-104"], images: [] },
+    { type: "concept", id: "concept-vereinigung", title: "Die Vereinigung", kind: "faction", images: [] },
+  ];
+}
+
+function freshBodies(): Record<string, string> {
+  return {
+    beispielstory: "\n# Beispielstory\n\nEin Reisender entdeckt, dass er selbst das Ziel ist.\n",
+    tom: "\n## Aussehen\nMitte 30, durchtrainiert, wache Augen.\n\n## Geschichte\nWuchs im Hafenbar-Viertel auf.\n",
+    felix: "\n## Aussehen\nÄlter, Bart, wachsamer Blick.\n",
+    "hafenbar": "\n# Hafenbar\n\nEine heruntergekommene Hafenbar, Treffpunkt der Szene.\n",
+    lager: "",
+    "kap-1": "\n# Kapitel 1\n\nDer Anfang in der Stadt.\n",
+    "scene-104::v1": "\n# Version v1\n\n## Beats\n\n1. Tom betritt den Hafenbar.\n2. Felix warnt ihn.\n3. Der Stadtrat greift zu.\n\n## Ausformulierung\n\nDer Rauch hing tief über der Theke, als Tom die Tür aufstieß.\n",
+    "tom-arc": "\n# Tom-Arc\n\nVom ahnungslosen Zivilisten zum Mitwisser.\n",
+    "concept-vereinigung": "\n# Die Vereinigung\n\nOperiert seit Jahrzehnten im Verborgenen.\n",
+  };
+}
+
+function nowTs(): string {
+  return Math.floor(Date.now() / 1000).toString();
+}
+
+function freshModifiedAt(entities: AnyEntity[]): Record<string, string> {
+  const ts = nowTs();
+  const out: Record<string, string> = {};
+  for (const e of entities) {
+    const key = e.type === "scene-version" ? `${e.scene}::${e.id}` : e.id;
+    out[key] = ts;
+  }
+  return out;
+}
+
+let entities: AnyEntity[] = freshEntities();
+let bodies: Record<string, string> = freshBodies();
+let modifiedAt: Record<string, string> = freshModifiedAt(entities);
+let settings: Record<string, any> = {
+  last_story_path: "/mock/story",
+  image_pool_path: null,
+  default_story_folder: null,
+  auto_copy_images: false,
+  theme: "dark",
+  api_key: null,
+  api_base_url: null,
+  chat_session_warning_threshold: 20,
+};
+let chatHistory: { role: string; content: string }[] = [];
+
+function bodyKey(e: AnyEntity): string {
+  return e.type === "scene-version" ? `${e.scene}::${e.id}` : e.id;
+}
+
+function findIndex(target: AnyEntity): number {
+  return entities.findIndex(
+    (e) =>
+      e.id === target.id &&
+      e.type === target.type &&
+      (target.type !== "scene-version" || e.scene === target.scene)
+  );
+}
+
+// ───────────────────────── Mini-Event-Bus (für listen/emit, z.B. Chat-Streaming)
+
+type Handler = (e: { payload: any }) => void;
+const listeners = new Map<string, Set<Handler>>();
+
+function emit(event: string, payload: any) {
+  for (const h of listeners.get(event) ?? []) h({ payload });
+}
+
+export function mockListen<T>(event: string, handler: (e: { payload: T }) => void) {
+  let set = listeners.get(event);
+  if (!set) {
+    set = new Set();
+    listeners.set(event, set);
+  }
+  set.add(handler as Handler);
+  return Promise.resolve(() => {
+    set!.delete(handler as Handler);
+  });
+}
+
+// ───────────────────────── full_timeline (Port von src/graph.rs::full_timeline)
+
+function fullTimeline(): any[] {
+  const events = entities.filter((e) => e.type === "event");
+  const scenesByEvent: Record<string, { id: string; title: string; date: string }[]> = {};
+  for (const s of entities.filter((e) => e.type === "scene")) {
+    const key = s.event || "__unassigned";
+    (scenesByEvent[key] ??= []).push({ id: s.id, title: s.title, date: s.date ?? "" });
+  }
+  for (const k in scenesByEvent) scenesByEvent[k].sort((a, b) => a.id.localeCompare(b.id));
+
+  const ids = events.map((e) => e.id);
+  const idSet = new Set(ids);
+  const indegree: Record<string, number> = Object.fromEntries(ids.map((id) => [id, 0]));
+  const adj: Record<string, string[]> = {};
+  for (const ev of events) {
+    const to = ev.timeline_after;
+    if (!to || to === ev.id || !idSet.has(to)) continue;
+    indegree[ev.id] += 1;
+    (adj[to] ??= []).push(ev.id);
+  }
+  const queue = ids.filter((id) => indegree[id] === 0).sort();
+  const order: string[] = [];
+  while (queue.length) {
+    const id = queue.pop()!;
+    order.push(id);
+    for (const n of adj[id] ?? []) {
+      indegree[n] -= 1;
+      if (indegree[n] === 0) queue.push(n);
+    }
+  }
+  order.push(...ids.filter((id) => indegree[id] > 0).sort());
+
+  const result: any[] = [];
+  for (const id of order) {
+    const ev = events.find((e) => e.id === id)!;
+    result.push({
+      type: "event",
+      id: ev.id,
+      title: ev.title,
+      date: ev.date ?? "",
+      description: ev.description ?? "",
+      after: ev.timeline_after ?? "",
+      scenes: scenesByEvent[id] ?? [],
+    });
+  }
+  const unassigned = scenesByEvent["__unassigned"];
+  if (unassigned?.length) {
+    result.push({ type: "unassigned_bucket", scenes: unassigned });
+  }
+  return result;
+}
+
+// ───────────────────────── Event-Kette umhängen (vereinfachter Port von writer.rs)
+
+function repointSuccessor(afterId: string, newAfter: string | undefined) {
+  const successor = entities.find((e) => e.type === "event" && e.timeline_after === afterId);
+  if (successor) successor.timeline_after = newAfter;
+}
+
+// ───────────────────────── Command-Dispatch
+
+export async function mockInvoke(cmd: string, args: Record<string, any>): Promise<any> {
+  // Winzige künstliche Latenz, damit Ladezustände (Spinner) sichtbar bleiben.
+  await new Promise((r) => setTimeout(r, 80));
+
+  switch (cmd) {
+    case "load_settings":
+      return { ...settings };
+    case "save_settings":
+      settings = { ...args.settings };
+      return null;
+
+    case "load_chat_history":
+      return chatHistory;
+    case "save_chat_history":
+      chatHistory = args.messages;
+      return null;
+
+    case "load_story":
+      return { entities: [...entities], edges: [], bodies: { ...bodies }, modified_at: { ...modifiedAt } };
+
+    case "update_entity": {
+      const entity = args.entity as AnyEntity;
+      const idx = findIndex(entity);
+      if (idx === -1) throw `Entität '${entity.id}' nicht gefunden (Mock)`;
+      entities[idx] = { ...entity };
+      bodies[bodyKey(entity)] = args.body ?? "";
+      modifiedAt[bodyKey(entity)] = nowTs();
+      return null;
+    }
+
+    case "create_entity": {
+      const { entityType, id, story, title } = args;
+      if (entities.some((e) => e.id === id)) throw `Datei existiert bereits (Mock): ${id}`;
+      entities.push({ type: entityType, id, title, story, images: [] });
+      bodies[id] = `\n# ${title}\n`;
+      modifiedAt[id] = nowTs();
+      return `/mock/story/${args.prefix}-${id}.md`;
+    }
+
+    case "delete_entity": {
+      const { id } = args;
+      const target = entities.find((e) => e.id === id);
+      if (!target) throw `Entität '${id}' nicht gefunden (Mock)`;
+      // Wie writer.rs::delete_entity: Chapter/Storyline-Löschung bereinigt
+      // referenzierende Szenen, damit keine Dangling References entstehen.
+      if (target.type === "chapter" || target.type === "storyline") {
+        for (const e of entities) {
+          if (e.type !== "scene") continue;
+          if (target.type === "chapter" && e.chapter === id) e.chapter = undefined;
+          if (target.type === "storyline" && Array.isArray(e.storylines)) {
+            e.storylines = e.storylines.filter((s: string) => s !== id);
+          }
+        }
+      }
+      entities = entities.filter((e) => e.id !== id);
+      return null;
+    }
+
+    case "create_scene": {
+      const { sceneId, story, title, focus, location, characters } = args;
+      if (entities.some((e) => e.id === sceneId)) throw `Szene existiert bereits (Mock): ${sceneId}`;
+      entities.push({
+        type: "scene", id: sceneId, title, story,
+        focus: focus || undefined, location: location || undefined,
+        characters: characters ?? [], storylines: [], images: [], date: "",
+      });
+      bodies[sceneId] = `\n# ${title}\n`;
+      modifiedAt[sceneId] = nowTs();
+      return `/mock/story/${sceneId}.md`;
+    }
+
+    case "delete_scene": {
+      const { sceneId } = args;
+      const scene = entities.find((e) => e.id === sceneId && e.type === "scene");
+      if (!scene) throw `Szene '${sceneId}' nicht gefunden (Mock)`;
+      const predecessor = scene.timeline_after;
+      // Referenzen bereinigen — spiegelt den Rust-Fix in writer.rs::delete_scene.
+      for (const e of entities) {
+        if (e.type === "chapter" && Array.isArray(e.order) && e.order.includes(sceneId)) {
+          e.order = e.order.filter((id: string) => id !== sceneId);
+        }
+        if (e.type === "storyline" && Array.isArray(e.scenes) && e.scenes.includes(sceneId)) {
+          e.scenes = e.scenes.filter((id: string) => id !== sceneId);
+        }
+        if (e.type === "scene" && e.id !== sceneId && e.timeline_after === sceneId) {
+          e.timeline_after = predecessor;
+        }
+      }
+      entities = entities.filter((e) => !(e.id === sceneId && e.type === "scene") && !(e.type === "scene-version" && e.scene === sceneId));
+      return null;
+    }
+
+    case "create_scene_version": {
+      const { sceneId, versionId, label, status } = args;
+      entities.push({ type: "scene-version", id: versionId, title: "", scene: sceneId, label, status });
+      bodies[`${sceneId}::${versionId}`] = `\n# Version ${versionId}\n\n## Beats\n\n1. \n\n## Ausformulierung\n\n`;
+      return `/mock/story/${sceneId}_${versionId}.md`;
+    }
+
+    case "delete_scene_version": {
+      const { sceneId, versionId } = args;
+      entities = entities.filter((e) => !(e.type === "scene-version" && e.id === versionId && e.scene === sceneId));
+      delete bodies[`${sceneId}::${versionId}`];
+      return null;
+    }
+
+    case "create_event": {
+      const { id, story, title, description, after, date } = args;
+      if (entities.some((e) => e.id === id)) throw `Datei existiert bereits (Mock): event-${id}`;
+      const effectiveAfter = after || entities.filter((e) => e.type === "event").slice(-1)[0]?.id;
+      repointSuccessor(effectiveAfter, id);
+      entities.push({
+        type: "event", id, title, story,
+        description: description || "", date: date || "",
+        timeline_after: effectiveAfter || undefined, images: [],
+      });
+      return `/mock/story/event-${id}.md`;
+    }
+
+    case "update_event": {
+      const { id, title, description, after, date } = args;
+      const ev = entities.find((e) => e.type === "event" && e.id === id);
+      if (!ev) throw `Event '${id}' nicht gefunden (Mock)`;
+      repointSuccessor(id, ev.timeline_after); // alte Position schließen
+      const newSuccessor = after ? entities.find((e) => e.type === "event" && e.timeline_after === after) : null;
+      ev.title = title;
+      ev.description = description;
+      ev.timeline_after = after || undefined;
+      ev.date = date;
+      if (newSuccessor && newSuccessor.id !== id) newSuccessor.timeline_after = id;
+      return null;
+    }
+
+    case "delete_event": {
+      const { id } = args;
+      const ev = entities.find((e) => e.type === "event" && e.id === id);
+      if (!ev) throw `Event '${id}' nicht gefunden (Mock)`;
+      repointSuccessor(id, ev.timeline_after);
+      entities = entities.filter((e) => !(e.type === "event" && e.id === id));
+      return null;
+    }
+
+    case "full_timeline":
+      return fullTimeline();
+
+    case "list_images":
+      return [];
+    case "resolve_image":
+      return null;
+
+    case "pick_folder":
+    case "pick_image_pool":
+    case "open_story":
+      return "/mock/story";
+
+    case "create_story": {
+      const title = args.title as string;
+      const slug = title.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+      entities = [{ type: "story", id: slug, title, slug, genre: "", status: "active", world_lore: [], guidelines: [], images: [] }];
+      bodies = { [slug]: `\n# ${title}\n` };
+      modifiedAt = { [slug]: nowTs() };
+      return "/mock/story";
+    }
+
+    case "start_chat": {
+      const runId = `mock-run-${Date.now()}`;
+      const messages = args.messages as { role: string; content: string }[];
+      const lastUser = [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
+      const reply = `[Mock-Antwort, kein echter Hermes-Server verbunden]\n\nDu hast geschrieben: "${lastUser}". So würde hier später eine echte Agenten-Antwort **stehen** — inklusive \`Markdown\`.`;
+      const words = reply.split(" ");
+      let i = 0;
+      const timer = setInterval(() => {
+        if (i >= words.length) {
+          clearInterval(timer);
+          emit("chat-done", undefined);
+          return;
+        }
+        emit("chat-delta", (i === 0 ? "" : " ") + words[i]);
+        i++;
+      }, 40);
+      return runId;
+    }
+    case "stop_chat":
+      emit("chat-cancelled", undefined);
+      return null;
+
+    default:
+      throw `Mock-Backend kennt Command '${cmd}' nicht.`;
+  }
+}

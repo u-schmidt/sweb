@@ -7,8 +7,7 @@
  *           Stoppuhr, Abbrechen (stop_chat), Abbruch beim Schließen. */
 
 import { useEffect, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { invoke, listen } from "../runtime/tauri";
 import { Bot, Send, Loader2, Plus, X, Square } from "lucide-react";
 
 export type Message = {

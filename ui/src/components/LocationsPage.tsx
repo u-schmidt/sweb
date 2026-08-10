@@ -1,16 +1,18 @@
 /** LocationsPage — Master-Detail: Orte-Liste links, Detail + Szenen rechts.
  *  Editierfunktion (2 Ebenen): Inline-Edit der kurzen Metadaten (Titel, Parent)
- *  + "Open in Editor" für den langen Markdown-Body. Gleiche Struktur wie
- *  CharactersPage — verifiziert das generische Editing-Muster für weitere
- *  Entitäten (Schritt: Location vor der komplexen Szenen-Sicht). */
+ *  + "Open in Editor" für den langen Markdown-Body. CRUD-Zustand kommt aus
+ *  useEntityCrud (geteilt mit CharactersPage/ChaptersPage/ConceptsPage/
+ *  StorylinesPage). */
 
-import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { MapPin, BookOpen, FolderTree, Pencil, ExternalLink, Plus, Trash2 } from "lucide-react";
+import { MapPin, BookOpen, FolderTree, ExternalLink } from "lucide-react";
 import type { Entity } from "../types";
 import MarkdownEditor from "./MarkdownEditor";
 import EntityModal from "./EntityModal";
 import ImagesSection from "./ImagesSection";
+import InlineField from "./shared/InlineField";
+import EntityListColumn from "./shared/EntityListColumn";
+import EntityDetailHeader from "./shared/EntityDetailHeader";
+import { useEntityCrud } from "../hooks/useEntityCrud";
 
 interface Props {
   entities: Entity[];
@@ -24,59 +26,43 @@ interface Props {
   onFocusChange?: (id: string | null) => void;
 }
 
-// Inline-Feld als EIGENE Top-Level-Komponente (NICHT verschachtelt) — ein
-// verschachteltes Feld würde bei jedem Re-Render der Parent als neuer Typ
-// erzeugt und von React remountet (draft-State ginge verloren). Reiner
-// controlled input: die Drafts liegen zentral in LocationsPage, "Fertig"
-// sammelt und speichert sie einmal explizit (kein onBlur-Race).
-function InlineField({
-  label,
-  value,
-  editing,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  editing: boolean;
-  onChange: (v: string) => void;
-}) {
-  return (
-    <div className="flex items-center gap-2 text-sm">
-      <span className="text-zinc-500 w-24 shrink-0">{label}:</span>
-      {editing ? (
-        <input
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          className="flex-1 bg-zinc-950 border border-zinc-700 rounded px-2 py-1 text-zinc-100 focus:border-zinc-500 outline-none"
-        />
-      ) : (
-        <span className="text-zinc-400">{value || "—"}</span>
-      )}
-    </div>
-  );
-}
-
 export default function LocationsPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange }: Props) {
-  const locations = entities.filter((e) => e.type === "location");
-  const [selectedId, setSelectedId] = useState<string | null>(
-    locations[0]?.id ?? null
-  );
-  const [editing, setEditing] = useState(false);
-  const [editorOpen, setEditorOpen] = useState(false);
-  const [createOpen, setCreateOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-
-  const selected = locations.find((l) => l.id === selectedId) ?? null;
-  const body = selected ? (bodies[selected.id] ?? "") : "";
-
-  // Beim Mount die initiale Auswahl dem Chat-Kontext melden.
-  useEffect(() => {
-    if (selectedId) onFocusChange?.(selectedId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const {
+    items: locations,
+    selected,
+    selectedId,
+    select,
+    body,
+    editing,
+    startEditing,
+    finishEditing,
+    drafts,
+    setDrafts,
+    editorOpen,
+    setEditorOpen,
+    createOpen,
+    setCreateOpen,
+    error,
+    saving,
+    confirmDelete,
+    setConfirmDelete,
+    saveBody,
+    saveImages,
+    deleteSelected,
+  } = useEntityCrud({
+    entities,
+    entityType: "location",
+    bodies,
+    storyPath,
+    onReload,
+    onFocusChange,
+    buildDrafts: (e) => ({ title: e.title, parent: e.parent ?? "" }),
+    applyDrafts: (e, d) => ({
+      ...e,
+      title: d.title ?? e.title,
+      parent: (d.parent ?? "").trim() ? d.parent : undefined,
+    }),
+  });
 
   // Eltern-Ort auflösen (für die Anzeige des Parent-Felds als Name).
   const parentName = selected?.parent
@@ -91,146 +77,22 @@ export default function LocationsPage({ entities, bodies, storyPath, storySlug, 
     ? entities.filter((e) => e.type === "scene" && e.location === selected.id)
     : [];
 
-  function selectLocation(id: string) {
-    setSelectedId(id);
-    setEditing(false);
-    setEditorOpen(false);
-    setDrafts({});
-    onFocusChange?.(id);
-  }
-
-  function startEditing() {
-    if (!selected) return;
-    setDrafts({
-      title: selected.title,
-      parent: selected.parent ?? "",
-    });
-    setEditing(true);
-  }
-
-  async function finishEditing() {
-    if (!selected) return;
-    setSaving(true);
-    setError(null);
-    try {
-      const updated: Entity = {
-        ...selected,
-        title: drafts.title ?? selected.title,
-        parent: (drafts.parent ?? "").trim() ? drafts.parent : undefined,
-      };
-      await invoke("update_entity", {
-        path: storyPath,
-        entity: updated,
-        body: bodies[selected.id] ?? "",
-      });
-      setEditing(false);
-      setDrafts({});
-      await onReload();
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function saveBody(newBody: string) {
-    if (!selected) return;
-    setSaving(true);
-    setError(null);
-    try {
-      await invoke("update_entity", {
-        path: storyPath,
-        entity: selected,
-        body: newBody,
-      });
-      await onReload();
-    } catch (e) {
-      setError(String(e));
-      throw e;
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  // Löscht den gewählten Ort (2-Stufen-Bestätigung).
-  async function deleteLocation() {
-    if (!selected) return;
-    setSaving(true);
-    setError(null);
-    try {
-      await invoke("delete_entity", { path: storyPath, id: selected.id });
-      setConfirmDelete(false);
-      setSelectedId(null);
-      await onReload();
-    } catch (e) {
-      setError(String(e));
-      setConfirmDelete(false);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  // Speichert die Bilder-Referenzen (Hashes) eines Orts.
-  async function saveImages(newImages: string[]) {
-    if (!selected) return;
-    setSaving(true);
-    setError(null);
-    try {
-      await invoke("update_entity", {
-        path: storyPath,
-        entity: { ...selected, images: newImages },
-        body: bodies[selected.id] ?? "",
-      });
-      await onReload();
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setSaving(false);
-    }
-  }
-
   return (
     <div className="flex h-full">
-      {/* Linke Spalte: Orte-Liste */}
-      <div className="w-64 shrink-0 border-r border-zinc-800 overflow-auto">
-        <div className="px-4 py-3 border-b border-zinc-800 flex items-center gap-2">
-          <MapPin size={14} className="text-zinc-500" />
-          <span className="text-sm font-semibold text-zinc-200">Orte</span>
-          <span className="text-xs text-zinc-600 ml-auto">{locations.length}</span>
-          <button
-            onClick={() => setCreateOpen(true)}
-            title="Neuer Ort"
-            className="text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 p-1 rounded transition-colors"
-          >
-            <Plus size={14} />
-          </button>
-        </div>
-        {locations.length === 0 && (
-          <p className="p-4 text-sm text-zinc-500">Noch keine Orte.</p>
-        )}
-        {locations.map((l) => {
-          const active = l.id === selectedId;
-          const sub = l.parent
-            ? locations.find((x) => x.id === l.parent)?.title ?? l.parent
-            : null;
-          return (
-            <button
-              key={l.id}
-              onClick={() => selectLocation(l.id)}
-              className={`w-full text-left px-4 py-2.5 border-b border-zinc-800/50 transition-colors ${
-                active
-                  ? "bg-zinc-900 text-zinc-100"
-                  : "text-zinc-400 hover:bg-zinc-900/50 hover:text-zinc-200"
-              }`}
-            >
-              <div className="text-sm font-medium">{l.title}</div>
-              {sub && (
-                <div className="text-xs text-zinc-500 truncate">in {sub}</div>
-              )}
-            </button>
-          );
-        })}
-      </div>
+      <EntityListColumn
+        icon={<MapPin size={14} className="text-zinc-500" />}
+        label="Orte"
+        items={locations}
+        selectedId={selectedId}
+        onSelect={select}
+        onCreate={() => setCreateOpen(true)}
+        createTitle="Neuer Ort"
+        emptyText="Noch keine Orte."
+        renderSubtitle={(l) => {
+          const sub = l.parent ? locations.find((x) => x.id === l.parent)?.title ?? l.parent : null;
+          return sub ? <div className="text-xs text-zinc-500 truncate">in {sub}</div> : null;
+        }}
+      />
 
       {/* Rechte Spalte: Detail + Beziehungen */}
       <div className="flex-1 overflow-auto p-6">
@@ -238,58 +100,18 @@ export default function LocationsPage({ entities, bodies, storyPath, storySlug, 
           <p className="text-zinc-500 text-sm">Wähle einen Ort.</p>
         ) : (
           <>
-            {/* Titel + Edit-Buttons */}
-            <div className="flex items-center gap-3">
-              <h1 className="text-2xl font-bold tracking-tight">{selected.title}</h1>
-              {confirmDelete ? (
-                <div className="ml-auto flex items-center gap-2">
-                  <span className="text-xs text-red-400">Wirklich löschen?</span>
-                  <button
-                    onClick={deleteLocation}
-                    disabled={saving}
-                    className="text-xs bg-red-600 hover:bg-red-500 text-white px-2 py-1 rounded disabled:opacity-50"
-                  >
-                    Ja, löschen
-                  </button>
-                  <button
-                    onClick={() => setConfirmDelete(false)}
-                    className="text-xs text-zinc-400 hover:text-zinc-200 px-2 py-1"
-                  >
-                    Abbrechen
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <button
-                    onClick={() => (editing ? finishEditing() : startEditing())}
-                    disabled={saving}
-                    className={`text-xs border px-2 py-1 rounded inline-flex items-center gap-1 transition-colors disabled:opacity-50 ${
-                      editing
-                        ? "border-zinc-400 text-zinc-100"
-                        : "border-zinc-700 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200"
-                    }`}
-                  >
-                    <Pencil size={12} />
-                    {editing ? (saving ? "Speichern…" : "Fertig") : "Bearbeiten"}
-                  </button>
-                  <button
-                    onClick={() => setEditorOpen(true)}
-                    className="text-xs border border-zinc-700 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200 px-2 py-1 rounded inline-flex items-center gap-1"
-                  >
-                    <ExternalLink size={12} />
-                    Editor
-                  </button>
-                  <button
-                    onClick={() => setConfirmDelete(true)}
-                    title="Ort löschen"
-                    className="text-xs border border-zinc-800 text-zinc-600 hover:text-red-400 hover:border-red-500/50 px-2 py-1 rounded inline-flex items-center gap-1 ml-auto"
-                  >
-                    <Trash2 size={12} />
-                    Löschen
-                  </button>
-                </>
-              )}
-            </div>
+            <EntityDetailHeader
+              title={selected.title}
+              entityLabel="Ort"
+              editing={editing}
+              saving={saving}
+              confirmDelete={confirmDelete}
+              onToggleEdit={() => (editing ? finishEditing() : startEditing())}
+              onOpenEditor={() => setEditorOpen(true)}
+              onRequestDelete={() => setConfirmDelete(true)}
+              onConfirmDelete={deleteSelected}
+              onCancelDelete={() => setConfirmDelete(false)}
+            />
 
             {/* Metadaten (inline editierbar) */}
             <div className="mt-4 space-y-1.5">

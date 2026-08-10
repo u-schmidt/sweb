@@ -120,7 +120,7 @@ pub struct Story {
     pub images: Vec<String>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct Chapter {
     #[serde(flatten)]
     pub common: Common,
@@ -146,7 +146,7 @@ pub struct Event {
     pub date: String,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct Storyline {
     #[serde(flatten)]
     pub common: Common,

@@ -1,17 +1,22 @@
 /** ChaptersPage — Master-Detail: Kapitel-Liste links, Detail + Szenen rechts.
- *  Editierfunktion (2 Ebenen): Inline-Edit der kurzen Metadaten (Titel, order)
- *  + "Open in Editor" für den langen Markdown-Body. Gleiche Struktur wie
- *  CharactersPage/LocationsPage — verifiziert das generische Editing-Muster
- *  für die Chapter-Entität. */
+ *  Editierfunktion (2 Ebenen): Inline-Edit der kurzen Metadaten (Titel)
+ *  + "Open in Editor" für den langen Markdown-Body. CRUD-Zustand kommt aus
+ *  useEntityCrud (geteilt mit CharactersPage/LocationsPage/ConceptsPage/
+ *  StorylinesPage). Die geordnete Szenen-Liste (order) bleibt Chapter-
+ *  spezifisch: sie berührt mehrere Entitäten pro Änderung (Chapter.order +
+ *  scene.chapter) und passt nicht in die generische Einzel-Entity-CRUD. */
 
-import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { BookOpen, Pencil, ExternalLink, Plus, Trash2, ChevronUp, ChevronDown, X } from "lucide-react";
+import { invoke } from "../runtime/tauri";
+import { BookOpen, ExternalLink, ChevronUp, ChevronDown, X } from "lucide-react";
 import type { Entity } from "../types";
 import MarkdownEditor from "./MarkdownEditor";
 import EntityModal from "./EntityModal";
 import ImagesSection from "./ImagesSection";
 import Dropdown from "./Dropdown";
+import InlineField from "./shared/InlineField";
+import EntityListColumn from "./shared/EntityListColumn";
+import EntityDetailHeader from "./shared/EntityDetailHeader";
+import { useEntityCrud } from "../hooks/useEntityCrud";
 
 interface Props {
   entities: Entity[];
@@ -25,59 +30,41 @@ interface Props {
   onFocusChange?: (id: string | null) => void;
 }
 
-// Inline-Feld als EIGENE Top-Level-Komponente (NICHT verschachtelt) — ein
-// verschachteltes Feld würde bei jedem Re-Render der Parent als neuer Typ
-// erzeugt und von React remountet (draft-State ginge verloren). Reiner
-// controlled input: die Drafts liegen zentral in ChaptersPage, "Fertig"
-// sammelt und speichert sie einmal explizit (kein onBlur-Race).
-function InlineField({
-  label,
-  value,
-  editing,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  editing: boolean;
-  onChange: (v: string) => void;
-}) {
-  return (
-    <div className="flex items-center gap-2 text-sm">
-      <span className="text-zinc-500 w-24 shrink-0">{label}:</span>
-      {editing ? (
-        <input
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          className="flex-1 bg-zinc-950 border border-zinc-700 rounded px-2 py-1 text-zinc-100 focus:border-zinc-500 outline-none"
-        />
-      ) : (
-        <span className="text-zinc-400">{value || "—"}</span>
-      )}
-    </div>
-  );
-}
-
 export default function ChaptersPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange }: Props) {
-  const chapters = entities.filter((e) => e.type === "chapter");
-  const [selectedId, setSelectedId] = useState<string | null>(
-    chapters[0]?.id ?? null
-  );
-
-  // Beim Mount die initiale Auswahl dem Chat-Kontext melden.
-  useEffect(() => {
-    if (selectedId) onFocusChange?.(selectedId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const [editing, setEditing] = useState(false);
-  const [editorOpen, setEditorOpen] = useState(false);
-  const [createOpen, setCreateOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-
-  const selected = chapters.find((c) => c.id === selectedId) ?? null;
-  const body = selected ? (bodies[selected.id] ?? "") : "";
+  const {
+    items: chapters,
+    selected,
+    selectedId,
+    select,
+    body,
+    editing,
+    startEditing,
+    finishEditing,
+    drafts,
+    setDrafts,
+    editorOpen,
+    setEditorOpen,
+    createOpen,
+    setCreateOpen,
+    error,
+    setError,
+    saving,
+    setSaving,
+    confirmDelete,
+    setConfirmDelete,
+    saveBody,
+    saveImages,
+    deleteSelected,
+  } = useEntityCrud({
+    entities,
+    entityType: "chapter",
+    bodies,
+    storyPath,
+    onReload,
+    onFocusChange,
+    buildDrafts: (e) => ({ title: e.title }),
+    applyDrafts: (e, d) => ({ ...e, title: d.title ?? e.title }),
+  });
 
   // Alle Szenen der Story (für das Hinzufügen-Dropdown).
   const allScenes = entities.filter((e) => e.type === "scene");
@@ -102,49 +89,6 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
   const unassignedScenes = allScenes.filter(
     (s) => !s.chapter || s.chapter === selected?.id
   );
-
-  // Beim Wechsel des Kapitels: Edit-Modus + Drafts zurücksetzen.
-  function selectChapter(id: string) {
-    setSelectedId(id);
-    setEditing(false);
-    setEditorOpen(false);
-    setDrafts({});
-    onFocusChange?.(id);
-  }
-
-  // "Bearbeiten": Drafts aus der aktuellen Entity initialisieren.
-  function startEditing() {
-    if (!selected) return;
-    setDrafts({
-      title: selected.title,
-    });
-    setEditing(true);
-  }
-
-  // "Fertig": alle Drafts sammeln, einmal speichern, Edit-Modus beenden.
-  async function finishEditing() {
-    if (!selected) return;
-    setSaving(true);
-    setError(null);
-    try {
-      const updated: Entity = {
-        ...selected,
-        title: drafts.title ?? selected.title,
-      };
-      await invoke("update_entity", {
-        path: storyPath,
-        entity: updated,
-        body: bodies[selected.id] ?? "",
-      });
-      setEditing(false);
-      setDrafts({});
-      await onReload();
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setSaving(false);
-    }
-  }
 
   // Schreibt die neue order-Liste ins Chapter UND hält scene.chapter synchron.
   // `order` ist die Wahrheit; scene.chapter wird als Cache mitgezogen, damit
@@ -217,104 +161,19 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
     await saveOrder(current);
   }
 
-  // Speichert den Body via update_entity (Entity unverändert, nur Body neu).
-  async function saveBody(newBody: string) {
-    if (!selected) return;
-    setSaving(true);
-    setError(null);
-    try {
-      await invoke("update_entity", {
-        path: storyPath,
-        entity: selected,
-        body: newBody,
-      });
-      await onReload();
-    } catch (e) {
-      setError(String(e));
-      throw e; // an den MarkdownEditor weiterreichen (zeigt den Fehler dort)
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  // Speichert die Bilder-Referenzen (Hashes) einer Entität.
-  async function saveImages(newImages: string[]) {
-    if (!selected) return;
-    setSaving(true);
-    setError(null);
-    try {
-      await invoke("update_entity", {
-        path: storyPath,
-        entity: { ...selected, images: newImages },
-        body: bodies[selected.id] ?? "",
-      });
-      await onReload();
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  // Löscht das gewählte Kapitel (2-Stufen-Bestätigung).
-  async function deleteChapter() {
-    if (!selected) return;
-    setSaving(true);
-    setError(null);
-    try {
-      await invoke("delete_entity", { path: storyPath, id: selected.id });
-      setConfirmDelete(false);
-      setSelectedId(null);
-      await onReload();
-    } catch (e) {
-      setError(String(e));
-      setConfirmDelete(false);
-    } finally {
-      setSaving(false);
-    }
-  }
-
   return (
     <div className="flex h-full">
-      {/* Linke Spalte: Kapitel-Liste */}
-      <div className="w-64 shrink-0 border-r border-zinc-800 overflow-auto">
-        <div className="px-4 py-3 border-b border-zinc-800 flex items-center gap-2">
-          <BookOpen size={14} className="text-zinc-500" />
-          <span className="text-sm font-semibold text-zinc-200">Kapitel</span>
-          <span className="text-xs text-zinc-600 ml-auto">{chapters.length}</span>
-          <button
-            onClick={() => setCreateOpen(true)}
-            title="Neues Kapitel"
-            className="text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 p-1 rounded transition-colors"
-          >
-            <Plus size={14} />
-          </button>
-        </div>
-        {chapters.length === 0 && (
-          <p className="p-4 text-sm text-zinc-500">Noch keine Kapitel.</p>
-        )}
-        {chapters.map((c) => {
-          const active = c.id === selectedId;
-          return (
-            <button
-              key={c.id}
-              onClick={() => selectChapter(c.id)}
-              className={`w-full text-left px-4 py-2.5 border-b border-zinc-800/50 transition-colors ${
-                active
-                  ? "bg-zinc-900 text-zinc-100"
-                  : "text-zinc-400 hover:bg-zinc-900/50 hover:text-zinc-200"
-              }`}
-            >
-              <div className="text-sm font-medium">{c.title}</div>
-              {c.order && c.order.length > 0 && (
-                <div className="text-xs text-zinc-500 truncate">
-                  {c.order.length} Szenen
-                </div>
-              )}
-            </button>
-          );
-        })}
-      </div>
+      <EntityListColumn
+        icon={<BookOpen size={14} className="text-zinc-500" />}
+        label="Kapitel"
+        items={chapters}
+        selectedId={selectedId}
+        onSelect={select}
+        onCreate={() => setCreateOpen(true)}
+        createTitle="Neues Kapitel"
+        emptyText="Noch keine Kapitel."
+        renderSubtitle={(c) => (c.order?.length ?? 0) > 0 ? <div className="text-xs text-zinc-500 truncate">{c.order!.length} Szenen</div> : null}
+      />
 
       {/* Rechte Spalte: Detail + Szenen */}
       <div className="flex-1 overflow-auto p-6">
@@ -322,58 +181,18 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
           <p className="text-zinc-500 text-sm">Wähle ein Kapitel.</p>
         ) : (
           <>
-            {/* Titel + Edit-Buttons */}
-            <div className="flex items-center gap-3">
-              <h1 className="text-2xl font-bold tracking-tight">{selected.title}</h1>
-              {confirmDelete ? (
-                <div className="ml-auto flex items-center gap-2">
-                  <span className="text-xs text-red-400">Wirklich löschen?</span>
-                  <button
-                    onClick={deleteChapter}
-                    disabled={saving}
-                    className="text-xs bg-red-600 hover:bg-red-500 text-white px-2 py-1 rounded disabled:opacity-50"
-                  >
-                    Ja, löschen
-                  </button>
-                  <button
-                    onClick={() => setConfirmDelete(false)}
-                    className="text-xs text-zinc-400 hover:text-zinc-200 px-2 py-1"
-                  >
-                    Abbrechen
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <button
-                    onClick={() => (editing ? finishEditing() : startEditing())}
-                    disabled={saving}
-                    className={`text-xs border px-2 py-1 rounded inline-flex items-center gap-1 transition-colors disabled:opacity-50 ${
-                      editing
-                        ? "border-zinc-400 text-zinc-100"
-                        : "border-zinc-700 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200"
-                    }`}
-                  >
-                    <Pencil size={12} />
-                    {editing ? (saving ? "Speichern…" : "Fertig") : "Bearbeiten"}
-                  </button>
-                  <button
-                    onClick={() => setEditorOpen(true)}
-                    className="text-xs border border-zinc-700 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200 px-2 py-1 rounded inline-flex items-center gap-1"
-                  >
-                    <ExternalLink size={12} />
-                    Editor
-                  </button>
-                  <button
-                    onClick={() => setConfirmDelete(true)}
-                    title="Kapitel löschen"
-                    className="text-xs border border-zinc-800 text-zinc-600 hover:text-red-400 hover:border-red-500/50 px-2 py-1 rounded inline-flex items-center gap-1 ml-auto"
-                  >
-                    <Trash2 size={12} />
-                    Löschen
-                  </button>
-                </>
-              )}
-            </div>
+            <EntityDetailHeader
+              title={selected.title}
+              entityLabel="Kapitel"
+              editing={editing}
+              saving={saving}
+              confirmDelete={confirmDelete}
+              onToggleEdit={() => (editing ? finishEditing() : startEditing())}
+              onOpenEditor={() => setEditorOpen(true)}
+              onRequestDelete={() => setConfirmDelete(true)}
+              onConfirmDelete={deleteSelected}
+              onCancelDelete={() => setConfirmDelete(false)}
+            />
 
             {/* Metadaten (inline editierbar) */}
             <div className="mt-4 space-y-1.5">

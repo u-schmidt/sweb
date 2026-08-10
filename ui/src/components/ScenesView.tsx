@@ -9,7 +9,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../runtime/tauri";
 import {
   BookOpen,
   MapPin,
@@ -26,11 +26,13 @@ import {
 import type { Entity } from "../types";
 import ImagesSection from "./ImagesSection";
 import MarkdownEditor from "./MarkdownEditor";
+import EntityListColumn from "./shared/EntityListColumn";
 
 interface Props {
   entities: Entity[];
   bodies: Record<string, string>;
   storyPath: string;
+  storySlug: string;
   imagePoolPath: string;
   onPickImagePool: () => Promise<void>;
   onImagePoolLoading: (msg: string | null) => void;
@@ -42,6 +44,7 @@ export default function ScenesView({
   entities,
   bodies,
   storyPath,
+  storySlug,
   imagePoolPath,
   onPickImagePool,
   onImagePoolLoading,
@@ -156,7 +159,7 @@ export default function ScenesView({
       await invoke("create_scene", {
         path: storyPath,
         sceneId,
-        story: "beispielstory",
+        story: storySlug,
         title,
         focus: "",
         location: "",
@@ -233,46 +236,25 @@ export default function ScenesView({
   return (
     <div className="flex flex-1 min-h-0">
       {/* Szenen-Liste */}
-      <div className="w-64 border-r border-zinc-800 flex flex-col min-h-0">
-        <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <BookOpen size={14} className="text-zinc-500" />
-            <span className="text-sm font-semibold text-zinc-200">Szenen ({scenes.length})</span>
-          </div>
-          <button
-            onClick={() => setCreateSceneOpen(true)}
-            title="Szene anlegen"
-            className="text-zinc-500 hover:text-zinc-200"
-          >
-            <Plus size={14} />
-          </button>
-        </div>
-        <div className="flex-1 overflow-auto">
-          {scenes.length === 0 ? (
-            <p className="p-4 text-sm text-zinc-600">Keine Szenen.</p>
-          ) : (
-            scenes.map((s) => {
-              const vCount = versions.filter((v) => v.scene === s.id).length;
-              const active = s.id === selectedId;
-              return (
-                <button
-                  key={s.id}
-                  onClick={() => selectScene(s.id)}
-                  className={`w-full text-left px-4 py-2.5 border-b border-zinc-800/60 hover:bg-zinc-900 transition-colors ${
-                    active ? "bg-zinc-900 border-l-2 border-l-zinc-400" : ""
-                  }`}
-                >
-                  <div className="text-sm font-medium text-zinc-200 truncate">{s.title}</div>
-                  <div className="text-xs text-zinc-500 flex items-center gap-2 mt-0.5">
-                    {s.focus && <span className="inline-flex items-center gap-1"><Star size={10} className="text-amber-400" /> {charName(s.focus)}</span>}
-                    <span>{vCount} Version{vCount === 1 ? "" : "en"}</span>
-                  </div>
-                </button>
-              );
-            })
-          )}
-        </div>
-      </div>
+      <EntityListColumn
+        icon={<BookOpen size={14} className="text-zinc-500" />}
+        label="Szenen"
+        items={scenes}
+        selectedId={selectedId}
+        onSelect={selectScene}
+        onCreate={() => setCreateSceneOpen(true)}
+        createTitle="Szene anlegen"
+        emptyText="Keine Szenen."
+        renderSubtitle={(s) => {
+          const vCount = versions.filter((v) => v.scene === s.id).length;
+          return (
+            <div className="text-xs text-zinc-500 flex items-center gap-2 mt-0.5">
+              {s.focus && <span className="inline-flex items-center gap-1"><Star size={10} className="text-amber-400" /> {charName(s.focus)}</span>}
+              <span>{vCount} Version{vCount === 1 ? "" : "en"}</span>
+            </div>
+          );
+        }}
+      />
 
       {/* Detail */}
       <div className="flex-1 overflow-auto p-6">

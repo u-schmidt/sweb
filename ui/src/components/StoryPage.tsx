@@ -4,8 +4,7 @@
  *  World-Lore/Guidelines. */
 
 import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { invoke, convertFileSrc } from "../runtime/tauri";
 import {
   BookOpen,
   Map,
