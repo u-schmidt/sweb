@@ -93,41 +93,29 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
   // Schreibt die neue order-Liste ins Chapter UND hält scene.chapter synchron.
   // `order` ist die Wahrheit; scene.chapter wird als Cache mitgezogen, damit
   // andere Sichten (z.B. CharactersPage) die Zugehörigkeit weiter anzeigen.
+  // Alles in EINER Batch (update_entities_batch): schlägt einer der Schreib-
+  // vorgänge mittendrin fehl, rollt das Backend die ganze Charge zurück —
+  // sonst könnte Chapter.order aktualisiert sein, aber nur ein Teil der
+  // Szenen (halb-synchronisierter Zustand).
   async function saveOrder(newOrder: string[]) {
     if (!selected) return;
     setSaving(true);
     setError(null);
     try {
-      // 1) Chapter.order aktualisieren.
-      await invoke("update_entity", {
-        path: storyPath,
-        entity: { ...selected, order: newOrder },
-        body: bodies[selected.id] ?? "",
-      });
-      // 2) scene.chapter für alle betroffenen Szenen synchron halten:
-      //    - Szenen in der neuen Liste -> chapter = selected.id
-      //    - Szenen, die vorher hier waren, aber rausgeflogen -> chapter = undefined
       const newSet = new Set(newOrder);
-      const toAssign = allScenes.filter((s) => newSet.has(s.id));
+      // Szenen in der neuen Liste, die noch nicht auf dieses Kapitel zeigen.
+      const toAssign = allScenes.filter((s) => newSet.has(s.id) && s.chapter !== selected.id);
+      // Szenen, die vorher hier waren, aber rausgeflogen sind.
       const toUnassign = allScenes.filter(
         (s) => s.chapter === selected.id && !newSet.has(s.id)
       );
-      for (const s of toAssign) {
-        if (s.chapter !== selected.id) {
-          await invoke("update_entity", {
-            path: storyPath,
-            entity: { ...s, chapter: selected.id },
-            body: bodies[s.id] ?? "",
-          });
-        }
-      }
-      for (const s of toUnassign) {
-        await invoke("update_entity", {
-          path: storyPath,
-          entity: { ...s, chapter: undefined },
-          body: bodies[s.id] ?? "",
-        });
-      }
+
+      const updates = [
+        { entity: { ...selected, order: newOrder }, body: bodies[selected.id] ?? "" },
+        ...toAssign.map((s) => ({ entity: { ...s, chapter: selected.id }, body: bodies[s.id] ?? "" })),
+        ...toUnassign.map((s) => ({ entity: { ...s, chapter: undefined }, body: bodies[s.id] ?? "" })),
+      ];
+      await invoke("update_entities_batch", { path: storyPath, updates });
       await onReload();
     } catch (e) {
       setError(String(e));

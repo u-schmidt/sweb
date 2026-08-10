@@ -155,41 +155,36 @@ export default function StorylinesPage({ entities, bodies, storyPath, storySlug,
   );
 
   // Schreibt die neue Szenen-Liste ins Storyline UND hält scene.storylines
-  // synchron (Cache). `scenes` ist die Wahrheit.
+  // synchron (Cache). `scenes` ist die Wahrheit. Alles in EINER Batch
+  // (update_entities_batch): schlägt einer der Schreibvorgänge mittendrin
+  // fehl, rollt das Backend die ganze Charge zurück — sonst könnte
+  // Storyline.scenes aktualisiert sein, aber nur ein Teil der Szenen
+  // (halb-synchronisierter Zustand).
   async function saveScenes(newScenes: string[]) {
     if (!selected) return;
     setSaving(true);
     setError(null);
     try {
-      await invoke("update_entity", {
-        path: storyPath,
-        entity: { ...selected, scenes: newScenes },
-        body: bodies[selected.id] ?? "",
-      });
       const newSet = new Set(newScenes);
-      // scene.storylines für alle betroffenen Szenen aktualisieren.
-      const toAdd = allScenes.filter((s) => newSet.has(s.id));
+      const toAdd = allScenes.filter(
+        (s) => newSet.has(s.id) && !(s.storylines ?? []).includes(selected.id)
+      );
       const toRemove = allScenes.filter(
         (s) => (s.storylines ?? []).includes(selected.id) && !newSet.has(s.id)
       );
-      for (const s of toAdd) {
-        const list = s.storylines ?? [];
-        if (!list.includes(selected.id)) {
-          await invoke("update_entity", {
-            path: storyPath,
-            entity: { ...s, storylines: [...list, selected.id] },
-            body: bodies[s.id] ?? "",
-          });
-        }
-      }
-      for (const s of toRemove) {
-        const list = (s.storylines ?? []).filter((id) => id !== selected.id);
-        await invoke("update_entity", {
-          path: storyPath,
-          entity: { ...s, storylines: list },
+
+      const updates = [
+        { entity: { ...selected, scenes: newScenes }, body: bodies[selected.id] ?? "" },
+        ...toAdd.map((s) => ({
+          entity: { ...s, storylines: [...(s.storylines ?? []), selected.id] },
           body: bodies[s.id] ?? "",
-        });
-      }
+        })),
+        ...toRemove.map((s) => ({
+          entity: { ...s, storylines: (s.storylines ?? []).filter((id) => id !== selected.id) },
+          body: bodies[s.id] ?? "",
+        })),
+      ];
+      await invoke("update_entities_batch", { path: storyPath, updates });
       await onReload();
     } catch (e) {
       setError(String(e));

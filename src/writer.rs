@@ -68,6 +68,79 @@ pub fn write_entity_to(path: &Path, entity: &Entity, body: &str) -> Result<(), S
     Ok(())
 }
 
+// Schreibt mehrere Entitäten als eine Charge — alles oder nichts.
+//
+// Hintergrund: einige Änderungen betreffen mehrere Dateien gleichzeitig, z.B.
+// eine Kapitel-Reihenfolge, die auch `scene.chapter` an mehreren Szenen
+// synchron hält (ChaptersPage), oder eine Storyline-Szenenliste, die
+// `scene.storylines` mitzieht (StorylinesPage). Ohne Batch schreibt die UI
+// dafür N einzelne `update_entity`-Aufrufe nacheinander — schlägt einer davon
+// mittendrin fehl (Datei gelöscht, keine Schreibrechte, Platte voll), bleibt
+// ein halb-synchronisierter Zustand zurück (z.B. Chapter.order aktualisiert,
+// aber nur die Hälfte der Szenen).
+//
+// Es gibt kein echtes Transaktionsprotokoll für lose Markdown-Dateien, aber
+// ein Best-Effort-Ablauf reicht für den hier relevanten Fehlerfall:
+//   1) ALLE Zielpfade auflösen, BEVOR irgendetwas geschrieben wird — eine
+//      nicht gefundene Entität mittendrin darf keine Teilschreibung
+//      hinterlassen.
+//   2) Den bisherigen Inhalt jeder Zieldatei sichern (für den Rollback).
+//   3) Schreiben. Schlägt ein einzelner Schreibvorgang fehl, werden alle in
+//      dieser Charge bereits geschriebenen Dateien auf ihren Ursprungszustand
+//      zurückgesetzt, bevor der Fehler gemeldet wird.
+pub fn write_entities_batch(root: &Path, updates: &[(Entity, String)]) -> Result<(), String> {
+    if updates.is_empty() {
+        return Ok(());
+    }
+
+    // 1) Zielpfade auflösen (Scene-Versionen wie in write_scene_version über
+    //    scene+id, alles andere wie in write_entity über die ID-Suche).
+    let loaded = parser::load_entities(root);
+    let mut targets: Vec<(PathBuf, &Entity, &str)> = Vec::with_capacity(updates.len());
+    for (entity, body) in updates {
+        let path = match entity {
+            Entity::SceneVersion(v) => {
+                let p = root.join(format!("{}_{}.md", v.scene, v.common.id));
+                if !p.exists() {
+                    return Err(format!(
+                        "Scene-Version '{}' von '{}' nicht gefunden",
+                        v.common.id, v.scene
+                    ));
+                }
+                p
+            }
+            _ => loaded
+                .iter()
+                .find(|le| le.entity.id() == entity.id())
+                .map(|le| le.path.clone())
+                .ok_or_else(|| format!("Entität '{}' nicht gefunden", entity.id()))?,
+        };
+        targets.push((path, entity, body.as_str()));
+    }
+
+    // 2) Ursprungsinhalt sichern.
+    let mut originals: Vec<(PathBuf, String)> = Vec::with_capacity(targets.len());
+    for (path, _, _) in &targets {
+        let content = std::fs::read_to_string(path)
+            .map_err(|e| format!("Fehler beim Lesen von {}: {e}", path.display()))?;
+        originals.push((path.clone(), content));
+    }
+
+    // 3) Schreiben, mit Rollback bei einem Fehler mittendrin.
+    for (i, (path, entity, body)) in targets.iter().enumerate() {
+        if let Err(e) = write_entity_to(path, entity, body) {
+            for (rollback_path, original) in &originals[..i] {
+                let _ = std::fs::write(rollback_path, original);
+            }
+            return Err(format!(
+                "Schreiben fehlgeschlagen, Änderungen wurden zurückgerollt: {e}"
+            ));
+        }
+    }
+
+    Ok(())
+}
+
 // Baut das Frontmatter eines Events als YAML-String.
 // Leere optionale Felder (after, date) werden weggelassen.
 fn event_frontmatter(id: &str, story: &str, title: &str, description: &str, after: &str, date: &str) -> String {
@@ -1016,6 +1089,153 @@ mod tests {
             other => panic!("erwartete Character, bekam {other:?}"),
         }
         assert!(loaded[0].body.contains("## Body"));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn write_entities_batch_schreibt_alle_dateien() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_batch_ok_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        create_entity(&dir, "chap", "chapter", "kap-1", "beispielstory", "Kapitel 1").unwrap();
+        write_entity_to(&dir.join("scene-1.md"), &Entity::Scene(Scene {
+            common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "S1".into(), story: Some("beispielstory".into()), created: String::new() },
+            focus: None, characters: vec![], location: None, chapter: None,
+            timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(),
+        }), "").unwrap();
+        write_entity_to(&dir.join("scene-2.md"), &Entity::Scene(Scene {
+            common: Common { id: "scene-2".into(), entity_type: "scene".into(), title: "S2".into(), story: Some("beispielstory".into()), created: String::new() },
+            focus: None, characters: vec![], location: None, chapter: None,
+            timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(),
+        }), "").unwrap();
+
+        let updates = vec![
+            (
+                Entity::Chapter(crate::model::Chapter {
+                    common: Common { id: "kap-1".into(), entity_type: "chapter".into(), title: "Kapitel 1".into(), story: Some("beispielstory".into()), created: String::new() },
+                    order: vec!["scene-1".into(), "scene-2".into()],
+                    images: vec![],
+                }),
+                String::new(),
+            ),
+            (
+                Entity::Scene(Scene {
+                    common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "S1".into(), story: Some("beispielstory".into()), created: String::new() },
+                    focus: None, characters: vec![], location: None, chapter: Some("kap-1".into()),
+                    timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(),
+                }),
+                String::new(),
+            ),
+            (
+                Entity::Scene(Scene {
+                    common: Common { id: "scene-2".into(), entity_type: "scene".into(), title: "S2".into(), story: Some("beispielstory".into()), created: String::new() },
+                    focus: None, characters: vec![], location: None, chapter: Some("kap-1".into()),
+                    timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(),
+                }),
+                String::new(),
+            ),
+        ];
+
+        write_entities_batch(&dir, &updates).unwrap();
+
+        let loaded = parser::load_entities(&dir);
+        for id in ["scene-1", "scene-2"] {
+            let s = loaded.iter().find(|le| le.entity.id() == id).unwrap();
+            let Entity::Scene(sc) = &s.entity else { panic!("{id} ist keine Scene") };
+            assert_eq!(sc.chapter, Some("kap-1".to_string()));
+        }
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn write_entities_batch_schreibt_nichts_wenn_eine_entitaet_fehlt() {
+        // Eine der Zielentitäten existiert nicht -> die GESAMTE Charge muss
+        // abgelehnt werden, BEVOR irgendetwas geschrieben wird (kein
+        // Teilzustand: scene-1 darf nicht aktualisiert sein).
+        let dir = std::env::temp_dir().join(format!("sweb_writer_batch_missing_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let scene = Scene {
+            common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "Original".into(), story: Some("beispielstory".into()), created: String::new() },
+            focus: None, characters: vec![], location: None, chapter: None,
+            timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(),
+        };
+        write_entity_to(&dir.join("scene-1.md"), &Entity::Scene(scene), "").unwrap();
+        let original = std::fs::read_to_string(dir.join("scene-1.md")).unwrap();
+
+        let updates = vec![
+            (
+                Entity::Scene(Scene {
+                    common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "Geändert".into(), story: Some("beispielstory".into()), created: String::new() },
+                    focus: None, characters: vec![], location: None, chapter: None,
+                    timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(),
+                }),
+                String::new(),
+            ),
+            (
+                Entity::Scene(Scene {
+                    common: Common { id: "gibt-es-nicht".into(), entity_type: "scene".into(), title: "X".into(), story: Some("beispielstory".into()), created: String::new() },
+                    focus: None, characters: vec![], location: None, chapter: None,
+                    timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(),
+                }),
+                String::new(),
+            ),
+        ];
+
+        let result = write_entities_batch(&dir, &updates);
+        assert!(result.is_err());
+        // scene-1 darf NICHT verändert worden sein (Pfad-Auflösung passiert
+        // komplett vor dem ersten Schreibvorgang).
+        assert_eq!(std::fs::read_to_string(dir.join("scene-1.md")).unwrap(), original);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_entities_batch_rollt_bei_schreibfehler_mittendrin_zurueck() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!("sweb_writer_batch_rollback_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let make_scene = |id: &str, title: &str| Entity::Scene(Scene {
+            common: Common { id: id.into(), entity_type: "scene".into(), title: title.into(), story: Some("beispielstory".into()), created: String::new() },
+            focus: None, characters: vec![], location: None, chapter: None,
+            timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(),
+        });
+
+        write_entity_to(&dir.join("scene-1.md"), &make_scene("scene-1", "Original 1"), "").unwrap();
+        write_entity_to(&dir.join("scene-2.md"), &make_scene("scene-2", "Original 2"), "").unwrap();
+        let original_1 = std::fs::read_to_string(dir.join("scene-1.md")).unwrap();
+        let original_2 = std::fs::read_to_string(dir.join("scene-2.md")).unwrap();
+
+        // scene-2 schreibgeschützt machen, damit der zweite Schreibvorgang in
+        // der Charge fehlschlägt, NACHDEM der erste (scene-1) bereits
+        // geschrieben wurde — das ist genau der Fall, den der Rollback abdeckt.
+        let mut perms = std::fs::metadata(dir.join("scene-2.md")).unwrap().permissions();
+        perms.set_mode(0o444);
+        std::fs::set_permissions(dir.join("scene-2.md"), perms).unwrap();
+
+        let updates = vec![
+            (make_scene("scene-1", "Geändert 1"), String::new()),
+            (make_scene("scene-2", "Geändert 2"), String::new()),
+        ];
+        let result = write_entities_batch(&dir, &updates);
+        assert!(result.is_err(), "Schreiben auf eine schreibgeschützte Datei muss fehlschlagen");
+
+        // Aufräumen: Schreibschutz zurücksetzen, bevor der Ordner gelöscht wird.
+        let mut perms = std::fs::metadata(dir.join("scene-2.md")).unwrap().permissions();
+        perms.set_mode(0o644);
+        std::fs::set_permissions(dir.join("scene-2.md"), perms).unwrap();
+
+        // scene-1 muss zurückgerollt sein (war bereits geschrieben, bevor
+        // scene-2 fehlschlug) — beide Dateien müssen wieder ihren
+        // Ursprungsinhalt haben, kein halb-synchronisierter Zustand.
+        assert_eq!(std::fs::read_to_string(dir.join("scene-1.md")).unwrap(), original_1, "scene-1 muss zurückgerollt sein");
+        assert_eq!(std::fs::read_to_string(dir.join("scene-2.md")).unwrap(), original_2);
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

@@ -212,6 +212,34 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       return null;
     }
 
+    // Spiegelt write_entities_batch (writer.rs): alles oder nichts. Alle
+    // Ziel-Entities werden VOR dem ersten Schreiben aufgelöst; fehlt eine,
+    // wird die gesamte Charge abgelehnt, bevor irgendetwas geändert wurde.
+    case "update_entities_batch": {
+      const updates = args.updates as { entity: AnyEntity; body: string }[];
+      const indices = updates.map(({ entity }) => {
+        const idx = findIndex(entity);
+        if (idx === -1) throw `Entität '${entity.id}' nicht gefunden (Mock)`;
+        return idx;
+      });
+      const snapshotEntities = entities.map((e) => ({ ...e }));
+      const snapshotBodies = { ...bodies };
+      const snapshotModifiedAt = { ...modifiedAt };
+      try {
+        updates.forEach(({ entity, body }, i) => {
+          entities[indices[i]] = { ...entity };
+          bodies[bodyKey(entity)] = body ?? "";
+          modifiedAt[bodyKey(entity)] = nowTs();
+        });
+      } catch (e) {
+        entities = snapshotEntities;
+        bodies = snapshotBodies;
+        modifiedAt = snapshotModifiedAt;
+        throw e;
+      }
+      return null;
+    }
+
     case "create_entity": {
       const { entityType, id, story, title } = args;
       if (entities.some((e) => e.id === id)) throw `Datei existiert bereits (Mock): ${id}`;

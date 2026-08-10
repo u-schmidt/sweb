@@ -750,6 +750,26 @@ fn update_entity(path: String, entity: Entity, body: String) -> Result<(), Strin
     Ok(())
 }
 
+// Ein einzelner Eintrag einer Batch-Schreib-Anfrage (siehe update_entities_batch).
+#[derive(Deserialize)]
+struct BatchEntityUpdate {
+    entity: Entity,
+    body: String,
+}
+
+// Schreibt mehrere Entitäten in einer Charge — alles oder nichts (siehe
+// writer::write_entities_batch). Für Änderungen, die mehrere Dateien
+// gleichzeitig betreffen (z.B. eine Kapitel-Reihenfolge, die scene.chapter an
+// mehreren Szenen synchron hält): ein einziger IPC-Roundtrip statt N
+// einzelner `update_entity`-Aufrufe, und kein halb-synchronisierter Zustand
+// mehr, wenn einer davon mittendrin fehlschlägt.
+#[tauri::command]
+fn update_entities_batch(path: String, updates: Vec<BatchEntityUpdate>) -> Result<(), String> {
+    let root = PathBuf::from(&path);
+    let pairs: Vec<(Entity, String)> = updates.into_iter().map(|u| (u.entity, u.body)).collect();
+    sweb::writer::write_entities_batch(&root, &pairs)
+}
+
 // Baut die Tauri-App. `run()` ist der Einstiegspunkt, den main.rs aufruft.
 pub fn run() {
     tauri::Builder::default()
@@ -773,6 +793,7 @@ pub fn run() {
             update_event,
             delete_event,
             update_entity,
+            update_entities_batch,
             create_entity,
             delete_entity,
             create_scene,
