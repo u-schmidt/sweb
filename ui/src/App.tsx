@@ -51,6 +51,17 @@ function App() {
   // (für den Chat-Kontext). Views melden sie per onFocusChange.
   const [focusedEntity, setFocusedEntity] = useState<string | null>(null);
 
+  // Cross-View-Deep-Link: eine Sicht will zu einer Entität in einer ANDEREN
+  // Sicht springen (z.B. Orte-Detail -> eine dort verknüpfte Szene). Wechselt
+  // die Sicht und reicht die Ziel-ID durch; die Zielseite konsumiert sie
+  // (useEntityCrud/focusRequestId) und ruft onConsumeFocusRequest, um sie
+  // wieder zu löschen.
+  const [focusRequest, setFocusRequest] = useState<{ view: string; id: string } | null>(null);
+  function goToEntity(view: string, id: string) {
+    setFocusRequest({ view, id });
+    setCurrentView(view);
+  }
+
   // Auf das "story-changed"-Event hören: Wenn der Watcher eine .md-Änderung
   // meldet, den Graph automatisch neu laden. So wird die App live.
   useEffect(() => {
@@ -152,6 +163,9 @@ function App() {
         onImagePoolLoading: setLoading,
         onReload: () => loadStory(storyPath ?? ""),
         onFocusChange: setFocusedEntity,
+        onNavigateToEntity: goToEntity,
+        focusRequestId: focusRequest && focusRequest.view === currentView ? focusRequest.id : undefined,
+        onConsumeFocusRequest: () => setFocusRequest(null),
       }
     : null;
 

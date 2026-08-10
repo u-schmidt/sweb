@@ -38,6 +38,10 @@ interface Props {
   onImagePoolLoading: (msg: string | null) => void;
   onReload: () => Promise<void>;
   onFocusChange?: (id: string | null) => void;
+  // Cross-View-Deep-Link: von einer anderen Sicht verlinkte Szene, die beim
+  // Wechsel hierher sofort ausgewählt werden soll (z.B. von der Orte-Detailseite).
+  focusRequestId?: string | null;
+  onConsumeFocusRequest?: () => void;
 }
 
 export default function ScenesView({
@@ -50,6 +54,8 @@ export default function ScenesView({
   onImagePoolLoading,
   onReload,
   onFocusChange,
+  focusRequestId,
+  onConsumeFocusRequest,
 }: Props) {
   const scenes = entities.filter((e) => e.type === "scene");
   const versions = entities.filter((e) => e.type === "scene-version");
@@ -58,7 +64,9 @@ export default function ScenesView({
   const events = entities.filter((e) => e.type === "event");
   const storylines = entities.filter((e) => e.type === "storyline");
 
-  const [selectedId, setSelectedId] = useState<string | null>(scenes[0]?.id ?? null);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    focusRequestId && scenes.some((s) => s.id === focusRequestId) ? focusRequestId : scenes[0]?.id ?? null
+  );
   const [activeVersion, setActiveVersion] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -67,6 +75,17 @@ export default function ScenesView({
     if (selectedId) onFocusChange?.(selectedId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Deckt den Fall ab, dass ScenesView schon gemountet ist und ein neuer
+  // Deep-Link eintrifft (der useState-Initializer greift nur beim Mount).
+  useEffect(() => {
+    if (focusRequestId && scenes.some((s) => s.id === focusRequestId)) {
+      setSelectedId(focusRequestId);
+      onFocusChange?.(focusRequestId);
+      onConsumeFocusRequest?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusRequestId]);
 
   // Modals / Edit-States
   const [createSceneOpen, setCreateSceneOpen] = useState(false);

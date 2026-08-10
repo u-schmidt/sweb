@@ -25,6 +25,11 @@ export interface UseEntityCrudArgs {
   // ob ein leerer Draft-String zu `undefined` wird (optionale Felder) oder
   // erhalten bleibt (z.B. Titel).
   applyDrafts: (entity: Entity, drafts: Record<string, string>) => Entity;
+  // Cross-View-Deep-Link: wenn gesetzt (und ein Item mit dieser ID existiert),
+  // wird es sofort ausgewählt — z.B. wenn man von der Orte-Detailseite auf
+  // eine verknüpfte Szene klickt und dabei zur Szenen-Sicht wechselt.
+  focusRequestId?: string | null;
+  onConsumeFocusRequest?: () => void;
 }
 
 export function useEntityCrud({
@@ -36,9 +41,13 @@ export function useEntityCrud({
   onFocusChange,
   buildDrafts,
   applyDrafts,
+  focusRequestId,
+  onConsumeFocusRequest,
 }: UseEntityCrudArgs) {
   const items = entities.filter((e) => e.type === entityType);
-  const [selectedId, setSelectedId] = useState<string | null>(items[0]?.id ?? null);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    focusRequestId && items.some((i) => i.id === focusRequestId) ? focusRequestId : items[0]?.id ?? null
+  );
   const [editing, setEditing] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -55,6 +64,19 @@ export function useEntityCrud({
     if (selectedId) onFocusChange?.(selectedId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Deckt den Fall ab, dass die Seite schon gemountet ist und ein neuer
+  // Deep-Link eintrifft (der useState-Initializer greift nur beim Mount).
+  useEffect(() => {
+    if (focusRequestId && items.some((i) => i.id === focusRequestId)) {
+      setSelectedId(focusRequestId);
+      setEditing(false);
+      setDrafts({});
+      onFocusChange?.(focusRequestId);
+      onConsumeFocusRequest?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusRequestId]);
 
   // `startEditing` seedet `drafts` sofort mit ALLEN Feldern (buildDrafts) —
   // ein leeres/nicht-leeres `drafts`-Objekt sagt also nichts darüber aus, ob
