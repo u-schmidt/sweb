@@ -8,13 +8,27 @@
 
 import { useEffect, useRef, useState } from "react";
 import { invoke, listen } from "../runtime/tauri";
-import { Bot, Send, Loader2, Plus, X, Square } from "lucide-react";
+import { Bot, Send, Loader2, Plus, X, Square, ChevronLeft, ChevronRight } from "lucide-react";
 import { renderMarkdown } from "../lib/markdown";
 
 export type Message = {
   role: "user" | "assistant";
   content: string;
 };
+
+// Breite + Eingeklappt-Zustand überleben Panel-Close/Open (localStorage) —
+// reines Layout-Detail, braucht keinen Roundtrip über die Rust-Settings.
+const DEFAULT_WIDTH = 320;
+const MIN_WIDTH = 280;
+const MAX_WIDTH = 640;
+const COLLAPSED_WIDTH = 44;
+const WIDTH_STORAGE_KEY = "sweb.chatPanelWidth";
+const COLLAPSED_STORAGE_KEY = "sweb.chatPanelCollapsed";
+
+function loadStoredWidth(): number {
+  const raw = Number(window.localStorage.getItem(WIDTH_STORAGE_KEY));
+  return raw >= MIN_WIDTH && raw <= MAX_WIDTH ? raw : DEFAULT_WIDTH;
+}
 
 const INITIAL_SESSION_ID = "sweb-story-chat";
 
@@ -42,6 +56,11 @@ export default function ChatPanel({
   messages: Message[];
   onMessagesChange: React.Dispatch<React.SetStateAction<Message[]>>;
 }) {
+  const [width, setWidth] = useState<number>(loadStoredWidth);
+  const [collapsed, setCollapsed] = useState<boolean>(
+    () => window.localStorage.getItem(COLLAPSED_STORAGE_KEY) === "1"
+  );
+  const [resizing, setResizing] = useState(false);
   const [sessionId, setSessionId] = useState<string>(INITIAL_SESSION_ID);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -64,6 +83,45 @@ export default function ChatPanel({
   // verloren), wird busy nach 90s trotzdem beendet, damit die UI nicht ewig
   // auf "Agent denkt…" hängen bleibt.
   const sendTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    window.localStorage.setItem(WIDTH_STORAGE_KEY, String(width));
+  }, [width]);
+
+  useEffect(() => {
+    window.localStorage.setItem(COLLAPSED_STORAGE_KEY, collapsed ? "1" : "0");
+  }, [collapsed]);
+
+  // Drag-Resize über den linken Rand. `handleMove`/`handleUp` werden pro
+  // Drag-Vorgang neu erzeugt (nicht als stabile Component-Level-Funktionen) —
+  // sonst würde ein Re-Render zwischen mousedown und mouseup (setWidth/
+  // setResizing lösen welche aus) dazu führen, dass removeEventListener eine
+  // ANDERE Funktionsreferenz sieht als die, die addEventListener registriert
+  // hat, und der Listener bliebe hängen (würde sich bei jedem weiteren Drag
+  // vervielfachen).
+  function onResizeMouseDown(e: React.MouseEvent) {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = width;
+    setResizing(true);
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+
+    function handleMove(ev: MouseEvent) {
+      const delta = startX - ev.clientX; // nach links ziehen = breiter
+      const max = Math.min(MAX_WIDTH, window.innerWidth - 240);
+      setWidth(Math.min(max, Math.max(MIN_WIDTH, startWidth + delta)));
+    }
+    function handleUp() {
+      setResizing(false);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      window.removeEventListener("mousemove", handleMove);
+      window.removeEventListener("mouseup", handleUp);
+    }
+    window.addEventListener("mousemove", handleMove);
+    window.addEventListener("mouseup", handleUp);
+  }
 
   // Bei neuen Nachrichten / Stream nach unten scrollen — aber NUR wenn der
   // Nutzer bereits unten ist (oder kurz davor). Sonst wird er beim Lesen einer
@@ -255,13 +313,66 @@ export default function ChatPanel({
     ? `Du bist der Sweb-Begleiter und arbeitest gemeinsam mit dem Nutzer an seiner Story. Aktueller Kontext in Sweb:\n${context}\n\nNutze diesen Kontext, um zu verstehen, woran der Nutzer gerade arbeitet, und hilf ihm gezielt dabei.`
     : `Du bist der Sweb-Begleiter und arbeitest gemeinsam mit dem Nutzer an seiner Story.`;
 
+  // Eingeklappt: schmale Leiste statt des vollen Panels. Session/Verlauf
+  // bleiben unverändert (nur ein Layout-Zustand) — "Panel schließen" (X)
+  // bleibt separat erreichbar, falls der Chat ganz weg soll.
+  if (collapsed) {
+    return (
+      <aside
+        className="shrink-0 border-l border-zinc-800 bg-zinc-950 flex flex-col items-center py-3 gap-3"
+        style={{ width: COLLAPSED_WIDTH }}
+      >
+        <button
+          onClick={() => setCollapsed(false)}
+          title="Chat einblenden"
+          className="text-zinc-500 hover:text-zinc-200 p-1.5 rounded hover:bg-zinc-900"
+        >
+          <ChevronLeft size={16} />
+        </button>
+        <Bot size={15} className="text-zinc-600" />
+        <div className="flex-1" />
+        <button
+          onClick={onClose}
+          title="Panel schließen"
+          className="text-zinc-600 hover:text-zinc-300 p-1.5 rounded hover:bg-zinc-900"
+        >
+          <X size={14} />
+        </button>
+      </aside>
+    );
+  }
+
   return (
-    <aside className="w-80 shrink-0 border-l border-zinc-800 flex flex-col min-h-0 bg-zinc-950">
+    <aside
+      className="relative shrink-0 border-l border-zinc-800 flex flex-col min-h-0 bg-zinc-950"
+      style={{ width }}
+    >
+      {/* Resize-Griff am linken Rand. Doppelklick setzt die Breite zurück. */}
+      <div
+        onMouseDown={onResizeMouseDown}
+        onDoubleClick={() => setWidth(DEFAULT_WIDTH)}
+        title="Breite ziehen (Doppelklick: zurücksetzen)"
+        className="absolute -left-1 top-0 bottom-0 w-2 cursor-col-resize z-10 group"
+      >
+        <div
+          className={`w-px h-full mx-auto transition-colors ${
+            resizing ? "bg-zinc-400" : "bg-transparent group-hover:bg-zinc-600"
+          }`}
+        />
+      </div>
+
       {/* Kopf */}
       <div className="px-4 py-3 border-b border-zinc-800 flex items-center gap-2 shrink-0">
         <Bot size={15} className="text-zinc-400" />
         <span className="text-sm font-semibold">Hermes-Chat</span>
         <div className="flex-1" />
+        <button
+          onClick={() => setCollapsed(true)}
+          title="Chat einklappen"
+          className="text-zinc-500 hover:text-zinc-200"
+        >
+          <ChevronRight size={15} />
+        </button>
         {confirmReset ? (
           <>
             <button
