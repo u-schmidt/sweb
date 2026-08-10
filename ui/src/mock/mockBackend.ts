@@ -86,6 +86,7 @@ let settings: Record<string, any> = {
   chat_session_warning_threshold: 20,
 };
 let chatHistory: { role: string; content: string }[] = [];
+let chatSessionId = "";
 
 function bodyKey(e: AnyEntity): string {
   return e.type === "scene-version" ? `${e.scene}::${e.id}` : e.id;
@@ -241,8 +242,9 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       return null;
 
     case "load_chat_history":
-      return chatHistory;
+      return { session_id: chatSessionId, messages: chatHistory };
     case "save_chat_history":
+      chatSessionId = args.sessionId;
       chatHistory = args.messages;
       return null;
 

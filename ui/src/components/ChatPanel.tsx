@@ -30,12 +30,6 @@ function loadStoredWidth(): number {
   return raw >= MIN_WIDTH && raw <= MAX_WIDTH ? raw : DEFAULT_WIDTH;
 }
 
-const INITIAL_SESSION_ID = "sweb-story-chat";
-
-function freshSessionId(): string {
-  return `sweb-story-${Date.now()}`;
-}
-
 // Wie viele vorherige Nachrichten als `conversation_history` an den Hermes-
 // Server mitgeschickt werden — ein Sliding Window statt der kompletten
 // Session. Ohne das wächst die pro Anfrage gesendete (und vom Modell
@@ -50,18 +44,23 @@ export default function ChatPanel({
   context,
   messages,
   onMessagesChange,
+  sessionId,
+  onResetSession,
 }: {
   onClose: () => void;
   context: string;
   messages: Message[];
   onMessagesChange: React.Dispatch<React.SetStateAction<Message[]>>;
+  // Session-ID + ihr Reset leben in App.tsx (dort sitzt auch die Persistenz —
+  // ein "Neu" muss einen App-Neustart überleben, siehe resetChatSession dort).
+  sessionId: string;
+  onResetSession: () => void;
 }) {
   const [width, setWidth] = useState<number>(loadStoredWidth);
   const [collapsed, setCollapsed] = useState<boolean>(
     () => window.localStorage.getItem(COLLAPSED_STORAGE_KEY) === "1"
   );
   const [resizing, setResizing] = useState(false);
-  const [sessionId, setSessionId] = useState<string>(INITIAL_SESSION_ID);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -299,8 +298,7 @@ export default function ChatPanel({
   function doResetSession() {
     setConfirmReset(false);
     if (busy) cancel();
-    setSessionId(freshSessionId());
-    onMessagesChange([]);
+    onResetSession();
     setError(null);
   }
 

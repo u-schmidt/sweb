@@ -15,6 +15,15 @@ import SettingsPage from "./components/SettingsPage";
 import GraphView from "./components/graph/GraphView";
 import type { StoryData } from "./types";
 
+// Chat-Session-ID: fest, solange der Nutzer nicht explizit "Neu" klickt. Wird
+// (zusammen mit dem Verlauf) persistiert — sonst würde "Neu" einen App-
+// Neustart nicht überleben und stillschweigend zur Default-Session zurückfallen.
+const DEFAULT_CHAT_SESSION_ID = "sweb-story-chat";
+
+function freshChatSessionId(): string {
+  return `sweb-story-${Date.now()}`;
+}
+
 function App() {
   const [story, setStory] = useState<StoryData | null>(null);
   const [storyPath, setStoryPath] = useState<string | null>(null);
@@ -27,26 +36,43 @@ function App() {
   const [newStoryOpen, setNewStoryOpen] = useState(false);
   // Chat-Sidepanel sichtbar? (global, in allen Sichten)
   const [chatOpen, setChatOpen] = useState(false);
-  // Chat-Verlauf (in App.tsx gehalten, damit er Panel-Close/Open überlebt).
+  // Chat-Verlauf + Session-ID (in App.tsx gehalten, damit sie Panel-Close/
+  // Open UND App-Neustarts überleben).
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatSessionId, setChatSessionId] = useState<string>(DEFAULT_CHAT_SESSION_ID);
+  // Erst TRUE, sobald der initiale Ladevorgang durchgelaufen ist — der Speicher-
+  // Effekt darf vorher nicht feuern, sonst überschreibt er die gerade erst zu
+  // ladende Datei mit dem leeren Anfangszustand, bevor `load_chat_history`
+  // überhaupt geantwortet hat.
+  const [chatHistoryLoaded, setChatHistoryLoaded] = useState(false);
 
-  // Stufe C: Chat-Verlauf beim Start aus der Datei laden (überlebt App-Neustart).
+  // Stufe C: Chat-Verlauf + Session-ID beim Start aus der Datei laden.
   useEffect(() => {
-    invoke<ChatMessage[]>("load_chat_history")
+    invoke<{ session_id: string; messages: ChatMessage[] }>("load_chat_history")
       .then((h) => {
-        if (Array.isArray(h) && h.length) setChatMessages(h);
+        if (h?.session_id) setChatSessionId(h.session_id);
+        if (Array.isArray(h?.messages) && h.messages.length) setChatMessages(h.messages);
       })
       .catch(() => {
         // kein gespeicherter Verlauf — kein Fehler
-      });
+      })
+      .finally(() => setChatHistoryLoaded(true));
   }, []);
 
-  // Stufe C: Chat-Verlauf bei jeder Änderung speichern.
+  // Stufe C: Chat-Verlauf + Session-ID bei jeder Änderung speichern (auch
+  // wenn `chatMessages` durch "Neu" wieder leer wird — sonst "kehrt der alte
+  // Verlauf zurück", weil die Datei nie auf den zurückgesetzten Stand gebracht wird).
   useEffect(() => {
-    if (chatMessages.length > 0) {
-      invoke("save_chat_history", { messages: chatMessages }).catch(() => {});
-    }
-  }, [chatMessages]);
+    if (!chatHistoryLoaded) return;
+    invoke("save_chat_history", { sessionId: chatSessionId, messages: chatMessages }).catch(() => {});
+  }, [chatMessages, chatSessionId, chatHistoryLoaded]);
+
+  // "Neu": frische Session-ID + leerer Verlauf. Liegt in App.tsx (nicht in
+  // ChatPanel), weil hier auch die Persistenz sitzt.
+  function resetChatSession() {
+    setChatSessionId(freshChatSessionId());
+    setChatMessages([]);
+  }
   // Die Entität, die der Nutzer gerade in der Hauptansicht fokussiert hat
   // (für den Chat-Kontext). Views melden sie per onFocusChange.
   const [focusedEntity, setFocusedEntity] = useState<string | null>(null);
@@ -312,6 +338,8 @@ function App() {
             context={chatContext}
             messages={chatMessages}
             onMessagesChange={setChatMessages}
+            sessionId={chatSessionId}
+            onResetSession={resetChatSession}
           />
         )}
       </div>

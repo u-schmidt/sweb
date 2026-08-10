@@ -113,25 +113,45 @@ fn chat_history_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     Ok(dir.join("chat_history.json"))
 }
 
-// Liest den gespeicherten Chat-Verlauf. Gibt eine leere Liste zurück, wenn
-// keine Datei existiert oder sie kaputt ist (kein fataler Fehler).
+// Persistierter Chat-Zustand: Nachrichten UND die zugehörige session_id.
+// Ohne die session_id hier mit zu speichern, würde ein "Neu" (frische
+// session_id) einen App-Neustart nicht überleben — der Client würde beim
+// nächsten Start stillschweigend auf die alte Default-Session zurückfallen,
+// obwohl der Nutzer explizit neu gestartet hat.
+#[derive(Serialize, Deserialize, Default)]
+struct ChatHistory {
+    #[serde(default)]
+    session_id: String,
+    #[serde(default)]
+    messages: Vec<ChatMessage>,
+}
+
+// Liest den gespeicherten Chat-Zustand. Gibt einen leeren Zustand zurück,
+// wenn keine Datei existiert oder sie kaputt ist (kein fataler Fehler).
 #[tauri::command]
-fn load_chat_history(app: tauri::AppHandle) -> Result<Vec<ChatMessage>, String> {
+fn load_chat_history(app: tauri::AppHandle) -> Result<ChatHistory, String> {
     let path = chat_history_path(&app)?;
     if !path.exists() {
-        return Ok(Vec::new());
+        return Ok(ChatHistory::default());
     }
     let raw = std::fs::read_to_string(&path)
         .map_err(|e| format!("Chat-Verlauf konnte nicht gelesen werden: {e}"))?;
     serde_json::from_str(&raw).map_err(|e| format!("Chat-Verlauf-Datei ist kaputt: {e}"))
 }
 
-// Speichert den Chat-Verlauf als JSON.
+// Speichert den Chat-Zustand als JSON.
 #[tauri::command]
-fn save_chat_history(app: tauri::AppHandle, messages: Vec<ChatMessage>) -> Result<(), String> {
+fn save_chat_history(
+    app: tauri::AppHandle,
+    session_id: String,
+    messages: Vec<ChatMessage>,
+) -> Result<(), String> {
     let path = chat_history_path(&app)?;
-    let raw = serde_json::to_string_pretty(&messages)
-        .map_err(|e| format!("Chat-Verlauf konnte nicht serialisiert werden: {e}"))?;
+    let raw = serde_json::to_string_pretty(&ChatHistory {
+        session_id,
+        messages,
+    })
+    .map_err(|e| format!("Chat-Verlauf konnte nicht serialisiert werden: {e}"))?;
     std::fs::write(&path, raw)
         .map_err(|e| format!("Chat-Verlauf konnte nicht geschrieben werden: {e}"))?;
     Ok(())
