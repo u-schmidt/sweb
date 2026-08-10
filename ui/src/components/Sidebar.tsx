@@ -1,4 +1,7 @@
-/** Sidebar — linke Icon-Navigation für Sweb (angelehnt an Cull). */
+/** Sidebar — linke Navigation für Sweb. Icon + Label nebeneinander, nicht
+ *  mehr nur Icon mit Tooltip (Icon-only war ein Discoverability-Problem für
+ *  Erstnutzer — man musste jeden Eintrag einzeln hovern, um zu wissen, was
+ *  er tut). */
 
 import { Home, BookOpen, Map, MapPin, Users, Layers, Lightbulb, GitBranch, Settings, LucideIcon } from "lucide-react";
 
@@ -38,21 +41,22 @@ export default function Sidebar({ currentView, onNavigate }: Props) {
         onClick={() => onNavigate(item.view)}
         title={item.label}
         className={`
-          w-full flex items-center justify-center
-          py-3 transition-colors cursor-pointer
+          w-full flex items-center gap-3
+          px-4 py-2.5 text-sm transition-colors cursor-pointer
           ${active
-            ? "text-zinc-400 border-l-2 border-zinc-400 bg-zinc-900"
+            ? "text-zinc-100 border-l-2 border-zinc-400 bg-zinc-900"
             : "text-zinc-500 hover:text-zinc-300 border-l-2 border-transparent hover:bg-zinc-900/50"
           }
         `}
       >
-        <Icon size={18} />
+        <Icon size={16} className="shrink-0" />
+        <span className="truncate">{item.label}</span>
       </button>
     );
   };
 
   return (
-    <aside className="w-[52px] bg-zinc-950 border-r border-zinc-800 flex flex-col shrink-0">
+    <aside className="w-48 bg-zinc-950 border-r border-zinc-800 flex flex-col shrink-0">
       <div className="flex flex-col">{NAV_ITEMS.map(renderItem)}</div>
       <div className="flex-1" />
       <div className="flex flex-col">
