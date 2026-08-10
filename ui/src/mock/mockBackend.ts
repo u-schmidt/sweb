@@ -51,6 +51,7 @@ function freshBodies(): Record<string, string> {
     "hafenbar": "\n# Hafenbar\n\nEine heruntergekommene Hafenbar, Treffpunkt der Szene.\n",
     lager: "",
     "kap-1": "\n# Kapitel 1\n\nDer Anfang in der Stadt.\n",
+    "scene-104": "\n# Treffen in der Hafenbar\n\nNotiz direkt am Szenen-Node (nicht an der Version) — darf beim Umhängen auf ein anderes Event nicht verloren gehen.\n",
     "scene-104::v1": "\n# Version v1\n\n## Beats\n\n1. Tom betritt den Hafenbar.\n2. Felix warnt ihn.\n3. Der Stadtrat greift zu.\n\n## Ausformulierung\n\nDer Rauch hing tief über der Theke, als Tom die Tür aufstieß.\n",
     "tom-arc": "\n# Tom-Arc\n\nVom ahnungslosen Zivilisten zum Mitwisser.\n",
     "concept-vereinigung": "\n# Die Vereinigung\n\nOperiert seit Jahrzehnten im Verborgenen.\n",

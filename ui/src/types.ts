@@ -52,10 +52,6 @@ export interface StoryData {
   modified_at: Record<string, string>; // id -> Unix-Timestamp (String)
 }
 
-export interface EntityWithBody extends Entity {
-  _body?: string;
-}
-
 // Ein Eintrag auf der Timeline. Events sind primäre Zeit-Knoten; Szenen hängen
 // als Stubs unter dem Event, dem sie per `event:` zugeordnet sind. Szenen ohne
 // Event landen im `unassigned_bucket`.

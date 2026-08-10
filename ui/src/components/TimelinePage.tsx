@@ -20,22 +20,29 @@ import {
   AlertCircle,
   CalendarClock,
 } from "lucide-react";
-import type { Entity, EntityWithBody, TimelineItem } from "../types";
+import type { Entity, TimelineItem } from "../types";
 import EventModal from "./EventModal";
 import Dropdown from "./Dropdown";
 
 interface Props {
   storyPath: string;
   storySlug: string;
+  // Entitäten + Bodies kommen aus dem zentralen `story`-State in App.tsx
+  // (derselbe State, den auch Szenen/Charaktere/Orte lesen) — TimelinePage
+  // holt sie NICHT mehr selbst per load_story. Das vermied einen doppelten
+  // Story-Load bei jedem Öffnen der Timeline und, wichtiger: `bodies` ist
+  // hier jetzt die echte Quelle für den Scene-Body beim Umhängen auf ein
+  // Event (siehe assignSceneToEvent) statt eines nie befüllten `_body`-Felds.
+  entities: Entity[];
+  bodies: Record<string, string>;
   // Wird nach jeder Änderung aufgerufen, damit der zentrale `story`-State in
   // App.tsx (den Story-/Szenen-/Charaktere-/Orte-Views lesen) mitzieht. Ohne
   // das bliebe der App-State veraltet, wenn hier ein Event geändert wird.
   onReload: () => Promise<void>;
 }
 
-export default function TimelinePage({ storyPath, storySlug, onReload }: Props) {
+export default function TimelinePage({ storyPath, storySlug, entities, bodies, onReload }: Props) {
   const [items, setItems] = useState<TimelineItem[]>([]);
-  const [entities, setEntities] = useState<Entity[]>([]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -43,13 +50,13 @@ export default function TimelinePage({ storyPath, storySlug, onReload }: Props) 
     "new" | Extract<TimelineItem, { type: "event" }> | null
   >(null);
 
+  // `full_timeline` liefert eine eigene, abgeleitete Struktur (Events als
+  // primäre Zeit-Knoten, Szenen darunter gruppiert) — die gibt es so nicht in
+  // `story.entities`, deshalb bleibt das hier ein eigener Fetch.
   const load = useCallback(() => {
     setError(null);
     invoke<TimelineItem[]>("full_timeline", { path: storyPath })
       .then(setItems)
-      .catch((e) => setError(String(e)));
-    invoke<{ entities: Entity[] }>("load_story", { path: storyPath })
-      .then((r) => setEntities(r.entities))
       .catch((e) => setError(String(e)));
   }, [storyPath]);
 
@@ -77,12 +84,9 @@ export default function TimelinePage({ storyPath, storySlug, onReload }: Props) 
   }
 
   async function assignSceneToEvent(sceneId: string, eventId: string | null) {
-    const scene = entities.find(
-      (e): e is EntityWithBody => e.id === sceneId && e.type === "scene"
-    );
+    const scene = entities.find((e) => e.id === sceneId && e.type === "scene");
     if (!scene) return;
-    const body = scene._body ?? "";
-    const updated: EntityWithBody = {
+    const updated: Entity = {
       ...scene,
       event: eventId ?? undefined,
     };
@@ -90,7 +94,7 @@ export default function TimelinePage({ storyPath, storySlug, onReload }: Props) 
       await invoke("update_entity", {
         path: storyPath,
         entity: updated,
-        body,
+        body: bodies[sceneId] ?? "",
       });
       load();
       await onReload();
@@ -110,7 +114,7 @@ export default function TimelinePage({ storyPath, storySlug, onReload }: Props) 
   // Der aktuelle Event-Wert einer Szene (fürs Dropdown-Vorauswählen).
   function sceneEventId(sceneId: string): string {
     const scene = entities.find((e) => e.id === sceneId && e.type === "scene");
-    return (scene as EntityWithBody | undefined)?.event ?? "";
+    return scene?.event ?? "";
   }
 
   return (
