@@ -1,0 +1,101 @@
+/** renderMarkdown — minimales Markdown-Rendering ohne externe Dependency:
+ *  Überschriften, Absätze, Listen, Bold, Inline-Code, Code-Blöcke. Bewusst
+ *  schlank gehalten — kein vollständiger Markdown-Parser, nur die Elemente,
+ *  die in Sweb tatsächlich vorkommen (Chat-Antworten, Entitäts-Notizen).
+ *  Geteilt zwischen ChatPanel (Agent-Antworten) und MarkdownEditor (Vorschau). */
+
+import type { ReactNode, ElementType } from "react";
+
+const HEADING_CLASS: Record<number, string> = {
+  1: "text-xl font-bold mt-4 mb-2 first:mt-0",
+  2: "text-lg font-semibold mt-3 mb-1.5 first:mt-0",
+  3: "text-base font-semibold mt-2 mb-1 first:mt-0",
+  4: "text-sm font-semibold mt-2 mb-1 first:mt-0",
+  5: "text-sm font-semibold mt-1 mb-0.5 first:mt-0",
+  6: "text-xs font-semibold uppercase tracking-wide mt-1 mb-0.5 first:mt-0",
+};
+
+export function renderMarkdown(text: string): ReactNode[] {
+  const nodes: ReactNode[] = [];
+  const lines = text.split("\n");
+  let i = 0;
+  let key = 0;
+
+  // Inline-Formatierung: **bold** und `code`
+  function inline(s: string): ReactNode[] {
+    const parts: ReactNode[] = [];
+    const regex = /(\*\*[^*]+\*\*|`[^`]+`)/g;
+    let last = 0;
+    let m: RegExpExecArray | null;
+    while ((m = regex.exec(s)) !== null) {
+      if (m.index > last) parts.push(s.slice(last, m.index));
+      const tok = m[0];
+      if (tok.startsWith("**")) {
+        parts.push(<strong key={key++} className="font-semibold text-zinc-100">{tok.slice(2, -2)}</strong>);
+      } else {
+        parts.push(<code key={key++} className="bg-zinc-800 rounded px-1 text-zinc-200">{tok.slice(1, -1)}</code>);
+      }
+      last = m.index + tok.length;
+    }
+    if (last < s.length) parts.push(s.slice(last));
+    return parts;
+  }
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    // Code-Block (``` ... ```)
+    if (line.trim().startsWith("```")) {
+      const buf: string[] = [];
+      i++;
+      while (i < lines.length && !lines[i].trim().startsWith("```")) {
+        buf.push(lines[i]);
+        i++;
+      }
+      i++; // schließende ```
+      nodes.push(
+        <pre key={key++} className="bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-zinc-200 overflow-x-auto my-1">
+          {buf.join("\n")}
+        </pre>
+      );
+      continue;
+    }
+
+    // Überschrift (# ... ######)
+    const heading = line.match(/^(#{1,6})\s+(.*)/);
+    if (heading) {
+      const level = heading[1].length;
+      const Tag = `h${level}` as ElementType;
+      nodes.push(
+        <Tag key={key++} className={HEADING_CLASS[level]}>
+          {inline(heading[2])}
+        </Tag>
+      );
+      i++;
+      continue;
+    }
+
+    // Leerzeile → Absatz-Trenner
+    if (line.trim() === "") {
+      i++;
+      continue;
+    }
+
+    // Liste (- oder * oder 1.)
+    if (/^\s*[-*]\s+/.test(line) || /^\s*\d+\.\s+/.test(line)) {
+      const items: ReactNode[] = [];
+      while (i < lines.length && (/^\s*[-*]\s+/.test(lines[i]) || /^\s*\d+\.\s+/.test(lines[i]))) {
+        const item = lines[i].replace(/^\s*[-*]\s+/, "").replace(/^\s*\d+\.\s+/, "");
+        items.push(<li key={key++}>{inline(item)}</li>);
+        i++;
+      }
+      nodes.push(<ul key={key++} className="list-disc pl-5 my-1 space-y-0.5">{items}</ul>);
+      continue;
+    }
+
+    // Normaler Absatz
+    nodes.push(<p key={key++} className="my-1">{inline(line)}</p>);
+    i++;
+  }
+  return nodes;
+}
