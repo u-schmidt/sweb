@@ -231,18 +231,25 @@ fn start_chat(
         });
     }
 
+    // `/v1/runs` liest die Session-Continuity NICHT aus dem
+    // X-Hermes-Session-Id-Header (der ist laut Hermes-Doku nur für
+    // /v1/chat/completions) — sondern aus einem `session_id`-Feld im
+    // JSON-Body. Ohne dieses Feld generiert Hermes für jeden Run eine eigene
+    // frische ID, was genau den "jede Nachricht eigene Session"-Bug erklärt
+    // hatte, den wir vorher hier hatten (Header wurde gesetzt, aber vom
+    // /v1/runs-Handler nie gelesen).
     let url = format!("{base}/v1/runs");
     let body = serde_json::json!({
         "model": "deepseek-v4-flash:0731-cloud",
         "input": user_message,
         "instructions": instructions,
         "conversation_history": history,
+        "session_id": session_id,
     });
 
     let resp = ureq::post(&url)
         .header("Content-Type", "application/json")
         .header("Authorization", &format!("Bearer {api_key}"))
-        .header("X-Hermes-Session-Id", &session_id)
         .config()
         .timeout_per_call(Some(std::time::Duration::from_secs(10)))
         .build()
