@@ -377,9 +377,8 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
 
     case "start_chat": {
       const runId = `mock-run-${Date.now()}`;
-      const messages = args.messages as { role: string; content: string }[];
-      const lastUser = [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
-      const reply = `[Mock-Antwort, kein echter Hermes-Server verbunden]\n\nDu hast geschrieben: "${lastUser}". So würde hier später eine echte Agenten-Antwort **stehen** — inklusive \`Markdown\`.`;
+      const userMessage = args.userMessage as string;
+      const reply = `[Mock-Antwort, kein echter Hermes-Server verbunden]\n\nDu hast geschrieben: "${userMessage}". So würde hier später eine echte Agenten-Antwort **stehen** — inklusive \`Markdown\`.`;
       const words = reply.split(" ");
       let i = 0;
       const timer = setInterval(() => {

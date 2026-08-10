@@ -173,10 +173,24 @@ fn map_ureq_error(e: ureq::Error) -> ChatError {
     }
 }
 
+// Nimmt `instructions`/`history`/`user_message` bereits getrennt entgegen,
+// statt sie aus einem flachen Nachrichten-Array zu rekonstruieren. Der
+// Client (ChatPanel) kennt die Grenze zwischen "bisheriger Verlauf" und
+// "neue Nachricht" unzweideutig (er hängt die neue Nachricht ja gerade an) —
+// die vorherige Rekonstruktion per Content-String-Vergleich in Rust
+// ("welche Nachricht ist die letzte User-Nachricht?") griff daneben, wenn
+// eine frühere Nachricht zufällig denselben Text hatte wie die neue (z.B.
+// zweimal "ja"), und hätte die falsche Nachricht aus dem Verlauf entfernt.
+//
+// `history` ist bewusst vom Aufrufer schon auf ein Sliding-Window begrenzt
+// (siehe ChatPanel.send) — das Token-Volumen soll nicht mit der gesamten
+// Session-Länge wachsen.
 #[tauri::command]
 fn start_chat(
     app: tauri::AppHandle,
-    messages: Vec<ChatMessage>,
+    instructions: String,
+    history: Vec<ChatMessage>,
+    user_message: String,
     session_id: String,
 ) -> Result<String, ChatError> {
     let settings = load_settings(app.clone()).map_err(|e| ChatError {
@@ -190,36 +204,6 @@ fn start_chat(
     let api_key = settings.api_key.unwrap_or_default();
     let base = base_url.trim_end_matches('/').to_string();
 
-    // System-Prompt extrahieren (letzte system-Nachricht) — wird als instructions übergeben.
-    let mut instructions: Option<String> = None;
-    let mut conversation: Vec<ChatMessage> = Vec::new();
-    let mut last_user: Option<String> = None;
-    for m in &messages {
-        match m.role.as_str() {
-            "system" => instructions = Some(m.content.clone()),
-            "user" => {
-                last_user = Some(m.content.clone());
-            }
-            _ => {}
-        }
-    }
-    // conversation_history = alles vor der letzten user-Nachricht.
-    if let Some(last) = &last_user {
-        let mut found_last = false;
-        for m in &messages {
-            if m.role == "user" && !found_last {
-                if &m.content == last {
-                    found_last = true;
-                    continue;
-                }
-            }
-            if m.role != "system" {
-                conversation.push(m.clone());
-            }
-        }
-    }
-
-    let user_message = last_user.unwrap_or_default();
     if user_message.is_empty() {
         return Err(ChatError {
             kind: "input".to_string(),
@@ -232,7 +216,7 @@ fn start_chat(
         "model": "deepseek-v4-flash:0731-cloud",
         "input": user_message,
         "instructions": instructions,
-        "conversation_history": conversation,
+        "conversation_history": history,
     });
 
     let resp = ureq::post(&url)

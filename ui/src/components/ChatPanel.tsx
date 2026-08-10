@@ -95,6 +95,15 @@ function freshSessionId(): string {
   return `sweb-story-${Date.now()}`;
 }
 
+// Wie viele vorherige Nachrichten als `conversation_history` an den Hermes-
+// Server mitgeschickt werden — ein Sliding Window statt der kompletten
+// Session. Ohne das wächst die pro Anfrage gesendete (und vom Modell
+// verarbeitete) Textmenge mit jeder Nachricht weiter, selbst wenn der Agent
+// den Kontext bereits über `session_id` behält. Der Wert liegt bewusst unter
+// dem Standard-Schwellwert für die "Neue Session empfohlen"-Warnung (20) —
+// bis dahin bekommt der Agent ohnehin die volle bisherige Session.
+const MAX_HISTORY_MESSAGES = 20;
+
 export default function ChatPanel({
   onClose,
   context,
@@ -263,13 +272,10 @@ export default function ChatPanel({
     }, 90000);
 
     try {
-      const history = [
-        { role: "system", content: systemPrompt },
-        ...messages,
-        { role: "user", content: text },
-      ];
       const runId = await invoke<string>("start_chat", {
-        messages: history,
+        instructions: systemPrompt,
+        history: messages.slice(-MAX_HISTORY_MESSAGES),
+        userMessage: text,
         sessionId,
       });
       runIdRef.current = runId;
