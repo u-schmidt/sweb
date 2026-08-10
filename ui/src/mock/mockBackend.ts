@@ -20,7 +20,7 @@ function freshEntities(): AnyEntity[] {
     {
       type: "story", id: "beispielstory", title: "Beispielstory", story: null,
       genre: "Science-Fiction", slug: "beispielstory", status: "active",
-      world_lore: ["Die Erde wird seit Jahrzehnten von einer Vereinigung infiltriert."],
+      "world-lore": ["Die Erde wird seit Jahrzehnten von einer Vereinigung infiltriert."],
       guidelines: ["Zeige, erzähle nicht.", "Tom bleibt bis Akt 3 ahnungslos."],
       images: [],
     },
@@ -422,7 +422,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     case "create_story": {
       const title = args.title as string;
       const slug = title.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-      entities = [{ type: "story", id: slug, title, slug, genre: "", status: "active", world_lore: [], guidelines: [], images: [] }];
+      entities = [{ type: "story", id: slug, title, slug, genre: "", status: "active", "world-lore": [], guidelines: [], images: [] }];
       bodies = { [slug]: `\n# ${title}\n` };
       modifiedAt = { [slug]: nowTs() };
       return "/mock/story";

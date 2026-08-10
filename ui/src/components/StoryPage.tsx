@@ -5,9 +5,11 @@
 
 import { useEffect, useState } from "react";
 import { invoke, convertFileSrc } from "../runtime/tauri";
-import { BookOpen, ArrowRight, ImageIcon, Network } from "lucide-react";
+import { BookOpen, ArrowRight, ImageIcon, Network, Pencil, Plus } from "lucide-react";
 import type { Entity, PoolImage } from "../types";
 import ImagesSection from "./ImagesSection";
+import MarkdownEditor from "./MarkdownEditor";
+import DocumentModal from "./DocumentModal";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
 
 interface Props {
@@ -139,6 +141,27 @@ export default function StoryPage({
   const coverHash = story?.images?.[0];
 
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [editingDoc, setEditingDoc] = useState<Entity | null>(null);
+  const [createDocRole, setCreateDocRole] = useState<"world-lore" | "guidelines" | null>(null);
+
+  // Das verknüpfte Dokument pro Rolle: world-lore / guidelines referenzieren
+  // eine Document-ID. Es kann (und soll) je Rolle nur eines geben.
+  // Hinweis: Rust serialisiert das Feld als "world-lore" (Bindestrich).
+  const worldLoreDoc = story?.["world-lore"]
+    ?.map((id) => entities.find((e) => e.type === "document" && e.id === id))
+    .filter(Boolean)[0] as Entity | undefined;
+  const guidelinesDoc = story?.guidelines
+    ?.map((id) => entities.find((e) => e.type === "document" && e.id === id))
+    .filter(Boolean)[0] as Entity | undefined;
+
+  async function saveDocBody(doc: Entity, newBody: string) {
+    await invoke("update_entity", {
+      path: storyPath,
+      entity: doc,
+      body: newBody,
+    });
+    await onReload();
+  }
 
   async function saveImages(newImages: string[]) {
     if (!story) return;
@@ -284,39 +307,107 @@ export default function StoryPage({
         </section>
       )}
 
-      {/* Story-Details */}
-      {story && (story.world_lore?.length || story.guidelines?.length) && (
+      {/* World-Lore & Guidelines — je eine Karte; "Neu" nur wenn nichts existiert,
+          sonst das Dokument öffnen/bearbeiten */}
+      {story && (
         <div className="mt-8 grid sm:grid-cols-2 gap-6">
-          {story.world_lore?.length ? (
-            <section>
-              <h2 className="text-xs font-semibold text-zinc-400 uppercase tracking-wide mb-2">
-                World-Lore
-              </h2>
-              <ul className="space-y-2">
-                {story.world_lore.map((item, i) => (
-                  <li key={i} className="text-sm text-zinc-300">
-                    • {item}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-          {story.guidelines?.length ? (
-            <section>
-              <h2 className="text-xs font-semibold text-zinc-400 uppercase tracking-wide mb-2">
-                Guidelines
-              </h2>
-              <ul className="space-y-2">
-                {story.guidelines.map((item, i) => (
-                  <li key={i} className="text-sm text-zinc-300">
-                    • {item}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
+          <DocSection
+            label="World-Lore"
+            doc={worldLoreDoc}
+            body={worldLoreDoc ? bodies[worldLoreDoc.id] ?? "" : ""}
+            onCreate={() => setCreateDocRole("world-lore")}
+            onOpen={(doc) => setEditingDoc(doc)}
+          />
+          <DocSection
+            label="Guidelines"
+            doc={guidelinesDoc}
+            body={guidelinesDoc ? bodies[guidelinesDoc.id] ?? "" : ""}
+            onCreate={() => setCreateDocRole("guidelines")}
+            onOpen={(doc) => setEditingDoc(doc)}
+          />
         </div>
       )}
+
+      {/* Markdown-Editor für das gewählte Dokument */}
+      {editingDoc && (
+        <MarkdownEditor
+          title={`${editingDoc.title} — Dokument`}
+          initialBody={bodies[editingDoc.id] ?? ""}
+          onSave={(newBody) => saveDocBody(editingDoc, newBody)}
+          onClose={() => setEditingDoc(null)}
+        />
+      )}
+
+      {/* Neues-Dokument-Modal */}
+      {createDocRole && story && (
+        <DocumentModal
+          title={`Neues ${createDocRole === "world-lore" ? "World-Lore" : "Guidelines"}-Dokument`}
+          role={createDocRole}
+          storySlug={story.slug ?? story.id}
+          storyPath={storyPath}
+          onSaved={async () => {
+            setCreateDocRole(null);
+            await onReload();
+          }}
+          onClose={() => setCreateDocRole(null)}
+        />
+      )}
     </div>
+  );
+}
+
+// Eine Sektion für ein Dokument (World-Lore / Guidelines). Wenn kein Dokument
+// existiert, zeigt sie "Neu"; wenn eins existiert, zeigt sie es mit "Öffnen".
+// Es kann je Rolle nur EIN Dokument geben.
+function DocSection({
+  label,
+  doc,
+  body,
+  onCreate,
+  onOpen,
+}: {
+  label: string;
+  doc: Entity | undefined;
+  body: string;
+  onCreate: () => void;
+  onOpen: (doc: Entity) => void;
+}) {
+  return (
+    <section>
+      <h2 className="text-xs font-semibold text-zinc-400 uppercase tracking-wide mb-2">
+        {label}
+      </h2>
+      {doc ? (
+        <div className="border border-zinc-800 rounded-lg p-3 bg-zinc-900/30 group">
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-sm font-medium text-zinc-200 truncate">
+              {doc.title || doc.id}
+            </div>
+            <button
+              onClick={() => onOpen(doc)}
+              title={`${label} öffnen/bearbeiten`}
+              className="inline-flex items-center gap-1 text-xs text-zinc-500 hover:text-zinc-200 transition-colors shrink-0"
+            >
+              <Pencil size={12} /> Öffnen
+            </button>
+          </div>
+          {body ? (
+            <p className="text-xs text-zinc-500 mt-1 line-clamp-2">
+              {body.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 3).join(" ")}
+            </p>
+          ) : (
+            <p className="text-xs text-zinc-600 mt-1">Noch kein Inhalt.</p>
+          )}
+        </div>
+      ) : (
+        <button
+          onClick={onCreate}
+          title={`Neues ${label}-Dokument anlegen`}
+          className="w-full border border-dashed border-zinc-700 hover:border-zinc-500 hover:bg-zinc-800/40 rounded-lg p-3 text-left text-xs text-zinc-400 transition-colors flex items-center gap-2"
+        >
+          <Plus size={14} /> {label} anlegen
+        </button>
+      )}
+    </section>
   );
 }

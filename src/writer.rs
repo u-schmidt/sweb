@@ -470,6 +470,59 @@ pub fn create_entity(
     Ok(path)
 }
 
+// Legt ein neues Verweisdokument an (type: document) und verknüpft es an der
+// Story. `role` bestimmt, an welche Story-Referenz die Dokument-ID gehängt wird:
+//   "world-lore"  -> story.world_lore
+//   "guidelines"  -> story.guidelines
+// Die Datei heißt `<id>.md` im Story-Root. Existiert die Datei bereits oder ist
+// die Rolle unbekannt, wird ein Fehler gemeldet.
+pub fn create_document(
+    root: &Path,
+    story: &str,
+    id: &str,
+    title: &str,
+    role: &str,
+) -> Result<PathBuf, String> {
+    if role != "world-lore" && role != "guidelines" {
+        return Err(format!("Unbekannte Dokument-Rolle: {role}"));
+    }
+    let path = root.join(format!("{id}.md"));
+    if path.exists() {
+        return Err(format!("Datei existiert bereits: {}", path.display()));
+    }
+
+    // Dokument-Datei anlegen (Frontmatter + Body als Inhalt).
+    let content = format!(
+        "---\ntype: document\nid: {id}\nstory: {story}\ntitle: {title}\n---\n\n# {title}\n"
+    );
+    std::fs::write(&path, &content)
+        .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
+
+    // Die Story finden und die Dokument-ID an die passende Referenz hängen.
+    let loaded = parser::load_entities(root);
+    let Some(loaded_story) = loaded
+        .iter()
+        .find(|le| matches!(&le.entity, Entity::Story(s) if s.common.id == story))
+    else {
+        // Kein Story-Erfolg nötig, wenn die Story fehlt — das Dokument existiert schon.
+        return Ok(path);
+    };
+    let Entity::Story(story_entity) = loaded_story.entity.clone() else {
+        return Ok(path);
+    };
+    let mut updated = story_entity;
+    if role == "world-lore" {
+        if !updated.world_lore.iter().any(|i| i == id) {
+            updated.world_lore.push(id.to_string());
+        }
+    } else if !updated.guidelines.iter().any(|i| i == id) {
+        updated.guidelines.push(id.to_string());
+    }
+    write_entity_to(&loaded_story.path, &Entity::Story(updated), &loaded_story.body)?;
+
+    Ok(path)
+}
+
 // Wandelt Tage seit 1970-01-01 in ein (Jahr, Monat, Tag)-Tripel um.
 // Proleptic-gregorianischer Algorithmus (Howard Hinnant, "chrono-Compatible
 // Low-Level Date Algorithms"), korrekt auch über Schaltjahre hinweg. Kein
@@ -567,6 +620,7 @@ pub fn delete_entity(root: &Path, id: &str) -> Result<(), String> {
             Entity::Event(_) => "event",
             Entity::Storyline(_) => "storyline",
             Entity::Concept(_) => "concept",
+            Entity::Document(_) => "document",
         });
 
     // Referenzierende Szenen bereinigen, BEVOR die Datei gelöscht wird.
@@ -1092,6 +1146,87 @@ mod tests {
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    #[test]
+    fn document_write_roundtrip_behaelt_typ_und_body() {
+        // Stufe 2: Ein Dokument (world-lore.md) muss nach write_entity_to beim
+        // erneuten Laden weiterhin als Document erkannt werden und der Body
+        // (der eigentliche Inhalt) muss erhalten bleiben.
+        let dir = std::env::temp_dir().join(format!("sweb_writer_doc_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let path = dir.join("world-lore.md");
+        std::fs::write(&path, "vorläufig").unwrap();
+
+        let entity = Entity::Document(crate::model::Document {
+            common: crate::model::Common {
+                entity_type: "document".into(),
+                id: "world-lore".into(),
+                title: "Die Welt der Beispielstory".into(),
+                story: Some("beispielstory".into()),
+                created: "".into(),
+            },
+        });
+
+        // Über write_entity_to schreiben (Frontmatter + Body).
+        write_entity_to(&path, &entity, "## Die Gäste\nDas Wetter bleibt gut.").unwrap();
+
+        let content = std::fs::read_to_string(&path).unwrap();
+        assert!(content.contains("type: document"));
+        assert!(content.contains("id: world-lore"));
+        assert!(content.contains("title: Die Welt der Beispielstory"));
+        assert!(content.contains("## Die Gäste"));
+
+        // Roundtrip: neu laden -> weiterhin Document, Body erhalten.
+        let loaded = parser::load_entities(&dir);
+        assert_eq!(loaded.len(), 1);
+        match &loaded[0].entity {
+            Entity::Document(d) => assert_eq!(d.common.id, "world-lore"),
+            other => panic!("erwartete Document, bekam {other:?}"),
+        }
+        assert!(loaded[0].body.contains("Das Wetter bleibt gut."));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn create_document_legt_datei_und_verknuepft_story() {
+        // Stufe 3: create_document legt die Datei an UND hängt die ID an die
+        // Story-Referenz (world-lore), damit Sweb das Dokument auf der
+        // Startseite findet und anzeigt.
+        let dir = std::env::temp_dir().join(format!("sweb_writer_create_doc_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // Story anlegen (wie create_story es tut), damit die Verknüpfung greift.
+        create_story(&dir, "Beispielstory").unwrap();
+
+        // Dokument als World-Lore anlegen.
+        let path = create_document(&dir, "beispielstory", "world-lore", "Die Welt der Beispielstory", "world-lore").unwrap();
+        assert!(path.ends_with("world-lore.md"));
+
+        // Datei-Inhalt: type: document, id, title.
+        let content = std::fs::read_to_string(&path).unwrap();
+        assert!(content.contains("type: document"));
+        assert!(content.contains("id: world-lore"));
+        assert!(content.contains("title: Die Welt der Beispielstory"));
+
+        // Story wurde verknüpft: world-lore enthält jetzt die Dokument-ID.
+        let loaded = parser::load_entities(&dir);
+        let story = loaded
+            .iter()
+            .find(|le| matches!(&le.entity, Entity::Story(_)))
+            .expect("Story muss existieren");
+        match &story.entity {
+            Entity::Story(s) => assert!(s.world_lore.contains(&"world-lore".to_string())),
+            other => panic!("erwartete Story, bekam {other:?}"),
+        }
+
+        // Das Dokument ist als Document-Entität ladbar.
+        assert!(loaded.iter().any(|le| matches!(&le.entity, Entity::Document(d) if d.common.id == "world-lore")));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
 
     #[test]
     fn write_entities_batch_schreibt_alle_dateien() {

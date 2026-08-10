@@ -35,7 +35,10 @@ export interface Entity {
   genre?: string;
   slug?: string;
   status?: string;
-  world_lore?: string[];
+  // Rust serialisiert `world_lore` via `#[serde(rename = "world-lore")]` als
+  // "world-lore" (Bindestrich, passend zum YAML-Frontmatter). Das Frontend
+  // muss deshalb den Bindestrich-Key lesen, nicht `world_lore`.
+  "world-lore"?: string[];
   guidelines?: string[];
 }
 

@@ -590,6 +590,15 @@ fn create_entity(path: String, prefix: String, entity_type: String, id: String, 
     Ok(p.display().to_string())
 }
 
+// Legt ein neues Verweisdokument an (type: document) und verknüpft es an der
+// Story. `role` = "world-lore" | "guidelines".
+#[tauri::command]
+fn create_document(path: String, story: String, id: String, title: String, role: String) -> Result<String, String> {
+    let root = PathBuf::from(&path);
+    let p = sweb::writer::create_document(&root, &story, &id, &title, &role)?;
+    Ok(p.display().to_string())
+}
+
 // Löscht eine Entitäts-Datei (Character/Location) über ihre ID.
 #[tauri::command]
 fn delete_entity(path: String, id: String) -> Result<(), String> {
@@ -799,6 +808,7 @@ pub fn run() {
             update_entity,
             update_entities_batch,
             create_entity,
+            create_document,
             delete_entity,
             create_scene,
             delete_scene,

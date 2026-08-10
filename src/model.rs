@@ -41,7 +41,7 @@ pub struct Common {
 
 // Eine Scene-Version: eigene Datei, referenziert ihre Scene über `scene:`.
 // Beats + Ausformulierung leben atomar in der Version (Variante 3).
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct SceneVersion {
     #[serde(flatten)]
     pub common: Common,
@@ -78,7 +78,7 @@ pub struct Scene {
     pub date: String,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct Character {
     #[serde(flatten)]
     pub common: Common,
@@ -92,7 +92,7 @@ pub struct Character {
     pub images: Vec<String>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct Location {
     #[serde(flatten)]
     pub common: Common,
@@ -102,7 +102,7 @@ pub struct Location {
     pub images: Vec<String>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct Story {
     #[serde(flatten)]
     pub common: Common,
@@ -130,7 +130,7 @@ pub struct Chapter {
     pub images: Vec<String>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct Event {
     #[serde(flatten)]
     pub common: Common,
@@ -160,7 +160,7 @@ pub struct Storyline {
 
 // Concept = flexibler Restkorb (alles was nicht Chapter/Scene/Location/Event/Character ist).
 // `kind` ist frei vergebbar (species, technology, rule, ...), siehe Entities.md.
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct Concept {
     #[serde(flatten)]
     pub common: Common,
@@ -170,11 +170,21 @@ pub struct Concept {
     pub images: Vec<String>,
 }
 
+// Ein generisches Verweisdokument (z.B. world-lore.md, guidelines.md).
+// Der Body (Inhalt nach dem Frontmatter) ist der eigentliche Inhalt. Die ROLLE
+// (World-Lore vs. Guidelines) kommt NICHT aus dem Typ — sie wird über die
+// Story-Referenz (`world-lore: [...]` / `guidelines: [...]`) zugewiesen.
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct Document {
+    #[serde(flatten)]
+    pub common: Common,
+}
+
 // Das Enum: "Entity ist genau eine von: ...". Die typsichere Alternative zu object/void*.
 // `#[serde(tag = "type")]` serialisiert das Enum als flaches Objekt mit einem
 // `type`-Feld (z.B. {"type":"scene","id":"scene-104",...}). Die Varianten-Namen
 // werden in snake_case serialisiert (Scene -> "scene"), passend zum Frontmatter.
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, Clone)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Entity {
     Scene(Scene),
@@ -187,6 +197,7 @@ pub enum Entity {
     Event(Event),
     Storyline(Storyline),
     Concept(Concept),
+    Document(Document),
 }
 
 impl Entity {
@@ -202,6 +213,7 @@ impl Entity {
             Entity::Event(e) => &e.common.id,
             Entity::Storyline(e) => &e.common.id,
             Entity::Concept(e) => &e.common.id,
+            Entity::Document(e) => &e.common.id,
         }
     }
 
@@ -217,6 +229,7 @@ impl Entity {
             Entity::Event(e) => &e.common.entity_type,
             Entity::Storyline(e) => &e.common.entity_type,
             Entity::Concept(e) => &e.common.entity_type,
+            Entity::Document(e) => &e.common.entity_type,
         }
     }
 }

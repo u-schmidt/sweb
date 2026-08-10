@@ -326,8 +326,8 @@ fn collect_edges<'a>(
             add_many(&from, &sl.characters, EdgeKind::HasCharacter, index, edges);
             add_many(&from, &sl.scenes, EdgeKind::HasScene, index, edges);
         }
-        // Story, Character, Concept haben aktuell keine Graph-Referenz-Felder.
-        Entity::Story(_) | Entity::Character(_) | Entity::Concept(_) => {}
+        // Story, Character, Concept, Document haben aktuell keine Graph-Referenz-Felder.
+        Entity::Story(_) | Entity::Character(_) | Entity::Concept(_) | Entity::Document(_) => {}
     }
 }
 

@@ -1,4 +1,4 @@
-use crate::model::{Character, Chapter, Concept, Entity, Event, Location, Scene, SceneVersion, Story, Storyline};
+use crate::model::{Character, Chapter, Concept, Document, Entity, Event, Location, Scene, SceneVersion, Story, Storyline};
 use std::path::{Path, PathBuf};
 
 // ============ Ordner laden ============
@@ -137,6 +137,9 @@ pub fn parse_entity(frontmatter: &str) -> Result<Entity, String> {
         "concept" => serde_yaml::from_str::<Concept>(frontmatter)
             .map(Entity::Concept)
             .map_err(|e| format!("kein gültiges Concept: {e}")),
+        "document" => serde_yaml::from_str::<Document>(frontmatter)
+            .map(Entity::Document)
+            .map_err(|e| format!("kein gültiges Dokument: {e}")),
         other => Err(format!("unbekannter Entitätstyp: {other}")),
     }
 }
@@ -359,6 +362,25 @@ mod tests {
                 assert_eq!(c.kind.as_deref(), Some("species"));
             }
             other => panic!("erwartete Concept, bekam {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parst_document() {
+        // Ein Dokument (z.B. world-lore.md): minimaler Frontmatter, der Body ist der Inhalt.
+        let e = parse_ok(
+            "type: document\n\
+             id: world-lore\n\
+             story: beispielstory\n\
+             title: Die Welt der Beispielstory\n",
+        );
+        match e {
+            Entity::Document(d) => {
+                assert_eq!(d.common.id, "world-lore");
+                assert_eq!(d.common.title, "Die Welt der Beispielstory");
+                assert_eq!(d.common.story.as_deref(), Some("beispielstory"));
+            }
+            other => panic!("erwartete Document, bekam {other:?}"),
         }
     }
 
