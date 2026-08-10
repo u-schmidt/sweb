@@ -144,63 +144,6 @@ struct ChatMessage {
     content: String,
 }
 
-// Sendet eine Nachricht an den Hermes-API-Server (OpenAI-kompatibel) und gibt
-// die Antwort des Agenten zurück. Läuft im Rust-Backend, weil die Tauri-WebView
-// `fetch` zu http://127.0.0.1:8643 per CORS blockiert. Nutzt die Settings
-// (api_base_url + api_key) für die Verbindung.
-//
-// `session_id` wird als `X-Hermes-Session-Id`-Header gesendet, damit der Agent
-// den Kontext über mehrere Nachrichten hinweg behält. Das ist wichtig, weil die
-// sonst automatisch abgeleitete Session-ID (Hash aus System-Prompt + erster
-// Nachricht) brechen würde, sobald wir Kontext injizieren (der System-Prompt
-// ändert sich bei jedem View-Wechsel).
-#[tauri::command]
-fn chat_completion(
-    app: tauri::AppHandle,
-    messages: Vec<ChatMessage>,
-    session_id: String,
-) -> Result<String, String> {
-    let settings = load_settings(app)?;
-    let base_url = settings
-        .api_base_url
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "http://127.0.0.1:8643".to_string());
-    let api_key = settings.api_key.unwrap_or_default();
-
-    let url = format!("{}/v1/chat/completions", base_url.trim_end_matches('/'));
-    let body = serde_json::json!({
-        "model": "deepseek-v4-flash:0731-cloud",
-        "messages": messages,
-    });
-
-    let resp = ureq::post(&url)
-        .header("Content-Type", "application/json")
-        .header("Authorization", &format!("Bearer {api_key}"))
-        .header("X-Hermes-Session-Id", &session_id)
-        .config()
-        .timeout_per_call(Some(std::time::Duration::from_secs(120)))
-        .build()
-        .send_json(body)
-        .map_err(|e| format!("API-Anfrage fehlgeschlagen: {e}"))?;
-
-    let body_str = resp
-        .into_body()
-        .read_to_string()
-        .map_err(|e| format!("API-Antwort nicht lesbar: {e}"))?;
-    let json: serde_json::Value =
-        serde_json::from_str(&body_str).map_err(|e| format!("API-Antwort nicht parsebar: {e}"))?;
-
-    let reply = json
-        .get("choices")
-        .and_then(|c| c.get(0))
-        .and_then(|c| c.get("message"))
-        .and_then(|m| m.get("content"))
-        .and_then(|c| c.as_str())
-        .ok_or_else(|| "Unerwartete Antwort vom API-Server".to_string())?;
-
-    Ok(reply.to_string())
-}
-
 // ─── Stufe B: Asynchrones Streaming über /v1/runs ───
 // Startet einen Agent-Run, gibt run_id sofort zurück und streamt die
 // Live-Chunks (message.delta) per `chat-delta`-Tauri-Event an die UI. Der
@@ -844,7 +787,6 @@ pub fn run() {
             save_settings,
             load_chat_history,
             save_chat_history,
-            chat_completion,
             start_chat,
             stop_chat
         ])

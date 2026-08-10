@@ -397,6 +397,36 @@ pub fn create_entity(
     Ok(path)
 }
 
+// Wandelt Tage seit 1970-01-01 in ein (Jahr, Monat, Tag)-Tripel um.
+// Proleptic-gregorianischer Algorithmus (Howard Hinnant, "chrono-Compatible
+// Low-Level Date Algorithms"), korrekt auch über Schaltjahre hinweg. Kein
+// Date-Crate als Abhängigkeit nötig für den einzigen Anwendungsfall (das
+// heutige Datum beim Anlegen einer Story) — Daten sind sonst überall in Sweb
+// freie Nutzer-Strings, nie berechnete Werte.
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = (z - era * 146097) as u64; // [0, 146096]
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365; // [0, 399]
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100); // [0, 365]
+    let mp = (5 * doy + 2) / 153; // [0, 11]
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32; // [1, 31]
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32; // [1, 12]
+    let year = if m <= 2 { y + 1 } else { y };
+    (year, m, d)
+}
+
+// Das heutige Datum (UTC) als "YYYY-MM-DD".
+fn today_iso() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let (y, m, d) = civil_from_days((secs / 86400) as i64);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
 // Legt eine neue Story an: erzeugt eine Datei `<slug>.md` mit `type: story`
 // im Story-Root und gibt deren Pfad zurück. Der Slug wird aus dem Titel
 // abgeleitet (menschenlesbar, Obsidian-kompatibel). Existiert bereits eine
@@ -411,8 +441,9 @@ pub fn create_story(root: &Path, title: &str) -> Result<PathBuf, String> {
         return Err(format!("Story-Datei existiert bereits: {}", path.display()));
     }
 
+    let created = today_iso();
     let content = format!(
-        "---\ntype: story\nid: {slug}\ntitle: {title}\nstory: null\ncreated: 2026-08-09\ngenre: \nslug: {slug}\nstatus: active\nworld-lore: []\nguidelines: []\nimages: []\n---\n\n# {title}\n"
+        "---\ntype: story\nid: {slug}\ntitle: {title}\nstory: null\ncreated: {created}\ngenre: \nslug: {slug}\nstatus: active\nworld-lore: []\nguidelines: []\nimages: []\n---\n\n# {title}\n"
     );
     std::fs::write(&path, content)
         .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
@@ -1272,6 +1303,36 @@ mod tests {
         assert!(again.is_err());
 
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn create_story_setzt_gueltiges_heutiges_datum() {
+        // Beweis-Test: `created` darf kein hartkodiertes Datum mehr sein,
+        // sondern muss dem echten `today_iso()`-Ergebnis entsprechen.
+        let dir = std::env::temp_dir().join(format!("sweb_writer_cst_date_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let path = create_story(&dir, "Datums-Test").unwrap();
+        let content = std::fs::read_to_string(&path).unwrap();
+        let created = content
+            .lines()
+            .find_map(|l| l.strip_prefix("created: "))
+            .expect("created-Feld muss vorhanden sein");
+
+        assert_eq!(created, today_iso());
+        assert_eq!(created.len(), 10, "erwartet YYYY-MM-DD, war: {created}");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn civil_from_days_kennt_bekannte_daten() {
+        // 1970-01-01 = Tag 0 (Unix-Epoche).
+        assert_eq!(civil_from_days(0), (1970, 1, 1));
+        // 2024 ist ein Schaltjahr — 2024-02-29 muss gültig auf 2024-03-01 folgen.
+        // Tag-Nummer für 2024-02-29 laut Referenzimplementierung: 19782.
+        assert_eq!(civil_from_days(19782), (2024, 2, 29));
+        assert_eq!(civil_from_days(19783), (2024, 3, 1));
     }
 
     #[test]
