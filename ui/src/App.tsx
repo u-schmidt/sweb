@@ -12,6 +12,7 @@ import ChaptersPage from "./components/ChaptersPage";
 import ConceptsPage from "./components/ConceptsPage";
 import StorylinesPage from "./components/StorylinesPage";
 import SettingsPage from "./components/SettingsPage";
+import GraphView from "./components/graph/GraphView";
 import type { StoryData } from "./types";
 
 function App() {
@@ -253,6 +254,10 @@ function App() {
             />
           )}
 
+          {story && currentView === "graph" && (
+            <GraphView entities={story.entities} edges={story.edges} onNavigate={setCurrentView} />
+          )}
+
           {story && currentView === "scenes" && entityViewProps && (
             <ScenesView {...entityViewProps} storySlug={storySlug} />
           )}
@@ -279,7 +284,7 @@ function App() {
 
           {currentView === "settings" && <SettingsPage />}
 
-          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "scenes" && currentView !== "characters" && currentView !== "locations" && currentView !== "chapters" && currentView !== "concepts" && currentView !== "storylines" && currentView !== "settings" && (
+          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "graph" && currentView !== "scenes" && currentView !== "characters" && currentView !== "locations" && currentView !== "chapters" && currentView !== "concepts" && currentView !== "storylines" && currentView !== "settings" && (
             <div className="p-6 text-zinc-500">
               Sicht "{currentView}" kommt noch.
             </div>

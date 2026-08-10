@@ -5,18 +5,10 @@
 
 import { useEffect, useState } from "react";
 import { invoke, convertFileSrc } from "../runtime/tauri";
-import {
-  BookOpen,
-  Map,
-  Users,
-  MapPin,
-  GitBranch,
-  CalendarClock,
-  ArrowRight,
-  ImageIcon,
-} from "lucide-react";
+import { BookOpen, ArrowRight, ImageIcon, Network } from "lucide-react";
 import type { Entity, PoolImage } from "../types";
 import ImagesSection from "./ImagesSection";
+import { ENTITY_TYPE_META } from "../lib/entityMeta";
 
 interface Props {
   entities: Entity[];
@@ -30,27 +22,17 @@ interface Props {
   onNavigate: (view: string) => void;
 }
 
-const TYPE_META: Record<
-  string,
-  { label: string; icon: typeof BookOpen; color: string }
-> = {
-  scene: { label: "Szenen", icon: BookOpen, color: "text-blue-400" },
-  character: { label: "Charaktere", icon: Users, color: "text-amber-400" },
-  location: { label: "Orte", icon: MapPin, color: "text-rose-400" },
-  chapter: { label: "Kapitel", icon: Map, color: "text-purple-400" },
-  storyline: { label: "Storylines", icon: GitBranch, color: "text-cyan-400" },
-  event: { label: "Events", icon: CalendarClock, color: "text-emerald-400" },
-  concept: { label: "Konzepte", icon: GitBranch, color: "text-zinc-400" },
-};
+const TYPE_META = ENTITY_TYPE_META;
 
 const QUICK_LINKS: { view: string; label: string; icon: typeof BookOpen; color: string }[] = [
-  { view: "timeline", label: "Timeline", icon: CalendarClock, color: "text-emerald-400" },
-  { view: "scenes", label: "Szenen", icon: BookOpen, color: "text-blue-400" },
-  { view: "characters", label: "Charaktere", icon: Users, color: "text-amber-400" },
-  { view: "locations", label: "Orte", icon: MapPin, color: "text-rose-400" },
-  { view: "chapters", label: "Kapitel", icon: Map, color: "text-purple-400" },
-  { view: "storylines", label: "Storylines", icon: GitBranch, color: "text-cyan-400" },
-  { view: "concepts", label: "Konzepte", icon: GitBranch, color: "text-zinc-400" },
+  { view: "timeline", label: "Timeline", icon: TYPE_META.event.icon, color: TYPE_META.event.color },
+  { view: "graph", label: "Graph", icon: Network, color: "text-teal-400" },
+  { view: "scenes", label: "Szenen", icon: TYPE_META.scene.icon, color: TYPE_META.scene.color },
+  { view: "characters", label: "Charaktere", icon: TYPE_META.character.icon, color: TYPE_META.character.color },
+  { view: "locations", label: "Orte", icon: TYPE_META.location.icon, color: TYPE_META.location.color },
+  { view: "chapters", label: "Kapitel", icon: TYPE_META.chapter.icon, color: TYPE_META.chapter.color },
+  { view: "storylines", label: "Storylines", icon: TYPE_META.storyline.icon, color: TYPE_META.storyline.color },
+  { view: "concepts", label: "Konzepte", icon: TYPE_META.concept.icon, color: TYPE_META.concept.color },
 ];
 
 function entityOverview(entities: Entity[]) {

@@ -100,6 +100,52 @@ function findIndex(target: AnyEntity): number {
   );
 }
 
+// ───────────────────────── Kanten (Port von graph.rs::collect_edges)
+
+function buildGraphEdges(entityList: AnyEntity[]): { from: string; to: string; kind: string }[] {
+  const ids = new Set(entityList.map((e) => e.id));
+  const result: { from: string; to: string; kind: string }[] = [];
+  function add(from: string, to: string | undefined, kind: string) {
+    if (to && ids.has(to)) result.push({ from, to, kind });
+  }
+  function addMany(from: string, tos: string[] | undefined, kind: string) {
+    for (const to of tos ?? []) add(from, to, kind);
+  }
+  for (const e of entityList) {
+    const from = e.id;
+    switch (e.type) {
+      case "scene":
+        add(from, e.focus, "focus");
+        addMany(from, e.characters, "present");
+        add(from, e.location, "located");
+        add(from, e.chapter, "in_chapter");
+        add(from, e.timeline_after, "timeline_after");
+        add(from, e.event, "marks");
+        addMany(from, e.storylines, "belongs_to");
+        break;
+      case "scene-version":
+        add(from, e.scene, "version_of");
+        break;
+      case "location":
+        add(from, e.parent, "child_of");
+        break;
+      case "chapter":
+        addMany(from, e.order, "orders");
+        break;
+      case "event":
+        add(from, e.timeline_after, "timeline_after");
+        break;
+      case "storyline":
+        addMany(from, e.characters, "has_character");
+        addMany(from, e.scenes, "has_scene");
+        break;
+      default:
+        break;
+    }
+  }
+  return result;
+}
+
 // ───────────────────────── Mini-Event-Bus (für listen/emit, z.B. Chat-Streaming)
 
 type Handler = (e: { payload: any }) => void;
@@ -201,7 +247,12 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       return null;
 
     case "load_story":
-      return { entities: [...entities], edges: [], bodies: { ...bodies }, modified_at: { ...modifiedAt } };
+      return {
+        entities: [...entities],
+        edges: buildGraphEdges(entities),
+        bodies: { ...bodies },
+        modified_at: { ...modifiedAt },
+      };
 
     case "update_entity": {
       const entity = args.entity as AnyEntity;
