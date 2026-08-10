@@ -76,10 +76,12 @@ export interface TimelineSceneStub {
   date: string;
 }
 
-// Ein Bild im externen Pool, wie `list_images` es liefert.
+// Ein Bild im externen Pool (oder story-lokal kopiert), wie `list_images` /
+// `list_story_images` es liefern.
 export interface PoolImage {
   hash: string;
-  path: string;
+  path: string;          // volle Auflösung
+  thumb_path: string;    // gecachtes Thumbnail (Fallback: gleich `path`)
   filename: string;
   created_at: number; // Unix-Sekunden; Basis für die Standard-Sortierung
 }

@@ -87,6 +87,9 @@ let settings: Record<string, any> = {
 };
 let chatHistory: { role: string; content: string }[] = [];
 let chatSessionId = "";
+// Hashes, die per "copy_image_to_story" story-lokal "kopiert" wurden (Mock
+// simuliert nur die Verknüpfung, kein echtes Dateisystem).
+let storyImageHashes: string[] = [];
 
 function bodyKey(e: AnyEntity): string {
   return e.type === "scene-version" ? `${e.scene}::${e.id}` : e.id;
@@ -413,6 +416,17 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       return [];
     case "resolve_image":
       return null;
+    case "copy_image_to_story":
+      if (!storyImageHashes.includes(args.hash)) storyImageHashes.push(args.hash);
+      return null;
+    case "list_story_images":
+      return storyImageHashes.map((hash) => ({
+        hash,
+        path: `/mock/story/images/${hash}.jpg`,
+        thumb_path: `/mock/story/images/${hash}.jpg`,
+        filename: `${hash}.jpg`,
+        created_at: Math.floor(Date.now() / 1000),
+      }));
 
     case "pick_folder":
     case "pick_image_pool":

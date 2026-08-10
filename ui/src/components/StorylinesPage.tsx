@@ -321,6 +321,7 @@ export default function StorylinesPage({ entities, bodies, storyPath, storySlug,
             <ImagesSection
               images={selected.images ?? []}
               imagePoolPath={imagePoolPath}
+              storyPath={storyPath}
               onChange={saveImages}
               onPickPool={onPickImagePool}
               onLoading={onImagePoolLoading}

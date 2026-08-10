@@ -15,11 +15,14 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, Serialize)]
 pub struct PoolImage {
     pub hash: String,      // Content-Hash (SHA-256 gekürzt, z.B. 12 Hex-Zeichen)
-    pub path: String,      // aktueller absoluter Pfad (fürs Anzeigen/Laden)
+    pub path: String,      // aktueller absoluter Pfad (fürs Anzeigen/Laden in voller Auflösung)
     pub filename: String,  // Dateiname (für die Anzeige in der Auswahl)
     pub created_at: u64,   // Unix-Sekunden; Basis für die Standard-Sortierung in
                             // der UI (Dateinamen sind oft Hashes, kein sinnvoller
                             // Sortierschlüssel).
+    pub thumb_path: String, // Pfad zum gecachten Thumbnail (siehe ensure_thumbnail);
+                             // Fallback = `path`, falls Generierung nicht möglich war —
+                             // damit ist immer ein anzeigbarer Pfad vorhanden.
 }
 
 // Ein Eintrag im serialisierten Cache-Index. Speichert zusätzlich Größe + mtime,
@@ -42,9 +45,10 @@ pub struct ImagePool {
 impl ImagePool {
     // Baut den Index, indem alle Bild-Dateien im Pool-Ordner rekursiv gescannt
     // und gehasht werden. Fehlerhafte/unlesbare Dateien werden übersprungen.
-    // Ohne Cache-Pfad (Tests): alle Dateien neu hashen.
+    // Ohne Cache-Pfad/Thumbnail-Verzeichnis (Tests): alle Dateien neu hashen,
+    // keine Thumbnails erzeugen.
     pub fn new(pool_dir: &Path) -> ImagePool {
-        ImagePool::new_cached(pool_dir, None)
+        ImagePool::new_cached(pool_dir, None, None)
     }
 
     // Wie `new`, nutzt aber einen serialisierten Cache-Index auf der Platte.
@@ -52,7 +56,16 @@ impl ImagePool {
     // sind, übernehmen ihren Hash aus dem Cache (kein erneutes Hashen). Nur neue
     // oder geänderte Dateien werden neu gehasht. Danach wird der Cache gespeichert.
     // So dauert der Scan bei unverändertem Pool nur Sekunden statt Minuten.
-    pub fn new_cached(pool_dir: &Path, cache_path: Option<&Path>) -> ImagePool {
+    //
+    // `thumb_dir`: Verzeichnis für gecachte Thumbnails (siehe ensure_thumbnail).
+    // Ein gemeinsames, hash-adressiertes Verzeichnis über alle Pools/Story-
+    // Kopien hinweg — der Inhalt (nicht der Speicherort) identifiziert das
+    // Bild, also reicht ein einziges Thumbnail pro Hash.
+    pub fn new_cached(
+        pool_dir: &Path,
+        cache_path: Option<&Path>,
+        thumb_dir: Option<&Path>,
+    ) -> ImagePool {
         // Cache laden (falls vorhanden und zum selben Pool-Ordner gehörend).
         let mut cache: HashMap<String, CacheEntry> = cache_path
             .and_then(|cp| std::fs::read_to_string(cp).ok())
@@ -66,7 +79,7 @@ impl ImagePool {
             .unwrap_or_default();
 
         let mut index = HashMap::new();
-        scan_dir(pool_dir, &mut index, &mut cache);
+        scan_dir(pool_dir, &mut index, &mut cache, thumb_dir);
 
         // Cache speichern (nur wenn ein Pfad gegeben ist).
         if let Some(cp) = cache_path {
@@ -91,12 +104,13 @@ fn scan_dir(
     dir: &Path,
     index: &mut HashMap<String, PoolImage>,
     cache: &mut HashMap<String, CacheEntry>,
+    thumb_dir: Option<&Path>,
 ) {
     if let Ok(entries) = std::fs::read_dir(dir) {
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
-                scan_dir(&path, index, cache);
+                scan_dir(&path, index, cache, thumb_dir);
             } else if is_image_file(&path) {
                 let key = path.display().to_string();
                 let meta = std::fs::metadata(&path).ok();
@@ -140,18 +154,128 @@ fn scan_dir(
                     },
                 };
 
-                index.entry(hash.clone()).or_insert(PoolImage {
-                    hash,
-                    path: key,
-                    filename: path
-                        .file_name()
-                        .map(|n| n.to_string_lossy().to_string())
-                        .unwrap_or_default(),
-                    created_at,
+                // `or_insert_with`, nicht `or_insert`: bei einem bereits im Index
+                // vorhandenen Hash (Duplikat) soll `ensure_thumbnail` (Decode +
+                // Resize + Encode) NICHT unnötig für die verworfene Kopie laufen.
+                let entry_hash = hash.clone();
+                index.entry(entry_hash).or_insert_with(|| {
+                    let thumb_path = ensure_thumbnail(&path, &hash, thumb_dir);
+                    PoolImage {
+                        hash,
+                        path: key,
+                        filename: path
+                            .file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_default(),
+                        created_at,
+                        thumb_path,
+                    }
                 });
             }
         }
     }
+}
+
+// Längste Kante eines Thumbnails in Pixeln — reicht für alle aktuellen
+// Anzeigegrößen (Raster-Zellen, Picker-Grid), inklusive High-DPI-Displays.
+const THUMB_MAX_EDGE: u32 = 256;
+
+// Erzeugt bei Bedarf ein Thumbnail (JPEG, längste Kante <= THUMB_MAX_EDGE) unter
+// `thumb_dir/<hash>.jpg` und gibt dessen Pfad zurück. Ein einmal erzeugtes
+// Thumbnail wird nie neu erzeugt — anders als beim Hash-Cache reicht hier reine
+// Datei-Existenz: der Hash identifiziert den Bildinhalt bereits eindeutig,
+// ein "geändertes" Bild bekommt ohnehin einen neuen Hash und damit einen neuen
+// Thumbnail-Pfad. Fällt bei fehlendem `thumb_dir`, Lese- oder Encode-Fehlern
+// (z.B. kaputte/unvollständige Bilddatei) auf den Originalpfad zurück — ein
+// fehlgeschlagenes Thumbnail darf nie die Anzeige des echten Bilds verhindern.
+fn ensure_thumbnail(path: &Path, hash: &str, thumb_dir: Option<&Path>) -> String {
+    let Some(dir) = thumb_dir else {
+        return path.display().to_string();
+    };
+    let out = dir.join(format!("{hash}.jpg"));
+    if out.exists() {
+        return out.display().to_string();
+    }
+    if std::fs::create_dir_all(dir).is_err() {
+        return path.display().to_string();
+    }
+    match image::open(path) {
+        Ok(img) => {
+            let thumb = img.thumbnail(THUMB_MAX_EDGE, THUMB_MAX_EDGE).to_rgb8();
+            match thumb.save(&out) {
+                Ok(()) => out.display().to_string(),
+                Err(_) => path.display().to_string(),
+            }
+        }
+        Err(_) => path.display().to_string(),
+    }
+}
+
+// ============ Story-lokale Bild-Kopien ============
+// Einstellung "Bilder beim Import automatisch in den Story-Ordner kopieren":
+// legt zusätzlich zur Pool-Referenz eine physische Kopie unter
+// <story>/images/<hash>.<ext> an, damit die Story unabhängig vom externen
+// Pool bleibt (Backup/Sync/Verschieben verliert die Bildverknüpfung nicht).
+// Der Hash steht im Dateinamen — Auflisten braucht deshalb kein erneutes
+// Hashen wie beim Pool-Scan.
+
+const STORY_IMAGES_DIR: &str = "images";
+
+// Kopiert `src_path` nach <story_root>/images/<hash>.<ext>. No-op, wenn die
+// Kopie schon existiert (der Hash identifiziert den Inhalt eindeutig — eine
+// vorhandene Datei mit diesem Namen ist also bereits die richtige).
+pub fn copy_to_story(story_root: &Path, src_path: &Path, hash: &str) -> Result<(), String> {
+    let ext = src_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("jpg");
+    let dest_dir = story_root.join(STORY_IMAGES_DIR);
+    std::fs::create_dir_all(&dest_dir)
+        .map_err(|e| format!("Bilder-Ordner konnte nicht angelegt werden: {e}"))?;
+    let dest = dest_dir.join(format!("{hash}.{ext}"));
+    if dest.exists() {
+        return Ok(());
+    }
+    std::fs::copy(src_path, &dest)
+        .map_err(|e| format!("Bild konnte nicht kopiert werden: {e}"))?;
+    Ok(())
+}
+
+// Listet alle story-lokal kopierten Bilder. `thumb_dir` wie bei `ImagePool` —
+// dasselbe hash-adressierte Thumbnail-Verzeichnis wird wiederverwendet (ein
+// Bild, das sowohl im Pool als auch story-lokal liegt, teilt sich EIN
+// Thumbnail).
+pub fn list_story_images(story_root: &Path, thumb_dir: Option<&Path>) -> Vec<PoolImage> {
+    let dir = story_root.join(STORY_IMAGES_DIR);
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return out;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !is_image_file(&path) {
+            continue;
+        }
+        let Some(hash) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let hash = hash.to_string();
+        let meta = std::fs::metadata(&path).ok();
+        let mtime = meta.as_ref().and_then(|m| unix_secs(m.modified())).unwrap_or(0);
+        let created_at = meta.as_ref().and_then(|m| unix_secs(m.created())).unwrap_or(mtime);
+        let thumb_path = ensure_thumbnail(&path, &hash, thumb_dir);
+        out.push(PoolImage {
+            hash,
+            path: path.display().to_string(),
+            filename: path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default(),
+            created_at,
+            thumb_path,
+        });
+    }
+    out
 }
 
 // Wandelt ein (ggf. fehlgeschlagenes) SystemTime-Metadatenfeld in Unix-Sekunden.
@@ -280,14 +404,14 @@ mod tests {
         std::fs::write(dir.join("b.png"), b"bild-b").unwrap();
 
         // Erster Aufruf: baut den Cache auf (hasht beide).
-        let pool1 = ImagePool::new_cached(&dir, Some(&cache_file));
+        let pool1 = ImagePool::new_cached(&dir, Some(&cache_file), None);
         assert_eq!(pool1.index.len(), 2);
         assert!(cache_file.exists(), "Cache-Datei muss geschrieben werden");
 
         // Zweiter Aufruf mit unverändertem Pool: nutzt den Cache.
         // Der Hash muss identisch sein (deterministisch) — und der Scan darf
         // die Dateien nicht neu hashen (das prüfen wir über die Cache-Datei).
-        let pool2 = ImagePool::new_cached(&dir, Some(&cache_file));
+        let pool2 = ImagePool::new_cached(&dir, Some(&cache_file), None);
         assert_eq!(pool2.index.len(), 2);
 
         // Hash-Konsistenz zwischen beiden Aufrufen.
@@ -305,18 +429,138 @@ mod tests {
         let cache_file = dir.join("cache.json");
         std::fs::write(dir.join("a.png"), b"alt").unwrap();
 
-        let pool1 = ImagePool::new_cached(&dir, Some(&cache_file));
+        let pool1 = ImagePool::new_cached(&dir, Some(&cache_file), None);
         let old_hash = content_hash(&dir.join("a.png")).unwrap();
         assert!(pool1.get(&old_hash).is_some());
 
         // Datei ändern -> mtime/size ändern sich -> muss neu gehasht werden.
         std::fs::write(dir.join("a.png"), b"neu-inhalt").unwrap();
-        let pool2 = ImagePool::new_cached(&dir, Some(&cache_file));
+        let pool2 = ImagePool::new_cached(&dir, Some(&cache_file), None);
         let new_hash = content_hash(&dir.join("a.png")).unwrap();
         assert_ne!(old_hash, new_hash);
         assert!(pool2.get(&new_hash).is_some());
         assert!(pool2.get(&old_hash).is_none());
 
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn write_test_png(path: &Path, w: u32, h: u32) {
+        let img = image::RgbImage::from_pixel(w, h, image::Rgb([120, 80, 200]));
+        img.save(path).unwrap();
+    }
+
+    #[test]
+    fn thumbnail_wird_erzeugt_und_ist_kleiner_als_original() {
+        let dir = test_dir("thumb");
+        let thumb_dir = dir.join("thumbs");
+        let img_path = dir.join("photo.png");
+        write_test_png(&img_path, 800, 600);
+
+        let pool = ImagePool::new_cached(&dir, None, Some(&thumb_dir));
+        let hash = content_hash(&img_path).unwrap();
+        let img = pool.get(&hash).unwrap();
+
+        assert_ne!(img.thumb_path, img.path, "Thumbnail muss ein eigener Pfad sein, nicht das Original");
+        assert!(Path::new(&img.thumb_path).exists());
+
+        let thumb_img = image::open(&img.thumb_path).unwrap();
+        assert!(thumb_img.width() <= THUMB_MAX_EDGE);
+        assert!(thumb_img.height() <= THUMB_MAX_EDGE);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn thumbnail_faellt_bei_kaputtem_bild_auf_original_zurueck() {
+        let dir = test_dir("thumb_broken");
+        let thumb_dir = dir.join("thumbs");
+        // Extension .png, aber kein echtes Bild (wie bei den Nicht-Thumbnail-Tests
+        // oben — hier soll speziell die Decode-Fehler-Toleranz geprüft werden).
+        std::fs::write(dir.join("kaputt.png"), b"kein-bild").unwrap();
+
+        let pool = ImagePool::new_cached(&dir, None, Some(&thumb_dir));
+        let hash = content_hash(&dir.join("kaputt.png")).unwrap();
+        let img = pool.get(&hash).unwrap();
+
+        assert_eq!(
+            img.thumb_path, img.path,
+            "Fallback: kaputtes Bild -> Original als Thumbnail-Pfad"
+        );
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn thumbnail_ohne_thumb_dir_faellt_auf_original_zurueck() {
+        let dir = test_dir("thumb_none");
+        let img_path = dir.join("photo.png");
+        write_test_png(&img_path, 100, 100);
+
+        let pool = ImagePool::new(&dir); // kein thumb_dir
+        let hash = content_hash(&img_path).unwrap();
+        let img = pool.get(&hash).unwrap();
+
+        assert_eq!(img.thumb_path, img.path);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn copy_to_story_legt_kopie_mit_hash_dateiname_an() {
+        let dir = test_dir("copy_story");
+        let pool_dir = dir.join("pool");
+        let story_dir = dir.join("story");
+        std::fs::create_dir_all(&pool_dir).unwrap();
+        std::fs::create_dir_all(&story_dir).unwrap();
+
+        let src = pool_dir.join("urlaubsfoto.png");
+        write_test_png(&src, 50, 50);
+        let hash = content_hash(&src).unwrap();
+
+        copy_to_story(&story_dir, &src, &hash).unwrap();
+
+        let dest = story_dir.join(STORY_IMAGES_DIR).join(format!("{hash}.png"));
+        assert!(dest.exists());
+        assert_eq!(content_hash(&dest).unwrap(), hash, "Kopie muss inhaltsgleich sein");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn copy_to_story_ist_idempotent() {
+        let dir = test_dir("copy_story_idem");
+        let src = dir.join("bild.png");
+        write_test_png(&src, 20, 20);
+        let hash = content_hash(&src).unwrap();
+
+        copy_to_story(&dir, &src, &hash).unwrap();
+        // Zweiter Aufruf darf nicht scheitern (No-op, Datei existiert schon).
+        copy_to_story(&dir, &src, &hash).unwrap();
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn list_story_images_liest_hash_aus_dateinamen() {
+        let dir = test_dir("list_story");
+        let src = dir.join("original.png");
+        write_test_png(&src, 40, 40);
+        let hash = content_hash(&src).unwrap();
+        copy_to_story(&dir, &src, &hash).unwrap();
+
+        let images = list_story_images(&dir, None);
+        assert_eq!(images.len(), 1);
+        assert_eq!(images[0].hash, hash);
+        assert_eq!(images[0].thumb_path, images[0].path); // kein thumb_dir übergeben
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn list_story_images_ohne_ordner_ist_leer() {
+        let dir = test_dir("list_story_empty");
+        let images = list_story_images(&dir, None); // <dir>/images existiert nicht
+        assert!(images.is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

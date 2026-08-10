@@ -453,6 +453,7 @@ export default function ScenesView({
             <ImagesSection
               images={selected.images ?? []}
               imagePoolPath={imagePoolPath}
+              storyPath={storyPath}
               onChange={async (newImages) => {
                 try {
                   await invoke("update_entity", {

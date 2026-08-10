@@ -689,9 +689,11 @@ async fn list_images(
     // geänderte/neue Dateien neu gehasht werden. Das dauert beim ersten Mal
     // (Hashen) — deshalb async (nicht Haupt-Thread).
     let cache_path = image_cache_path(&app, &pool_path);
+    let thumb_dir = thumbnail_dir_path(&app);
     let pool = sweb::images::ImagePool::new_cached(
         &PathBuf::from(&pool_path),
         cache_path.as_deref(),
+        thumb_dir.as_deref(),
     );
 
     let mut items: Vec<_> = pool.index.values().cloned().collect();
@@ -706,9 +708,48 @@ async fn list_images(
     Ok(items)
 }
 
-// Löst einen einzelnen Content-Hash zu einem Bildpfad auf. Nutzt den gecachten
-// Pool-Index (baut ihn nur bei Bedarf neu). Deutlich schlanker als `list_images`
-// für den Fall, dass die UI nur einen Hash anzeigen will (z.B. Cover-Bild).
+// Löst einen Hash im (gecachten) Pool-Index auf, baut den Index bei Bedarf neu
+// (Cache-Miss) und aktualisiert den State-Cache. Gemeinsame Logik für
+// `resolve_image` und `copy_image_to_story` (beide brauchen "wo liegt die
+// Pool-Datei zu diesem Hash").
+fn resolve_pool_image(
+    app: &tauri::AppHandle,
+    pool_path: &str,
+    hash: &str,
+    state: &State<'_, AppState>,
+) -> Option<sweb::images::PoolImage> {
+    // Cache-Hit: gleicher Pool-Pfad -> im gecachten Index nachschlagen.
+    {
+        let guard = state.image_pool.lock().unwrap();
+        if let Some((cached_path, cached)) = &*guard {
+            if cached_path == pool_path {
+                return cached.get(hash).cloned();
+            }
+        }
+    }
+
+    // Cache-Miss: Pool bauen (nutzt den serialisierten Cache-Index) und suchen.
+    let cache_path = image_cache_path(app, pool_path);
+    let thumb_dir = thumbnail_dir_path(app);
+    let pool = sweb::images::ImagePool::new_cached(
+        &PathBuf::from(pool_path),
+        cache_path.as_deref(),
+        thumb_dir.as_deref(),
+    );
+    let result = pool.get(hash).cloned();
+
+    // Cache aktualisieren, damit der nächste Aufruf sofort geht.
+    {
+        let mut guard = state.image_pool.lock().unwrap();
+        *guard = Some((pool_path.to_string(), pool));
+    }
+
+    result
+}
+
+// Löst einen einzelnen Content-Hash zu einem Bildpfad auf. Deutlich schlanker
+// als `list_images` für den Fall, dass die UI nur einen Hash anzeigen will
+// (z.B. Cover-Bild).
 #[tauri::command]
 async fn resolve_image(
     app: tauri::AppHandle,
@@ -716,31 +757,40 @@ async fn resolve_image(
     hash: String,
     state: State<'_, AppState>,
 ) -> Result<Option<sweb::images::PoolImage>, String> {
-    // Cache-Hit: gleicher Pool-Pfad -> im gecachten Index nachschlagen.
-    {
-        let guard = state.image_pool.lock().unwrap();
-        if let Some((cached_path, cached)) = &*guard {
-            if cached_path == &pool_path {
-                return Ok(cached.get(&hash).cloned());
-            }
-        }
-    }
+    Ok(resolve_pool_image(&app, &pool_path, &hash, &state))
+}
 
-    // Cache-Miss: Pool bauen (nutzt den serialisierten Cache-Index) und suchen.
-    let cache_path = image_cache_path(&app, &pool_path);
-    let pool = sweb::images::ImagePool::new_cached(
-        &PathBuf::from(&pool_path),
-        cache_path.as_deref(),
-    );
-    let result = pool.get(&hash).cloned();
+// Kopiert ein Pool-Bild (per Hash) in den story-lokalen Bilder-Ordner
+// (<story>/images/) — Einstellung "Bilder beim Import automatisch in den
+// Story-Ordner kopieren". Macht die Story unabhängig vom externen Pool
+// (Backup/Sync/Verschieben, ohne die Bildverknüpfung zu verlieren). No-op,
+// wenn die Kopie schon existiert (Hash identifiziert den Inhalt eindeutig).
+#[tauri::command]
+async fn copy_image_to_story(
+    app: tauri::AppHandle,
+    story_path: String,
+    pool_path: String,
+    hash: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let img = resolve_pool_image(&app, &pool_path, &hash, &state)
+        .ok_or_else(|| format!("Bild '{hash}' nicht im Pool gefunden"))?;
+    sweb::images::copy_to_story(&PathBuf::from(&story_path), &PathBuf::from(&img.path), &hash)
+}
 
-    // Cache aktualisieren, damit der nächste Aufruf sofort geht.
-    {
-        let mut guard = state.image_pool.lock().unwrap();
-        *guard = Some((pool_path, pool));
-    }
-
-    Ok(result)
+// Listet story-lokal kopierte Bilder (siehe copy_image_to_story). Der Hash
+// steht bereits im Dateinamen -> kein erneutes Hashen nötig, anders als beim
+// Pool-Scan.
+#[tauri::command]
+async fn list_story_images(
+    app: tauri::AppHandle,
+    story_path: String,
+) -> Result<Vec<sweb::images::PoolImage>, String> {
+    let thumb_dir = thumbnail_dir_path(&app);
+    Ok(sweb::images::list_story_images(
+        &PathBuf::from(&story_path),
+        thumb_dir.as_deref(),
+    ))
 }
 
 // Liefert den Pfad zur serialisierten Cache-Datei für einen Pool-Ordner.
@@ -755,6 +805,14 @@ fn image_cache_path(app: &tauri::AppHandle, pool_path: &str) -> Option<PathBuf> 
     pool_path.hash(&mut hasher);
     let name = format!("image-pool-{:016x}.json", hasher.finish());
     Some(dir.join(name))
+}
+
+// Liefert das Verzeichnis für gecachte Thumbnails. EIN gemeinsames Verzeichnis
+// über alle Pools und Story-lokalen Bild-Kopien hinweg (anders als der
+// Pool-Index-Cache oben) — Thumbnails sind über den Content-Hash adressiert,
+// der ist unabhängig vom Speicherort des Originals.
+fn thumbnail_dir_path(app: &tauri::AppHandle) -> Option<PathBuf> {
+    Some(app.path().app_config_dir().ok()?.join("thumbnails"))
 }
 
 // Generisches Schreiben einer Entität (Frontmatter + Body).
@@ -823,6 +881,8 @@ pub fn run() {
             delete_scene_version,
             list_images,
             resolve_image,
+            copy_image_to_story,
+            list_story_images,
             pick_image_pool,
             pick_folder,
             load_settings,

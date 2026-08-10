@@ -5,6 +5,14 @@
  *  Bild-Anzeige: Der Pool-Pfad kommt aus den Settings. Ein lokaler Dateipfad
  *  wird per `convertFileSrc` in eine Tauri-Asset-URL gewandelt, damit die
  *  Webview das Bild laden kann. Hash -> Pfad wird über `list_images` aufgelöst.
+ *  Kleine Anzeigegrößen (Raster, Picker) nutzen `thumb_path` statt `path` —
+ *  sonst würde jede noch so kleine Vorschau das volle Originalbild laden.
+ *
+ *  Story-lokale Kopien: Ist "Bilder beim Import automatisch in den
+ *  Story-Ordner kopieren" aktiv, landet beim Anhängen zusätzlich eine Kopie
+ *  unter <story>/images/. `resolve()` bevorzugt diese Kopie vor dem
+ *  Pool-Original — so bleibt die Story auch nutzbar, wenn der externe Pool
+ *  später verschoben/entfernt wird.
  */
 
 import { useEffect, useMemo, useState } from "react";
@@ -15,6 +23,7 @@ import type { PoolImage } from "../types";
 interface Props {
   images: string[];
   imagePoolPath: string;
+  storyPath: string;
   onChange: (hashes: string[]) => Promise<void> | void;
   onPickPool: () => Promise<void>;
   onLoading: (msg: string | null) => void;
@@ -41,12 +50,14 @@ const COVER_HEIGHT_PX = GRID_ROWS * THUMB_PX + (GRID_ROWS - 1) * GAP_PX;
 export default function ImagesSection({
   images,
   imagePoolPath,
+  storyPath,
   onChange,
   onPickPool,
   onLoading,
   compact = false,
 }: Props) {
   const [pool, setPool] = useState<PoolImage[]>([]);
+  const [storyImages, setStoryImages] = useState<PoolImage[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -76,6 +87,27 @@ export default function ImagesSection({
     })();
   }, [imagePoolPath, onLoading]);
 
+  // Story-lokale Kopien laden (siehe Datei-Kommentar oben). Unabhängig davon,
+  // ob "automatisch kopieren" gerade an ist — vorhandene Kopien (z.B. aus
+  // einer früheren Session) sollen immer bevorzugt aufgelöst werden.
+  async function loadStoryImages() {
+    if (!storyPath) {
+      setStoryImages([]);
+      return;
+    }
+    try {
+      const items = await invoke<PoolImage[]>("list_story_images", { storyPath });
+      setStoryImages(items);
+    } catch {
+      // Story-lokale Kopien sind ein Komfort-Feature — ein Fehler hier soll
+      // die Pool-Auflösung nicht blockieren.
+    }
+  }
+  useEffect(() => {
+    loadStoryImages();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storyPath]);
+
   // Neueste zuerst — Dateinamen im Pool sind oft Hashes, also keine sinnvolle
   // Sortierung von sich aus.
   const sortedPool = useMemo(
@@ -83,15 +115,32 @@ export default function ImagesSection({
     [pool]
   );
 
+  // Story-lokale Kopie hat Vorrang vor dem Pool-Original (siehe Datei-Kommentar).
   function resolve(hash: string): PoolImage | undefined {
-    return pool.find((p) => p.hash === hash);
+    return storyImages.find((p) => p.hash === hash) ?? pool.find((p) => p.hash === hash);
   }
 
-  function toggle(hash: string) {
+  async function toggle(hash: string) {
     if (images.includes(hash)) {
       onChange(images.filter((h) => h !== hash));
-    } else {
-      onChange([...images, hash]);
+      return;
+    }
+    onChange([...images, hash]);
+
+    // "Bilder beim Import automatisch in den Story-Ordner kopieren": frisch
+    // aus den Settings gelesen (nicht als Prop durchgereicht), damit eine
+    // gerade erst im Settings-Screen geänderte Einstellung sofort greift,
+    // ohne dass die App neu gestartet werden muss.
+    if (!storyPath || !imagePoolPath) return;
+    try {
+      const settings = await invoke<{ auto_copy_images?: boolean }>("load_settings");
+      if (settings.auto_copy_images) {
+        await invoke("copy_image_to_story", { storyPath, poolPath: imagePoolPath, hash });
+        await loadStoryImages();
+      }
+    } catch {
+      // Kopieren ist ein Komfort-Feature — ein Fehler dabei soll das
+      // Anhängen des Bilds (oben bereits passiert) nicht rückgängig machen.
     }
   }
 
@@ -140,7 +189,7 @@ export default function ImagesSection({
                   title={img.filename}
                 >
                   <img
-                    src={convertFileSrc(img.path)}
+                    src={convertFileSrc(img.thumb_path)}
                     alt={img.filename}
                     className="h-24 w-full object-cover"
                   />
@@ -256,7 +305,7 @@ export default function ImagesSection({
                   <div key={hash} className="relative group">
                     {img ? (
                       <img
-                        src={convertFileSrc(img.path)}
+                        src={convertFileSrc(img.thumb_path)}
                         alt={img.filename}
                         onClick={() => setGalleryIndex(1 + i)}
                         className="h-16 w-16 object-cover rounded-lg border border-zinc-800 group-hover:border-zinc-600 transition-colors cursor-pointer"
@@ -381,7 +430,7 @@ export default function ImagesSection({
                   <div key={hash} className="relative group">
                     {img ? (
                       <img
-                        src={convertFileSrc(img.path)}
+                        src={convertFileSrc(img.thumb_path)}
                         alt={img.filename}
                         onClick={() => setGalleryIndex(1 + i)}
                         className="h-20 w-20 object-cover rounded-lg border border-zinc-800 group-hover:border-zinc-600 transition-colors cursor-pointer"

@@ -215,6 +215,7 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
             <ImagesSection
               images={selected.images ?? []}
               imagePoolPath={imagePoolPath}
+              storyPath={storyPath}
               onChange={saveImages}
               onPickPool={onPickImagePool}
               onLoading={onImagePoolLoading}

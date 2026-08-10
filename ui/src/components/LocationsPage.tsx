@@ -179,6 +179,7 @@ export default function LocationsPage({ entities, bodies, storyPath, storySlug, 
                 compact
                 images={selected.images ?? []}
                 imagePoolPath={imagePoolPath}
+                storyPath={storyPath}
                 onChange={saveImages}
                 onPickPool={onPickImagePool}
                 onLoading={onImagePoolLoading}

@@ -299,6 +299,7 @@ export default function StoryPage({
             <ImagesSection
               images={story.images ?? []}
               imagePoolPath={imagePoolPath}
+              storyPath={storyPath}
               onChange={saveImages}
               onPickPool={onPickImagePool}
               onLoading={onImagePoolLoading}
