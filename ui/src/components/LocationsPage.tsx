@@ -4,7 +4,6 @@
  *  useEntityCrud (geteilt mit CharactersPage/ChaptersPage/ConceptsPage/
  *  StorylinesPage). */
 
-import type { LucideIcon } from "lucide-react";
 import { MapPin, BookOpen, FolderTree, ExternalLink, ChevronRight } from "lucide-react";
 import type { Entity } from "../types";
 import MarkdownEditor from "./MarkdownEditor";
@@ -14,36 +13,9 @@ import InlineField from "./shared/InlineField";
 import EntityPickerField from "./shared/EntityPickerField";
 import EntityListColumn from "./shared/EntityListColumn";
 import EntityDetailHeader from "./shared/EntityDetailHeader";
+import RelationRow from "./shared/RelationRow";
 import { useEntityCrud } from "../hooks/useEntityCrud";
 import { renderMarkdown } from "../lib/markdown";
-
-// Eine anklickbare Zeile in der Beziehungen-Seitenleiste (Kind-Ort, Szene, ...).
-function RelationRow({
-  icon: Icon,
-  iconClassName,
-  title,
-  subtitle,
-  onClick,
-}: {
-  icon: LucideIcon;
-  iconClassName: string;
-  title: string;
-  subtitle?: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className="w-full flex items-center gap-2 text-left px-2 py-1.5 rounded hover:bg-zinc-900 transition-colors"
-    >
-      <Icon size={13} className={`shrink-0 ${iconClassName}`} />
-      <div className="min-w-0 flex-1">
-        <div className="text-sm text-zinc-200 truncate">{title}</div>
-        {subtitle && <div className="text-xs text-zinc-500 truncate">{subtitle}</div>}
-      </div>
-    </button>
-  );
-}
 
 // Alle Vorfahren eines Orts, von der Wurzel bis zum direkten Elternteil
 // (für Breadcrumbs). `seen` schützt gegen kaputte/zirkuläre parent-Ketten,

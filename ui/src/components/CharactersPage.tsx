@@ -3,7 +3,7 @@
  *  für den langen Markdown-Body. CRUD-Zustand kommt aus useEntityCrud (geteilt
  *  mit LocationsPage/ChaptersPage/ConceptsPage/StorylinesPage). */
 
-import { Users, BookOpen, MapPin, ExternalLink } from "lucide-react";
+import { Users, BookOpen, ExternalLink } from "lucide-react";
 import type { Entity } from "../types";
 import MarkdownEditor from "./MarkdownEditor";
 import EntityModal from "./EntityModal";
@@ -11,7 +11,9 @@ import ImagesSection from "./ImagesSection";
 import InlineField from "./shared/InlineField";
 import EntityListColumn from "./shared/EntityListColumn";
 import EntityDetailHeader from "./shared/EntityDetailHeader";
+import RelationRow from "./shared/RelationRow";
 import { useEntityCrud } from "../hooks/useEntityCrud";
+import { renderMarkdown } from "../lib/markdown";
 
 interface Props {
   entities: Entity[];
@@ -23,9 +25,12 @@ interface Props {
   onImagePoolLoading: (msg: string | null) => void;
   onReload: () => Promise<void>;
   onFocusChange?: (id: string | null) => void;
+  onNavigateToEntity?: (view: string, id: string) => void;
+  focusRequestId?: string | null;
+  onConsumeFocusRequest?: () => void;
 }
 
-export default function CharactersPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange }: Props) {
+export default function CharactersPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, onNavigateToEntity, focusRequestId, onConsumeFocusRequest }: Props) {
   const {
     items: characters,
     selected,
@@ -55,6 +60,8 @@ export default function CharactersPage({ entities, bodies, storyPath, storySlug,
     storyPath,
     onReload,
     onFocusChange,
+    focusRequestId,
+    onConsumeFocusRequest,
     buildDrafts: (e) => ({
       title: e.title,
       role: e.role ?? "",
@@ -99,100 +106,99 @@ export default function CharactersPage({ entities, bodies, storyPath, storySlug,
           <p className="text-zinc-500 text-sm">Wähle einen Charakter.</p>
         ) : (
           <>
-            <EntityDetailHeader
-              title={selected.title}
-              entityLabel="Charakter"
-              editing={editing}
-              saving={saving}
-              confirmDelete={confirmDelete}
-              onToggleEdit={() => (editing ? finishEditing() : startEditing())}
-              onOpenEditor={() => setEditorOpen(true)}
-              onRequestDelete={() => setConfirmDelete(true)}
-              onConfirmDelete={deleteSelected}
-              onCancelDelete={() => setConfirmDelete(false)}
-            />
+            {/* Kopf: Cover/Galerie-Streifen + Titel/Aktionen/Metadaten */}
+            <div className="flex items-start gap-4">
+              <ImagesSection
+                compact
+                images={selected.images ?? []}
+                imagePoolPath={imagePoolPath}
+                onChange={saveImages}
+                onPickPool={onPickImagePool}
+                onLoading={onImagePoolLoading}
+              />
+              <div className="flex-1 min-w-0">
+                <EntityDetailHeader
+                  title={selected.title}
+                  entityLabel="Charakter"
+                  editing={editing}
+                  saving={saving}
+                  confirmDelete={confirmDelete}
+                  onToggleEdit={() => (editing ? finishEditing() : startEditing())}
+                  onOpenEditor={() => setEditorOpen(true)}
+                  onRequestDelete={() => setConfirmDelete(true)}
+                  onConfirmDelete={deleteSelected}
+                  onCancelDelete={() => setConfirmDelete(false)}
+                />
 
-            {/* Metadaten (inline editierbar) */}
-            <div className="mt-4 space-y-1.5">
-              <InlineField label="Titel" value={editing ? (drafts.title ?? selected.title) : selected.title} editing={editing} onChange={(v) => setDrafts((d) => ({ ...d, title: v }))} />
-              <InlineField label="Rolle" value={editing ? (drafts.role ?? selected.role ?? "") : (selected.role ?? "")} editing={editing} onChange={(v) => setDrafts((d) => ({ ...d, role: v }))} />
-              <InlineField label="Art" value={editing ? (drafts.kind ?? selected.kind ?? "") : (selected.kind ?? "")} editing={editing} onChange={(v) => setDrafts((d) => ({ ...d, kind: v }))} />
-              <InlineField label="Aliase" value={editing ? (drafts.aliases ?? selected.aliases?.join(", ") ?? "") : (selected.aliases?.join(", ") ?? "")} editing={editing} onChange={(v) => setDrafts((d) => ({ ...d, aliases: v }))} />
+                {/* Metadaten (inline editierbar) */}
+                <div className="mt-3 space-y-1.5">
+                  <InlineField label="Titel" value={editing ? (drafts.title ?? selected.title) : selected.title} editing={editing} onChange={(v) => setDrafts((d) => ({ ...d, title: v }))} />
+                  <InlineField label="Rolle" value={editing ? (drafts.role ?? selected.role ?? "") : (selected.role ?? "")} editing={editing} onChange={(v) => setDrafts((d) => ({ ...d, role: v }))} />
+                  <InlineField label="Art" value={editing ? (drafts.kind ?? selected.kind ?? "") : (selected.kind ?? "")} editing={editing} onChange={(v) => setDrafts((d) => ({ ...d, kind: v }))} />
+                  <InlineField label="Aliase" value={editing ? (drafts.aliases ?? selected.aliases?.join(", ") ?? "") : (selected.aliases?.join(", ") ?? "")} editing={editing} onChange={(v) => setDrafts((d) => ({ ...d, aliases: v }))} />
+                </div>
+              </div>
             </div>
             {error && <p className="text-red-400 text-xs mt-2">{error}</p>}
 
-            {/* Body (Markdown) — lesend */}
-            <div className="mt-6">
-              <div className="flex items-center gap-2 mb-2">
-                <h2 className="text-sm font-semibold text-zinc-400 uppercase tracking-wide">
-                  Notizen
-                </h2>
-                <button
-                  onClick={() => setEditorOpen(true)}
-                  className="text-[11px] text-zinc-500 hover:text-zinc-300 inline-flex items-center gap-1"
-                >
-                  <ExternalLink size={11} />
-                  Im Editor öffnen
-                </button>
+            {/* Hauptspalte (Notizen) + Seitenleiste (Szenen) */}
+            <div className="mt-6 flex items-start gap-6">
+              {/* Notizen — das Hauptcontent-Feld dieser Entität, deshalb eigene,
+                  klar umrandete Karte statt loser Fließtext. */}
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 mb-2">
+                  <h2 className="text-sm font-semibold text-zinc-300">Notizen</h2>
+                  <button
+                    onClick={() => setEditorOpen(true)}
+                    className="text-[11px] text-zinc-500 hover:text-zinc-300 inline-flex items-center gap-1"
+                  >
+                    <ExternalLink size={11} />
+                    Im Editor öffnen
+                  </button>
+                </div>
+                <div className="border border-zinc-800 rounded-lg p-4 min-h-[8rem]">
+                  {body.trim() ? (
+                    renderMarkdown(body)
+                  ) : (
+                    <p className="text-sm text-zinc-600">Keine Notizen.</p>
+                  )}
+                </div>
               </div>
-              {body.trim() ? (
-                <div className="text-sm text-zinc-300 whitespace-pre-wrap leading-relaxed">
-                  {body}
-                </div>
-              ) : (
-                <p className="text-sm text-zinc-600">Keine Notizen.</p>
-              )}
-            </div>
 
-            {/* Bilder */}
-            <ImagesSection
-              images={selected.images ?? []}
-              imagePoolPath={imagePoolPath}
-              onChange={saveImages}
-              onPickPool={onPickImagePool}
-              onLoading={onImagePoolLoading}
-            />
-
-            {/* Szenen des Charakters */}
-            <div className="mt-6">
-              <h2 className="text-sm font-semibold text-zinc-400 uppercase tracking-wide mb-2">
-                Szenen ({scenes.length})
-              </h2>
-              {scenes.length === 0 ? (
-                <p className="text-sm text-zinc-600">
-                  Dieser Charakter kommt in keiner Szene vor.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {scenes.map((s) => (
-                    <div
-                      key={s.id}
-                      className="border border-zinc-800 rounded-lg p-3 hover:border-zinc-600 transition-colors"
-                    >
-                      <div className="flex items-center gap-2">
-                        <BookOpen size={13} className="text-sky-400 shrink-0" />
-                        <span className="text-sm font-medium text-zinc-200">
-                          {s.title}
-                        </span>
-                        {s.focus === selected.id && (
-                          <span className="text-[10px] uppercase tracking-wide text-amber-400 border border-amber-500/40 rounded px-1.5 py-0.5">
-                            Fokus
-                          </span>
-                        )}
-                      </div>
-                      <div className="mt-1 flex items-center gap-3 text-xs text-zinc-500">
-                        {s.location && (
-                          <span className="inline-flex items-center gap-1">
-                            <MapPin size={11} />
-                            {s.location}
-                          </span>
-                        )}
-                        {s.chapter && <span>Kapitel: {s.chapter}</span>}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
+              {/* Szenen des Charakters */}
+              <div className="w-60 shrink-0">
+                <h2 className="text-xs font-semibold text-zinc-500 uppercase tracking-wide mb-1.5 px-2">
+                  Szenen ({scenes.length})
+                </h2>
+                {scenes.length === 0 ? (
+                  <p className="text-xs text-zinc-600 px-2">
+                    Kommt in keiner Szene vor.
+                  </p>
+                ) : (
+                  <div className="space-y-0.5">
+                    {scenes.map((s) => {
+                      const locationTitle = s.location
+                        ? entities.find((e) => e.id === s.location)?.title ?? s.location
+                        : null;
+                      const chapterTitle = s.chapter
+                        ? entities.find((e) => e.id === s.chapter)?.title ?? s.chapter
+                        : null;
+                      const subtitle = [locationTitle, chapterTitle].filter(Boolean).join(" · ");
+                      return (
+                        <RelationRow
+                          key={s.id}
+                          icon={BookOpen}
+                          iconClassName="text-sky-400"
+                          title={s.title}
+                          subtitle={subtitle || undefined}
+                          badge={s.focus === selected.id ? "Fokus" : undefined}
+                          onClick={() => onNavigateToEntity?.("scenes", s.id)}
+                        />
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           </>
         )}
