@@ -78,6 +78,7 @@ export interface PoolImage {
   hash: string;
   path: string;
   filename: string;
+  created_at: number; // Unix-Sekunden; Basis für die Standard-Sortierung
 }
 
 // Persistente App-Einstellungen (Settings-Struct im Backend).

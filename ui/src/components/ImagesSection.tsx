@@ -7,9 +7,9 @@
  *  Webview das Bild laden kann. Hash -> Pfad wird über `list_images` aufgelöst.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { invoke, convertFileSrc } from "../runtime/tauri";
-import { Image as ImageIcon, Plus, X, FolderOpen, Star } from "lucide-react";
+import { Image as ImageIcon, Plus, X, FolderOpen, Star, ChevronLeft, ChevronRight } from "lucide-react";
 import type { PoolImage } from "../types";
 
 interface Props {
@@ -18,13 +18,25 @@ interface Props {
   onChange: (hashes: string[]) => Promise<void> | void;
   onPickPool: () => Promise<void>;
   onLoading: (msg: string | null) => void;
-  // Kompakte Variante: einzeilige Thumbnail-Reihe (Cover + Rest, gedeckelt,
-  // Rest über "+N" im selben Pool-Picker-Modal) statt großem Cover + eigener
-  // Überschrift — für die Platzierung direkt neben dem Seitenkopf.
+  // Kompakte Variante: großes Portrait-Cover + kleines Thumbnail-Raster
+  // daneben (Rest über "+N", öffnet die Galerie statt des Pickers) statt
+  // eigener Überschrift + volle Breite — für die Platzierung direkt neben
+  // dem Seitenkopf.
   compact?: boolean;
 }
 
-const COMPACT_MAX_INLINE = 4;
+// Kompaktes Thumbnail-Raster: 4 Reihen x 2 Spalten (8 Zellen). Das Cover
+// bekommt exakt dieselbe Höhe wie das volle Raster (4 Thumbnails + 3 Lücken)
+// — sonst ist die Cover-Höhe willkürlich und passt optisch nicht zum Raster
+// daneben. Erst wenn mehr Rest-Bilder da sind, als reinpassen, wird die
+// letzte Zelle zur dedizierten "+N"-Kachel (öffnet die Galerie, nicht den
+// Picker — so lässt sich auch ein Bild hinter "+N" noch als Cover festlegen).
+const THUMB_PX = 64; // h-16/w-16
+const GAP_PX = 8; // gap-2
+const GRID_ROWS = 4;
+const GRID_COLS = 2;
+const COMPACT_GRID_CAP = GRID_ROWS * GRID_COLS;
+const COVER_HEIGHT_PX = GRID_ROWS * THUMB_PX + (GRID_ROWS - 1) * GAP_PX;
 
 export default function ImagesSection({
   images,
@@ -38,6 +50,9 @@ export default function ImagesSection({
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  // Index innerhalb `images` (nicht Pool-Index!) — die Galerie zeigt nur die
+  // dieser Entität zugeordneten Bilder, nicht den ganzen Pool.
+  const [galleryIndex, setGalleryIndex] = useState<number | null>(null);
 
   useEffect(() => {
     if (!imagePoolPath) {
@@ -60,6 +75,13 @@ export default function ImagesSection({
       }
     })();
   }, [imagePoolPath, onLoading]);
+
+  // Neueste zuerst — Dateinamen im Pool sind oft Hashes, also keine sinnvolle
+  // Sortierung von sich aus.
+  const sortedPool = useMemo(
+    () => [...pool].sort((a, b) => b.created_at - a.created_at),
+    [pool]
+  );
 
   function resolve(hash: string): PoolImage | undefined {
     return pool.find((p) => p.hash === hash);
@@ -103,7 +125,7 @@ export default function ImagesSection({
           </p>
         ) : (
           <div className="grid grid-cols-4 gap-3 max-h-[60vh] overflow-auto">
-            {pool.map((img) => {
+            {sortedPool.map((img) => {
               const selected = images.includes(img.hash);
               return (
                 <button
@@ -147,29 +169,52 @@ export default function ImagesSection({
     </div>
   );
 
+  const galleryLightbox = galleryIndex !== null && (
+    <GalleryLightbox
+      images={images}
+      resolve={resolve}
+      initialIndex={galleryIndex}
+      onClose={() => setGalleryIndex(null)}
+      onMakeCover={makeCover}
+    />
+  );
+
   if (compact) {
-    const visibleRest = restHashes.slice(0, COMPACT_MAX_INLINE);
-    const overflow = restHashes.length - visibleRest.length;
+    // Zellen im Raster reichen nicht für alle Rest-Bilder -> die letzte Zelle
+    // wird zur dedizierten "+N"-Kachel; sonst füllt sich das Raster einfach
+    // mit so vielen echten Thumbnails, wie vorhanden sind (kein Leerlauf-Slot
+    // erzwungen).
+    const needsOverflowTile = restHashes.length > COMPACT_GRID_CAP;
+    const realCount = needsOverflowTile ? COMPACT_GRID_CAP - 1 : restHashes.length;
+    const visibleRest = restHashes.slice(0, realCount);
+    const overflowCount = restHashes.length - realCount;
+    const coverStyle = { height: COVER_HEIGHT_PX };
     return (
       <div className="shrink-0">
-        <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="flex items-start gap-2">
           {coverHash ? (
-            <div className="relative group">
+            <div className="relative group shrink-0">
               {(() => {
                 const img = resolve(coverHash);
                 return img ? (
                   <img
                     src={convertFileSrc(img.path)}
                     alt={img.filename}
-                    className="h-20 w-20 object-cover rounded-lg border border-zinc-800 group-hover:border-zinc-600 transition-colors"
+                    onClick={() => setGalleryIndex(0)}
+                    style={coverStyle}
+                    className="w-48 object-cover rounded-lg border border-zinc-800 group-hover:border-zinc-600 transition-colors cursor-pointer"
                   />
                 ) : (
-                  <div className="h-20 w-20 flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-600">
-                    <ImageIcon size={16} />
+                  <div
+                    onClick={() => setGalleryIndex(0)}
+                    style={coverStyle}
+                    className="w-48 flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-600 cursor-pointer"
+                  >
+                    <ImageIcon size={28} />
                   </div>
                 );
               })()}
-              <span className="absolute bottom-1 left-1 text-[9px] uppercase tracking-wide bg-zinc-900/80 text-zinc-300 px-1 py-0.5 rounded pointer-events-none">
+              <span className="absolute bottom-1.5 left-1.5 text-[10px] uppercase tracking-wide bg-zinc-900/80 text-zinc-300 px-1.5 py-0.5 rounded pointer-events-none">
                 Cover
               </span>
               <button
@@ -179,65 +224,85 @@ export default function ImagesSection({
               >
                 <X size={11} />
               </button>
+              {imagePoolPath && (
+                <button
+                  type="button"
+                  onClick={() => setPickerOpen(true)}
+                  title="Bild hinzufügen"
+                  className="absolute -bottom-1.5 -right-1.5 bg-zinc-700 hover:bg-zinc-500 text-white rounded-full p-1.5 shadow transition-colors"
+                >
+                  <Plus size={13} />
+                </button>
+              )}
             </div>
           ) : (
             <button
               type="button"
               onClick={() => (imagePoolPath ? setPickerOpen(true) : onPickPool())}
               title={imagePoolPath ? "Bild hinzufügen" : "Bild-Pool wählen"}
-              className="h-20 w-20 flex flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-zinc-700 hover:border-zinc-500 text-zinc-600 hover:text-zinc-400 transition-colors"
+              style={coverStyle}
+              className="w-48 shrink-0 flex flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-zinc-700 hover:border-zinc-500 text-zinc-600 hover:text-zinc-400 transition-colors"
             >
-              {imagePoolPath ? <Plus size={16} /> : <FolderOpen size={16} />}
-              <span className="text-[9px]">Bild</span>
+              {imagePoolPath ? <Plus size={22} /> : <FolderOpen size={22} />}
+              <span className="text-xs">Cover wählen</span>
             </button>
           )}
 
-          {visibleRest.map((hash) => {
-            const img = resolve(hash);
-            return (
-              <div key={hash} className="relative group">
-                {img ? (
-                  <img
-                    src={convertFileSrc(img.path)}
-                    alt={img.filename}
-                    className="h-20 w-20 object-cover rounded-lg border border-zinc-800 group-hover:border-zinc-600 transition-colors"
-                  />
-                ) : (
-                  <div className="h-20 w-20 flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-600">
-                    <ImageIcon size={16} />
+          {(visibleRest.length > 0 || needsOverflowTile) && (
+            <div className="grid grid-cols-2 gap-2 content-start">
+              {visibleRest.map((hash, i) => {
+                const img = resolve(hash);
+                return (
+                  <div key={hash} className="relative group">
+                    {img ? (
+                      <img
+                        src={convertFileSrc(img.path)}
+                        alt={img.filename}
+                        onClick={() => setGalleryIndex(1 + i)}
+                        className="h-16 w-16 object-cover rounded-lg border border-zinc-800 group-hover:border-zinc-600 transition-colors cursor-pointer"
+                      />
+                    ) : (
+                      <div
+                        onClick={() => setGalleryIndex(1 + i)}
+                        className="h-16 w-16 flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-600 cursor-pointer"
+                      >
+                        <ImageIcon size={13} />
+                      </div>
+                    )}
+                    <button
+                      onClick={() => toggle(hash)}
+                      title="Bild entfernen"
+                      className="absolute -top-1.5 -right-1.5 bg-red-600 hover:bg-red-500 text-white rounded-full p-1 shadow opacity-0 group-hover:opacity-100 transition-opacity"
+                    >
+                      <X size={10} />
+                    </button>
+                    <button
+                      onClick={() => makeCover(hash)}
+                      title="Als Cover festlegen"
+                      className="absolute -bottom-1.5 -right-1.5 bg-zinc-700 hover:bg-zinc-500 text-white rounded-full p-1 shadow opacity-0 group-hover:opacity-100 transition-opacity"
+                    >
+                      <Star size={10} />
+                    </button>
                   </div>
-                )}
-                <button
-                  onClick={() => toggle(hash)}
-                  title="Bild entfernen"
-                  className="absolute -top-1.5 -right-1.5 bg-red-600 hover:bg-red-500 text-white rounded-full p-1 shadow opacity-0 group-hover:opacity-100 transition-opacity"
-                >
-                  <X size={11} />
-                </button>
-                <button
-                  onClick={() => makeCover(hash)}
-                  title="Als Cover festlegen"
-                  className="absolute -bottom-1.5 -right-1.5 bg-zinc-700 hover:bg-zinc-500 text-white rounded-full p-1 shadow opacity-0 group-hover:opacity-100 transition-opacity"
-                >
-                  <Star size={11} />
-                </button>
-              </div>
-            );
-          })}
+                );
+              })}
 
-          {coverHash && imagePoolPath && (
-            <button
-              type="button"
-              onClick={() => setPickerOpen(true)}
-              title={overflow > 0 ? `${overflow} weitere ansehen` : "Bild hinzufügen"}
-              className="h-20 w-20 flex items-center justify-center rounded-lg border border-zinc-800 hover:border-zinc-600 text-zinc-500 hover:text-zinc-300 text-xs transition-colors"
-            >
-              {overflow > 0 ? `+${overflow}` : <Plus size={16} />}
-            </button>
+              {needsOverflowTile && (
+                <button
+                  type="button"
+                  onClick={() => setGalleryIndex(1 + realCount)}
+                  title={`${overflowCount} weitere ansehen`}
+                  className="h-16 w-16 flex items-center justify-center rounded-lg border border-zinc-800 hover:border-zinc-600 text-zinc-500 hover:text-zinc-300 text-xs transition-colors"
+                >
+                  +{overflowCount}
+                </button>
+              )}
+            </div>
           )}
         </div>
-        {error && <p className="text-red-400 text-xs mt-1.5">{error}</p>}
+        {error && <p className="text-red-400 text-xs mt-1.5 max-w-xs break-words">{error}</p>}
         {pickerModal}
+        {galleryLightbox}
       </div>
     );
   }
@@ -281,10 +346,14 @@ export default function ImagesSection({
                   <img
                     src={convertFileSrc(img.path)}
                     alt={img.filename}
-                    className="w-full max-h-72 object-cover rounded-lg border border-zinc-800 group-hover:border-zinc-600 transition-colors"
+                    onClick={() => setGalleryIndex(0)}
+                    className="w-full max-h-72 object-cover rounded-lg border border-zinc-800 group-hover:border-zinc-600 transition-colors cursor-pointer"
                   />
                 ) : (
-                  <div className="w-full h-48 flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-600">
+                  <div
+                    onClick={() => setGalleryIndex(0)}
+                    className="w-full h-48 flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-600 cursor-pointer"
+                  >
                     <ImageIcon size={20} />
                   </div>
                 );
@@ -306,7 +375,7 @@ export default function ImagesSection({
 
           {restHashes.length > 0 && (
             <div className="flex flex-wrap gap-3">
-              {restHashes.map((hash) => {
+              {restHashes.map((hash, i) => {
                 const img = resolve(hash);
                 return (
                   <div key={hash} className="relative group">
@@ -314,10 +383,14 @@ export default function ImagesSection({
                       <img
                         src={convertFileSrc(img.path)}
                         alt={img.filename}
-                        className="h-20 w-20 object-cover rounded-lg border border-zinc-800 group-hover:border-zinc-600 transition-colors"
+                        onClick={() => setGalleryIndex(1 + i)}
+                        className="h-20 w-20 object-cover rounded-lg border border-zinc-800 group-hover:border-zinc-600 transition-colors cursor-pointer"
                       />
                     ) : (
-                      <div className="h-20 w-20 flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-600">
+                      <div
+                        onClick={() => setGalleryIndex(1 + i)}
+                        className="h-20 w-20 flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-600 cursor-pointer"
+                      >
                         <ImageIcon size={16} />
                       </div>
                     )}
@@ -344,6 +417,114 @@ export default function ImagesSection({
       )}
 
       {pickerModal}
+      {galleryLightbox}
+    </div>
+  );
+}
+
+// GalleryLightbox — großer Viewer NUR für die dieser Entität zugeordneten
+// Bilder (nicht den ganzen Pool). Anderer Zweck als der Pool-Picker: der
+// Picker verwaltet, welche Bilder verknüpft sind; die Lightbox zeigt einfach
+// nur diese Bilder groß, mit Pfeiltasten/Klick durchblätterbar.
+function GalleryLightbox({
+  images,
+  resolve,
+  initialIndex,
+  onClose,
+  onMakeCover,
+}: {
+  images: string[];
+  resolve: (hash: string) => PoolImage | undefined;
+  initialIndex: number;
+  onClose: () => void;
+  onMakeCover: (hash: string) => void;
+}) {
+  const [index, setIndex] = useState(initialIndex);
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+      if (e.key === "ArrowRight") setIndex((i) => (i + 1) % images.length);
+      if (e.key === "ArrowLeft") setIndex((i) => (i - 1 + images.length) % images.length);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [images.length, onClose]);
+
+  const hash = images[index];
+  const img = hash ? resolve(hash) : undefined;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/90"
+      onClick={onClose}
+    >
+      <button
+        onClick={onClose}
+        title="Schließen"
+        className="absolute top-4 right-4 text-zinc-400 hover:text-white"
+      >
+        <X size={24} />
+      </button>
+
+      {images.length > 1 && (
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            setIndex((i) => (i - 1 + images.length) % images.length);
+          }}
+          title="Vorheriges Bild"
+          className="absolute left-4 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white bg-black/40 hover:bg-black/60 rounded-full p-2"
+        >
+          <ChevronLeft size={22} />
+        </button>
+      )}
+
+      <div className="max-w-[85vw] max-h-[80vh] flex items-center justify-center" onClick={(e) => e.stopPropagation()}>
+        {img ? (
+          <img
+            src={convertFileSrc(img.path)}
+            alt={img.filename}
+            className="max-w-[85vw] max-h-[80vh] object-contain rounded-lg"
+          />
+        ) : (
+          <div className="w-96 h-64 flex items-center justify-center rounded-lg bg-zinc-900 text-zinc-600">
+            <ImageIcon size={32} />
+          </div>
+        )}
+      </div>
+
+      <div className="mt-3 text-xs text-zinc-400">
+        {index + 1} / {images.length}
+        {img ? ` · ${img.filename}` : ""}
+      </div>
+
+      {hash && index !== 0 && (
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            onMakeCover(hash);
+            setIndex(0);
+          }}
+          className="mt-2 text-xs border border-zinc-700 hover:border-zinc-500 text-zinc-300 hover:text-zinc-100 rounded px-2.5 py-1 inline-flex items-center gap-1.5"
+        >
+          <Star size={11} />
+          Als Cover festlegen
+        </button>
+      )}
+
+      {images.length > 1 && (
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            setIndex((i) => (i + 1) % images.length);
+          }}
+          title="Nächstes Bild"
+          className="absolute right-4 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white bg-black/40 hover:bg-black/60 rounded-full p-2"
+        >
+          <ChevronRight size={22} />
+        </button>
+      )}
     </div>
   );
 }

@@ -141,65 +141,59 @@ export default function CharactersPage({ entities, bodies, storyPath, storySlug,
             </div>
             {error && <p className="text-red-400 text-xs mt-2">{error}</p>}
 
-            {/* Hauptspalte (Notizen) + Seitenleiste (Szenen) */}
-            <div className="mt-6 flex items-start gap-6">
-              {/* Notizen — das Hauptcontent-Feld dieser Entität, deshalb eigene,
-                  klar umrandete Karte statt loser Fließtext. */}
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 mb-2">
-                  <h2 className="text-sm font-semibold text-zinc-300">Notizen</h2>
-                  <button
-                    onClick={() => setEditorOpen(true)}
-                    className="text-[11px] text-zinc-500 hover:text-zinc-300 inline-flex items-center gap-1"
-                  >
-                    <ExternalLink size={11} />
-                    Im Editor öffnen
-                  </button>
-                </div>
-                <div className="border border-zinc-800 rounded-lg p-4 min-h-[8rem]">
-                  {body.trim() ? (
-                    renderMarkdown(body)
-                  ) : (
-                    <p className="text-sm text-zinc-600">Keine Notizen.</p>
-                  )}
-                </div>
+            {/* Beschreibung — das Hauptcontent-Feld dieser Entität, deshalb
+                volle Breite und eine eigene, klar umrandete Karte statt loser
+                Fließtext. Szenen laufen bewusst als Chip-Zeile darunter statt
+                als feste Seitenspalte — bei Sidebar + Entitäten-Liste +
+                Chat-Panel ist links/rechts ohnehin wenig Platz übrig. */}
+            <div className="mt-6">
+              <div className="flex items-center gap-2 mb-2">
+                <h2 className="text-sm font-semibold text-zinc-300">Beschreibung</h2>
+                <button
+                  onClick={() => setEditorOpen(true)}
+                  className="text-[11px] text-zinc-500 hover:text-zinc-300 inline-flex items-center gap-1"
+                >
+                  <ExternalLink size={11} />
+                  Im Editor öffnen
+                </button>
               </div>
-
-              {/* Szenen des Charakters */}
-              <div className="w-60 shrink-0">
-                <h2 className="text-xs font-semibold text-zinc-500 uppercase tracking-wide mb-1.5 px-2">
-                  Szenen ({scenes.length})
-                </h2>
-                {scenes.length === 0 ? (
-                  <p className="text-xs text-zinc-600 px-2">
-                    Kommt in keiner Szene vor.
-                  </p>
+              <div className="border border-zinc-800 rounded-lg p-4 min-h-[8rem]">
+                {body.trim() ? (
+                  renderMarkdown(body)
                 ) : (
-                  <div className="space-y-0.5">
-                    {scenes.map((s) => {
-                      const locationTitle = s.location
-                        ? entities.find((e) => e.id === s.location)?.title ?? s.location
-                        : null;
-                      const chapterTitle = s.chapter
-                        ? entities.find((e) => e.id === s.chapter)?.title ?? s.chapter
-                        : null;
-                      const subtitle = [locationTitle, chapterTitle].filter(Boolean).join(" · ");
-                      return (
-                        <RelationRow
-                          key={s.id}
-                          icon={BookOpen}
-                          iconClassName="text-sky-400"
-                          title={s.title}
-                          subtitle={subtitle || undefined}
-                          badge={s.focus === selected.id ? "Fokus" : undefined}
-                          onClick={() => onNavigateToEntity?.("scenes", s.id)}
-                        />
-                      );
-                    })}
-                  </div>
+                  <p className="text-sm text-zinc-600">Keine Beschreibung.</p>
                 )}
               </div>
             </div>
+
+            {/* Szenen des Charakters */}
+            {scenes.length === 0 ? (
+              <p className="mt-4 text-xs text-zinc-600">Kommt in keiner Szene vor.</p>
+            ) : (
+              <div className="mt-4 flex flex-wrap items-center gap-1.5">
+                <span className="text-xs text-zinc-500 shrink-0">Szenen:</span>
+                {scenes.map((s) => {
+                  const locationTitle = s.location
+                    ? entities.find((e) => e.id === s.location)?.title ?? s.location
+                    : null;
+                  const chapterTitle = s.chapter
+                    ? entities.find((e) => e.id === s.chapter)?.title ?? s.chapter
+                    : null;
+                  const subtitle = [locationTitle, chapterTitle].filter(Boolean).join(" · ");
+                  return (
+                    <RelationRow
+                      key={s.id}
+                      icon={BookOpen}
+                      iconClassName="text-sky-400"
+                      title={s.title}
+                      subtitle={subtitle || undefined}
+                      badge={s.focus === selected.id ? "Fokus" : undefined}
+                      onClick={() => onNavigateToEntity?.("scenes", s.id)}
+                    />
+                  );
+                })}
+              </div>
+            )}
           </>
         )}
       </div>
@@ -207,7 +201,7 @@ export default function CharactersPage({ entities, bodies, storyPath, storySlug,
       {/* Markdown-Editor-Modal */}
       {editorOpen && selected && (
         <MarkdownEditor
-          title={`${selected.title} — Notizen`}
+          title={`${selected.title} — Beschreibung`}
           initialBody={bodies[selected.id] ?? ""}
           onSave={saveBody}
           onClose={() => setEditorOpen(false)}

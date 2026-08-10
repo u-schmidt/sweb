@@ -213,81 +213,71 @@ export default function LocationsPage({ entities, bodies, storyPath, storySlug, 
             </div>
             {error && <p className="text-red-400 text-xs mt-2">{error}</p>}
 
-            {/* Hauptspalte (Beschreibung) + Seitenleiste (Beziehungen) */}
-            <div className="mt-6 flex items-start gap-6">
-              {/* Beschreibung — das Hauptcontent-Feld dieser Entität, deshalb
-                  eigene, klar umrandete Karte statt loser Fließtext zwischen
-                  Metadaten und Beziehungen. */}
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 mb-2">
-                  <h2 className="text-sm font-semibold text-zinc-300">Beschreibung</h2>
-                  <button
-                    onClick={() => setEditorOpen(true)}
-                    className="text-[11px] text-zinc-500 hover:text-zinc-300 inline-flex items-center gap-1"
-                  >
-                    <ExternalLink size={11} />
-                    Im Editor öffnen
-                  </button>
-                </div>
-                <div className="border border-zinc-800 rounded-lg p-4 min-h-[8rem]">
-                  {body.trim() ? (
-                    renderMarkdown(body)
-                  ) : (
-                    <p className="text-sm text-zinc-600">Keine Beschreibung.</p>
-                  )}
-                </div>
+            {/* Beschreibung — das Hauptcontent-Feld dieser Entität, deshalb
+                volle Breite und eine eigene, klar umrandete Karte statt loser
+                Fließtext. Beziehungen laufen bewusst als Chip-Zeile darunter
+                statt als feste Seitenspalte — bei Sidebar + Entitäten-Liste +
+                Chat-Panel ist links/rechts ohnehin wenig Platz übrig. */}
+            <div className="mt-6">
+              <div className="flex items-center gap-2 mb-2">
+                <h2 className="text-sm font-semibold text-zinc-300">Beschreibung</h2>
+                <button
+                  onClick={() => setEditorOpen(true)}
+                  className="text-[11px] text-zinc-500 hover:text-zinc-300 inline-flex items-center gap-1"
+                >
+                  <ExternalLink size={11} />
+                  Im Editor öffnen
+                </button>
               </div>
-
-              {/* Beziehungen */}
-              <div className="w-60 shrink-0 space-y-6">
-                <div>
-                  <h2 className="text-xs font-semibold text-zinc-500 uppercase tracking-wide mb-1.5 px-2">
-                    Untergeordnete Orte ({childLocations.length})
-                  </h2>
-                  {childLocations.length === 0 ? (
-                    <p className="text-xs text-zinc-600 px-2">Keine.</p>
-                  ) : (
-                    <div className="space-y-0.5">
-                      {childLocations.map((cl) => (
-                        <RelationRow
-                          key={cl.id}
-                          icon={FolderTree}
-                          iconClassName="text-emerald-400"
-                          title={cl.title}
-                          onClick={() => select(cl.id)}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div>
-                  <h2 className="text-xs font-semibold text-zinc-500 uppercase tracking-wide mb-1.5 px-2">
-                    Szenen ({scenes.length})
-                  </h2>
-                  {scenes.length === 0 ? (
-                    <p className="text-xs text-zinc-600 px-2">Keine.</p>
-                  ) : (
-                    <div className="space-y-0.5">
-                      {scenes.map((s) => (
-                        <RelationRow
-                          key={s.id}
-                          icon={BookOpen}
-                          iconClassName="text-sky-400"
-                          title={s.title}
-                          subtitle={
-                            s.focus
-                              ? `Fokus: ${entities.find((c) => c.id === s.focus)?.title ?? s.focus}`
-                              : undefined
-                          }
-                          onClick={() => onNavigateToEntity?.("scenes", s.id)}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </div>
+              <div className="border border-zinc-800 rounded-lg p-4 min-h-[8rem]">
+                {body.trim() ? (
+                  renderMarkdown(body)
+                ) : (
+                  <p className="text-sm text-zinc-600">Keine Beschreibung.</p>
+                )}
               </div>
             </div>
+
+            {/* Beziehungen */}
+            {childLocations.length === 0 && scenes.length === 0 ? (
+              <p className="mt-4 text-xs text-zinc-600">Keine Verknüpfungen.</p>
+            ) : (
+              <div className="mt-4 space-y-1.5">
+                {childLocations.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs text-zinc-500 shrink-0">Untergeordnete Orte:</span>
+                    {childLocations.map((cl) => (
+                      <RelationRow
+                        key={cl.id}
+                        icon={FolderTree}
+                        iconClassName="text-emerald-400"
+                        title={cl.title}
+                        onClick={() => select(cl.id)}
+                      />
+                    ))}
+                  </div>
+                )}
+                {scenes.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs text-zinc-500 shrink-0">Szenen:</span>
+                    {scenes.map((s) => (
+                      <RelationRow
+                        key={s.id}
+                        icon={BookOpen}
+                        iconClassName="text-sky-400"
+                        title={s.title}
+                        subtitle={
+                          s.focus
+                            ? `Fokus: ${entities.find((c) => c.id === s.focus)?.title ?? s.focus}`
+                            : undefined
+                        }
+                        onClick={() => onNavigateToEntity?.("scenes", s.id)}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </>
         )}
       </div>

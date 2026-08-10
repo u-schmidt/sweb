@@ -192,7 +192,7 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
             <div className="mt-6">
               <div className="flex items-center gap-2 mb-2">
                 <h2 className="text-sm font-semibold text-zinc-400 uppercase tracking-wide">
-                  Notizen
+                  Beschreibung
                 </h2>
                 <button
                   onClick={() => setEditorOpen(true)}
@@ -207,7 +207,7 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
                   {body}
                 </div>
               ) : (
-                <p className="text-sm text-zinc-600">Keine Notizen.</p>
+                <p className="text-sm text-zinc-600">Keine Beschreibung.</p>
               )}
             </div>
 
@@ -301,7 +301,7 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
       {/* Markdown-Editor-Modal */}
       {editorOpen && selected && (
         <MarkdownEditor
-          title={`${selected.title} — Notizen`}
+          title={`${selected.title} — Beschreibung`}
           initialBody={bodies[selected.id] ?? ""}
           onSave={saveBody}
           onClose={() => setEditorOpen(false)}

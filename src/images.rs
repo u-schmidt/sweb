@@ -17,6 +17,9 @@ pub struct PoolImage {
     pub hash: String,      // Content-Hash (SHA-256 gekürzt, z.B. 12 Hex-Zeichen)
     pub path: String,      // aktueller absoluter Pfad (fürs Anzeigen/Laden)
     pub filename: String,  // Dateiname (für die Anzeige in der Auswahl)
+    pub created_at: u64,   // Unix-Sekunden; Basis für die Standard-Sortierung in
+                            // der UI (Dateinamen sind oft Hashes, kein sinnvoller
+                            // Sortierschlüssel).
 }
 
 // Ein Eintrag im serialisierten Cache-Index. Speichert zusätzlich Größe + mtime,
@@ -98,11 +101,10 @@ fn scan_dir(
                 let key = path.display().to_string();
                 let meta = std::fs::metadata(&path).ok();
                 let size = meta.as_ref().map(|m| m.len()).unwrap_or(0);
-                let mtime = meta
-                    .and_then(|m| m.modified().ok())
-                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map(|d| d.as_secs())
-                    .unwrap_or(0);
+                let mtime = meta.as_ref().and_then(|m| unix_secs(m.modified())).unwrap_or(0);
+                // Echte Erstellzeit ist plattformabhängig (z.B. auf manchen
+                // Linux-Dateisystemen nicht verfügbar) -> Fallback auf mtime.
+                let created_at = meta.as_ref().and_then(|m| unix_secs(m.created())).unwrap_or(mtime);
 
                 // Cache-Hit: gleiche Größe + mtime -> Hash übernehmen, nicht neu hashen.
                 let hash = if let Some(c) = cache.get(&key) {
@@ -145,10 +147,19 @@ fn scan_dir(
                         .file_name()
                         .map(|n| n.to_string_lossy().to_string())
                         .unwrap_or_default(),
+                    created_at,
                 });
             }
         }
     }
+}
+
+// Wandelt ein (ggf. fehlgeschlagenes) SystemTime-Metadatenfeld in Unix-Sekunden.
+fn unix_secs(t: std::io::Result<std::time::SystemTime>) -> Option<u64> {
+    t.ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .map(|d| d.as_secs())
 }
 
 // Prüft anhand der Endung, ob es eine Bilddatei ist.

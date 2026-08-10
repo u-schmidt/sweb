@@ -1,6 +1,9 @@
-/** RelationRow — eine anklickbare Zeile in einer Beziehungen-Seitenleiste
- *  (z.B. Kind-Ort, Szene, ...). War zuerst in LocationsPage lokal definiert;
- *  jetzt gemeinsam mit CharactersPage genutzt. */
+/** RelationRow — eine anklickbare Verknüpfungs-"Chip" (Kind-Ort, Szene, ...).
+ *  Bewusst als kompaktes Pill statt einer vollen Listenzeile: die Detailseiten
+ *  (Locations/Characters) sind zwischen Sidebar, Entitäten-Liste und
+ *  Chat-Panel ohnehin knapp an Horizontalplatz, eine feste Beziehungen-Spalte
+ *  hätte das weiter verschärft. Der Subtitle (z.B. Ort/Kapitel einer Szene)
+ *  läuft deshalb als natives `title`-Tooltip statt als sichtbarer Text. */
 
 import type { LucideIcon } from "lucide-react";
 
@@ -17,17 +20,13 @@ export default function RelationRow({ icon: Icon, iconClassName, title, subtitle
   return (
     <button
       onClick={onClick}
-      className="w-full flex items-center gap-2 text-left px-2 py-1.5 rounded hover:bg-zinc-900 transition-colors"
+      title={subtitle}
+      className="inline-flex items-center gap-1.5 text-xs bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-600 rounded-full pl-2 pr-3 py-1 transition-colors max-w-full"
     >
-      <Icon size={13} className={`shrink-0 ${iconClassName}`} />
-      <div className="min-w-0 flex-1">
-        <div className="text-sm text-zinc-200 truncate">{title}</div>
-        {subtitle && <div className="text-xs text-zinc-500 truncate">{subtitle}</div>}
-      </div>
+      <Icon size={12} className={`shrink-0 ${iconClassName}`} />
+      <span className="text-zinc-200 truncate">{title}</span>
       {badge && (
-        <span className="text-[9px] uppercase tracking-wide text-amber-400 border border-amber-500/40 rounded px-1.5 py-0.5 shrink-0">
-          {badge}
-        </span>
+        <span className="text-[9px] uppercase tracking-wide text-amber-400 shrink-0">{badge}</span>
       )}
     </button>
   );
