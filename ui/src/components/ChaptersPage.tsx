@@ -7,7 +7,7 @@
  *  scene.chapter) und passt nicht in die generische Einzel-Entity-CRUD. */
 
 import { invoke } from "../runtime/tauri";
-import { BookOpen, ExternalLink, ChevronUp, ChevronDown, X } from "lucide-react";
+import { BookOpen, ExternalLink, ChevronUp, ChevronDown, X, AlertTriangle } from "lucide-react";
 import type { Entity } from "../types";
 import MarkdownEditor from "./MarkdownEditor";
 import EntityModal from "./EntityModal";
@@ -17,6 +17,9 @@ import InlineField from "./shared/InlineField";
 import EntityListColumn from "./shared/EntityListColumn";
 import EntityDetailHeader from "./shared/EntityDetailHeader";
 import { useEntityCrud } from "../hooks/useEntityCrud";
+import { renderMarkdown } from "../lib/markdown";
+import { statusStage } from "../lib/statusMeta";
+import { extractProse, wordCount } from "../lib/sceneVersion";
 
 interface Props {
   entities: Entity[];
@@ -28,10 +31,11 @@ interface Props {
   onImagePoolLoading: (msg: string | null) => void;
   onReload: () => Promise<void>;
   onFocusChange?: (id: string | null) => void;
+  onNavigateToEntity?: (view: string, id: string) => void;
   initialSelectedId?: string | null;
 }
 
-export default function ChaptersPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, initialSelectedId }: Props) {
+export default function ChaptersPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, onNavigateToEntity, initialSelectedId }: Props) {
   const {
     items: chapters,
     selected,
@@ -91,6 +95,22 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
   const unassignedScenes = allScenes.filter(
     (s) => !s.chapter || s.chapter === selected?.id
   );
+
+  // Das Manuskript: für jede Szene die effektive Version (die ausgewählte,
+  // sonst die erste vorhandene als Fallback — damit das Kapitel trotzdem
+  // durchgängig lesbar bleibt) + deren Ausformulierung + Wortzahl. Einmal
+  // vorberechnet statt inline im Render, weil Gesamtwortzahl und die
+  // "fehlt Auswahl"-Warnung dieselben Daten brauchen.
+  const allVersions = entities.filter((e) => e.type === "scene-version");
+  const manuscript = scenes.map((s) => {
+    const sceneVersions = allVersions.filter((v) => v.scene === s.id);
+    const selectedVersion = sceneVersions.find((v) => v.id === s.selected_version) ?? null;
+    const effectiveVersion = selectedVersion ?? sceneVersions[0] ?? null;
+    const prose = effectiveVersion ? extractProse(bodies[`${s.id}::${effectiveVersion.id}`] ?? "") : "";
+    return { scene: s, sceneVersions, selectedVersion, effectiveVersion, prose, words: wordCount(prose) };
+  });
+  const totalWords = manuscript.reduce((sum, m) => sum + m.words, 0);
+  const missingSelectionCount = manuscript.filter((m) => m.sceneVersions.length > 0 && !m.selectedVersion).length;
 
   // Schreibt die neue order-Liste ins Chapter UND hält scene.chapter synchron.
   // `order` ist die Wahrheit; scene.chapter wird als Cache mitgezogen, damit
@@ -192,44 +212,17 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
             </div>
             {error && <p className="text-red-400 text-xs mt-2">{error}</p>}
 
-            {/* Body (Markdown) — lesend */}
+            {/* Manuskript: die geordneten Szenen des Kapitels, jeweils mit der
+                ausgewählten (oder ersatzweise ersten) Version + deren
+                Ausformulierung — das eigentliche "Ergebnis" des Kapitels,
+                nicht nur eine Metadaten-Liste. Reorder/Hinzufügen/Entfernen
+                bleiben in derselben Sektion, weil sie direkt bestimmen, was
+                hier zu lesen ist. */}
             <div className="mt-6">
-              <div className="flex items-center gap-2 mb-2">
+              <div className="flex items-center gap-2 mb-2 flex-wrap">
                 <h2 className="text-sm font-semibold text-zinc-400 uppercase tracking-wide">
-                  Beschreibung
-                </h2>
-                <button
-                  onClick={() => setEditorOpen(true)}
-                  className="text-[11px] text-zinc-500 hover:text-zinc-300 inline-flex items-center gap-1"
-                >
-                  <ExternalLink size={11} />
-                  Im Editor öffnen
-                </button>
-              </div>
-              {body.trim() ? (
-                <div className="text-sm text-zinc-300 whitespace-pre-wrap leading-relaxed">
-                  {body}
-                </div>
-              ) : (
-                <p className="text-sm text-zinc-600">Keine Beschreibung.</p>
-              )}
-            </div>
-
-            {/* Bilder */}
-            <ImagesSection
-              images={selected.images ?? []}
-              imagePoolPath={imagePoolPath}
-              storyPath={storyPath}
-              onChange={saveImages}
-              onPickPool={onPickImagePool}
-              onLoading={onImagePoolLoading}
-            />
-
-            {/* Szenen des Kapitels (geordnete Liste) */}
-            <div className="mt-6">
-              <div className="flex items-center gap-2 mb-2">
-                <h2 className="text-sm font-semibold text-zinc-400 uppercase tracking-wide">
-                  Szenen ({scenes.length})
+                  Manuskript ({scenes.length} Szene{scenes.length === 1 ? "" : "n"}
+                  {totalWords > 0 ? `, ${totalWords} Wörter` : ""})
                 </h2>
                 <div className="ml-auto w-48">
                   <Dropdown
@@ -245,58 +238,146 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
                   />
                 </div>
               </div>
+
+              {missingSelectionCount > 0 && (
+                <p className="text-xs text-amber-400 mb-3 flex items-center gap-1.5">
+                  <AlertTriangle size={12} className="shrink-0" />
+                  {missingSelectionCount} Szene{missingSelectionCount === 1 ? "" : "n"} ohne
+                  explizit ausgewählte Version — es wird jeweils die erste vorhandene gezeigt.
+                </p>
+              )}
+
               {scenes.length === 0 ? (
                 <p className="text-sm text-zinc-600">
                   Diesem Kapitel sind noch keine Szenen zugeordnet. Füge oben eine Szene hinzu.
                 </p>
               ) : (
-                <div className="space-y-1.5">
-                  {scenes.map((s, index) => (
-                    <div
-                      key={s.id}
-                      className="flex items-center gap-2 border border-zinc-800 rounded-lg px-3 py-2 hover:border-zinc-600 transition-colors"
-                    >
-                      <span className="text-xs text-zinc-600 w-5 shrink-0 text-right">
-                        {index + 1}
-                      </span>
-                      <BookOpen size={13} className="text-sky-400 shrink-0" />
-                      <span className="text-sm font-medium text-zinc-200 flex-1 truncate">
-                        {s.title}
-                      </span>
-                      {s.event && (
-                        <span className="text-[10px] text-zinc-500 shrink-0">
-                          {s.event}
-                        </span>
-                      )}
-                      <div className="flex items-center gap-0.5 shrink-0">
-                        <button
-                          onClick={() => moveScene(index, -1)}
-                          disabled={index === 0 || saving}
-                          title="Nach oben"
-                          className="text-zinc-500 hover:text-zinc-200 disabled:opacity-30 p-1 rounded hover:bg-zinc-800"
-                        >
-                          <ChevronUp size={14} />
-                        </button>
-                        <button
-                          onClick={() => moveScene(index, 1)}
-                          disabled={index === scenes.length - 1 || saving}
-                          title="Nach unten"
-                          className="text-zinc-500 hover:text-zinc-200 disabled:opacity-30 p-1 rounded hover:bg-zinc-800"
-                        >
-                          <ChevronDown size={14} />
-                        </button>
-                        <button
-                          onClick={() => removeScene(s.id)}
-                          disabled={saving}
-                          title="Aus Kapitel entfernen"
-                          className="text-zinc-500 hover:text-red-400 disabled:opacity-30 p-1 rounded hover:bg-zinc-800"
-                        >
-                          <X size={14} />
-                        </button>
+                <div className="space-y-3">
+                  {manuscript.map(({ scene: s, sceneVersions, selectedVersion, effectiveVersion, prose, words }, index) => {
+                    const stage = statusStage(effectiveVersion?.status);
+                    return (
+                      <div key={s.id} className="border border-zinc-800 rounded-lg overflow-hidden">
+                        {/* Szenen-Kopfzeile: Reihenfolge + Titel + Version/Status/Wortzahl + Reorder */}
+                        <div className="flex items-center gap-2 px-3 py-2 bg-zinc-900/60 flex-wrap">
+                          <span className="text-xs text-zinc-600 w-5 shrink-0 text-right">
+                            {index + 1}
+                          </span>
+                          <BookOpen size={13} className="text-sky-400 shrink-0" />
+                          <button
+                            onClick={() => onNavigateToEntity?.("scenes", s.id)}
+                            className="text-sm font-medium text-zinc-200 hover:underline truncate"
+                          >
+                            {s.title}
+                          </button>
+                          {effectiveVersion ? (
+                            <>
+                              <span className="text-xs text-zinc-500 truncate">
+                                {effectiveVersion.label || effectiveVersion.id}
+                              </span>
+                              {stage.key !== "" && (
+                                <span className={`text-[10px] px-1.5 py-0.5 rounded-full border shrink-0 ${stage.badgeClass}`}>
+                                  {stage.label}
+                                </span>
+                              )}
+                              {!selectedVersion && (
+                                <span
+                                  className="text-[10px] text-amber-400 shrink-0"
+                                  title="Nicht explizit als finale Version markiert (siehe Szenen-Ansicht)"
+                                >
+                                  nicht ausgewählt
+                                </span>
+                              )}
+                              <span className="text-[10px] text-zinc-600 shrink-0">{words} Wörter</span>
+                            </>
+                          ) : (
+                            <span className="text-xs text-red-400 shrink-0">
+                              {sceneVersions.length === 0 ? "Keine Version vorhanden" : "Keine Version ausgewählt"}
+                            </span>
+                          )}
+                          {s.event && (
+                            <span className="text-[10px] text-zinc-500 shrink-0">
+                              {s.event}
+                            </span>
+                          )}
+                          <div className="flex items-center gap-0.5 shrink-0 ml-auto">
+                            <button
+                              onClick={() => moveScene(index, -1)}
+                              disabled={index === 0 || saving}
+                              title="Nach oben"
+                              className="text-zinc-500 hover:text-zinc-200 disabled:opacity-30 p-1 rounded hover:bg-zinc-800"
+                            >
+                              <ChevronUp size={14} />
+                            </button>
+                            <button
+                              onClick={() => moveScene(index, 1)}
+                              disabled={index === scenes.length - 1 || saving}
+                              title="Nach unten"
+                              className="text-zinc-500 hover:text-zinc-200 disabled:opacity-30 p-1 rounded hover:bg-zinc-800"
+                            >
+                              <ChevronDown size={14} />
+                            </button>
+                            <button
+                              onClick={() => removeScene(s.id)}
+                              disabled={saving}
+                              title="Aus Kapitel entfernen"
+                              className="text-zinc-500 hover:text-red-400 disabled:opacity-30 p-1 rounded hover:bg-zinc-800"
+                            >
+                              <X size={14} />
+                            </button>
+                          </div>
+                        </div>
+                        {/* Ausformulierung der effektiven Version */}
+                        <div className="px-4 py-3">
+                          {prose ? (
+                            <div className="text-sm text-zinc-300 leading-relaxed">
+                              {renderMarkdown(prose)}
+                            </div>
+                          ) : (
+                            <p className="text-xs text-zinc-600 italic">
+                              {sceneVersions.length === 0
+                                ? "Noch keine Version angelegt."
+                                : "Diese Version hat noch keine Ausformulierung."}
+                            </p>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
+              )}
+            </div>
+
+            {/* Bilder */}
+            <ImagesSection
+              images={selected.images ?? []}
+              imagePoolPath={imagePoolPath}
+              storyPath={storyPath}
+              onChange={saveImages}
+              onPickPool={onPickImagePool}
+              onLoading={onImagePoolLoading}
+            />
+
+            {/* Notizen — freie Autoren-Notizen (z.B. Kontinuität, TODOs), nicht
+                der eigentliche Kapitelinhalt (das ist das Manuskript oben). */}
+            <div className="mt-6">
+              <div className="flex items-center gap-2 mb-2">
+                <h2 className="text-sm font-semibold text-zinc-400 uppercase tracking-wide">
+                  Notizen
+                </h2>
+                <button
+                  onClick={() => setEditorOpen(true)}
+                  className="text-[11px] text-zinc-500 hover:text-zinc-300 inline-flex items-center gap-1"
+                >
+                  <ExternalLink size={11} />
+                  Im Editor öffnen
+                </button>
+              </div>
+              {body.trim() ? (
+                <div className="text-sm text-zinc-300 whitespace-pre-wrap leading-relaxed">
+                  {body}
+                </div>
+              ) : (
+                <p className="text-sm text-zinc-600">Keine Notizen.</p>
               )}
             </div>
           </>
@@ -306,7 +387,7 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
       {/* Markdown-Editor-Modal */}
       {editorOpen && selected && (
         <MarkdownEditor
-          title={`${selected.title} — Beschreibung`}
+          title={`${selected.title} — Notizen`}
           initialBody={bodies[selected.id] ?? ""}
           onSave={saveBody}
           onClose={() => setEditorOpen(false)}

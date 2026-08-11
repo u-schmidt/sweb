@@ -38,6 +38,7 @@ import RelationRow from "./shared/RelationRow";
 import Dropdown from "./Dropdown";
 import { renderMarkdown } from "../lib/markdown";
 import { STATUS_DROPDOWN_OPTIONS, statusStage } from "../lib/statusMeta";
+import { extractBeats, extractProse } from "../lib/sceneVersion";
 
 interface Props {
   entities: Entity[];
@@ -1029,25 +1030,3 @@ function CreateVersionModal({
   );
 }
 
-// ───────────────────────── Body-Parsing
-
-function extractBeats(body: string): string[] {
-  const beats: string[] = [];
-  const inBeats = /##\s*Beats/i;
-  const inForm = /##\s*Ausformulierung/i;
-  let capturing = false;
-  for (const line of body.split("\n")) {
-    if (inForm.test(line)) break;
-    if (inBeats.test(line)) { capturing = true; continue; }
-    if (!capturing) continue;
-    const m = line.match(/^\s*(?:\d+\.|[-*])\s*(.*)/);
-    if (m) beats.push(m[1].trim());
-  }
-  return beats;
-}
-
-function extractProse(body: string): string {
-  const idx = body.indexOf("## Ausformulierung");
-  if (idx === -1) return "";
-  return body.slice(idx + "## Ausformulierung".length).trim();
-}
