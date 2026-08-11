@@ -1,0 +1,56 @@
+/** ConfirmDeleteInline — die 2-stufige Lösch-Bestätigung ("Wirklich löschen?"
+ *  + "Ja, löschen"/"Abbrechen"). War in EntityDetailHeader, EventModal und
+ *  ScenesView (Versions-Löschen) mit leicht abweichendem Wortlaut ("Nein"
+ *  statt "Abbrechen", "Löschen?" statt "Wirklich löschen?") separat
+ *  implementiert — jetzt eine gemeinsame Komponente mit einheitlichem Text.
+ *  `variant="text"` ist die kompakte Textlink-Variante für enge Zeilen (z.B.
+ *  neben den Versions-Tabs), `variant="buttons"` (Default) die Button-
+ *  Variante für Kopfzeilen/Modal-Footer. */
+
+interface Props {
+  onConfirm: () => void;
+  onCancel: () => void;
+  saving?: boolean;
+  variant?: "buttons" | "text";
+}
+
+export default function ConfirmDeleteInline({
+  onConfirm,
+  onCancel,
+  saving = false,
+  variant = "buttons",
+}: Props) {
+  if (variant === "text") {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs">
+        <span className="text-zinc-400">Wirklich löschen?</span>
+        <button
+          onClick={onConfirm}
+          disabled={saving}
+          className="text-red-400 hover:text-red-300 font-medium disabled:opacity-50"
+        >
+          Ja, löschen
+        </button>
+        <button onClick={onCancel} className="text-zinc-500 hover:text-zinc-300">
+          Abbrechen
+        </button>
+      </span>
+    );
+  }
+
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-xs text-red-400">Wirklich löschen?</span>
+      <button
+        onClick={onConfirm}
+        disabled={saving}
+        className="text-xs bg-red-600 hover:bg-red-500 text-white px-2 py-1 rounded disabled:opacity-50"
+      >
+        Ja, löschen
+      </button>
+      <button onClick={onCancel} className="text-xs text-zinc-400 hover:text-zinc-200 px-2 py-1">
+        Abbrechen
+      </button>
+    </div>
+  );
+}

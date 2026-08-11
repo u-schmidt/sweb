@@ -7,6 +7,7 @@ import type { TimelineItem, Entity } from "../types";
 import Dropdown, { type DropdownOption } from "./Dropdown";
 import { STATUS_DROPDOWN_OPTIONS } from "../lib/statusMeta";
 import MultiEntityPickerField from "./shared/MultiEntityPickerField";
+import ConfirmDeleteInline from "./shared/ConfirmDeleteInline";
 
 interface Props {
   storyPath: string;
@@ -376,22 +377,7 @@ export default function EventModal({ storyPath, storySlug, items, scenes, bodies
           {/* Löschen (nur im Bearbeiten-Modus) */}
           {isEdit && (
             confirmingDelete ? (
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-zinc-400">Wirklich löschen?</span>
-                <button
-                  onClick={remove}
-                  disabled={saving}
-                  className="text-xs bg-red-600 hover:bg-red-500 text-white px-2 py-1.5 rounded font-medium disabled:opacity-50"
-                >
-                  Ja, löschen
-                </button>
-                <button
-                  onClick={() => setConfirmingDelete(false)}
-                  className="text-xs text-zinc-500 hover:text-zinc-300 px-2 py-1.5 rounded"
-                >
-                  Nein
-                </button>
-              </div>
+              <ConfirmDeleteInline onConfirm={remove} onCancel={() => setConfirmingDelete(false)} saving={saving} />
             ) : (
               <button
                 onClick={() => setConfirmingDelete(true)}
@@ -403,21 +389,26 @@ export default function EventModal({ storyPath, storySlug, items, scenes, bodies
             )
           )}
 
-          <div className="flex items-center gap-2 ml-auto">
-            <button
-              onClick={onClose}
-              className="text-xs text-zinc-500 hover:text-zinc-300 px-3 py-1.5 rounded"
-            >
-              Abbrechen
-            </button>
-            <button
-              onClick={save}
-              disabled={saving}
-              className="text-xs bg-zinc-200 hover:bg-white text-zinc-900 px-3 py-1.5 rounded font-medium disabled:opacity-50"
-            >
-              {saving ? "Speichern…" : isEdit ? "Änderungen speichern" : "Event anlegen"}
-            </button>
-          </div>
+          {/* Ausgeblendet während der Lösch-Bestätigung: sonst stünden zwei
+              "Abbrechen"-Buttons mit unterschiedlicher Wirkung (Löschen
+              abbrechen vs. Modal schließen) nebeneinander. */}
+          {!confirmingDelete && (
+            <div className="flex items-center gap-2 ml-auto">
+              <button
+                onClick={onClose}
+                className="text-xs text-zinc-500 hover:text-zinc-300 px-3 py-1.5 rounded"
+              >
+                Abbrechen
+              </button>
+              <button
+                onClick={save}
+                disabled={saving}
+                className="text-xs bg-zinc-200 hover:bg-white text-zinc-900 px-3 py-1.5 rounded font-medium disabled:opacity-50"
+              >
+                {saving ? "Speichern…" : isEdit ? "Änderungen speichern" : "Event anlegen"}
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>

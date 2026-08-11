@@ -36,6 +36,7 @@ import InlineField from "./shared/InlineField";
 import EntityPickerField from "./shared/EntityPickerField";
 import MultiEntityPickerField from "./shared/MultiEntityPickerField";
 import RelationRow from "./shared/RelationRow";
+import ConfirmDeleteInline from "./shared/ConfirmDeleteInline";
 import Dropdown from "./Dropdown";
 import { renderMarkdown } from "../lib/markdown";
 import { STATUS_DROPDOWN_OPTIONS, statusStage } from "../lib/statusMeta";
@@ -499,11 +500,11 @@ export default function ScenesView({
 
               {effectiveVersion && (
                 confirmDeleteVersion ? (
-                  <span className="inline-flex items-center gap-1.5 text-xs">
-                    <span className="text-zinc-400">Löschen?</span>
-                    <button onClick={deleteVersion} className="text-red-400 hover:text-red-300 font-medium">Ja</button>
-                    <button onClick={() => setConfirmDeleteVersion(false)} className="text-zinc-500 hover:text-zinc-300">Nein</button>
-                  </span>
+                  <ConfirmDeleteInline
+                    variant="text"
+                    onConfirm={deleteVersion}
+                    onCancel={() => setConfirmDeleteVersion(false)}
+                  />
                 ) : (
                   <button
                     onClick={() => setConfirmDeleteVersion(true)}

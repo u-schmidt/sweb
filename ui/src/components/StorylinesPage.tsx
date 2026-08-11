@@ -11,15 +11,15 @@
  *  (geteilt mit CharactersPage/LocationsPage/ChaptersPage/ConceptsPage). */
 
 import { invoke } from "../runtime/tauri";
-import { GitBranch, ExternalLink, X } from "lucide-react";
+import { GitBranch, ExternalLink } from "lucide-react";
 import type { Entity } from "../types";
 import MarkdownEditor from "./MarkdownEditor";
 import EntityModal from "./EntityModal";
 import ImagesSection from "./ImagesSection";
-import Dropdown from "./Dropdown";
 import InlineField from "./shared/InlineField";
 import EntityListColumn from "./shared/EntityListColumn";
 import EntityDetailHeader from "./shared/EntityDetailHeader";
+import MultiEntityPickerField from "./shared/MultiEntityPickerField";
 import { useEntityCrud } from "../hooks/useEntityCrud";
 import { renderMarkdown } from "../lib/markdown";
 
@@ -34,67 +34,6 @@ interface Props {
   onReload: () => Promise<void>;
   onFocusChange?: (id: string | null) => void;
   initialSelectedId?: string | null;
-}
-
-// Kleine wiederverwendbare Referenz-Liste mit Dropdown-Hinzufügen + X-Entfernen.
-function ReferenceList({
-  title,
-  items,
-  options,
-  saving,
-  onAdd,
-  onRemove,
-}: {
-  title: string;
-  items: Entity[];
-  options: Entity[];
-  saving: boolean;
-  onAdd: (id: string) => Promise<void>;
-  onRemove: (id: string) => Promise<void>;
-}) {
-  return (
-    <div className="mt-6">
-      <div className="flex items-center gap-2 mb-2">
-        <h2 className="text-sm font-semibold text-zinc-400 uppercase tracking-wide">
-          {title} ({items.length})
-        </h2>
-        <div className="ml-auto w-48">
-          <Dropdown
-            value=""
-            options={options.map((o) => ({ value: o.id, label: o.title || o.id }))}
-            onChange={(id) => onAdd(id)}
-            placeholder="Hinzufügen…"
-            showEmptyOption={false}
-            className="w-full"
-          />
-        </div>
-      </div>
-      {items.length === 0 ? (
-        <p className="text-sm text-zinc-600">Noch keine Einträge.</p>
-      ) : (
-        <div className="space-y-1.5">
-          {items.map((it) => (
-            <div
-              key={it.id}
-              className="flex items-center gap-2 border border-zinc-800 rounded-lg px-3 py-2 hover:border-zinc-600 transition-colors"
-            >
-              <span className="text-sm font-medium text-zinc-200 flex-1 truncate">
-                {it.title || it.id}
-              </span>
-              <button
-                onClick={() => onRemove(it.id)}
-                disabled={saving}
-                title={`Aus ${title} entfernen`}
-                className="text-zinc-500 hover:text-red-400 disabled:opacity-30 p-1 rounded hover:bg-zinc-800 shrink-0"
-              >
-                <X size={14} />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
 }
 
 export default function StorylinesPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, initialSelectedId }: Props) {
@@ -136,26 +75,6 @@ export default function StorylinesPage({ entities, bodies, storyPath, storySlug,
 
   const allScenes = entities.filter((e) => e.type === "scene");
   const allCharacters = entities.filter((e) => e.type === "character");
-
-  // Szenen + Charaktere dieser Storyline (laut `scenes`/`characters`).
-  const scenes = selected
-    ? (selected.scenes ?? [])
-        .map((id) => allScenes.find((s) => s.id === id))
-        .filter((s): s is Entity => !!s)
-    : [];
-  const characters = selected
-    ? (selected.characters ?? [])
-        .map((id) => allCharacters.find((c) => c.id === id))
-        .filter((c): c is Entity => !!c)
-    : [];
-
-  // Verfügbare Szenen/Charaktere fürs Hinzufügen (noch nicht drin).
-  const sceneOptions = allScenes.filter(
-    (s) => !(selected?.scenes ?? []).includes(s.id)
-  );
-  const characterOptions = allCharacters.filter(
-    (c) => !(selected?.characters ?? []).includes(c.id)
-  );
 
   // Schreibt die neue Szenen-Liste ins Storyline UND hält scene.storylines
   // synchron (Cache). `scenes` ist die Wahrheit. Alles in EINER Batch
@@ -214,30 +133,6 @@ export default function StorylinesPage({ entities, bodies, storyPath, storySlug,
     } finally {
       setSaving(false);
     }
-  }
-
-  async function addScene(id: string) {
-    if (!selected || !id) return;
-    const current = selected.scenes ?? [];
-    if (current.includes(id)) return;
-    await saveScenes([...current, id]);
-  }
-
-  async function removeScene(id: string) {
-    if (!selected) return;
-    await saveScenes((selected.scenes ?? []).filter((s) => s !== id));
-  }
-
-  async function addCharacter(id: string) {
-    if (!selected || !id) return;
-    const current = selected.characters ?? [];
-    if (current.includes(id)) return;
-    await saveCharacters([...current, id]);
-  }
-
-  async function removeCharacter(id: string) {
-    if (!selected) return;
-    await saveCharacters((selected.characters ?? []).filter((c) => c !== id));
   }
 
   return (
@@ -319,22 +214,23 @@ export default function StorylinesPage({ entities, bodies, storyPath, storySlug,
             </div>
 
             {/* Charaktere + Szenen (Referenz-Listen) */}
-            <ReferenceList
-              title="Charaktere"
-              items={characters}
-              options={characterOptions}
-              saving={saving}
-              onAdd={addCharacter}
-              onRemove={removeCharacter}
-            />
-            <ReferenceList
-              title="Szenen"
-              items={scenes}
-              options={sceneOptions}
-              saving={saving}
-              onAdd={addScene}
-              onRemove={removeScene}
-            />
+            <div className="mt-6 space-y-3">
+              <MultiEntityPickerField
+                label="Charaktere"
+                value={selected.characters ?? []}
+                options={allCharacters.map((c) => ({ id: c.id, title: c.title }))}
+                onChange={saveCharacters}
+                placeholder="Charakter hinzufügen…"
+              />
+              <MultiEntityPickerField
+                label="Szenen"
+                value={selected.scenes ?? []}
+                options={allScenes.map((s) => ({ id: s.id, title: s.title }))}
+                onChange={saveScenes}
+                placeholder="Szene hinzufügen…"
+                chipClassName="bg-sky-200 text-zinc-900 border-sky-200"
+              />
+            </div>
           </>
         )}
       </div>

@@ -6,6 +6,7 @@
 import { Pencil, ExternalLink, Trash2 } from "lucide-react";
 import { STATUS_DROPDOWN_OPTIONS, statusStage } from "../../lib/statusMeta";
 import Dropdown from "../Dropdown";
+import ConfirmDeleteInline from "./ConfirmDeleteInline";
 
 interface Props {
   title: string;
@@ -60,21 +61,8 @@ export default function EntityDetailHeader({
         )
       )}
       {confirmDelete ? (
-        <div className="ml-auto flex items-center gap-2">
-          <span className="text-xs text-red-400">Wirklich löschen?</span>
-          <button
-            onClick={onConfirmDelete}
-            disabled={saving}
-            className="text-xs bg-red-600 hover:bg-red-500 text-white px-2 py-1 rounded disabled:opacity-50"
-          >
-            Ja, löschen
-          </button>
-          <button
-            onClick={onCancelDelete}
-            className="text-xs text-zinc-400 hover:text-zinc-200 px-2 py-1"
-          >
-            Abbrechen
-          </button>
+        <div className="ml-auto">
+          <ConfirmDeleteInline onConfirm={onConfirmDelete} onCancel={onCancelDelete} saving={saving} />
         </div>
       ) : (
         <>
