@@ -48,6 +48,17 @@ pub fn spawn_watcher(
     root: PathBuf,
     on_change: impl Fn(&Path) + Send + 'static,
 ) -> notify::Result<ManagedWatcher> {
+    spawn_watcher_filtered(root, is_markdown_file, on_change)
+}
+
+// Wie `spawn_watcher`, aber mit austauschbarem Relevanz-Filter statt der fest
+// verdrahteten .md-Prüfung. So nutzt derselbe Watcher-Mechanismus auch andere
+// Dateitypen (z.B. den externen Bild-Pool-Ordner).
+pub fn spawn_watcher_filtered(
+    root: PathBuf,
+    is_relevant: impl Fn(&Path) -> bool + Send + 'static,
+    on_change: impl Fn(&Path) + Send + 'static,
+) -> notify::Result<ManagedWatcher> {
     let (tx, rx) = mpsc::channel::<notify::Result<Event>>();
 
     let mut watcher = RecommendedWatcher::new(tx, Config::default())?;
@@ -58,7 +69,7 @@ pub fn spawn_watcher(
         loop {
             match rx.recv_timeout(DEBOUNCE) {
                 Ok(Ok(event)) => {
-                    if let Some(path) = relevant_path(&event) {
+                    if let Some(path) = relevant_path(&event, &is_relevant) {
                         pending = Some(path);
                     }
                 }
@@ -83,6 +94,10 @@ pub fn spawn_watcher(
     })
 }
 
+fn is_markdown_file(path: &Path) -> bool {
+    path.extension().map(|e| e == "md").unwrap_or(false)
+}
+
 // Legacy-Funktion: blockiert, bis der Prozess beendet wird. Wird in der CLI
 // verwendet (cargo run im Root), nicht in Tauri.
 pub fn watch(root: &Path, on_change: impl Fn(&Path) + Send + 'static) -> notify::Result<()> {
@@ -92,10 +107,10 @@ pub fn watch(root: &Path, on_change: impl Fn(&Path) + Send + 'static) -> notify:
     Ok(())
 }
 
-// Filtert ein notify-Event auf eine relevante .md-Datei.
-// Gibt Some(path) zurück, wenn es eine .md-Datei ist, die erstellt, geändert
-// oder gelöscht wurde. Ignoriert Verzeichnisse und Nicht-Markdown-Dateien.
-fn relevant_path(event: &Event) -> Option<PathBuf> {
+// Filtert ein notify-Event auf eine relevante Datei (laut `is_relevant`).
+// Gibt Some(path) zurück, wenn die Datei erstellt, geändert oder gelöscht
+// wurde. Ignoriert Verzeichnisse und alles, was `is_relevant` ablehnt.
+fn relevant_path(event: &Event, is_relevant: &impl Fn(&Path) -> bool) -> Option<PathBuf> {
     // Nur Create/Modify/Remove — ignorieren z.B. Access-Events.
     let relevant = matches!(
         event.kind,
@@ -107,8 +122,7 @@ fn relevant_path(event: &Event) -> Option<PathBuf> {
 
     // Der erste Pfad des Events (bei Rename sind es zwei).
     let path = event.paths.first()?;
-    // Nur .md-Dateien, keine Verzeichnisse.
-    if path.extension().map(|e| e == "md").unwrap_or(false) {
+    if is_relevant(path) {
         Some(path.clone())
     } else {
         None
@@ -149,6 +163,45 @@ mod tests {
         assert!(
             elapsed < Duration::from_secs(2),
             "drop() brauchte zu lange: {elapsed:?}"
+        );
+    }
+
+    // Beweis-Test für den austauschbaren Relevanz-Filter (Grundlage für das
+    // Beobachten des Bild-Pool-Ordners): `relevant_path` muss eine Datei, die
+    // der Filter akzeptiert, durchlassen, und eine, die er ablehnt, verwerfen.
+    // Testet die reine Filter-Logik direkt (ohne echten OS-Watcher/FSEvents),
+    // da FSEvents-Timing über viele Tests im selben Prozess hinweg flaky ist
+    // (siehe `watcher_drop_beendet_thread`, der aus demselben Grund nur den
+    // Drop testet, nicht das tatsächliche Event-Feuern).
+    #[test]
+    fn relevant_path_respektiert_relevanz_filter() {
+        let is_png = |p: &Path| p.extension().map(|e| e == "png").unwrap_or(false);
+
+        let png_event = Event {
+            kind: EventKind::Create(notify::event::CreateKind::File),
+            paths: vec![PathBuf::from("/pool/bild.png")],
+            attrs: Default::default(),
+        };
+        let txt_event = Event {
+            kind: EventKind::Create(notify::event::CreateKind::File),
+            paths: vec![PathBuf::from("/pool/notiz.txt")],
+            attrs: Default::default(),
+        };
+        let access_event = Event {
+            kind: EventKind::Access(notify::event::AccessKind::Read),
+            paths: vec![PathBuf::from("/pool/bild.png")],
+            attrs: Default::default(),
+        };
+
+        assert_eq!(
+            relevant_path(&png_event, &is_png),
+            Some(PathBuf::from("/pool/bild.png"))
+        );
+        assert_eq!(relevant_path(&txt_event, &is_png), None);
+        assert_eq!(
+            relevant_path(&access_event, &is_png),
+            None,
+            "Access-Events sind nie relevant, auch bei passender Endung"
         );
     }
 }

@@ -23,6 +23,12 @@ struct AppState {
     story_path: Mutex<Option<PathBuf>>,
     image_pool: Mutex<Option<(String, sweb::images::ImagePool)>>,
     watcher: Mutex<Option<watcher::ManagedWatcher>>,
+    // Aktuell bekannter Bild-Pool-Pfad, live gesetzt von jedem Command, der
+    // einen pool_path von der UI bekommt (list_images, resolve_image, ...).
+    // Die watcher_loop liest ihn, um zu wissen, welchen Ordner sie zusätzlich
+    // zum Story-Ordner beobachten soll.
+    image_pool_path: Mutex<Option<PathBuf>>,
+    image_watcher: Mutex<Option<watcher::ManagedWatcher>>,
     // Shutdown-Flag: wird beim Beenden auf false gesetzt, damit die
     // watcher_loop ihren letzten Watcher fallenlassen und sauber enden kann.
     running: AtomicBool,
@@ -479,6 +485,7 @@ async fn pick_image_pool(app: tauri::AppHandle, state: State<'_, AppState>) -> R
         // Pool-Pfad hat sich geändert -> Cache invalidieren, damit beim nächsten
         // list_images der neue Pool gescannt wird.
         *state.image_pool.lock().unwrap() = None;
+        *state.image_pool_path.lock().unwrap() = Some(PathBuf::from(path));
     }
     Ok(picked)
 }
@@ -673,6 +680,10 @@ async fn list_images(
     pool_path: String,
     state: State<'_, AppState>,
 ) -> Result<Vec<sweb::images::PoolImage>, String> {
+    // Aktuellen Pool-Pfad live merken, damit die watcher_loop weiß, welchen
+    // Ordner sie zusätzlich zum Story-Ordner beobachten soll.
+    *state.image_pool_path.lock().unwrap() = Some(PathBuf::from(&pool_path));
+
     // Cache-Hit: gleicher Pool-Pfad wie zuletzt -> gescannten Index wiederverwenden.
     {
         let guard = state.image_pool.lock().unwrap();
@@ -718,6 +729,8 @@ fn resolve_pool_image(
     hash: &str,
     state: &State<'_, AppState>,
 ) -> Option<sweb::images::PoolImage> {
+    *state.image_pool_path.lock().unwrap() = Some(PathBuf::from(pool_path));
+
     // Cache-Hit: gleicher Pool-Pfad -> im gecachten Index nachschlagen.
     {
         let guard = state.image_pool.lock().unwrap();
@@ -858,6 +871,8 @@ pub fn run() {
             story_path: Mutex::new(None),
             image_pool: Mutex::new(None),
             watcher: Mutex::new(None),
+            image_pool_path: Mutex::new(None),
+            image_watcher: Mutex::new(None),
             running: AtomicBool::new(true),
         })
         // Die Commands registrieren, damit die Web-UI sie aufrufen kann.
@@ -930,17 +945,22 @@ pub fn run() {
                 {
                     let _old = state.watcher.lock().unwrap().take();
                 }
+                {
+                    let _old = state.image_watcher.lock().unwrap().take();
+                }
                 std::process::exit(0);
             }
         });
 }
 
-// Die Watcher-Schleife. Beobachtet den aktuellen Story-Ordner und zieht um,
-// wenn sich der gewählte Ordner ändert. Der aktuelle Watcher lebt im AppState
-// (`state.watcher`); beim Ordnerwechsel wird der alte Watcher gedroppt und ein
-// neuer gestartet. So gibt es keine akkumulierenden Watcher-Threads.
+// Die Watcher-Schleife. Beobachtet den aktuellen Story-Ordner UND den
+// aktuellen Bild-Pool-Ordner, und zieht jeweils um, wenn sich der gewählte
+// Ordner ändert. Die aktuellen Watcher leben im AppState (`state.watcher`,
+// `state.image_watcher`); beim Ordnerwechsel wird der alte Watcher gedroppt
+// und ein neuer gestartet. So gibt es keine akkumulierenden Watcher-Threads.
 fn watcher_loop(handle: tauri::AppHandle) {
     let mut current: Option<PathBuf> = None;
+    let mut current_pool: Option<PathBuf> = None;
 
     loop {
         let state = handle.state::<AppState>();
@@ -972,12 +992,46 @@ fn watcher_loop(handle: tauri::AppHandle) {
             current = wanted;
         }
 
+        let wanted_pool = state.image_pool_path.lock().unwrap().clone();
+
+        if wanted_pool != current_pool {
+            {
+                let _old = state.image_watcher.lock().unwrap().take();
+            }
+
+            if let Some(path) = &wanted_pool {
+                let h = handle.clone();
+                match watcher::spawn_watcher_filtered(
+                    path.clone(),
+                    sweb::images::is_image_file,
+                    move |_p| {
+                        // Gecachten Pool-Index verwerfen, damit der nächste
+                        // list_images/resolve_image-Aufruf neu scannt.
+                        let s = h.state::<AppState>();
+                        *s.image_pool.lock().unwrap() = None;
+                        let _ = h.emit("image-pool-changed", "image pool changed");
+                    },
+                ) {
+                    Ok(w) => {
+                        *state.image_watcher.lock().unwrap() = Some(w);
+                    }
+                    Err(err) => {
+                        eprintln!("Bild-Pool-Watcher konnte nicht starten: {err}");
+                    }
+                }
+            }
+            current_pool = wanted_pool;
+        }
+
         std::thread::sleep(std::time::Duration::from_millis(500));
     }
 
-    // Aufräumen: letzten Watcher fallenlassen, damit sein Thread beendet wird.
+    // Aufräumen: letzte Watcher fallenlassen, damit ihre Threads beendet werden.
     let state = handle.state::<AppState>();
     {
         let _old = state.watcher.lock().unwrap().take();
+    }
+    {
+        let _old = state.image_watcher.lock().unwrap().take();
     }
 }

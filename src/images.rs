@@ -287,7 +287,7 @@ fn unix_secs(t: std::io::Result<std::time::SystemTime>) -> Option<u64> {
 }
 
 // Prüft anhand der Endung, ob es eine Bilddatei ist.
-fn is_image_file(path: &Path) -> bool {
+pub fn is_image_file(path: &Path) -> bool {
     matches!(
         path.extension().and_then(|e| e.to_str()),
         Some("png") | Some("jpg") | Some("jpeg") | Some("gif") | Some("webp")

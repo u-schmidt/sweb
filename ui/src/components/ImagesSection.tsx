@@ -16,7 +16,7 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
-import { invoke, convertFileSrc } from "../runtime/tauri";
+import { invoke, convertFileSrc, listen } from "../runtime/tauri";
 import { Image as ImageIcon, Plus, X, FolderOpen, Star, ChevronLeft, ChevronRight } from "lucide-react";
 import type { PoolImage } from "../types";
 
@@ -70,7 +70,7 @@ export default function ImagesSection({
   // dieser Entität zugeordneten Bilder, nicht den ganzen Pool.
   const [galleryIndex, setGalleryIndex] = useState<number | null>(null);
 
-  useEffect(() => {
+  async function loadPool() {
     if (!imagePoolPath) {
       setPool([]);
       setLoaded(true);
@@ -78,19 +78,35 @@ export default function ImagesSection({
     }
     setLoaded(false);
     setError(null);
-    (async () => {
-      onLoading("Lade Bild-Index…");
-      try {
-        const items = await invoke<PoolImage[]>("list_images", { poolPath: imagePoolPath });
-        setPool(items);
-      } catch (e) {
-        setError(String(e));
-      } finally {
-        setLoaded(true);
-        onLoading(null);
-      }
-    })();
+    onLoading("Lade Bild-Index…");
+    try {
+      const items = await invoke<PoolImage[]>("list_images", { poolPath: imagePoolPath });
+      setPool(items);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setLoaded(true);
+      onLoading(null);
+    }
+  }
+  useEffect(() => {
+    loadPool();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [imagePoolPath, onLoading]);
+
+  // Der Backend-Watcher beobachtet den Pool-Ordner live und feuert dieses
+  // Event bei jeder Bild-Änderung (siehe watcher_loop in src-tauri/src/lib.rs)
+  // — Pendant zu "story-changed" in App.tsx, nur eben pro ImagesSection-
+  // Instanz statt zentral, weil der Pool-Index hier lokal gehalten wird.
+  useEffect(() => {
+    const unlisten = listen("image-pool-changed", () => {
+      loadPool();
+    });
+    return () => {
+      unlisten.then((fn) => fn());
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [imagePoolPath]);
 
   // Story-lokale Kopien laden (siehe Datei-Kommentar oben). Unabhängig davon,
   // ob "automatisch kopieren" gerade an ist — vorhandene Kopien (z.B. aus
