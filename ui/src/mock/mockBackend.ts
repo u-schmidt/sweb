@@ -214,6 +214,7 @@ function fullTimeline(): any[] {
       date: ev.date ?? "",
       description: ev.description ?? "",
       after: ev.timeline_after ?? "",
+      importance: ev.importance ?? 3,
       scenes: scenesByEvent[id] ?? [],
     });
   }
@@ -374,7 +375,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     }
 
     case "create_event": {
-      const { id, story, title, description, after, date } = args;
+      const { id, story, title, description, after, date, importance } = args;
       if (entities.some((e) => e.id === id)) throw `Datei existiert bereits (Mock): event-${id}`;
       const effectiveAfter = after || entities.filter((e) => e.type === "event").slice(-1)[0]?.id;
       repointSuccessor(effectiveAfter, id);
@@ -382,12 +383,13 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
         type: "event", id, title, story,
         description: description || "", date: date || "",
         timeline_after: effectiveAfter || undefined, images: [],
+        importance: importance ?? undefined,
       });
       return `/mock/story/event-${id}.md`;
     }
 
     case "update_event": {
-      const { id, title, description, after, date } = args;
+      const { id, title, description, after, date, importance } = args;
       const ev = entities.find((e) => e.type === "event" && e.id === id);
       if (!ev) throw `Event '${id}' nicht gefunden (Mock)`;
       repointSuccessor(id, ev.timeline_after); // alte Position schließen
@@ -396,6 +398,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       ev.description = description;
       ev.timeline_after = after || undefined;
       ev.date = date;
+      ev.importance = importance ?? undefined;
       if (newSuccessor && newSuccessor.id !== id) newSuccessor.timeline_after = id;
       return null;
     }

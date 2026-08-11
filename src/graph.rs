@@ -56,6 +56,7 @@ pub enum TimelineItem {
         date: String,
         description: String,
         after: String,
+        importance: u8,
         scenes: Vec<SceneStub>,
     },
     UnassignedBucket {
@@ -256,6 +257,7 @@ impl Graph {
                         date: ev.date.clone(),
                         description: ev.description.clone(),
                         after: ev.timeline_after.clone().unwrap_or_default(),
+                        importance: ev.importance.unwrap_or(3),
                         scenes,
                     })
                 }
@@ -653,6 +655,29 @@ mod tests {
         let tl = g.full_timeline();
         match &tl[0] {
             TimelineItem::Event { date, .. } => assert_eq!(date, "2024-05-04"),
+            _ => panic!("erwartet Event"),
+        }
+    }
+
+    #[test]
+    fn full_timeline_uebernimmt_importance() {
+        let ev = "type: event\nid: raid\ntitle: Raid\nimportance: 5\n";
+        let g = graph_from(&[ev]);
+        let tl = g.full_timeline();
+        match &tl[0] {
+            TimelineItem::Event { importance, .. } => assert_eq!(*importance, 5),
+            _ => panic!("erwartet Event"),
+        }
+    }
+
+    #[test]
+    fn full_timeline_importance_default_ist_mittel() {
+        // Kein `importance:`-Feld -> mittlere Wichtigkeit (3) als Default.
+        let ev = "type: event\nid: raid\ntitle: Raid\n";
+        let g = graph_from(&[ev]);
+        let tl = g.full_timeline();
+        match &tl[0] {
+            TimelineItem::Event { importance, .. } => assert_eq!(*importance, 3),
             _ => panic!("erwartet Event"),
         }
     }

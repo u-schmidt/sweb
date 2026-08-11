@@ -144,6 +144,10 @@ pub struct Event {
     // Position, sonst hängt das Event am `after:`-Vorgänger.
     #[serde(default, deserialize_with = "de_string_or_yaml")]
     pub date: String,
+    // Wichtigkeit auf einer Skala 1 (klein) bis 5 (zentral). Fehlt sie (ältere
+    // Dateien), wird sie beim Lesen als mittel (3) behandelt, siehe full_timeline.
+    #[serde(default)]
+    pub importance: Option<u8>,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone)]

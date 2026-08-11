@@ -24,6 +24,18 @@ import type { Entity, TimelineItem } from "../types";
 import EventModal from "./EventModal";
 import Dropdown from "./Dropdown";
 
+// Knoten-/Icon-Größe je Wichtigkeitsstufe (1 = klein, 5 = zentral). Als feste
+// Klassen-Map statt Interpolation, damit Tailwind die Klassen beim Scannen
+// findet (dynamisch zusammengesetzte Klassennamen würden nicht erkannt).
+const NODE_SIZE: Record<number, string> = {
+  1: "w-6 h-6",
+  2: "w-7 h-7",
+  3: "w-8 h-8",
+  4: "w-9 h-9",
+  5: "w-11 h-11",
+};
+const ICON_SIZE: Record<number, number> = { 1: 10, 2: 12, 3: 14, 4: 16, 5: 19 };
+
 interface Props {
   storyPath: string;
   storySlug: string;
@@ -45,6 +57,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
   const [items, setItems] = useState<TimelineItem[]>([]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [minImportance, setMinImportance] = useState(1);
   const [error, setError] = useState<string | null>(null);
   const [modal, setModal] = useState<
     "new" | Extract<TimelineItem, { type: "event" }> | null
@@ -67,6 +80,12 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
   const eventItems: Extract<TimelineItem, { type: "event" }>[] = items.filter(
     (i): i is Extract<TimelineItem, { type: "event" }> => i.type === "event"
   );
+
+  // Nur Events ab der gewählten Mindestwichtigkeit anzeigen (Zoom-Filter).
+  // `afterOptions`/`eventOptions` (im Modal bzw. den SceneChips) bleiben
+  // bewusst auf der vollen `eventItems`-Liste, damit man Szenen/Events auch
+  // an aktuell ausgeblendete Events hängen kann.
+  const visibleEvents = eventItems.filter((i) => i.importance >= minImportance);
 
   const unassigned =
     items.find(
@@ -121,6 +140,37 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
     <div className="p-6 flex flex-col h-full">
       <div className="flex items-center gap-3 mb-4">
         <h1 className="text-xl font-bold tracking-tight">Timeline</h1>
+        {eventItems.length > 0 && (
+          <div className="flex items-center gap-1.5 ml-2">
+            <span className="text-[11px] text-zinc-500">Wichtigkeit:</span>
+            <div className="flex items-center gap-0.5">
+              <button
+                onClick={() => setMinImportance(1)}
+                className={`text-[11px] px-2 py-1 rounded border transition-colors ${
+                  minImportance === 1
+                    ? "border-amber-500 bg-amber-500/20 text-amber-300"
+                    : "border-zinc-700 text-zinc-500 hover:border-zinc-500 hover:text-zinc-300"
+                }`}
+              >
+                Alle
+              </button>
+              {[2, 3, 4, 5].map((level) => (
+                <button
+                  key={level}
+                  onClick={() => setMinImportance(level)}
+                  title={`Nur Events mit Wichtigkeit ≥ ${level}`}
+                  className={`text-[11px] px-2 py-1 rounded border transition-colors ${
+                    minImportance === level
+                      ? "border-amber-500 bg-amber-500/20 text-amber-300"
+                      : "border-zinc-700 text-zinc-500 hover:border-zinc-500 hover:text-zinc-300"
+                  }`}
+                >
+                  ≥{level}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="flex-1" />
         <button
           onClick={() => setModal("new")}
@@ -143,20 +193,27 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
       )}
 
       {/* Vertikale Timeline */}
-      {eventItems.length > 0 && (
+      {eventItems.length > 0 && visibleEvents.length === 0 && (
+        <p className="text-zinc-500 text-sm">
+          Kein Event erreicht die gewählte Mindestwichtigkeit.
+        </p>
+      )}
+      {visibleEvents.length > 0 && (
         <div className="flex-1 overflow-auto min-h-0">
           <div className="relative max-w-3xl mx-auto py-4">
             {/* Vertikale Achsenlinie */}
             <div className="absolute left-1/2 top-0 bottom-0 w-0.5 bg-zinc-700 -translate-x-1/2" />
 
-            {eventItems.map((item, index) => {
+            {visibleEvents.map((item, index) => {
               const isSelected = item.id === selectedId;
               const isExpanded =
                 expanded.has(item.id) || item.scenes.length <= 3;
               const isFirst = index === 0;
-              const isLast = index === eventItems.length - 1;
+              const isLast = index === visibleEvents.length - 1;
               const scenesLeft = item.scenes.filter((_, i) => i % 2 === 0);
               const scenesRight = item.scenes.filter((_, i) => i % 2 === 1);
+              const nodeSize = NODE_SIZE[item.importance] ?? NODE_SIZE[3];
+              const iconSize = ICON_SIZE[item.importance] ?? ICON_SIZE[3];
 
               return (
                 <div key={item.id} className="relative flex items-stretch min-h-[80px]">
@@ -188,14 +245,14 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                         setSelectedId(item.id);
                         setModal(item);
                       }}
-                      className={`relative z-10 w-8 h-8 rounded-full border-2 flex items-center justify-center transition-colors ${
+                      className={`relative z-10 ${nodeSize} rounded-full border-2 flex items-center justify-center transition-colors ${
                         isSelected
                           ? "border-amber-400 bg-amber-500 text-zinc-900"
                           : "border-amber-500 bg-zinc-900 text-amber-500 hover:bg-zinc-800"
                       }`}
-                      title={item.title}
+                      title={`${item.title} (Wichtigkeit ${item.importance})`}
                     >
-                      <CalendarClock size={14} />
+                      <CalendarClock size={iconSize} />
                     </button>
 
                     {!isLast && (
@@ -315,8 +372,9 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
         </div>
       )}
 
-      {/* Nur unzugeordnete Szenen, keine Events */}
-      {eventItems.length === 0 && unassigned && unassigned.scenes.length > 0 && (
+      {/* Nur unzugeordnete Szenen, kein sichtbares Event (keine Events angelegt
+          ODER alle durch den Wichtigkeits-Filter ausgeblendet) */}
+      {visibleEvents.length === 0 && unassigned && unassigned.scenes.length > 0 && (
         <div className="flex-1 overflow-auto">
           <div className="flex items-center gap-2 mb-3">
             <AlertCircle size={14} className="text-zinc-500" />
@@ -324,9 +382,11 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
               Unzugeordnete Szenen
             </span>
           </div>
-          <p className="text-zinc-500 text-sm mb-3">
-            Erstelle ein Event, um Szenen auf der Timeline anzuordnen.
-          </p>
+          {eventItems.length === 0 && (
+            <p className="text-zinc-500 text-sm mb-3">
+              Erstelle ein Event, um Szenen auf der Timeline anzuordnen.
+            </p>
+          )}
           <div className="flex flex-wrap gap-2">
             {unassigned.scenes.map((scene) => (
               <div

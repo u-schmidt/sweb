@@ -66,6 +66,7 @@ export type TimelineItem =
       date: string;
       description: string;
       after: string;
+      importance: number; // 1 (klein) bis 5 (zentral), Default 3
       scenes: TimelineSceneStub[];
     }
   | { type: "unassigned_bucket"; scenes: TimelineSceneStub[] };

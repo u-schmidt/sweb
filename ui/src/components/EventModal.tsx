@@ -34,6 +34,7 @@ export default function EventModal({ storyPath, storySlug, items, editing, onClo
   );
   const [after, setAfter] = useState(editing ? editing.after : "");
   const [date, setDate] = useState(editing ? editing.date : "");
+  const [importance, setImportance] = useState(editing ? editing.importance : 3);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -77,6 +78,7 @@ export default function EventModal({ storyPath, storySlug, items, editing, onClo
           description: description.trim(),
           after: after.trim(),
           date: date.trim(),
+          importance,
         });
       } else {
         await invoke("create_event", {
@@ -87,6 +89,7 @@ export default function EventModal({ storyPath, storySlug, items, editing, onClo
           description: description.trim(),
           after: after.trim(),
           date: date.trim(),
+          importance,
         });
       }
       onSaved();
@@ -176,6 +179,32 @@ export default function EventModal({ storyPath, storySlug, items, editing, onClo
               placeholder="z.B. 2024-05-04"
               className="w-full bg-zinc-950 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:border-zinc-500 outline-none"
             />
+          </div>
+
+          <div>
+            <label className="block text-xs text-zinc-500 mb-1">
+              Wichtigkeit
+            </label>
+            <div className="flex items-center gap-1">
+              {[1, 2, 3, 4, 5].map((level) => (
+                <button
+                  key={level}
+                  type="button"
+                  onClick={() => setImportance(level)}
+                  title={`Wichtigkeit ${level}`}
+                  className={`flex-1 text-xs py-1.5 rounded border transition-colors ${
+                    level === importance
+                      ? "border-amber-500 bg-amber-500/20 text-amber-300"
+                      : "border-zinc-700 text-zinc-500 hover:border-zinc-500 hover:text-zinc-300"
+                  }`}
+                >
+                  {level}
+                </button>
+              ))}
+            </div>
+            <p className="text-[11px] text-zinc-600 mt-1">
+              1 = kleines Detail, 5 = zentrales Story-Ereignis
+            </p>
           </div>
 
           {error && <p className="text-red-400 text-xs">{error}</p>}
