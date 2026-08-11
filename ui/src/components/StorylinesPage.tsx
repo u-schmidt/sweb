@@ -21,6 +21,7 @@ import InlineField from "./shared/InlineField";
 import EntityListColumn from "./shared/EntityListColumn";
 import EntityDetailHeader from "./shared/EntityDetailHeader";
 import { useEntityCrud } from "../hooks/useEntityCrud";
+import { renderMarkdown } from "../lib/markdown";
 
 interface Props {
   entities: Entity[];
@@ -257,24 +258,61 @@ export default function StorylinesPage({ entities, bodies, storyPath, storySlug,
           <p className="text-zinc-500 text-sm">Wähle eine Storyline.</p>
         ) : (
           <>
-            <EntityDetailHeader
-              title={selected.title}
-              entityLabel="Storyline"
-              editing={editing}
-              saving={saving}
-              confirmDelete={confirmDelete}
-              onToggleEdit={() => (editing ? finishEditing() : startEditing())}
-              onOpenEditor={() => setEditorOpen(true)}
-              onRequestDelete={() => setConfirmDelete(true)}
-              onConfirmDelete={deleteSelected}
-              onCancelDelete={() => setConfirmDelete(false)}
-            />
+            {/* Kopf: Cover/Galerie-Streifen + Titel/Aktionen/Metadaten */}
+            <div className="flex items-start gap-4">
+              <ImagesSection
+                compact
+                images={selected.images ?? []}
+                imagePoolPath={imagePoolPath}
+                storyPath={storyPath}
+                onChange={saveImages}
+                onPickPool={onPickImagePool}
+                onLoading={onImagePoolLoading}
+              />
+              <div className="flex-1 min-w-0">
+                <EntityDetailHeader
+                  title={selected.title}
+                  entityLabel="Storyline"
+                  editing={editing}
+                  saving={saving}
+                  confirmDelete={confirmDelete}
+                  onToggleEdit={() => (editing ? finishEditing() : startEditing())}
+                  onOpenEditor={() => setEditorOpen(true)}
+                  onRequestDelete={() => setConfirmDelete(true)}
+                  onConfirmDelete={deleteSelected}
+                  onCancelDelete={() => setConfirmDelete(false)}
+                />
 
-            {/* Metadaten (inline editierbar) */}
-            <div className="mt-4 space-y-1.5">
-              <InlineField label="Titel" value={editing ? (drafts.title ?? selected.title) : selected.title} editing={editing} onChange={(v) => setDrafts((d) => ({ ...d, title: v }))} />
+                {/* Metadaten (inline editierbar) */}
+                <div className="mt-3 space-y-1.5">
+                  <InlineField label="Titel" value={editing ? (drafts.title ?? selected.title) : selected.title} editing={editing} onChange={(v) => setDrafts((d) => ({ ...d, title: v }))} />
+                </div>
+              </div>
             </div>
             {error && <p className="text-red-400 text-xs mt-2">{error}</p>}
+
+            {/* Beschreibung — das Hauptcontent-Feld dieser Entität, deshalb
+                volle Breite und eine eigene, klar umrandete Karte statt loser
+                Fließtext. */}
+            <div className="mt-6">
+              <div className="flex items-center gap-2 mb-2">
+                <h2 className="text-sm font-semibold text-zinc-300">Beschreibung</h2>
+                <button
+                  onClick={() => setEditorOpen(true)}
+                  className="text-[11px] text-zinc-500 hover:text-zinc-300 inline-flex items-center gap-1"
+                >
+                  <ExternalLink size={11} />
+                  Im Editor öffnen
+                </button>
+              </div>
+              <div className="border border-zinc-800 rounded-lg p-4 min-h-[8rem]">
+                {body.trim() ? (
+                  renderMarkdown(body)
+                ) : (
+                  <p className="text-sm text-zinc-600">Keine Beschreibung.</p>
+                )}
+              </div>
+            </div>
 
             {/* Charaktere + Szenen (Referenz-Listen) */}
             <ReferenceList
@@ -292,39 +330,6 @@ export default function StorylinesPage({ entities, bodies, storyPath, storySlug,
               saving={saving}
               onAdd={addScene}
               onRemove={removeScene}
-            />
-
-            {/* Body (Markdown) — lesend */}
-            <div className="mt-6">
-              <div className="flex items-center gap-2 mb-2">
-                <h2 className="text-sm font-semibold text-zinc-400 uppercase tracking-wide">
-                  Beschreibung
-                </h2>
-                <button
-                  onClick={() => setEditorOpen(true)}
-                  className="text-[11px] text-zinc-500 hover:text-zinc-300 inline-flex items-center gap-1"
-                >
-                  <ExternalLink size={11} />
-                  Im Editor öffnen
-                </button>
-              </div>
-              {body.trim() ? (
-                <div className="text-sm text-zinc-300 whitespace-pre-wrap leading-relaxed">
-                  {body}
-                </div>
-              ) : (
-                <p className="text-sm text-zinc-600">Keine Beschreibung.</p>
-              )}
-            </div>
-
-            {/* Bilder */}
-            <ImagesSection
-              images={selected.images ?? []}
-              imagePoolPath={imagePoolPath}
-              storyPath={storyPath}
-              onChange={saveImages}
-              onPickPool={onPickImagePool}
-              onLoading={onImagePoolLoading}
             />
           </>
         )}
