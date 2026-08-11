@@ -208,24 +208,38 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
           <p className="text-zinc-500 text-sm">Wähle ein Kapitel.</p>
         ) : (
           <>
-            <EntityDetailHeader
-              title={selected.title}
-              entityLabel="Kapitel"
-              editing={editing}
-              saving={saving}
-              confirmDelete={confirmDelete}
-              onToggleEdit={() => (editing ? finishEditing() : startEditing())}
-              onOpenEditor={() => setEditorOpen(true)}
-              onRequestDelete={() => setConfirmDelete(true)}
-              onConfirmDelete={deleteSelected}
-              onCancelDelete={() => setConfirmDelete(false)}
-              status={editing ? (drafts.status ?? selected.status ?? "") : (selected.status ?? "")}
-              onStatusChange={(v) => setDrafts((d) => ({ ...d, status: v }))}
-            />
+            {/* Kopf: Cover/Galerie-Streifen + Titel/Aktionen/Metadaten */}
+            <div className="flex items-start gap-4">
+              <ImagesSection
+                compact
+                images={selected.images ?? []}
+                imagePoolPath={imagePoolPath}
+                storyPath={storyPath}
+                onChange={saveImages}
+                onPickPool={onPickImagePool}
+                onLoading={onImagePoolLoading}
+              />
+              <div className="flex-1 min-w-0">
+                <EntityDetailHeader
+                  title={selected.title}
+                  entityLabel="Kapitel"
+                  editing={editing}
+                  saving={saving}
+                  confirmDelete={confirmDelete}
+                  onToggleEdit={() => (editing ? finishEditing() : startEditing())}
+                  onOpenEditor={() => setEditorOpen(true)}
+                  onRequestDelete={() => setConfirmDelete(true)}
+                  onConfirmDelete={deleteSelected}
+                  onCancelDelete={() => setConfirmDelete(false)}
+                  status={editing ? (drafts.status ?? selected.status ?? "") : (selected.status ?? "")}
+                  onStatusChange={(v) => setDrafts((d) => ({ ...d, status: v }))}
+                />
 
-            {/* Metadaten (inline editierbar) */}
-            <div className="mt-4 space-y-1.5">
-              <InlineField label="Titel" value={editing ? (drafts.title ?? selected.title) : selected.title} editing={editing} onChange={(v) => setDrafts((d) => ({ ...d, title: v }))} />
+                {/* Metadaten (inline editierbar) */}
+                <div className="mt-3 space-y-1.5">
+                  <InlineField label="Titel" value={editing ? (drafts.title ?? selected.title) : selected.title} editing={editing} onChange={(v) => setDrafts((d) => ({ ...d, title: v }))} />
+                </div>
+              </div>
             </div>
             {error && <p className="text-red-400 text-xs mt-2">{error}</p>}
 
@@ -374,23 +388,11 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
               )}
             </div>
 
-            {/* Bilder */}
-            <ImagesSection
-              images={selected.images ?? []}
-              imagePoolPath={imagePoolPath}
-              storyPath={storyPath}
-              onChange={saveImages}
-              onPickPool={onPickImagePool}
-              onLoading={onImagePoolLoading}
-            />
-
             {/* Notizen — freie Autoren-Notizen (z.B. Kontinuität, TODOs), nicht
                 der eigentliche Kapitelinhalt (das ist das Manuskript oben). */}
             <div className="mt-6">
               <div className="flex items-center gap-2 mb-2">
-                <h2 className="text-sm font-semibold text-zinc-400 uppercase tracking-wide">
-                  Notizen
-                </h2>
+                <h2 className="text-sm font-semibold text-zinc-300">Notizen</h2>
                 <button
                   onClick={() => setEditorOpen(true)}
                   className="text-[11px] text-zinc-500 hover:text-zinc-300 inline-flex items-center gap-1"
@@ -399,13 +401,13 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
                   Im Editor öffnen
                 </button>
               </div>
-              {body.trim() ? (
-                <div className="text-sm text-zinc-300 whitespace-pre-wrap leading-relaxed">
-                  {body}
-                </div>
-              ) : (
-                <p className="text-sm text-zinc-600">Keine Notizen.</p>
-              )}
+              <div className="border border-zinc-800 rounded-lg p-4 min-h-[8rem]">
+                {body.trim() ? (
+                  renderMarkdown(body)
+                ) : (
+                  <p className="text-sm text-zinc-600">Keine Notizen.</p>
+                )}
+              </div>
             </div>
           </>
         )}
