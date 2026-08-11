@@ -9,12 +9,13 @@
 
 import { useState } from "react";
 import { invoke } from "../runtime/tauri";
-import { BookOpen, ArrowRight, Network, Pencil, Plus, type LucideIcon } from "lucide-react";
+import { BookOpen, ArrowRight, ExternalLink, Network, Pencil, Plus, type LucideIcon } from "lucide-react";
 import type { Entity } from "../types";
 import ImagesSection from "./ImagesSection";
 import MarkdownEditor from "./MarkdownEditor";
 import DocumentModal from "./DocumentModal";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
+import { renderMarkdown } from "../lib/markdown";
 
 interface Props {
   entities: Entity[];
@@ -89,6 +90,7 @@ export default function StoryPage({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [editingDoc, setEditingDoc] = useState<Entity | null>(null);
   const [createDocRole, setCreateDocRole] = useState<"world-lore" | "guidelines" | null>(null);
+  const [storyBodyEditorOpen, setStoryBodyEditorOpen] = useState(false);
 
   // Das verknüpfte Dokument pro Rolle: world-lore / guidelines referenzieren
   // eine Document-ID. Es kann (und soll) je Rolle nur eines geben.
@@ -107,6 +109,22 @@ export default function StoryPage({
       body: newBody,
     });
     await onReload();
+  }
+
+  async function saveStoryBody(newBody: string) {
+    if (!story) return;
+    setSaveError(null);
+    try {
+      await invoke("update_entity", {
+        path: storyPath,
+        entity: story,
+        body: newBody,
+      });
+      await onReload();
+    } catch (e) {
+      setSaveError(String(e));
+      throw e; // an den MarkdownEditor weiterreichen (zeigt den Fehler dort)
+    }
   }
 
   async function saveImages(newImages: string[]) {
@@ -150,6 +168,28 @@ export default function StoryPage({
         </div>
       </div>
       {saveError && <p className="text-red-400 text-xs mt-2">{saveError}</p>}
+
+      {/* Beschreibung — der eigene Markdown-Body der Story (analog zu
+          Characters/Locations/Concepts/Storylines/Scenes). */}
+      <section className="mt-6">
+        <div className="flex items-center gap-2 mb-2">
+          <h2 className="text-sm font-semibold text-zinc-300">Beschreibung</h2>
+          <button
+            onClick={() => setStoryBodyEditorOpen(true)}
+            className="text-[11px] text-zinc-500 hover:text-zinc-300 inline-flex items-center gap-1"
+          >
+            <ExternalLink size={11} />
+            Im Editor öffnen
+          </button>
+        </div>
+        <div className="border border-zinc-800 rounded-lg p-4 min-h-[8rem]">
+          {story && (bodies[story.id] ?? "").trim() ? (
+            renderMarkdown(bodies[story.id] ?? "")
+          ) : (
+            <p className="text-sm text-zinc-600">Keine Beschreibung.</p>
+          )}
+        </div>
+      </section>
 
       {/* Übersicht: eine Kachel pro Sicht, klickbar + mit Anzahl (ersetzt die
           frühere Aufteilung in separate Schnellstart-Kacheln und
@@ -256,6 +296,16 @@ export default function StoryPage({
             onOpen={(doc) => setEditingDoc(doc)}
           />
         </div>
+      )}
+
+      {/* Markdown-Editor für die Story-Beschreibung */}
+      {storyBodyEditorOpen && story && (
+        <MarkdownEditor
+          title={`${story.title} — Beschreibung`}
+          initialBody={bodies[story.id] ?? ""}
+          onSave={saveStoryBody}
+          onClose={() => setStoryBodyEditorOpen(false)}
+        />
       )}
 
       {/* Markdown-Editor für das gewählte Dokument */}
