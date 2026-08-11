@@ -35,8 +35,9 @@ import EntityDetailHeader from "./shared/EntityDetailHeader";
 import InlineField from "./shared/InlineField";
 import EntityPickerField from "./shared/EntityPickerField";
 import RelationRow from "./shared/RelationRow";
+import Dropdown from "./Dropdown";
 import { renderMarkdown } from "../lib/markdown";
-import { STATUS_STAGES, statusStage } from "../lib/statusMeta";
+import { STATUS_DROPDOWN_OPTIONS, statusStage } from "../lib/statusMeta";
 
 interface Props {
   entities: Entity[];
@@ -521,16 +522,13 @@ export default function ScenesView({
                     Version {effectiveVersion.label || effectiveVersion.id}
                   </h2>
                   <div className="flex items-center gap-3">
-                    <select
+                    <Dropdown
                       value={effectiveVersion.status ?? ""}
-                      onChange={(e) => setVersionStatus(e.target.value)}
-                      title="Fortschritts-Status dieser Version"
-                      className="text-xs bg-zinc-900 border border-zinc-700 text-zinc-300 rounded px-1.5 py-1 focus:outline-none focus:border-zinc-500"
-                    >
-                      {STATUS_STAGES.map((s) => (
-                        <option key={s.key} value={s.key}>{s.label}</option>
-                      ))}
-                    </select>
+                      options={STATUS_DROPDOWN_OPTIONS}
+                      onChange={setVersionStatus}
+                      showEmptyOption={false}
+                      className="w-36 shrink-0"
+                    />
                     <button
                       onClick={() => setEditingVersion(true)}
                       className="text-xs inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200"

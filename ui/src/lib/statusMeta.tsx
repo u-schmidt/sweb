@@ -9,6 +9,8 @@
  *  bei scene-version (siehe ScenesView.createVersion) — hier übernommen,
  *  damit bestehende Daten sich sofort einordnen statt "unbekannt" zu wirken. */
 
+import type { DropdownOption } from "../components/Dropdown";
+
 export interface StatusStage {
   key: string;
   label: string;
@@ -29,3 +31,12 @@ export const STATUS_STAGES: StatusStage[] = [
 export function statusStage(key: string | undefined | null): StatusStage {
   return STATUS_STAGES.find((s) => s.key === (key ?? "")) ?? STATUS_STAGES[0];
 }
+
+// Die 4 Stufen als Optionen für das app-weite Dropdown (siehe Dropdown.tsx),
+// mit einem farbigen Punkt statt Icon — dieselbe Optik wie die Status-Punkte
+// auf den Versions-Tabs in ScenesView.
+export const STATUS_DROPDOWN_OPTIONS: DropdownOption[] = STATUS_STAGES.map((s) => ({
+  value: s.key,
+  label: s.label,
+  icon: <span className={`w-2 h-2 rounded-full shrink-0 ${s.dotClass}`} />,
+}));

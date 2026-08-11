@@ -5,7 +5,7 @@ import { invoke } from "../runtime/tauri";
 import { X, Trash2, CalendarClock } from "lucide-react";
 import type { TimelineItem } from "../types";
 import Dropdown, { type DropdownOption } from "./Dropdown";
-import { STATUS_STAGES } from "../lib/statusMeta";
+import { STATUS_DROPDOWN_OPTIONS } from "../lib/statusMeta";
 
 interface Props {
   storyPath: string;
@@ -284,15 +284,13 @@ export default function EventModal({ storyPath, storySlug, items, editing, onClo
 
           <div>
             <label className="block text-xs text-zinc-500 mb-1">Status</label>
-            <select
+            <Dropdown
               value={status}
-              onChange={(e) => setStatus(e.target.value)}
-              className="w-full bg-zinc-950 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:border-zinc-500 outline-none"
-            >
-              {STATUS_STAGES.map((s) => (
-                <option key={s.key} value={s.key}>{s.label}</option>
-              ))}
-            </select>
+              options={STATUS_DROPDOWN_OPTIONS}
+              onChange={setStatus}
+              showEmptyOption={false}
+              className="w-full"
+            />
           </div>
 
           {error && <p className="text-red-400 text-xs">{error}</p>}

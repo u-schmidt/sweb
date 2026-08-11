@@ -4,7 +4,8 @@
  *  gemeinsame Komponente. */
 
 import { Pencil, ExternalLink, Trash2 } from "lucide-react";
-import { STATUS_STAGES, statusStage } from "../../lib/statusMeta";
+import { STATUS_DROPDOWN_OPTIONS, statusStage } from "../../lib/statusMeta";
+import Dropdown from "../Dropdown";
 
 interface Props {
   title: string;
@@ -43,15 +44,13 @@ export default function EntityDetailHeader({
       <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
       {onStatusChange && (
         editing ? (
-          <select
+          <Dropdown
             value={status ?? ""}
-            onChange={(e) => onStatusChange(e.target.value)}
-            className="text-xs bg-zinc-900 border border-zinc-700 text-zinc-300 rounded px-1.5 py-1 focus:outline-none focus:border-zinc-500"
-          >
-            {STATUS_STAGES.map((s) => (
-              <option key={s.key} value={s.key}>{s.label}</option>
-            ))}
-          </select>
+            options={STATUS_DROPDOWN_OPTIONS}
+            onChange={onStatusChange}
+            showEmptyOption={false}
+            className="w-36 shrink-0"
+          />
         ) : (
           stage.key !== "" && (
             <span className={`text-xs px-2 py-0.5 rounded-full border ${stage.badgeClass}`}>

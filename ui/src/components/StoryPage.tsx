@@ -14,9 +14,10 @@ import type { Entity } from "../types";
 import ImagesSection from "./ImagesSection";
 import MarkdownEditor from "./MarkdownEditor";
 import DocumentModal from "./DocumentModal";
+import Dropdown from "./Dropdown";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
 import { renderMarkdown } from "../lib/markdown";
-import { STATUS_STAGES } from "../lib/statusMeta";
+import { STATUS_DROPDOWN_OPTIONS } from "../lib/statusMeta";
 
 interface Props {
   entities: Entity[];
@@ -178,21 +179,18 @@ export default function StoryPage({
           <h1 className="text-2xl sm:text-3xl font-bold text-white drop-shadow">
             {story?.title ?? "Story"}
           </h1>
-          <p className="text-zinc-300 text-sm mt-1 drop-shadow flex items-center gap-2">
+          <div className="text-zinc-300 text-sm mt-1 drop-shadow flex items-center gap-2">
             {story?.genre && <span>Genre: {story.genre}</span>}
             {story && (
-              <select
+              <Dropdown
                 value={story.status ?? ""}
-                onChange={(e) => saveStoryStatus(e.target.value)}
-                title="Fortschritts-Status der Story"
-                className="pointer-events-auto text-xs bg-black/40 border border-white/20 text-zinc-200 rounded px-1.5 py-0.5 focus:outline-none focus:border-white/50"
-              >
-                {STATUS_STAGES.map((s) => (
-                  <option key={s.key} value={s.key} className="text-zinc-900">{s.label}</option>
-                ))}
-              </select>
+                options={STATUS_DROPDOWN_OPTIONS}
+                onChange={saveStoryStatus}
+                showEmptyOption={false}
+                className="pointer-events-auto w-36"
+              />
             )}
-          </p>
+          </div>
         </div>
       </div>
       {saveError && <p className="text-red-400 text-xs mt-2">{saveError}</p>}
