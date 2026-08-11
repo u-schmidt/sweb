@@ -293,15 +293,8 @@ function App() {
             />
           )}
 
-          {story && storyPath && currentView === "timeline" && (
-            <TimelinePage
-              storyPath={storyPath}
-              storySlug={storySlug}
-              entities={story.entities}
-              bodies={story.bodies}
-              onReload={() => loadStory(storyPath)}
-              onNavigateToEntity={goToEntity}
-            />
+          {story && currentView === "timeline" && entityViewProps && (
+            <TimelinePage {...entityViewProps} storySlug={storySlug} />
           )}
 
           {story && currentView === "graph" && (

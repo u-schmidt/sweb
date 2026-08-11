@@ -87,12 +87,19 @@ interface Props {
   // Cross-View-Deep-Link: ein Szenen-Chip springt zur Szene in der
   // Szenen-Ansicht statt hier inline editierbar zu sein (siehe SceneChip).
   onNavigateToEntity?: (view: string, id: string) => void;
+  // Meldet das ausgewählte Event nach oben (Chat-Kontext + "zuletzt gewählt
+  // pro Sicht" in App.tsx, siehe useEntityCrud).
+  onFocusChange?: (id: string | null) => void;
+  // Zuletzt gewähltes Event dieser Sicht — greift beim Mount, damit die
+  // Auswahl (Ring-Highlight) beim Zurückwechseln zur Timeline erhalten
+  // bleibt. Ungültige/veraltete IDs sind harmlos (kein Match -> kein Ring).
+  initialSelectedId?: string | null;
 }
 
-export default function TimelinePage({ storyPath, storySlug, entities, bodies, onReload, onNavigateToEntity }: Props) {
+export default function TimelinePage({ storyPath, storySlug, entities, bodies, onReload, onNavigateToEntity, onFocusChange, initialSelectedId }: Props) {
   const [items, setItems] = useState<TimelineItem[]>([]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId ?? null);
   const [minImportance, setMinImportance] = useState(1);
   const [activeCategories, setActiveCategories] = useState<Set<string>>(new Set());
   const [activeLocations, setActiveLocations] = useState<Set<string>>(new Set());
@@ -121,6 +128,12 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
   useEffect(() => {
     load();
   }, [load]);
+
+  // Beim Mount die initiale (wiederhergestellte) Auswahl dem Chat-Kontext melden.
+  useEffect(() => {
+    if (selectedId) onFocusChange?.(selectedId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const eventItems: Extract<TimelineItem, { type: "event" }>[] = items.filter(
     (i): i is Extract<TimelineItem, { type: "event" }> => i.type === "event"
@@ -375,6 +388,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                     <button
                       onClick={() => {
                         setSelectedId(item.id);
+                        onFocusChange?.(item.id);
                         setEventPreview(item);
                       }}
                       className={`relative z-10 ${nodeSize} rounded-full border-2 flex items-center justify-center transition-colors ${
@@ -398,6 +412,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                     <button
                       onClick={() => {
                         setSelectedId(item.id);
+                        onFocusChange?.(item.id);
                         setEventPreview(item);
                       }}
                       className={`text-left inline-flex flex-col border rounded-md px-3 py-2 transition-colors group ${

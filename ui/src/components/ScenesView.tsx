@@ -42,6 +42,9 @@ interface Props {
   // Wechsel hierher sofort ausgewählt werden soll (z.B. von der Orte-Detailseite).
   focusRequestId?: string | null;
   onConsumeFocusRequest?: () => void;
+  // Zuletzt gewählte Szene dieser Sicht (von App.tsx über onFocusChange
+  // gemerkt), greift beim Mount nur, wenn kein focusRequestId ansteht.
+  initialSelectedId?: string | null;
 }
 
 export default function ScenesView({
@@ -56,6 +59,7 @@ export default function ScenesView({
   onFocusChange,
   focusRequestId,
   onConsumeFocusRequest,
+  initialSelectedId,
 }: Props) {
   const scenes = entities.filter((e) => e.type === "scene");
   const versions = entities.filter((e) => e.type === "scene-version");
@@ -64,9 +68,11 @@ export default function ScenesView({
   const events = entities.filter((e) => e.type === "event");
   const storylines = entities.filter((e) => e.type === "storyline");
 
-  const [selectedId, setSelectedId] = useState<string | null>(
-    focusRequestId && scenes.some((s) => s.id === focusRequestId) ? focusRequestId : scenes[0]?.id ?? null
-  );
+  const [selectedId, setSelectedId] = useState<string | null>(() => {
+    if (focusRequestId && scenes.some((s) => s.id === focusRequestId)) return focusRequestId;
+    if (initialSelectedId && scenes.some((s) => s.id === initialSelectedId)) return initialSelectedId;
+    return scenes[0]?.id ?? null;
+  });
   const [activeVersion, setActiveVersion] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
