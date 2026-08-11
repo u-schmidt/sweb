@@ -27,6 +27,7 @@ import {
 import type { Entity, TimelineItem } from "../types";
 import EventModal from "./EventModal";
 import Dropdown from "./Dropdown";
+import { statusStage } from "../lib/statusMeta";
 
 // Knoten-/Icon-Größe je Wichtigkeitsstufe (1 = klein, 5 = zentral). Als feste
 // Klassen-Map statt Interpolation, damit Tailwind die Klassen beim Scannen
@@ -729,6 +730,14 @@ function EventPreview({
                 {item.category}
               </span>
             )}
+            {(() => {
+              const stage = statusStage(item.status);
+              return stage.key !== "" ? (
+                <span className={`rounded-full border px-1.5 py-0.5 ${stage.badgeClass}`}>
+                  {stage.label}
+                </span>
+              ) : null;
+            })()}
           </div>
           {item.description ? (
             <p className="text-sm text-zinc-300 whitespace-pre-wrap leading-relaxed">

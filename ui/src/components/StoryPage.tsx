@@ -16,6 +16,7 @@ import MarkdownEditor from "./MarkdownEditor";
 import DocumentModal from "./DocumentModal";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
 import { renderMarkdown } from "../lib/markdown";
+import { STATUS_STAGES } from "../lib/statusMeta";
 
 interface Props {
   entities: Entity[];
@@ -127,6 +128,24 @@ export default function StoryPage({
     }
   }
 
+  // Fortschritts-Status der Story (sofort gespeichert, wie die Version-Status-
+  // Auswahl in ScenesView — ein einzelnes Feld, kein Metadaten-Formular gibt
+  // es auf dieser Seite ohnehin nicht).
+  async function saveStoryStatus(status: string) {
+    if (!story) return;
+    setSaveError(null);
+    try {
+      await invoke("update_entity", {
+        path: storyPath,
+        entity: { ...story, status },
+        body: bodies[story.id] ?? "",
+      });
+      await onReload();
+    } catch (e) {
+      setSaveError(String(e));
+    }
+  }
+
   async function saveImages(newImages: string[]) {
     if (!story) return;
     setSaveError(null);
@@ -159,10 +178,19 @@ export default function StoryPage({
           <h1 className="text-2xl sm:text-3xl font-bold text-white drop-shadow">
             {story?.title ?? "Story"}
           </h1>
-          <p className="text-zinc-300 text-sm mt-1 drop-shadow">
+          <p className="text-zinc-300 text-sm mt-1 drop-shadow flex items-center gap-2">
             {story?.genre && <span>Genre: {story.genre}</span>}
-            {story?.status && (
-              <span className="ml-2">· Status: {story.status}</span>
+            {story && (
+              <select
+                value={story.status ?? ""}
+                onChange={(e) => saveStoryStatus(e.target.value)}
+                title="Fortschritts-Status der Story"
+                className="pointer-events-auto text-xs bg-black/40 border border-white/20 text-zinc-200 rounded px-1.5 py-0.5 focus:outline-none focus:border-white/50"
+              >
+                {STATUS_STAGES.map((s) => (
+                  <option key={s.key} value={s.key} className="text-zinc-900">{s.label}</option>
+                ))}
+              </select>
             )}
           </p>
         </div>

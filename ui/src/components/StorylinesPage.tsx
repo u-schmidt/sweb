@@ -130,8 +130,8 @@ export default function StorylinesPage({ entities, bodies, storyPath, storySlug,
     onReload,
     onFocusChange,
     initialSelectedId,
-    buildDrafts: (e) => ({ title: e.title }),
-    applyDrafts: (e, d) => ({ ...e, title: d.title ?? e.title }),
+    buildDrafts: (e) => ({ title: e.title, status: e.status ?? "" }),
+    applyDrafts: (e, d) => ({ ...e, title: d.title ?? e.title, status: d.status ?? e.status ?? "" }),
   });
 
   const allScenes = entities.filter((e) => e.type === "scene");
@@ -283,6 +283,8 @@ export default function StorylinesPage({ entities, bodies, storyPath, storySlug,
                   onRequestDelete={() => setConfirmDelete(true)}
                   onConfirmDelete={deleteSelected}
                   onCancelDelete={() => setConfirmDelete(false)}
+                  status={editing ? (drafts.status ?? selected.status ?? "") : (selected.status ?? "")}
+                  onStatusChange={(v) => setDrafts((d) => ({ ...d, status: v }))}
                 />
 
                 {/* Metadaten (inline editierbar) */}

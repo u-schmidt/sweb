@@ -64,8 +64,8 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
     onReload,
     onFocusChange,
     initialSelectedId,
-    buildDrafts: (e) => ({ title: e.title }),
-    applyDrafts: (e, d) => ({ ...e, title: d.title ?? e.title }),
+    buildDrafts: (e) => ({ title: e.title, status: e.status ?? "" }),
+    applyDrafts: (e, d) => ({ ...e, title: d.title ?? e.title, status: d.status ?? e.status ?? "" }),
   });
 
   // Alle Szenen der Story (für das Hinzufügen-Dropdown).
@@ -182,6 +182,8 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
               onRequestDelete={() => setConfirmDelete(true)}
               onConfirmDelete={deleteSelected}
               onCancelDelete={() => setConfirmDelete(false)}
+              status={editing ? (drafts.status ?? selected.status ?? "") : (selected.status ?? "")}
+              onStatusChange={(v) => setDrafts((d) => ({ ...d, status: v }))}
             />
 
             {/* Metadaten (inline editierbar) */}

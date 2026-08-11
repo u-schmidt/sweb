@@ -9,6 +9,9 @@ export interface Entity {
   title: string;
   story?: string;
   created?: string;
+  // Fortschritts-Status, auf jeder Entität verfügbar (siehe Common in
+  // src/model.rs). Freier String, aber die UI bietet ein festes Vokabular an.
+  status?: string;
   // Scene-spezifisch
   focus?: string;
   characters?: string[];
@@ -18,6 +21,8 @@ export interface Entity {
   event?: string;
   storylines?: string[];
   images?: string[];
+  // Welche scene-version (per ID) für den finalen Text ausgewählt ist.
+  selected_version?: string;
   // Scene-Version-spezifisch
   scene?: string;
   label?: string;
@@ -34,7 +39,6 @@ export interface Entity {
   // Story-spezifisch
   genre?: string;
   slug?: string;
-  status?: string;
   // Rust serialisiert `world_lore` via `#[serde(rename = "world-lore")]` als
   // "world-lore" (Bindestrich, passend zum YAML-Frontmatter). Das Frontend
   // muss deshalb den Bindestrich-Key lesen, nicht `world_lore`.
@@ -68,6 +72,7 @@ export type TimelineItem =
       after: string;
       importance: number; // 1 (klein) bis 5 (zentral), Default 3
       category: string; // freier Tag, "" = keine Kategorie
+      status: string; // Fortschritts-Status, siehe lib/statusMeta.ts
       scenes: TimelineSceneStub[];
     }
   | { type: "unassigned_bucket"; scenes: TimelineSceneStub[] };

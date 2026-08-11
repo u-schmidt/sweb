@@ -143,7 +143,7 @@ pub fn write_entities_batch(root: &Path, updates: &[(Entity, String)]) -> Result
 
 // Baut das Frontmatter eines Events als YAML-String.
 // Leere optionale Felder (after, date) werden weggelassen.
-fn event_frontmatter(id: &str, story: &str, title: &str, description: &str, after: &str, date: &str, importance: Option<u8>, category: &str) -> String {
+fn event_frontmatter(id: &str, story: &str, title: &str, description: &str, after: &str, date: &str, importance: Option<u8>, category: &str, status: &str) -> String {
     let mut s = String::from("---\n");
     s.push_str(&format!("type: event\n"));
     s.push_str(&format!("id: {id}\n"));
@@ -165,6 +165,9 @@ fn event_frontmatter(id: &str, story: &str, title: &str, description: &str, afte
     }
     if !category.is_empty() {
         s.push_str(&format!("category: {category}\n"));
+    }
+    if !status.is_empty() {
+        s.push_str(&format!("status: {status}\n"));
     }
     s.push_str("images: []\n");
     s.push_str("---\n");
@@ -304,7 +307,7 @@ fn would_create_cycle(root: &Path, from_id: &str, after_id: &str) -> bool {
 // Wenn `after` gesetzt ist, wird der bisherige Nachfolger von `after` automatisch
 // auf das neue Event umgehängt (Auto-Repoint, verkettete Liste).
 // Gibt den Pfad der neuen Datei zurück.
-pub fn create_event(root: &Path, id: &str, story: &str, title: &str, description: &str, after: &str, date: &str, importance: Option<u8>, category: &str) -> Result<PathBuf, String> {
+pub fn create_event(root: &Path, id: &str, story: &str, title: &str, description: &str, after: &str, date: &str, importance: Option<u8>, category: &str, status: &str) -> Result<PathBuf, String> {
     let path = root.join(format!("event-{id}.md"));
     if path.exists() {
         return Err(format!("Datei existiert bereits: {}", path.display()));
@@ -337,7 +340,7 @@ pub fn create_event(root: &Path, id: &str, story: &str, title: &str, description
 
     let content = format!(
         "{}{}",
-        event_frontmatter(id, story, title, description, &effective_after, date, importance, category),
+        event_frontmatter(id, story, title, description, &effective_after, date, importance, category, status),
         event_body(title)
     );
     std::fs::write(&path, content)
@@ -367,6 +370,7 @@ pub fn update_event(
     date: &str,
     importance: Option<u8>,
     category: &str,
+    status: &str,
 ) -> Result<(), String> {
     let content = std::fs::read_to_string(path)
         .map_err(|e| format!("Fehler beim Lesen von {}: {e}", path.display()))?;
@@ -389,7 +393,7 @@ pub fn update_event(
         find_successor(root, after)
     };
 
-    let fm = event_frontmatter(&id, &story, title, description, after, date, importance, category);
+    let fm = event_frontmatter(&id, &story, title, description, after, date, importance, category, status);
     let body = split_after_frontmatter(&content);
     let new_content = format!("{fm}{body}");
     std::fs::write(path, new_content)
@@ -576,7 +580,7 @@ pub fn create_story(root: &Path, title: &str) -> Result<PathBuf, String> {
 
     let created = today_iso();
     let content = format!(
-        "---\ntype: story\nid: {slug}\ntitle: {title}\nstory: null\ncreated: {created}\ngenre: \nslug: {slug}\nstatus: active\nworld-lore: []\nguidelines: []\nimages: []\n---\n\n# {title}\n"
+        "---\ntype: story\nid: {slug}\ntitle: {title}\nstory: null\ncreated: {created}\ngenre: \nslug: {slug}\nworld-lore: []\nguidelines: []\nimages: []\n---\n\n# {title}\n"
     );
     std::fs::write(&path, content)
         .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
@@ -869,7 +873,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        let path = create_event(&dir, "erstkontakt", "beispielstory", "Erstkontakt", "Die Gäste kommen an.", "", "2024-05-04", None, "").unwrap();
+        let path = create_event(&dir, "erstkontakt", "beispielstory", "Erstkontakt", "Die Gäste kommen an.", "", "2024-05-04", None, "", "").unwrap();
         assert!(path.ends_with("event-erstkontakt.md"));
 
         let content = std::fs::read_to_string(&path).unwrap();
@@ -890,7 +894,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_imp_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        let path = create_event(&dir, "e1", "beispielstory", "T", "", "", "", Some(5), "").unwrap();
+        let path = create_event(&dir, "e1", "beispielstory", "T", "", "", "", Some(5), "", "").unwrap();
         let content = std::fs::read_to_string(&path).unwrap();
         assert!(content.contains("importance: 5"));
 
@@ -902,7 +906,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_cat_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        let path = create_event(&dir, "e1", "beispielstory", "T", "", "", "", None, "Politik").unwrap();
+        let path = create_event(&dir, "e1", "beispielstory", "T", "", "", "", None, "Politik", "").unwrap();
         let content = std::fs::read_to_string(&path).unwrap();
         assert!(content.contains("category: Politik"));
 
@@ -914,7 +918,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_nocat_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        let path = create_event(&dir, "e1", "beispielstory", "T", "", "", "", None, "").unwrap();
+        let path = create_event(&dir, "e1", "beispielstory", "T", "", "", "", None, "", "").unwrap();
         let content = std::fs::read_to_string(&path).unwrap();
         assert!(!content.contains("category"));
 
@@ -926,7 +930,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_noimp_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        let path = create_event(&dir, "e1", "beispielstory", "T", "", "", "", None, "").unwrap();
+        let path = create_event(&dir, "e1", "beispielstory", "T", "", "", "", None, "", "").unwrap();
         let content = std::fs::read_to_string(&path).unwrap();
         assert!(!content.contains("importance"));
 
@@ -938,8 +942,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_dup_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        create_event(&dir, "e1", "beispielstory", "T", "", "", "", None, "").unwrap();
-        let result = create_event(&dir, "e1", "beispielstory", "T", "", "", "", None, "");
+        create_event(&dir, "e1", "beispielstory", "T", "", "", "", None, "", "").unwrap();
+        let result = create_event(&dir, "e1", "beispielstory", "T", "", "", "", None, "", "");
         assert!(result.is_err());
 
         std::fs::remove_dir_all(&dir).unwrap();
@@ -950,13 +954,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_upd_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        let path = create_event(&dir, "e1", "beispielstory", "Alt", "alte Beschreibung", "raid", "", None, "").unwrap();
+        let path = create_event(&dir, "e1", "beispielstory", "Alt", "alte Beschreibung", "raid", "", None, "", "").unwrap();
         // Body mit Inhalt ergänzen.
         let mut content = std::fs::read_to_string(&path).unwrap();
         content.push_str("\nExtra Body-Text.\n");
         std::fs::write(&path, content).unwrap();
 
-        update_event(&dir, &path, "Neu", "neue Beschreibung", "raid2", "2024-06-01", None, "").unwrap();
+        update_event(&dir, &path, "Neu", "neue Beschreibung", "raid2", "2024-06-01", None, "", "").unwrap();
 
         let updated = std::fs::read_to_string(&path).unwrap();
         assert!(updated.contains("title: Neu"));
@@ -977,9 +981,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_clr_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        let path = create_event(&dir, "e1", "beispielstory", "T", "desc", "raid", "2024-05-04", None, "").unwrap();
+        let path = create_event(&dir, "e1", "beispielstory", "T", "desc", "raid", "2024-05-04", None, "", "").unwrap();
         // after + date leeren.
-        update_event(&dir, &path, "T", "desc", "", "", None, "").unwrap();
+        update_event(&dir, &path, "T", "desc", "", "", None, "", "").unwrap();
 
         let updated = std::fs::read_to_string(&path).unwrap();
         assert!(!updated.contains("timeline-after"));
@@ -995,9 +999,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_repoint_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        create_event(&dir, "event-a", "beispielstory", "A", "", "", "", None, "").unwrap();
-        create_event(&dir, "event-b", "beispielstory", "B", "", "", "", None, "").unwrap(); // haengt ans Ende -> nach A
-        create_event(&dir, "event-c", "beispielstory", "C", "", "event-a", "", None, "").unwrap(); // dazwischen
+        create_event(&dir, "event-a", "beispielstory", "A", "", "", "", None, "", "").unwrap();
+        create_event(&dir, "event-b", "beispielstory", "B", "", "", "", None, "", "").unwrap(); // haengt ans Ende -> nach A
+        create_event(&dir, "event-c", "beispielstory", "C", "", "event-a", "", None, "", "").unwrap(); // dazwischen
 
         // B muss jetzt auf C zeigen; C auf A.
         let b = std::fs::read_to_string(dir.join("event-event-b.md")).unwrap();
@@ -1013,17 +1017,17 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_norepoint_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        create_event(&dir, "event-a", "beispielstory", "A", "", "", "", None, "").unwrap();
+        create_event(&dir, "event-a", "beispielstory", "A", "", "", "", None, "", "").unwrap();
 
         // Event B OHNE after -> wird ans Ende (nach event-a) gehängt.
-        create_event(&dir, "event-b", "beispielstory", "B", "", "", "", None, "").unwrap();
+        create_event(&dir, "event-b", "beispielstory", "B", "", "", "", None, "", "").unwrap();
 
         // B zeigt auf A.
         let event_b = std::fs::read_to_string(dir.join("event-event-b.md")).unwrap();
         assert!(event_b.contains("timeline-after: event-a"));
 
         // C OHNE after -> wird ans Ende (nach B) gehängt.
-        create_event(&dir, "event-c", "beispielstory", "C", "", "", "", None, "").unwrap();
+        create_event(&dir, "event-c", "beispielstory", "C", "", "", "", None, "", "").unwrap();
         let event_c = std::fs::read_to_string(dir.join("event-event-c.md")).unwrap();
         assert!(event_c.contains("timeline-after: event-b"));
 
@@ -1039,13 +1043,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_upd_repoint_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        create_event(&dir, "event-a", "beispielstory", "A", "", "", "", None, "").unwrap();
-        create_event(&dir, "event-b", "beispielstory", "B", "", "", "", None, "").unwrap(); // haengt ans Ende -> nach A
-        create_event(&dir, "event-c", "beispielstory", "C", "", "", "", None, "").unwrap(); // haengt ans Ende -> nach B
+        create_event(&dir, "event-a", "beispielstory", "A", "", "", "", None, "", "").unwrap();
+        create_event(&dir, "event-b", "beispielstory", "B", "", "", "", None, "", "").unwrap(); // haengt ans Ende -> nach A
+        create_event(&dir, "event-c", "beispielstory", "C", "", "", "", None, "", "").unwrap(); // haengt ans Ende -> nach B
 
         // B umhaengen: von "nach event-a" auf "nach event-c".
         let b_path = dir.join("event-event-b.md");
-        update_event(&dir, &b_path, "B", "", "event-c", "", None, "").unwrap();
+        update_event(&dir, &b_path, "B", "", "event-c", "", None, "", "").unwrap();
 
         // C muss zurueck auf "nach event-a" (war Nachfolger von B).
         let c = std::fs::read_to_string(dir.join("event-event-c.md")).unwrap();
@@ -1066,9 +1070,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_del_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        create_event(&dir, "event-a", "beispielstory", "A", "", "", "", None, "").unwrap();
-        create_event(&dir, "event-b", "beispielstory", "B", "", "", "", None, "").unwrap(); // nach A
-        create_event(&dir, "event-c", "beispielstory", "C", "", "", "", None, "").unwrap(); // nach B
+        create_event(&dir, "event-a", "beispielstory", "A", "", "", "", None, "", "").unwrap();
+        create_event(&dir, "event-b", "beispielstory", "B", "", "", "", None, "", "").unwrap(); // nach A
+        create_event(&dir, "event-c", "beispielstory", "C", "", "", "", None, "", "").unwrap(); // nach B
 
         delete_event(&dir, "event-b").unwrap();
 
@@ -1108,6 +1112,7 @@ mod tests {
                 title: "Treffen".into(),
                 story: Some("beispielstory".into()),
                 created: "".into(),
+                status: "".into(),
             },
             focus: Some("tom".into()),
             characters: vec!["tom".into(), "felix".into()],
@@ -1118,6 +1123,7 @@ mod tests {
             storylines: vec!["tom-arc".into()],
             images: vec![],
             date: "".into(),
+            selected_version: None,
         });
         std::fs::write(&path, "vorläufig").unwrap();
         write_entity_to(&path, &entity, "## Body\ninhalt").unwrap();
@@ -1145,6 +1151,7 @@ mod tests {
                 title: "Tom".into(),
                 story: Some("beispielstory".into()),
                 created: "".into(),
+                status: "".into(),
             },
             role: Some("Reisender".into()),
             kind: Some("species".into()),
@@ -1181,6 +1188,7 @@ mod tests {
                 title: "Tom".into(),
                 story: Some("beispielstory".into()),
                 created: "".into(),
+                status: "".into(),
             },
             role: Some("Reisender".into()),
             kind: Some("species".into()),
@@ -1220,6 +1228,7 @@ mod tests {
                 title: "Die Welt der Beispielstory".into(),
                 story: Some("beispielstory".into()),
                 created: "".into(),
+                status: "".into(),
             },
         });
 
@@ -1290,20 +1299,20 @@ mod tests {
 
         create_entity(&dir, "chap", "chapter", "kap-1", "beispielstory", "Kapitel 1").unwrap();
         write_entity_to(&dir.join("scene-1.md"), &Entity::Scene(Scene {
-            common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "S1".into(), story: Some("beispielstory".into()), created: String::new() },
+            common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "S1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
             focus: None, characters: vec![], location: None, chapter: None,
-            timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(),
+            timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(), selected_version: None,
         }), "").unwrap();
         write_entity_to(&dir.join("scene-2.md"), &Entity::Scene(Scene {
-            common: Common { id: "scene-2".into(), entity_type: "scene".into(), title: "S2".into(), story: Some("beispielstory".into()), created: String::new() },
+            common: Common { id: "scene-2".into(), entity_type: "scene".into(), title: "S2".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
             focus: None, characters: vec![], location: None, chapter: None,
-            timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(),
+            timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(), selected_version: None,
         }), "").unwrap();
 
         let updates = vec![
             (
                 Entity::Chapter(crate::model::Chapter {
-                    common: Common { id: "kap-1".into(), entity_type: "chapter".into(), title: "Kapitel 1".into(), story: Some("beispielstory".into()), created: String::new() },
+                    common: Common { id: "kap-1".into(), entity_type: "chapter".into(), title: "Kapitel 1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
                     order: vec!["scene-1".into(), "scene-2".into()],
                     images: vec![],
                 }),
@@ -1311,17 +1320,17 @@ mod tests {
             ),
             (
                 Entity::Scene(Scene {
-                    common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "S1".into(), story: Some("beispielstory".into()), created: String::new() },
+                    common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "S1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
                     focus: None, characters: vec![], location: None, chapter: Some("kap-1".into()),
-                    timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(),
+                    timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(), selected_version: None,
                 }),
                 String::new(),
             ),
             (
                 Entity::Scene(Scene {
-                    common: Common { id: "scene-2".into(), entity_type: "scene".into(), title: "S2".into(), story: Some("beispielstory".into()), created: String::new() },
+                    common: Common { id: "scene-2".into(), entity_type: "scene".into(), title: "S2".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
                     focus: None, characters: vec![], location: None, chapter: Some("kap-1".into()),
-                    timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(),
+                    timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(), selected_version: None,
                 }),
                 String::new(),
             ),
@@ -1348,9 +1357,9 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
 
         let scene = Scene {
-            common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "Original".into(), story: Some("beispielstory".into()), created: String::new() },
+            common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "Original".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
             focus: None, characters: vec![], location: None, chapter: None,
-            timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(),
+            timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(), selected_version: None,
         };
         write_entity_to(&dir.join("scene-1.md"), &Entity::Scene(scene), "").unwrap();
         let original = std::fs::read_to_string(dir.join("scene-1.md")).unwrap();
@@ -1358,17 +1367,17 @@ mod tests {
         let updates = vec![
             (
                 Entity::Scene(Scene {
-                    common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "Geändert".into(), story: Some("beispielstory".into()), created: String::new() },
+                    common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "Geändert".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
                     focus: None, characters: vec![], location: None, chapter: None,
-                    timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(),
+                    timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(), selected_version: None,
                 }),
                 String::new(),
             ),
             (
                 Entity::Scene(Scene {
-                    common: Common { id: "gibt-es-nicht".into(), entity_type: "scene".into(), title: "X".into(), story: Some("beispielstory".into()), created: String::new() },
+                    common: Common { id: "gibt-es-nicht".into(), entity_type: "scene".into(), title: "X".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
                     focus: None, characters: vec![], location: None, chapter: None,
-                    timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(),
+                    timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(), selected_version: None,
                 }),
                 String::new(),
             ),
@@ -1392,9 +1401,9 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
 
         let make_scene = |id: &str, title: &str| Entity::Scene(Scene {
-            common: Common { id: id.into(), entity_type: "scene".into(), title: title.into(), story: Some("beispielstory".into()), created: String::new() },
+            common: Common { id: id.into(), entity_type: "scene".into(), title: title.into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
             focus: None, characters: vec![], location: None, chapter: None,
-            timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(),
+            timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(), selected_version: None,
         });
 
         write_entity_to(&dir.join("scene-1.md"), &make_scene("scene-1", "Original 1"), "").unwrap();
@@ -1551,7 +1560,7 @@ mod tests {
         write_entity_to(
             &dir.join("chap-kap-1.md"),
             &Entity::Chapter(crate::model::Chapter {
-                common: Common { id: "kap-1".into(), entity_type: "chapter".into(), title: "Kapitel 1".into(), story: Some("beispielstory".into()), created: String::new() },
+                common: Common { id: "kap-1".into(), entity_type: "chapter".into(), title: "Kapitel 1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
                 order: vec!["scene-1".into(), "scene-2".into()],
                 images: vec![],
             }),
@@ -1577,7 +1586,7 @@ mod tests {
         write_entity_to(
             &dir.join("arc-tom-arc.md"),
             &Entity::Storyline(Storyline {
-                common: Common { id: "tom-arc".into(), entity_type: "storyline".into(), title: "Tom-Arc".into(), story: Some("beispielstory".into()), created: String::new() },
+                common: Common { id: "tom-arc".into(), entity_type: "storyline".into(), title: "Tom-Arc".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
                 characters: vec![],
                 scenes: vec!["scene-1".into(), "scene-2".into()],
                 images: vec![],
@@ -1603,19 +1612,19 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
 
         write_entity_to(&dir.join("scene-1.md"), &Entity::Scene(Scene {
-            common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "S1".into(), story: Some("beispielstory".into()), created: String::new() },
+            common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "S1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
             focus: None, characters: vec![], location: None, chapter: None,
-            timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(),
+            timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(), selected_version: None,
         }), "").unwrap();
         write_entity_to(&dir.join("scene-2.md"), &Entity::Scene(Scene {
-            common: Common { id: "scene-2".into(), entity_type: "scene".into(), title: "S2".into(), story: Some("beispielstory".into()), created: String::new() },
+            common: Common { id: "scene-2".into(), entity_type: "scene".into(), title: "S2".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
             focus: None, characters: vec![], location: None, chapter: None,
-            timeline_after: Some("scene-1".into()), event: None, storylines: vec![], images: vec![], date: String::new(),
+            timeline_after: Some("scene-1".into()), event: None, storylines: vec![], images: vec![], date: String::new(), selected_version: None,
         }), "").unwrap();
         write_entity_to(&dir.join("scene-3.md"), &Entity::Scene(Scene {
-            common: Common { id: "scene-3".into(), entity_type: "scene".into(), title: "S3".into(), story: Some("beispielstory".into()), created: String::new() },
+            common: Common { id: "scene-3".into(), entity_type: "scene".into(), title: "S3".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
             focus: None, characters: vec![], location: None, chapter: None,
-            timeline_after: Some("scene-2".into()), event: None, storylines: vec![], images: vec![], date: String::new(),
+            timeline_after: Some("scene-2".into()), event: None, storylines: vec![], images: vec![], date: String::new(), selected_version: None,
         }), "").unwrap();
 
         delete_scene(&dir, "scene-2").unwrap();
@@ -1635,18 +1644,18 @@ mod tests {
 
         // Eine Scene mit chapter + storyline + eine ohne.
         let scene_with = Entity::Scene(Scene {
-            common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "Szene 1".into(), story: Some("beispielstory".into()), created: String::new() },
+            common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "Szene 1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
             focus: None, characters: vec![], location: None,
             chapter: Some("kap-1".into()),
             timeline_after: None, event: None,
             storylines: vec!["tom-arc".into()],
-            images: vec![], date: String::new(),
+            images: vec![], date: String::new(), selected_version: None,
         });
         let scene_plain = Entity::Scene(Scene {
-            common: Common { id: "scene-2".into(), entity_type: "scene".into(), title: "Szene 2".into(), story: Some("beispielstory".into()), created: String::new() },
+            common: Common { id: "scene-2".into(), entity_type: "scene".into(), title: "Szene 2".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
             focus: None, characters: vec![], location: None,
             chapter: None, timeline_after: None, event: None,
-            storylines: vec![], images: vec![], date: String::new(),
+            storylines: vec![], images: vec![], date: String::new(), selected_version: None,
         });
         write_entity_to(&dir.join("scene-1.md"), &scene_with, "").unwrap();
         write_entity_to(&dir.join("scene-2.md"), &scene_plain, "").unwrap();
@@ -1674,11 +1683,11 @@ mod tests {
 
         // Scene mit storyline-Referenz auf die zu löschende Arc.
         let scene = Entity::Scene(Scene {
-            common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "Szene 1".into(), story: Some("beispielstory".into()), created: String::new() },
+            common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "Szene 1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
             focus: None, characters: vec![], location: None,
             chapter: None, timeline_after: None, event: None,
             storylines: vec!["tom-arc".into(), "andere-arc".into()],
-            images: vec![], date: String::new(),
+            images: vec![], date: String::new(), selected_version: None,
         });
         write_entity_to(&dir.join("scene-1.md"), &scene, "").unwrap();
 

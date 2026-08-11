@@ -58,6 +58,7 @@ pub enum TimelineItem {
         after: String,
         importance: u8,
         category: String,
+        status: String,
         scenes: Vec<SceneStub>,
     },
     UnassignedBucket {
@@ -260,6 +261,7 @@ impl Graph {
                         after: ev.timeline_after.clone().unwrap_or_default(),
                         importance: ev.importance.unwrap_or(3),
                         category: ev.category.clone().unwrap_or_default(),
+                        status: ev.common.status.clone(),
                         scenes,
                     })
                 }

@@ -4,6 +4,7 @@
  *  gemeinsame Komponente. */
 
 import { Pencil, ExternalLink, Trash2 } from "lucide-react";
+import { STATUS_STAGES, statusStage } from "../../lib/statusMeta";
 
 interface Props {
   title: string;
@@ -16,6 +17,10 @@ interface Props {
   onRequestDelete: () => void;
   onConfirmDelete: () => void;
   onCancelDelete: () => void;
+  // Fortschritts-Status (siehe lib/statusMeta.ts). Optional, damit die
+  // Komponente auch ohne Status-Unterstützung nutzbar bleibt.
+  status?: string;
+  onStatusChange?: (status: string) => void;
 }
 
 export default function EntityDetailHeader({
@@ -29,10 +34,32 @@ export default function EntityDetailHeader({
   onRequestDelete,
   onConfirmDelete,
   onCancelDelete,
+  status,
+  onStatusChange,
 }: Props) {
+  const stage = statusStage(status);
   return (
     <div className="flex items-center gap-3">
       <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
+      {onStatusChange && (
+        editing ? (
+          <select
+            value={status ?? ""}
+            onChange={(e) => onStatusChange(e.target.value)}
+            className="text-xs bg-zinc-900 border border-zinc-700 text-zinc-300 rounded px-1.5 py-1 focus:outline-none focus:border-zinc-500"
+          >
+            {STATUS_STAGES.map((s) => (
+              <option key={s.key} value={s.key}>{s.label}</option>
+            ))}
+          </select>
+        ) : (
+          stage.key !== "" && (
+            <span className={`text-xs px-2 py-0.5 rounded-full border ${stage.badgeClass}`}>
+              {stage.label}
+            </span>
+          )
+        )
+      )}
       {confirmDelete ? (
         <div className="ml-auto flex items-center gap-2">
           <span className="text-xs text-red-400">Wirklich löschen?</span>

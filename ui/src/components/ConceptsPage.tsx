@@ -134,11 +134,12 @@ export default function ConceptsPage({ entities, bodies, storyPath, storySlug, i
     onReload,
     onFocusChange,
     initialSelectedId,
-    buildDrafts: (e) => ({ title: e.title, kind: e.kind ?? "" }),
+    buildDrafts: (e) => ({ title: e.title, kind: e.kind ?? "", status: e.status ?? "" }),
     applyDrafts: (e, d) => ({
       ...e,
       title: d.title ?? e.title,
       kind: (d.kind ?? "").trim() ? d.kind : undefined,
+      status: d.status ?? e.status ?? "",
     }),
   });
 
@@ -190,6 +191,8 @@ export default function ConceptsPage({ entities, bodies, storyPath, storySlug, i
                   onRequestDelete={() => setConfirmDelete(true)}
                   onConfirmDelete={deleteSelected}
                   onCancelDelete={() => setConfirmDelete(false)}
+                  status={editing ? (drafts.status ?? selected.status ?? "") : (selected.status ?? "")}
+                  onStatusChange={(v) => setDrafts((d) => ({ ...d, status: v }))}
                 />
 
                 {/* Metadaten (inline editierbar) */}

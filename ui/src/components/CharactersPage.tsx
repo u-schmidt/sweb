@@ -69,6 +69,7 @@ export default function CharactersPage({ entities, bodies, storyPath, storySlug,
       role: e.role ?? "",
       kind: e.kind ?? "",
       aliases: e.aliases?.join(", ") ?? "",
+      status: e.status ?? "",
     }),
     applyDrafts: (e, d) => ({
       ...e,
@@ -76,6 +77,7 @@ export default function CharactersPage({ entities, bodies, storyPath, storySlug,
       role: (d.role ?? "").trim() ? d.role : undefined,
       kind: (d.kind ?? "").trim() ? d.kind : undefined,
       aliases: (d.aliases ?? "").split(",").map((s) => s.trim()).filter(Boolean),
+      status: d.status ?? e.status ?? "",
     }),
   });
 
@@ -131,6 +133,8 @@ export default function CharactersPage({ entities, bodies, storyPath, storySlug,
                   onRequestDelete={() => setConfirmDelete(true)}
                   onConfirmDelete={deleteSelected}
                   onCancelDelete={() => setConfirmDelete(false)}
+                  status={editing ? (drafts.status ?? selected.status ?? "") : (selected.status ?? "")}
+                  onStatusChange={(v) => setDrafts((d) => ({ ...d, status: v }))}
                 />
 
                 {/* Metadaten (inline editierbar) */}

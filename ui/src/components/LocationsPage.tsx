@@ -105,11 +105,12 @@ export default function LocationsPage({ entities, bodies, storyPath, storySlug, 
     focusRequestId,
     onConsumeFocusRequest,
     initialSelectedId,
-    buildDrafts: (e) => ({ title: e.title, parent: e.parent ?? "" }),
+    buildDrafts: (e) => ({ title: e.title, parent: e.parent ?? "", status: e.status ?? "" }),
     applyDrafts: (e, d) => ({
       ...e,
       title: d.title ?? e.title,
       parent: (d.parent ?? "").trim() ? d.parent : undefined,
+      status: d.status ?? e.status ?? "",
     }),
   });
 
@@ -198,6 +199,8 @@ export default function LocationsPage({ entities, bodies, storyPath, storySlug, 
                   onRequestDelete={() => setConfirmDelete(true)}
                   onConfirmDelete={deleteSelected}
                   onCancelDelete={() => setConfirmDelete(false)}
+                  status={editing ? (drafts.status ?? selected.status ?? "") : (selected.status ?? "")}
+                  onStatusChange={(v) => setDrafts((d) => ({ ...d, status: v }))}
                 />
 
                 {/* Metadaten (inline editierbar) */}

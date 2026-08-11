@@ -1,0 +1,31 @@
+/** statusMeta — festes Vokabular für den Fortschritts-Status einer Entität
+ *  (Common.status, siehe src/model.rs). Eine kleine, feste Stufenfolge statt
+ *  freiem Text (anders als z.B. Event.category) — ein Workflow-Status
+ *  profitiert von konsistenter Farbgebung, ein freies Tag-Feld nicht.
+ *
+ *  Die erste Stufe hat den Wert "" (kein `status:` im Frontmatter nötig) —
+ *  eine frisch angelegte Entität ist einfach "Neu", ohne dass jede neue Datei
+ *  eine Zeile dafür bräuchte. "draft"/"final" waren vorher schon feste Werte
+ *  bei scene-version (siehe ScenesView.createVersion) — hier übernommen,
+ *  damit bestehende Daten sich sofort einordnen statt "unbekannt" zu wirken. */
+
+export interface StatusStage {
+  key: string;
+  label: string;
+  badgeClass: string; // Text + Hintergrund + Rahmen, für die gefüllte Badge
+  dotClass: string; // Volltonfarbe, für kompakte Punkt-Indikatoren
+}
+
+export const STATUS_STAGES: StatusStage[] = [
+  { key: "", label: "Neu", badgeClass: "text-zinc-400 bg-zinc-800/60 border-zinc-700", dotClass: "bg-zinc-500" },
+  { key: "draft", label: "Entwurf", badgeClass: "text-amber-400 bg-amber-950/40 border-amber-800/50", dotClass: "bg-amber-400" },
+  { key: "reviewed", label: "Geprüft", badgeClass: "text-blue-400 bg-blue-950/40 border-blue-800/50", dotClass: "bg-blue-400" },
+  { key: "final", label: "Fertig", badgeClass: "text-emerald-400 bg-emerald-950/40 border-emerald-800/50", dotClass: "bg-emerald-400" },
+];
+
+// Liefert die Stufe zu einem gespeicherten Status-Key. Unbekannte/alte Werte
+// (z.B. ein früheres freies "active") fallen auf "Neu" zurück statt auf null
+// — es gibt in dieser UI keinen "unbekannten" Zustand, nur die 4 Stufen.
+export function statusStage(key: string | undefined | null): StatusStage {
+  return STATUS_STAGES.find((s) => s.key === (key ?? "")) ?? STATUS_STAGES[0];
+}

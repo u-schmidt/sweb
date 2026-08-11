@@ -36,6 +36,7 @@ import InlineField from "./shared/InlineField";
 import EntityPickerField from "./shared/EntityPickerField";
 import RelationRow from "./shared/RelationRow";
 import { renderMarkdown } from "../lib/markdown";
+import { STATUS_STAGES, statusStage } from "../lib/statusMeta";
 
 interface Props {
   entities: Entity[];
@@ -289,6 +290,44 @@ export default function ScenesView({
     }
   }
 
+  // Markiert eine Version als die für den finalen Text zu verwendende
+  // (Scene.selected_version). Erneutes Klicken auf die bereits markierte
+  // Version hebt die Auswahl wieder auf. Feuert sofort (wie saveSceneImages),
+  // nicht über den Bearbeiten/Fertig-Fluss — eine einzelne, in sich
+  // abgeschlossene Aktion pro Klick, kein Metadaten-Formularfeld.
+  async function setSelectedVersion(versionId: string) {
+    if (!selected) return;
+    setError(null);
+    try {
+      const next = selected.selected_version === versionId ? undefined : versionId;
+      await invoke("update_entity", {
+        path: storyPath,
+        entity: { ...selected, selected_version: next },
+        body: bodies[selected.id] ?? "",
+      });
+      await onReload();
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  // Ändert den Fortschritts-Status der aktuell gezeigten Version (sofort
+  // gespeichert, wie setSelectedVersion — ein einzelnes Feld, kein Formular).
+  async function setVersionStatus(status: string) {
+    if (!selected || !effectiveVersion) return;
+    setError(null);
+    try {
+      await invoke("update_entity", {
+        path: storyPath,
+        entity: { ...effectiveVersion, status, type: "scene-version" },
+        body: bodies[`${selected.id}::${effectiveVersion.id}`] ?? "",
+      });
+      await onReload();
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
   async function deleteVersion() {
     if (!selected || !effectiveVersion) return;
     setError(null);
@@ -361,6 +400,8 @@ export default function ScenesView({
                   onRequestDelete={() => setConfirmDeleteScene(true)}
                   onConfirmDelete={deleteScene}
                   onCancelDelete={() => setConfirmDeleteScene(false)}
+                  status={editingScene ? (sceneDrafts.status ?? selected.status ?? "") : (selected.status ?? "")}
+                  onStatusChange={(v) => setSceneDrafts((d) => ({ ...d, status: v }))}
                 />
 
                 {/* Metadaten (inline editierbar) + Verknüpfungen (als Chips, lesend) */}
@@ -417,19 +458,31 @@ export default function ScenesView({
               ) : (
                 sceneVersions.map((v) => {
                   const isActive = effectiveVersion?.id === v.id;
+                  const isSelected = selected.selected_version === v.id;
+                  const stage = statusStage(v.status);
                   return (
-                    <button
-                      key={v.id}
-                      onClick={() => setActiveVersion(v.id)}
-                      className={`px-3 py-1.5 rounded text-xs font-medium border transition-colors ${
-                        isActive
-                          ? "bg-zinc-100 text-zinc-900 border-zinc-100"
-                          : "bg-transparent text-zinc-400 border-zinc-700 hover:border-zinc-500"
-                      }`}
-                    >
-                      {v.label || v.id}
-                      {v.status === "final" && <span className="ml-1 text-emerald-400">✓</span>}
-                    </button>
+                    <div key={v.id} className="inline-flex items-center gap-0.5">
+                      <button
+                        onClick={() => setActiveVersion(v.id)}
+                        className={`px-3 py-1.5 rounded text-xs font-medium border transition-colors inline-flex items-center gap-1.5 ${
+                          isActive
+                            ? "bg-zinc-100 text-zinc-900 border-zinc-100"
+                            : "bg-transparent text-zinc-400 border-zinc-700 hover:border-zinc-500"
+                        }`}
+                      >
+                        {stage.key !== "" && <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${stage.dotClass}`} />}
+                        {v.label || v.id}
+                      </button>
+                      <button
+                        onClick={() => setSelectedVersion(v.id)}
+                        title={isSelected ? "Als finale Version abwählen" : "Als finale Version für den Text markieren"}
+                        className={`p-1 rounded transition-colors ${
+                          isSelected ? "text-amber-400" : "text-zinc-600 hover:text-amber-400"
+                        }`}
+                      >
+                        <Star size={13} fill={isSelected ? "currentColor" : "none"} />
+                      </button>
+                    </div>
                   );
                 })
               )}
@@ -467,13 +520,25 @@ export default function ScenesView({
                   <h2 className="text-sm font-semibold text-zinc-400 uppercase tracking-wide">
                     Version {effectiveVersion.label || effectiveVersion.id}
                   </h2>
-                  <button
-                    onClick={() => setEditingVersion(true)}
-                    className="text-xs inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200"
-                  >
-                    <Edit3 size={12} />
-                    Bearbeiten
-                  </button>
+                  <div className="flex items-center gap-3">
+                    <select
+                      value={effectiveVersion.status ?? ""}
+                      onChange={(e) => setVersionStatus(e.target.value)}
+                      title="Fortschritts-Status dieser Version"
+                      className="text-xs bg-zinc-900 border border-zinc-700 text-zinc-300 rounded px-1.5 py-1 focus:outline-none focus:border-zinc-500"
+                    >
+                      {STATUS_STAGES.map((s) => (
+                        <option key={s.key} value={s.key}>{s.label}</option>
+                      ))}
+                    </select>
+                    <button
+                      onClick={() => setEditingVersion(true)}
+                      className="text-xs inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200"
+                    >
+                      <Edit3 size={12} />
+                      Bearbeiten
+                    </button>
+                  </div>
                 </div>
 
                 {/* Beats */}

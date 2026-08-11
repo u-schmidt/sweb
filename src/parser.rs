@@ -255,7 +255,7 @@ mod tests {
                 assert_eq!(v.common.id, "v1");
                 assert_eq!(v.scene, "scene-104");
                 assert_eq!(v.label, "Erster Entwurf");
-                assert_eq!(v.status, "draft");
+                assert_eq!(v.common.status, "draft");
             }
             other => panic!("erwartete SceneVersion, bekam {other:?}"),
         }
@@ -279,7 +279,7 @@ mod tests {
                 assert_eq!(s.common.id, "beispielstory");
                 assert_eq!(s.genre, "science-fiction");
                 assert_eq!(s.slug, "beispielstory");
-                assert_eq!(s.status, "active");
+                assert_eq!(s.common.status, "active");
             }
             other => panic!("erwartete Story, bekam {other:?}"),
         }

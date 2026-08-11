@@ -37,6 +37,12 @@ pub struct Common {
     // Erstellungsdatum — universell, als Sortierkriterium für alle Entitäten nutzbar.
     #[serde(default, deserialize_with = "de_string_or_yaml")]
     pub created: String,
+    // Fortschritts-Status (z.B. "entwurf"/"ueberarbeitet"/"geprueft"/"fertig"),
+    // frei vergebbar aber von der UI mit einem festen Vokabular angeboten.
+    // Universell auf allen Entitäten, damit sich jede Entität unabhängig
+    // vom Typ als "wie weit ist das schon" markieren lässt.
+    #[serde(default)]
+    pub status: String,
 }
 
 // Eine Scene-Version: eigene Datei, referenziert ihre Scene über `scene:`.
@@ -48,8 +54,6 @@ pub struct SceneVersion {
     pub scene: String,                  // Referenz auf die zugehörige Scene (direkter Vorgänger)
     #[serde(default)]
     pub label: String,
-    #[serde(default)]
-    pub status: String,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
@@ -76,6 +80,11 @@ pub struct Scene {
     // Position auf der Timeline; sonst hängt die Scene am `after:`-Vorgänger.
     #[serde(default, deserialize_with = "de_string_or_yaml")]
     pub date: String,
+    // Welche scene-version für den finalen Text verwendet werden soll (bei
+    // mehreren Versionen). None = noch keine ausgewählt. Zeigt auf `id` einer
+    // scene-version mit `scene: <diese Scene>`.
+    #[serde(rename = "selected-version", default, skip_serializing_if = "Option::is_none")]
+    pub selected_version: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
@@ -110,8 +119,6 @@ pub struct Story {
     pub genre: String,
     #[serde(default)]
     pub slug: String,
-    #[serde(default)]
-    pub status: String,
     #[serde(rename = "world-lore", default)]
     pub world_lore: Vec<String>,
     #[serde(default)]
@@ -261,6 +268,7 @@ mod tests {
                 title: "Treffen".into(),
                 story: Some("beispielstory".into()),
                 created: "2026-08-05".into(),
+                status: "".into(),
             },
             focus: Some("tom".into()),
             characters: vec!["tom".into(), "felix".into()],
@@ -271,6 +279,7 @@ mod tests {
             storylines: vec!["tom-arc".into()],
             images: vec![],
             date: "".into(),
+            selected_version: None,
         };
         let entity = Entity::Scene(scene);
         let json = serde_json::to_value(&entity).expect("muss serialisieren");
@@ -298,10 +307,10 @@ mod tests {
                 title: "".into(),
                 story: None,
                 created: "2026-08-05".into(),
+                status: "draft".into(),
             },
             scene: "scene-104".into(),
             label: "Erster Entwurf".into(),
-            status: "draft".into(),
         };
         let entity = Entity::SceneVersion(version);
         let json = serde_json::to_value(&entity).expect("muss serialisieren");

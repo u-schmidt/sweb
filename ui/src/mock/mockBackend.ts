@@ -19,7 +19,7 @@ function freshEntities(): AnyEntity[] {
   return [
     {
       type: "story", id: "beispielstory", title: "Beispielstory", story: null,
-      genre: "Science-Fiction", slug: "beispielstory", status: "active",
+      genre: "Science-Fiction", slug: "beispielstory",
       "world-lore": ["Die Erde wird seit Jahrzehnten von einer Vereinigung infiltriert."],
       guidelines: ["Zeige, erzähle nicht.", "Tom bleibt bis Akt 3 ahnungslos."],
       images: [],
@@ -216,6 +216,7 @@ function fullTimeline(): any[] {
       after: ev.timeline_after ?? "",
       importance: ev.importance ?? 3,
       category: ev.category ?? "",
+      status: ev.status ?? "",
       scenes: scenesByEvent[id] ?? [],
     });
   }
@@ -376,7 +377,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     }
 
     case "create_event": {
-      const { id, story, title, description, after, date, importance, category } = args;
+      const { id, story, title, description, after, date, importance, category, status } = args;
       if (entities.some((e) => e.id === id)) throw `Datei existiert bereits (Mock): event-${id}`;
       const effectiveAfter = after || entities.filter((e) => e.type === "event").slice(-1)[0]?.id;
       repointSuccessor(effectiveAfter, id);
@@ -386,12 +387,13 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
         timeline_after: effectiveAfter || undefined, images: [],
         importance: importance ?? undefined,
         category: category || undefined,
+        status: status || undefined,
       });
       return `/mock/story/event-${id}.md`;
     }
 
     case "update_event": {
-      const { id, title, description, after, date, importance, category } = args;
+      const { id, title, description, after, date, importance, category, status } = args;
       const ev = entities.find((e) => e.type === "event" && e.id === id);
       if (!ev) throw `Event '${id}' nicht gefunden (Mock)`;
       repointSuccessor(id, ev.timeline_after); // alte Position schließen
@@ -402,6 +404,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       ev.date = date;
       ev.importance = importance ?? undefined;
       ev.category = category || undefined;
+      ev.status = status || undefined;
       if (newSuccessor && newSuccessor.id !== id) newSuccessor.timeline_after = id;
       return null;
     }
@@ -442,7 +445,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     case "create_story": {
       const title = args.title as string;
       const slug = title.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-      entities = [{ type: "story", id: slug, title, slug, genre: "", status: "active", "world-lore": [], guidelines: [], images: [] }];
+      entities = [{ type: "story", id: slug, title, slug, genre: "", "world-lore": [], guidelines: [], images: [] }];
       bodies = { [slug]: `\n# ${title}\n` };
       modifiedAt = { [slug]: nowTs() };
       return "/mock/story";
