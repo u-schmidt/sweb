@@ -290,6 +290,7 @@ function App() {
               onImagePoolLoading={setLoading}
               onReload={() => loadStory(storyPath ?? "")}
               onNavigate={setCurrentView}
+              onNavigateToEntity={goToEntity}
             />
           )}
 

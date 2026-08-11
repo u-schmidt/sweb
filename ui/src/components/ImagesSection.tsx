@@ -32,6 +32,10 @@ interface Props {
   // eigener Überschrift + volle Breite — für die Platzierung direkt neben
   // dem Seitenkopf.
   compact?: boolean;
+  // Hero-Variante: volle Breite, feste Banner-Höhe, Verlauf unten (Platz für
+  // Titel-Overlay durch den Aufrufer) statt Raster daneben — für die
+  // Story-Startseite. Schließt sich mit `compact` gegenseitig aus.
+  hero?: boolean;
 }
 
 // Kompaktes Thumbnail-Raster: 4 Reihen x 2 Spalten (8 Zellen). Das Cover
@@ -55,6 +59,7 @@ export default function ImagesSection({
   onPickPool,
   onLoading,
   compact = false,
+  hero = false,
 }: Props) {
   const [pool, setPool] = useState<PoolImage[]>([]);
   const [storyImages, setStoryImages] = useState<PoolImage[]>([]);
@@ -227,6 +232,72 @@ export default function ImagesSection({
       onMakeCover={makeCover}
     />
   );
+
+  if (hero) {
+    return (
+      <div className="relative w-full h-48 sm:h-64 rounded-xl overflow-hidden border border-zinc-800 group">
+        {coverHash ? (
+          (() => {
+            const img = resolve(coverHash);
+            return img ? (
+              <img
+                src={convertFileSrc(img.path)}
+                alt={img.filename}
+                onClick={() => setGalleryIndex(0)}
+                className="w-full h-full object-cover cursor-pointer"
+              />
+            ) : (
+              <div
+                onClick={() => setGalleryIndex(0)}
+                className="w-full h-full flex items-center justify-center bg-zinc-900 text-zinc-600 cursor-pointer"
+              >
+                <ImageIcon size={32} />
+              </div>
+            );
+          })()
+        ) : (
+          <button
+            type="button"
+            onClick={() => (imagePoolPath ? setPickerOpen(true) : onPickPool())}
+            className="w-full h-full flex flex-col items-center justify-center gap-2 text-zinc-600 hover:text-zinc-400 transition-colors"
+          >
+            {imagePoolPath ? <Plus size={28} /> : <FolderOpen size={28} />}
+            <span className="text-sm">Cover wählen</span>
+          </button>
+        )}
+
+        {coverHash && (
+          <>
+            {/* Verlauf: Platz für ein Titel-Overlay, das der Aufrufer darüber legt. */}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent pointer-events-none" />
+            <button
+              onClick={() => toggle(coverHash)}
+              title="Bild entfernen"
+              className="absolute top-2 right-2 bg-red-600 hover:bg-red-500 text-white rounded-full p-1.5 shadow opacity-0 group-hover:opacity-100 transition-opacity"
+            >
+              <X size={13} />
+            </button>
+            {imagePoolPath && (
+              <button
+                type="button"
+                onClick={() => setPickerOpen(true)}
+                title="Bild hinzufügen"
+                className="absolute top-2 right-11 bg-zinc-700 hover:bg-zinc-500 text-white rounded-full p-1.5 shadow opacity-0 group-hover:opacity-100 transition-opacity"
+              >
+                <Plus size={13} />
+              </button>
+            )}
+          </>
+        )}
+
+        {error && (
+          <p className="absolute bottom-1 right-2 text-red-400 text-[10px]">{error}</p>
+        )}
+        {pickerModal}
+        {galleryLightbox}
+      </div>
+    );
+  }
 
   if (compact) {
     // Zellen im Raster reichen nicht für alle Rest-Bilder -> die letzte Zelle
