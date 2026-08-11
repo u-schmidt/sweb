@@ -328,6 +328,27 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       return null;
     }
 
+    // Spiegelt writer.rs::create_document: legt das Dokument an UND hängt
+    // seine ID an die passende Story-Referenz (world-lore/guidelines) —
+    // ohne diesen zweiten Schritt würde DocumentModal (StoryPage) im
+    // Mock-Modus nie ein neu angelegtes Dokument anzeigen.
+    case "create_document": {
+      const { story, id, title, role } = args;
+      if (role !== "world-lore" && role !== "guidelines") {
+        throw `Unbekannte Dokument-Rolle (Mock): ${role}`;
+      }
+      if (entities.some((e) => e.id === id)) throw `Datei existiert bereits (Mock): ${id}`;
+      entities.push({ type: "document", id, title, story });
+      bodies[id] = `\n# ${title}\n`;
+      modifiedAt[id] = nowTs();
+      const storyEntity = entities.find((e) => e.type === "story" && e.id === story);
+      if (storyEntity) {
+        const list: string[] = storyEntity[role] ?? [];
+        if (!list.includes(id)) storyEntity[role] = [...list, id];
+      }
+      return `/mock/story/${id}.md`;
+    }
+
     case "create_scene": {
       const { sceneId, story, title, focus, location, characters } = args;
       if (entities.some((e) => e.id === sceneId)) throw `Szene existiert bereits (Mock): ${sceneId}`;
