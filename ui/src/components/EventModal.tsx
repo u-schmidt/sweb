@@ -3,18 +3,22 @@
 import { useState } from "react";
 import { invoke } from "../runtime/tauri";
 import { X, Trash2, CalendarClock } from "lucide-react";
-import type { TimelineItem } from "../types";
+import type { TimelineItem, Entity } from "../types";
 import Dropdown, { type DropdownOption } from "./Dropdown";
 import { STATUS_DROPDOWN_OPTIONS } from "../lib/statusMeta";
+import MultiEntityPickerField from "./shared/MultiEntityPickerField";
 
 interface Props {
   storyPath: string;
   storySlug: string;
   items: TimelineItem[];      // für das "nach Element"-Dropdown (after) — nur Events
+  scenes: Entity[];           // alle Szenen der Story (für die Szenen-Zuordnung)
+  bodies: Record<string, string>; // id -> Body, zum Erhalt beim Umhängen einer Szene
   editing: Extract<TimelineItem, { type: "event" }> | null; // null = neues Event, sonst Bearbeiten-Modus
   onClose: () => void;
   onSaved: () => void;        // nach dem Speichern neu laden
   onDeleted: () => void;      // nach dem Löschen neu laden
+  onScenesChanged: () => void; // nach Szenen-Zuordnung neu laden (ohne Modal zu schließen)
 }
 
 // Macht aus einem Titel einen menschenlesbaren Slug (nur [a-z0-9-]).
@@ -77,7 +81,7 @@ function CategoryField({
   );
 }
 
-export default function EventModal({ storyPath, storySlug, items, editing, onClose, onSaved, onDeleted }: Props) {
+export default function EventModal({ storyPath, storySlug, items, scenes, bodies, editing, onClose, onSaved, onDeleted, onScenesChanged }: Props) {
   const isEdit = editing !== null;
   const [id, setId] = useState(editing ? editing.id : "");
   const [title, setTitle] = useState(editing ? editing.title : "");
@@ -92,6 +96,63 @@ export default function EventModal({ storyPath, storySlug, items, editing, onClo
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+
+  // Welche Szenen aktuell diesem Event zugeordnet sind (per `scene.event`).
+  // Lokal gehalten und nach jeder Änderung direkt aktualisiert, statt bei
+  // jedem Reload aus `scenes` neu abzuleiten — vermeidet ein Flackern, falls
+  // der Reload einen Moment braucht.
+  const [attachedSceneIds, setAttachedSceneIds] = useState<string[]>(() =>
+    editing ? scenes.filter((s) => s.event === editing.id).map((s) => s.id) : []
+  );
+  const [savingScenes, setSavingScenes] = useState(false);
+
+  // Szenen-Optionen für die Zuordnung: alle Szenen der Story, Szenen, die
+  // bereits an einem anderen Event hängen, bekommen einen Hinweis im Titel
+  // (Auswahl hängt sie dann einfach um, statt eine Fehlermeldung zu zeigen).
+  const sceneOptions = scenes.map((s) => {
+    const otherEvent =
+      s.event && s.event !== editing?.id
+        ? items.find((i): i is Extract<TimelineItem, { type: "event" }> => i.type === "event" && i.id === s.event)
+        : null;
+    return {
+      id: s.id,
+      title: otherEvent ? `${s.title || s.id} (bei „${otherEvent.title}“)` : s.title || s.id,
+    };
+  });
+
+  async function setAttachedScenes(ids: string[]) {
+    if (!editing) return;
+    const added = ids.filter((sid) => !attachedSceneIds.includes(sid));
+    const removed = attachedSceneIds.filter((sid) => !ids.includes(sid));
+    setSavingScenes(true);
+    setError(null);
+    try {
+      for (const sceneId of added) {
+        const scene = scenes.find((s) => s.id === sceneId);
+        if (!scene) continue;
+        await invoke("update_entity", {
+          path: storyPath,
+          entity: { ...scene, event: editing.id },
+          body: bodies[sceneId] ?? "",
+        });
+      }
+      for (const sceneId of removed) {
+        const scene = scenes.find((s) => s.id === sceneId);
+        if (!scene) continue;
+        await invoke("update_entity", {
+          path: storyPath,
+          entity: { ...scene, event: undefined },
+          body: bodies[sceneId] ?? "",
+        });
+      }
+      setAttachedSceneIds(ids);
+      onScenesChanged();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setSavingScenes(false);
+    }
+  }
 
   // Bekannte Kategorien aller Events (für Autocomplete), dedupliziert + sortiert.
   const knownCategories = Array.from(
@@ -292,6 +353,21 @@ export default function EventModal({ storyPath, storySlug, items, editing, onClo
               className="w-full"
             />
           </div>
+
+          {isEdit && (
+            <div>
+              <MultiEntityPickerField
+                label="Szenen"
+                value={attachedSceneIds}
+                options={sceneOptions}
+                onChange={setAttachedScenes}
+                placeholder="Szene zuordnen…"
+              />
+              {savingScenes && (
+                <p className="text-[11px] text-zinc-600 mt-1">Speichert…</p>
+              )}
+            </div>
+          )}
 
           {error && <p className="text-red-400 text-xs">{error}</p>}
         </div>

@@ -583,6 +583,8 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
           storyPath={storyPath}
           storySlug={storySlug}
           items={eventItems}
+          scenes={entities.filter((e) => e.type === "scene")}
+          bodies={bodies}
           editing={modal === "new" ? null : modal}
           onClose={() => setModal(null)}
           onSaved={() => {
@@ -592,6 +594,10 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
           }}
           onDeleted={() => {
             setModal(null);
+            load();
+            onReload();
+          }}
+          onScenesChanged={() => {
             load();
             onReload();
           }}
