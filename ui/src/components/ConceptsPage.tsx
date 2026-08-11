@@ -28,6 +28,7 @@ interface Props {
   onImagePoolLoading: (msg: string | null) => void;
   onReload: () => Promise<void>;
   onFocusChange?: (id: string | null) => void;
+  initialSelectedId?: string | null;
 }
 
 // kind-Feld mit Autocomplete: zeigt bekannte kinds als Vorschläge, erlaubt aber
@@ -102,7 +103,7 @@ function KindField({
   );
 }
 
-export default function ConceptsPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange }: Props) {
+export default function ConceptsPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, initialSelectedId }: Props) {
   const {
     items: concepts,
     selected,
@@ -132,6 +133,7 @@ export default function ConceptsPage({ entities, bodies, storyPath, storySlug, i
     storyPath,
     onReload,
     onFocusChange,
+    initialSelectedId,
     buildDrafts: (e) => ({ title: e.title, kind: e.kind ?? "" }),
     applyDrafts: (e, d) => ({
       ...e,

@@ -28,9 +28,10 @@ interface Props {
   onNavigateToEntity?: (view: string, id: string) => void;
   focusRequestId?: string | null;
   onConsumeFocusRequest?: () => void;
+  initialSelectedId?: string | null;
 }
 
-export default function CharactersPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, onNavigateToEntity, focusRequestId, onConsumeFocusRequest }: Props) {
+export default function CharactersPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, onNavigateToEntity, focusRequestId, onConsumeFocusRequest, initialSelectedId }: Props) {
   const {
     items: characters,
     selected,
@@ -62,6 +63,7 @@ export default function CharactersPage({ entities, bodies, storyPath, storySlug,
     onFocusChange,
     focusRequestId,
     onConsumeFocusRequest,
+    initialSelectedId,
     buildDrafts: (e) => ({
       title: e.title,
       role: e.role ?? "",

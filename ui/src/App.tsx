@@ -77,6 +77,11 @@ function App() {
   // (für den Chat-Kontext). Views melden sie per onFocusChange.
   const [focusedEntity, setFocusedEntity] = useState<string | null>(null);
 
+  // Zuletzt gewählte Entität PRO Sicht (view -> id), damit die Auswahl beim
+  // Zurückwechseln zu einer Sicht erhalten bleibt statt auf das erste Element
+  // zurückzufallen. Wird über dasselbe onFocusChange gefüllt wie oben.
+  const [lastSelectedByView, setLastSelectedByView] = useState<Record<string, string>>({});
+
   // Cross-View-Deep-Link: eine Sicht will zu einer Entität in einer ANDEREN
   // Sicht springen (z.B. Orte-Detail -> eine dort verknüpfte Szene). Wechselt
   // die Sicht und reicht die Ziel-ID durch; die Zielseite konsumiert sie
@@ -188,10 +193,14 @@ function App() {
         onPickImagePool: pickImagePool,
         onImagePoolLoading: setLoading,
         onReload: () => loadStory(storyPath ?? ""),
-        onFocusChange: setFocusedEntity,
+        onFocusChange: (id: string | null) => {
+          setFocusedEntity(id);
+          if (id) setLastSelectedByView((prev) => ({ ...prev, [currentView]: id }));
+        },
         onNavigateToEntity: goToEntity,
         focusRequestId: focusRequest && focusRequest.view === currentView ? focusRequest.id : undefined,
         onConsumeFocusRequest: () => setFocusRequest(null),
+        initialSelectedId: lastSelectedByView[currentView] ?? null,
       }
     : null;
 

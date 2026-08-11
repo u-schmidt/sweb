@@ -33,6 +33,7 @@ interface Props {
   onImagePoolLoading: (msg: string | null) => void;
   onReload: () => Promise<void>;
   onFocusChange?: (id: string | null) => void;
+  initialSelectedId?: string | null;
 }
 
 // Kleine wiederverwendbare Referenz-Liste mit Dropdown-Hinzufügen + X-Entfernen.
@@ -96,7 +97,7 @@ function ReferenceList({
   );
 }
 
-export default function StorylinesPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange }: Props) {
+export default function StorylinesPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, initialSelectedId }: Props) {
   const {
     items: storylines,
     selected,
@@ -128,6 +129,7 @@ export default function StorylinesPage({ entities, bodies, storyPath, storySlug,
     storyPath,
     onReload,
     onFocusChange,
+    initialSelectedId,
     buildDrafts: (e) => ({ title: e.title }),
     applyDrafts: (e, d) => ({ ...e, title: d.title ?? e.title }),
   });

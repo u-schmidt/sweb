@@ -30,6 +30,11 @@ export interface UseEntityCrudArgs {
   // eine verknüpfte Szene klickt und dabei zur Szenen-Sicht wechselt.
   focusRequestId?: string | null;
   onConsumeFocusRequest?: () => void;
+  // Zuletzt gewählte ID dieser Sicht (von App.tsx über onFocusChange gemerkt),
+  // greift beim Mount nur, wenn kein focusRequestId ansteht — so bleibt die
+  // Auswahl beim Zurückwechseln zu einer Sicht erhalten, statt immer wieder
+  // auf das erste Element zurückzufallen.
+  initialSelectedId?: string | null;
 }
 
 export function useEntityCrud({
@@ -43,11 +48,14 @@ export function useEntityCrud({
   applyDrafts,
   focusRequestId,
   onConsumeFocusRequest,
+  initialSelectedId,
 }: UseEntityCrudArgs) {
   const items = entities.filter((e) => e.type === entityType);
-  const [selectedId, setSelectedId] = useState<string | null>(
-    focusRequestId && items.some((i) => i.id === focusRequestId) ? focusRequestId : items[0]?.id ?? null
-  );
+  const [selectedId, setSelectedId] = useState<string | null>(() => {
+    if (focusRequestId && items.some((i) => i.id === focusRequestId)) return focusRequestId;
+    if (initialSelectedId && items.some((i) => i.id === initialSelectedId)) return initialSelectedId;
+    return items[0]?.id ?? null;
+  });
   const [editing, setEditing] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);

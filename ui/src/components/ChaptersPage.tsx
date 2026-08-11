@@ -28,9 +28,10 @@ interface Props {
   onImagePoolLoading: (msg: string | null) => void;
   onReload: () => Promise<void>;
   onFocusChange?: (id: string | null) => void;
+  initialSelectedId?: string | null;
 }
 
-export default function ChaptersPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange }: Props) {
+export default function ChaptersPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, initialSelectedId }: Props) {
   const {
     items: chapters,
     selected,
@@ -62,6 +63,7 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
     storyPath,
     onReload,
     onFocusChange,
+    initialSelectedId,
     buildDrafts: (e) => ({ title: e.title }),
     applyDrafts: (e, d) => ({ ...e, title: d.title ?? e.title }),
   });

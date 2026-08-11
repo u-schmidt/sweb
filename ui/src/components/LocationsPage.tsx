@@ -69,9 +69,10 @@ interface Props {
   onNavigateToEntity?: (view: string, id: string) => void;
   focusRequestId?: string | null;
   onConsumeFocusRequest?: () => void;
+  initialSelectedId?: string | null;
 }
 
-export default function LocationsPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, onNavigateToEntity, focusRequestId, onConsumeFocusRequest }: Props) {
+export default function LocationsPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, onNavigateToEntity, focusRequestId, onConsumeFocusRequest, initialSelectedId }: Props) {
   const {
     items: locations,
     selected,
@@ -103,6 +104,7 @@ export default function LocationsPage({ entities, bodies, storyPath, storySlug, 
     onFocusChange,
     focusRequestId,
     onConsumeFocusRequest,
+    initialSelectedId,
     buildDrafts: (e) => ({ title: e.title, parent: e.parent ?? "" }),
     applyDrafts: (e, d) => ({
       ...e,
