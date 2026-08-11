@@ -6,8 +6,9 @@
  *  spezifisch: sie berührt mehrere Entitäten pro Änderung (Chapter.order +
  *  scene.chapter) und passt nicht in die generische Einzel-Entity-CRUD. */
 
+import { useState } from "react";
 import { invoke } from "../runtime/tauri";
-import { BookOpen, ExternalLink, ChevronUp, ChevronDown, X, AlertTriangle } from "lucide-react";
+import { BookOpen, ExternalLink, ChevronUp, ChevronDown, ChevronRight, X, AlertTriangle } from "lucide-react";
 import type { Entity } from "../types";
 import MarkdownEditor from "./MarkdownEditor";
 import EntityModal from "./EntityModal";
@@ -72,6 +73,20 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
     applyDrafts: (e, d) => ({ ...e, title: d.title ?? e.title, status: d.status ?? e.status ?? "" }),
   });
 
+  // Welche Szenen im Manuskript eingeklappt sind (nur die Ausformulierung
+  // wird versteckt, die Kopfzeile mit Version/Status/Wortzahl bleibt sichtbar)
+  // — rein UI-Zustand, nicht persistiert, damit lange Kapitel überflogen
+  // werden können ohne den ganzen Text zu scrollen.
+  const [collapsedScenes, setCollapsedScenes] = useState<Set<string>>(new Set());
+  function toggleCollapsed(sceneId: string) {
+    setCollapsedScenes((prev) => {
+      const next = new Set(prev);
+      if (next.has(sceneId)) next.delete(sceneId);
+      else next.add(sceneId);
+      return next;
+    });
+  }
+
   // Alle Szenen der Story (für das Hinzufügen-Dropdown).
   const allScenes = entities.filter((e) => e.type === "scene");
 
@@ -104,7 +119,7 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
   const allVersions = entities.filter((e) => e.type === "scene-version");
   const manuscript = scenes.map((s) => {
     const sceneVersions = allVersions.filter((v) => v.scene === s.id);
-    const selectedVersion = sceneVersions.find((v) => v.id === s.selected_version) ?? null;
+    const selectedVersion = sceneVersions.find((v) => v.id === s["selected-version"]) ?? null;
     const effectiveVersion = selectedVersion ?? sceneVersions[0] ?? null;
     const prose = effectiveVersion ? extractProse(bodies[`${s.id}::${effectiveVersion.id}`] ?? "") : "";
     return { scene: s, sceneVersions, selectedVersion, effectiveVersion, prose, words: wordCount(prose) };
@@ -255,10 +270,18 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
                 <div className="space-y-3">
                   {manuscript.map(({ scene: s, sceneVersions, selectedVersion, effectiveVersion, prose, words }, index) => {
                     const stage = statusStage(effectiveVersion?.status);
+                    const isCollapsed = collapsedScenes.has(s.id);
                     return (
                       <div key={s.id} className="border border-zinc-800 rounded-lg overflow-hidden">
-                        {/* Szenen-Kopfzeile: Reihenfolge + Titel + Version/Status/Wortzahl + Reorder */}
+                        {/* Szenen-Kopfzeile: Ein-/Ausklappen + Reihenfolge + Titel + Version/Status/Wortzahl + Reorder */}
                         <div className="flex items-center gap-2 px-3 py-2 bg-zinc-900/60 flex-wrap">
+                          <button
+                            onClick={() => toggleCollapsed(s.id)}
+                            title={isCollapsed ? "Ausformulierung einblenden" : "Ausformulierung ausblenden"}
+                            className="text-zinc-500 hover:text-zinc-200 p-0.5 rounded hover:bg-zinc-800 shrink-0"
+                          >
+                            {isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+                          </button>
                           <span className="text-xs text-zinc-600 w-5 shrink-0 text-right">
                             {index + 1}
                           </span>
@@ -327,19 +350,21 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
                           </div>
                         </div>
                         {/* Ausformulierung der effektiven Version */}
-                        <div className="px-4 py-3">
-                          {prose ? (
-                            <div className="text-sm text-zinc-300 leading-relaxed">
-                              {renderMarkdown(prose)}
-                            </div>
-                          ) : (
-                            <p className="text-xs text-zinc-600 italic">
-                              {sceneVersions.length === 0
-                                ? "Noch keine Version angelegt."
-                                : "Diese Version hat noch keine Ausformulierung."}
-                            </p>
-                          )}
-                        </div>
+                        {!isCollapsed && (
+                          <div className="px-4 py-3">
+                            {prose ? (
+                              <div className="text-sm text-zinc-300 leading-relaxed">
+                                {renderMarkdown(prose)}
+                              </div>
+                            ) : (
+                              <p className="text-xs text-zinc-600 italic">
+                                {sceneVersions.length === 0
+                                  ? "Noch keine Version angelegt."
+                                  : "Diese Version hat noch keine Ausformulierung."}
+                              </p>
+                            )}
+                          </div>
+                        )}
                       </div>
                     );
                   })}

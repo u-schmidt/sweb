@@ -318,4 +318,31 @@ mod tests {
         assert_eq!(json["id"], "v1");
         assert_eq!(json["scene"], "scene-104");
     }
+
+    // Beweis-Test für den Vertrag mit dem Frontend: `update_entity` bekommt
+    // ein von JS serialisiertes Scene-Objekt als JSON. Die Feldnamen im
+    // Rust-Struct sind auf Bindestrich umbenannt (passend zum YAML-
+    // Frontmatter, wie bei `world-lore`) — das Frontend MUSS also exakt
+    // "timeline-after"/"selected-version" senden, sonst verschwindet der Wert
+    // stillschweigend (serde ignoriert unbekannte Felder, `#[serde(default)]`
+    // greift). Dieser Test hätte den Bug gefangen, bei dem das Frontend noch
+    // die Unterstrich-Variante schickte.
+    #[test]
+    fn scene_liest_bindestrich_felder_aus_json() {
+        let json = r#"{
+            "type": "scene",
+            "id": "scene-1",
+            "title": "Test",
+            "timeline-after": "scene-0",
+            "selected-version": "v2"
+        }"#;
+        let entity: Entity = serde_json::from_str(json).expect("muss deserialisieren");
+        match entity {
+            Entity::Scene(s) => {
+                assert_eq!(s.timeline_after.as_deref(), Some("scene-0"));
+                assert_eq!(s.selected_version.as_deref(), Some("v2"));
+            }
+            other => panic!("erwartete Scene, bekam {other:?}"),
+        }
+    }
 }

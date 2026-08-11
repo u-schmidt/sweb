@@ -34,7 +34,7 @@ function freshEntities(): AnyEntity[] {
     {
       type: "scene", id: "scene-104", title: "Treffen in der Hafenbar",
       focus: "tom", characters: ["tom", "felix"], location: "hafenbar",
-      chapter: "kap-1", timeline_after: undefined, event: "stadtrat-treffen",
+      chapter: "kap-1", "timeline-after": undefined, event: "stadtrat-treffen",
       storylines: ["tom-arc"], images: [], date: "",
     },
     { type: "scene-version", id: "v1", title: "", scene: "scene-104", label: "Erster Entwurf", status: "draft" },

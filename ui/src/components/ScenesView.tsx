@@ -5,7 +5,7 @@
  *  - Versions-Body: Lesend bis "Version bearbeiten" gedrückt wird, dann Markdown-Editor.
  *  - Kein permanenter Inline-Beat-Editor mehr; Beats sind Teil des Markdown-Bodys.
  *  - Szene anlegen/löschen in der linken Liste.
- *  - Events koppeln über `event:` und `timeline_after:` in den Metadaten.
+ *  - Events koppeln über `event:` und `timeline-after:` in den Metadaten.
  *
  *  Layout folgt demselben Muster wie Characters/Locations/Concepts/Storylines:
  *  Cover/Galerie-Streifen neben Titel+Aktionen, Metadaten darunter, Beschreibung
@@ -293,7 +293,7 @@ export default function ScenesView({
   }
 
   // Markiert eine Version als die für den finalen Text zu verwendende
-  // (Scene.selected_version). Erneutes Klicken auf die bereits markierte
+  // (Scene["selected-version"]). Erneutes Klicken auf die bereits markierte
   // Version hebt die Auswahl wieder auf. Feuert sofort (wie saveSceneImages),
   // nicht über den Bearbeiten/Fertig-Fluss — eine einzelne, in sich
   // abgeschlossene Aktion pro Klick, kein Metadaten-Formularfeld.
@@ -301,10 +301,10 @@ export default function ScenesView({
     if (!selected) return;
     setError(null);
     try {
-      const next = selected.selected_version === versionId ? undefined : versionId;
+      const next = selected["selected-version"] === versionId ? undefined : versionId;
       await invoke("update_entity", {
         path: storyPath,
-        entity: { ...selected, selected_version: next },
+        entity: { ...selected, "selected-version": next },
         body: bodies[selected.id] ?? "",
       });
       await onReload();
@@ -460,7 +460,7 @@ export default function ScenesView({
               ) : (
                 sceneVersions.map((v) => {
                   const isActive = effectiveVersion?.id === v.id;
-                  const isSelected = selected.selected_version === v.id;
+                  const isSelected = selected["selected-version"] === v.id;
                   const stage = statusStage(v.status);
                   return (
                     <div key={v.id} className="inline-flex items-center gap-0.5">
@@ -695,13 +695,13 @@ function SceneRelationFields({
             onClick={() => onNavigateToEntity?.("timeline", entity.event!)}
           />
         )}
-        {!entity.event && entity.timeline_after && (
+        {!entity.event && entity["timeline-after"] && (
           <RelField
             label="Nach"
             icon={GitBranch}
             iconClassName="text-zinc-400"
-            title={eventTitle(entity.timeline_after)}
-            onClick={() => onNavigateToEntity?.("timeline", entity.timeline_after!)}
+            title={eventTitle(entity["timeline-after"])}
+            onClick={() => onNavigateToEntity?.("timeline", entity["timeline-after"]!)}
           />
         )}
         {entity.characters?.length ? (
@@ -751,16 +751,16 @@ function SceneRelationFields({
   // "Timeline nach" ist nur relevant, wenn kein Event gekoppelt ist.
   const afterId = eventId
     ? ""
-    : draftHas("timeline_after")
-      ? (draft.timeline_after ?? "")
-      : (entity.timeline_after ?? "");
+    : draftHas("timeline-after")
+      ? (draft["timeline-after"] ?? "")
+      : (entity["timeline-after"] ?? "");
   const present = draft.characters ?? entity.characters ?? [];
   const selectedStorylines = draft.storylines ?? entity.storylines ?? [];
 
-  // Wenn ein Event gewählt wird, darf es kein eigenes timeline_after geben.
+  // Wenn ein Event gewählt wird, darf es kein eigenes timeline-after geben.
   function setEvent(id: string) {
     if (id) {
-      onChange({ ...draft, event: id, timeline_after: undefined });
+      onChange({ ...draft, event: id, "timeline-after": undefined });
     } else {
       onChange({ ...draft, event: undefined });
     }
@@ -799,7 +799,7 @@ function SceneRelationFields({
           options={events.map((e) => ({ id: e.id, title: e.title }))}
           editing
           placeholder="Kein Vorgänger"
-          onChange={(id) => onChange({ ...draft, timeline_after: id || undefined })}
+          onChange={(id) => onChange({ ...draft, "timeline-after": id || undefined })}
         />
       </div>
       {eventId && (

@@ -17,12 +17,18 @@ export interface Entity {
   characters?: string[];
   location?: string;
   chapter?: string;
-  timeline_after?: string;
+  // Rust serialisiert diese beiden Felder über `#[serde(rename = "...")]`
+  // mit Bindestrich (passend zum YAML-Frontmatter, wie bei "world-lore"
+  // weiter unten). Das Frontend muss deshalb exakt diese Bindestrich-Keys
+  // lesen UND senden — ein Unterstrich-Key wird von serde beim Deserialisieren
+  // stillschweigend ignoriert (führte zu einem Bug: der "Version auswählen"-
+  // Stern hatte scheinbar keine Wirkung, weil update_entity das Feld nie sah).
+  "timeline-after"?: string;
   event?: string;
   storylines?: string[];
   images?: string[];
   // Welche scene-version (per ID) für den finalen Text ausgewählt ist.
-  selected_version?: string;
+  "selected-version"?: string;
   // Scene-Version-spezifisch
   scene?: string;
   label?: string;
