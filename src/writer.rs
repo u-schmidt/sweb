@@ -143,7 +143,7 @@ pub fn write_entities_batch(root: &Path, updates: &[(Entity, String)]) -> Result
 
 // Baut das Frontmatter eines Events als YAML-String.
 // Leere optionale Felder (after, date) werden weggelassen.
-fn event_frontmatter(id: &str, story: &str, title: &str, description: &str, after: &str, date: &str, importance: Option<u8>) -> String {
+fn event_frontmatter(id: &str, story: &str, title: &str, description: &str, after: &str, date: &str, importance: Option<u8>, category: &str) -> String {
     let mut s = String::from("---\n");
     s.push_str(&format!("type: event\n"));
     s.push_str(&format!("id: {id}\n"));
@@ -162,6 +162,9 @@ fn event_frontmatter(id: &str, story: &str, title: &str, description: &str, afte
     }
     if let Some(importance) = importance {
         s.push_str(&format!("importance: {importance}\n"));
+    }
+    if !category.is_empty() {
+        s.push_str(&format!("category: {category}\n"));
     }
     s.push_str("images: []\n");
     s.push_str("---\n");
@@ -301,7 +304,7 @@ fn would_create_cycle(root: &Path, from_id: &str, after_id: &str) -> bool {
 // Wenn `after` gesetzt ist, wird der bisherige Nachfolger von `after` automatisch
 // auf das neue Event umgehängt (Auto-Repoint, verkettete Liste).
 // Gibt den Pfad der neuen Datei zurück.
-pub fn create_event(root: &Path, id: &str, story: &str, title: &str, description: &str, after: &str, date: &str, importance: Option<u8>) -> Result<PathBuf, String> {
+pub fn create_event(root: &Path, id: &str, story: &str, title: &str, description: &str, after: &str, date: &str, importance: Option<u8>, category: &str) -> Result<PathBuf, String> {
     let path = root.join(format!("event-{id}.md"));
     if path.exists() {
         return Err(format!("Datei existiert bereits: {}", path.display()));
@@ -334,7 +337,7 @@ pub fn create_event(root: &Path, id: &str, story: &str, title: &str, description
 
     let content = format!(
         "{}{}",
-        event_frontmatter(id, story, title, description, &effective_after, date, importance),
+        event_frontmatter(id, story, title, description, &effective_after, date, importance, category),
         event_body(title)
     );
     std::fs::write(&path, content)
@@ -363,6 +366,7 @@ pub fn update_event(
     after: &str,
     date: &str,
     importance: Option<u8>,
+    category: &str,
 ) -> Result<(), String> {
     let content = std::fs::read_to_string(path)
         .map_err(|e| format!("Fehler beim Lesen von {}: {e}", path.display()))?;
@@ -385,7 +389,7 @@ pub fn update_event(
         find_successor(root, after)
     };
 
-    let fm = event_frontmatter(&id, &story, title, description, after, date, importance);
+    let fm = event_frontmatter(&id, &story, title, description, after, date, importance, category);
     let body = split_after_frontmatter(&content);
     let new_content = format!("{fm}{body}");
     std::fs::write(path, new_content)
@@ -865,7 +869,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        let path = create_event(&dir, "erstkontakt", "beispielstory", "Erstkontakt", "Die Gäste kommen an.", "", "2024-05-04", None).unwrap();
+        let path = create_event(&dir, "erstkontakt", "beispielstory", "Erstkontakt", "Die Gäste kommen an.", "", "2024-05-04", None, "").unwrap();
         assert!(path.ends_with("event-erstkontakt.md"));
 
         let content = std::fs::read_to_string(&path).unwrap();
@@ -886,9 +890,33 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_imp_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        let path = create_event(&dir, "e1", "beispielstory", "T", "", "", "", Some(5)).unwrap();
+        let path = create_event(&dir, "e1", "beispielstory", "T", "", "", "", Some(5), "").unwrap();
         let content = std::fs::read_to_string(&path).unwrap();
         assert!(content.contains("importance: 5"));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn create_event_schreibt_category() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_cat_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let path = create_event(&dir, "e1", "beispielstory", "T", "", "", "", None, "Politik").unwrap();
+        let content = std::fs::read_to_string(&path).unwrap();
+        assert!(content.contains("category: Politik"));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn create_event_ohne_category_laesst_feld_weg() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_nocat_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let path = create_event(&dir, "e1", "beispielstory", "T", "", "", "", None, "").unwrap();
+        let content = std::fs::read_to_string(&path).unwrap();
+        assert!(!content.contains("category"));
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -898,7 +926,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_noimp_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        let path = create_event(&dir, "e1", "beispielstory", "T", "", "", "", None).unwrap();
+        let path = create_event(&dir, "e1", "beispielstory", "T", "", "", "", None, "").unwrap();
         let content = std::fs::read_to_string(&path).unwrap();
         assert!(!content.contains("importance"));
 
@@ -910,8 +938,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_dup_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        create_event(&dir, "e1", "beispielstory", "T", "", "", "", None).unwrap();
-        let result = create_event(&dir, "e1", "beispielstory", "T", "", "", "", None);
+        create_event(&dir, "e1", "beispielstory", "T", "", "", "", None, "").unwrap();
+        let result = create_event(&dir, "e1", "beispielstory", "T", "", "", "", None, "");
         assert!(result.is_err());
 
         std::fs::remove_dir_all(&dir).unwrap();
@@ -922,13 +950,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_upd_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        let path = create_event(&dir, "e1", "beispielstory", "Alt", "alte Beschreibung", "raid", "", None).unwrap();
+        let path = create_event(&dir, "e1", "beispielstory", "Alt", "alte Beschreibung", "raid", "", None, "").unwrap();
         // Body mit Inhalt ergänzen.
         let mut content = std::fs::read_to_string(&path).unwrap();
         content.push_str("\nExtra Body-Text.\n");
         std::fs::write(&path, content).unwrap();
 
-        update_event(&dir, &path, "Neu", "neue Beschreibung", "raid2", "2024-06-01", None).unwrap();
+        update_event(&dir, &path, "Neu", "neue Beschreibung", "raid2", "2024-06-01", None, "").unwrap();
 
         let updated = std::fs::read_to_string(&path).unwrap();
         assert!(updated.contains("title: Neu"));
@@ -949,9 +977,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_clr_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        let path = create_event(&dir, "e1", "beispielstory", "T", "desc", "raid", "2024-05-04", None).unwrap();
+        let path = create_event(&dir, "e1", "beispielstory", "T", "desc", "raid", "2024-05-04", None, "").unwrap();
         // after + date leeren.
-        update_event(&dir, &path, "T", "desc", "", "", None).unwrap();
+        update_event(&dir, &path, "T", "desc", "", "", None, "").unwrap();
 
         let updated = std::fs::read_to_string(&path).unwrap();
         assert!(!updated.contains("timeline-after"));
@@ -967,9 +995,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_repoint_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        create_event(&dir, "event-a", "beispielstory", "A", "", "", "", None).unwrap();
-        create_event(&dir, "event-b", "beispielstory", "B", "", "", "", None).unwrap(); // haengt ans Ende -> nach A
-        create_event(&dir, "event-c", "beispielstory", "C", "", "event-a", "", None).unwrap(); // dazwischen
+        create_event(&dir, "event-a", "beispielstory", "A", "", "", "", None, "").unwrap();
+        create_event(&dir, "event-b", "beispielstory", "B", "", "", "", None, "").unwrap(); // haengt ans Ende -> nach A
+        create_event(&dir, "event-c", "beispielstory", "C", "", "event-a", "", None, "").unwrap(); // dazwischen
 
         // B muss jetzt auf C zeigen; C auf A.
         let b = std::fs::read_to_string(dir.join("event-event-b.md")).unwrap();
@@ -985,17 +1013,17 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_norepoint_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        create_event(&dir, "event-a", "beispielstory", "A", "", "", "", None).unwrap();
+        create_event(&dir, "event-a", "beispielstory", "A", "", "", "", None, "").unwrap();
 
         // Event B OHNE after -> wird ans Ende (nach event-a) gehängt.
-        create_event(&dir, "event-b", "beispielstory", "B", "", "", "", None).unwrap();
+        create_event(&dir, "event-b", "beispielstory", "B", "", "", "", None, "").unwrap();
 
         // B zeigt auf A.
         let event_b = std::fs::read_to_string(dir.join("event-event-b.md")).unwrap();
         assert!(event_b.contains("timeline-after: event-a"));
 
         // C OHNE after -> wird ans Ende (nach B) gehängt.
-        create_event(&dir, "event-c", "beispielstory", "C", "", "", "", None).unwrap();
+        create_event(&dir, "event-c", "beispielstory", "C", "", "", "", None, "").unwrap();
         let event_c = std::fs::read_to_string(dir.join("event-event-c.md")).unwrap();
         assert!(event_c.contains("timeline-after: event-b"));
 
@@ -1011,13 +1039,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_upd_repoint_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        create_event(&dir, "event-a", "beispielstory", "A", "", "", "", None).unwrap();
-        create_event(&dir, "event-b", "beispielstory", "B", "", "", "", None).unwrap(); // haengt ans Ende -> nach A
-        create_event(&dir, "event-c", "beispielstory", "C", "", "", "", None).unwrap(); // haengt ans Ende -> nach B
+        create_event(&dir, "event-a", "beispielstory", "A", "", "", "", None, "").unwrap();
+        create_event(&dir, "event-b", "beispielstory", "B", "", "", "", None, "").unwrap(); // haengt ans Ende -> nach A
+        create_event(&dir, "event-c", "beispielstory", "C", "", "", "", None, "").unwrap(); // haengt ans Ende -> nach B
 
         // B umhaengen: von "nach event-a" auf "nach event-c".
         let b_path = dir.join("event-event-b.md");
-        update_event(&dir, &b_path, "B", "", "event-c", "", None).unwrap();
+        update_event(&dir, &b_path, "B", "", "event-c", "", None, "").unwrap();
 
         // C muss zurueck auf "nach event-a" (war Nachfolger von B).
         let c = std::fs::read_to_string(dir.join("event-event-c.md")).unwrap();
@@ -1038,9 +1066,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_del_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        create_event(&dir, "event-a", "beispielstory", "A", "", "", "", None).unwrap();
-        create_event(&dir, "event-b", "beispielstory", "B", "", "", "", None).unwrap(); // nach A
-        create_event(&dir, "event-c", "beispielstory", "C", "", "", "", None).unwrap(); // nach B
+        create_event(&dir, "event-a", "beispielstory", "A", "", "", "", None, "").unwrap();
+        create_event(&dir, "event-b", "beispielstory", "B", "", "", "", None, "").unwrap(); // nach A
+        create_event(&dir, "event-c", "beispielstory", "C", "", "", "", None, "").unwrap(); // nach B
 
         delete_event(&dir, "event-b").unwrap();
 

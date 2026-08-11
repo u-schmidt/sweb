@@ -57,6 +57,7 @@ pub enum TimelineItem {
         description: String,
         after: String,
         importance: u8,
+        category: String,
         scenes: Vec<SceneStub>,
     },
     UnassignedBucket {
@@ -258,6 +259,7 @@ impl Graph {
                         description: ev.description.clone(),
                         after: ev.timeline_after.clone().unwrap_or_default(),
                         importance: ev.importance.unwrap_or(3),
+                        category: ev.category.clone().unwrap_or_default(),
                         scenes,
                     })
                 }
@@ -666,6 +668,28 @@ mod tests {
         let tl = g.full_timeline();
         match &tl[0] {
             TimelineItem::Event { importance, .. } => assert_eq!(*importance, 5),
+            _ => panic!("erwartet Event"),
+        }
+    }
+
+    #[test]
+    fn full_timeline_uebernimmt_category() {
+        let ev = "type: event\nid: raid\ntitle: Raid\ncategory: Politik\n";
+        let g = graph_from(&[ev]);
+        let tl = g.full_timeline();
+        match &tl[0] {
+            TimelineItem::Event { category, .. } => assert_eq!(category, "Politik"),
+            _ => panic!("erwartet Event"),
+        }
+    }
+
+    #[test]
+    fn full_timeline_category_default_ist_leer() {
+        let ev = "type: event\nid: raid\ntitle: Raid\n";
+        let g = graph_from(&[ev]);
+        let tl = g.full_timeline();
+        match &tl[0] {
+            TimelineItem::Event { category, .. } => assert_eq!(category, ""),
             _ => panic!("erwartet Event"),
         }
     }

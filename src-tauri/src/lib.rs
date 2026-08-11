@@ -558,16 +558,16 @@ fn full_timeline(path: String) -> Result<Vec<TimelineItem>, String> {
 
 // Legt eine neue Event-Datei an (event-<id>.md im Story-Root).
 #[tauri::command]
-fn create_event(path: String, id: String, story: String, title: String, description: String, after: String, date: String, importance: Option<u8>) -> Result<String, String> {
+fn create_event(path: String, id: String, story: String, title: String, description: String, after: String, date: String, importance: Option<u8>, category: String) -> Result<String, String> {
     let root = PathBuf::from(&path);
-    let p = sweb::writer::create_event(&root, &id, &story, &title, &description, &after, &date, importance)?;
+    let p = sweb::writer::create_event(&root, &id, &story, &title, &description, &after, &date, importance, &category)?;
     Ok(p.display().to_string())
 }
 
 // Aktualisiert das Frontmatter eines bestehenden Events (Body bleibt erhalten).
 // Findet die Event-Datei über ihre ID im Story-Root.
 #[tauri::command]
-fn update_event(path: String, id: String, title: String, description: String, after: String, date: String, importance: Option<u8>) -> Result<(), String> {
+fn update_event(path: String, id: String, title: String, description: String, after: String, date: String, importance: Option<u8>, category: String) -> Result<(), String> {
     let root = PathBuf::from(&path);
     let loaded = parser::load_entities(&root);
     let event_path = loaded
@@ -575,7 +575,7 @@ fn update_event(path: String, id: String, title: String, description: String, af
         .find(|le| matches!(&le.entity, Entity::Event(ev) if ev.common.id == id))
         .map(|le| le.path)
         .ok_or_else(|| format!("Event '{id}' nicht gefunden"))?;
-    sweb::writer::update_event(&root, &event_path, &title, &description, &after, &date, importance)
+    sweb::writer::update_event(&root, &event_path, &title, &description, &after, &date, importance, &category)
 }
 
 // Löscht eine Event-Datei. Der Nachfolger wird auf den Vorgänger umgehängt.

@@ -36,6 +36,25 @@ const NODE_SIZE: Record<number, string> = {
 };
 const ICON_SIZE: Record<number, number> = { 1: 10, 2: 12, 3: 14, 4: 16, 5: 19 };
 
+// Feste Farbpalette für Kategorie-Tags. Jede Kategorie bekommt per Hash immer
+// dieselbe Farbe zugewiesen (deterministisch, ohne separate Zuordnungs-Tabelle
+// pflegen zu müssen). Als fertige Klassen-Strings, damit Tailwind sie findet.
+const CATEGORY_COLORS = [
+  "text-amber-400 border-amber-500/40 bg-amber-500/10",
+  "text-sky-400 border-sky-500/40 bg-sky-500/10",
+  "text-emerald-400 border-emerald-500/40 bg-emerald-500/10",
+  "text-violet-400 border-violet-500/40 bg-violet-500/10",
+  "text-rose-400 border-rose-500/40 bg-rose-500/10",
+  "text-cyan-400 border-cyan-500/40 bg-cyan-500/10",
+  "text-lime-400 border-lime-500/40 bg-lime-500/10",
+  "text-fuchsia-400 border-fuchsia-500/40 bg-fuchsia-500/10",
+];
+function categoryColor(category: string): string {
+  let hash = 0;
+  for (let i = 0; i < category.length; i++) hash = (hash * 31 + category.charCodeAt(i)) >>> 0;
+  return CATEGORY_COLORS[hash % CATEGORY_COLORS.length];
+}
+
 interface Props {
   storyPath: string;
   storySlug: string;
@@ -58,6 +77,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [minImportance, setMinImportance] = useState(1);
+  const [activeCategories, setActiveCategories] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [modal, setModal] = useState<
     "new" | Extract<TimelineItem, { type: "event" }> | null
@@ -81,11 +101,30 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
     (i): i is Extract<TimelineItem, { type: "event" }> => i.type === "event"
   );
 
-  // Nur Events ab der gewählten Mindestwichtigkeit anzeigen (Zoom-Filter).
+  // Alle vergebenen Kategorien (für die Filter-Chips), dedupliziert + sortiert.
+  const allCategories = Array.from(
+    new Set(eventItems.map((i) => i.category).filter(Boolean))
+  ).sort();
+
+  // Nur Events ab der gewählten Mindestwichtigkeit UND (falls Kategorien
+  // ausgewählt sind) mit passender Kategorie anzeigen (Zoom-/Lane-Filter).
   // `afterOptions`/`eventOptions` (im Modal bzw. den SceneChips) bleiben
   // bewusst auf der vollen `eventItems`-Liste, damit man Szenen/Events auch
   // an aktuell ausgeblendete Events hängen kann.
-  const visibleEvents = eventItems.filter((i) => i.importance >= minImportance);
+  const visibleEvents = eventItems.filter(
+    (i) =>
+      i.importance >= minImportance &&
+      (activeCategories.size === 0 || activeCategories.has(i.category))
+  );
+
+  function toggleCategory(cat: string) {
+    setActiveCategories((prev) => {
+      const next = new Set(prev);
+      if (next.has(cat)) next.delete(cat);
+      else next.add(cat);
+      return next;
+    });
+  }
 
   const unassigned =
     items.find(
@@ -171,6 +210,37 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
             </div>
           </div>
         )}
+        {allCategories.length > 0 && (
+          <div className="flex items-center gap-1.5 ml-2">
+            <span className="text-[11px] text-zinc-500">Kategorie:</span>
+            <div className="flex items-center gap-0.5 flex-wrap">
+              <button
+                onClick={() => setActiveCategories(new Set())}
+                className={`text-[11px] px-2 py-1 rounded border transition-colors ${
+                  activeCategories.size === 0
+                    ? "border-amber-500 bg-amber-500/20 text-amber-300"
+                    : "border-zinc-700 text-zinc-500 hover:border-zinc-500 hover:text-zinc-300"
+                }`}
+              >
+                Alle
+              </button>
+              {allCategories.map((cat) => (
+                <button
+                  key={cat}
+                  onClick={() => toggleCategory(cat)}
+                  title={`Kategorie "${cat}" ein-/ausblenden`}
+                  className={`text-[11px] px-2 py-1 rounded border transition-colors ${
+                    activeCategories.has(cat)
+                      ? categoryColor(cat)
+                      : "border-zinc-700 text-zinc-500 hover:border-zinc-500 hover:text-zinc-300"
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="flex-1" />
         <button
           onClick={() => setModal("new")}
@@ -195,7 +265,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
       {/* Vertikale Timeline */}
       {eventItems.length > 0 && visibleEvents.length === 0 && (
         <p className="text-zinc-500 text-sm">
-          Kein Event erreicht die gewählte Mindestwichtigkeit.
+          Kein Event entspricht den gewählten Filtern.
         </p>
       )}
       {visibleEvents.length > 0 && (
@@ -283,6 +353,13 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                       {item.date && (
                         <span className="text-[10px] text-zinc-500 mt-0.5">
                           {item.date}
+                        </span>
+                      )}
+                      {item.category && (
+                        <span
+                          className={`self-start text-[10px] border rounded px-1.5 py-0.5 mt-1 ${categoryColor(item.category)}`}
+                        >
+                          {item.category}
                         </span>
                       )}
                       {item.description && (

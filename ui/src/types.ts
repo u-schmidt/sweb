@@ -67,6 +67,7 @@ export type TimelineItem =
       description: string;
       after: string;
       importance: number; // 1 (klein) bis 5 (zentral), Default 3
+      category: string; // freier Tag, "" = keine Kategorie
       scenes: TimelineSceneStub[];
     }
   | { type: "unassigned_bucket"; scenes: TimelineSceneStub[] };

@@ -148,6 +148,11 @@ pub struct Event {
     // Dateien), wird sie beim Lesen als mittel (3) behandelt, siehe full_timeline.
     #[serde(default)]
     pub importance: Option<u8>,
+    // Freie Kategorie/Tag (z.B. "Politik", "Beziehung") für Lane-Filter/Farbe
+    // auf der Timeline. Analog zu Concept.kind: frei vergebbar, UI schlägt
+    // bekannte Werte per Autocomplete vor.
+    #[serde(default)]
+    pub category: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone)]

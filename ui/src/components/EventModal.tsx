@@ -25,6 +25,57 @@ function slugify(title: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
+// category-Feld mit Autocomplete: zeigt bekannte Kategorien als Vorschläge,
+// erlaubt aber Freitext. Analog zu ConceptsPage's KindField.
+function CategoryField({
+  value,
+  suggestions,
+  onChange,
+}: {
+  value: string;
+  suggestions: string[];
+  onChange: (v: string) => void;
+}) {
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const filtered = suggestions.filter((s) =>
+    s.toLowerCase().includes(value.toLowerCase())
+  );
+
+  return (
+    <div className="relative">
+      <input
+        value={value}
+        onChange={(e) => {
+          onChange(e.target.value);
+          setShowSuggestions(true);
+        }}
+        onFocus={() => setShowSuggestions(true)}
+        onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
+        placeholder="z.B. Politik, Beziehung, Mystery…"
+        className="w-full bg-zinc-950 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:border-zinc-500 outline-none"
+      />
+      {showSuggestions && filtered.length > 0 && (
+        <div className="absolute left-0 right-0 top-full mt-1 z-20 border border-zinc-700 bg-zinc-900 rounded shadow-lg max-h-40 overflow-auto">
+          {filtered.map((s) => (
+            <button
+              key={s}
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                onChange(s);
+                setShowSuggestions(false);
+              }}
+              className="w-full text-left px-2 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800"
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function EventModal({ storyPath, storySlug, items, editing, onClose, onSaved, onDeleted }: Props) {
   const isEdit = editing !== null;
   const [id, setId] = useState(editing ? editing.id : "");
@@ -35,9 +86,20 @@ export default function EventModal({ storyPath, storySlug, items, editing, onClo
   const [after, setAfter] = useState(editing ? editing.after : "");
   const [date, setDate] = useState(editing ? editing.date : "");
   const [importance, setImportance] = useState(editing ? editing.importance : 3);
+  const [category, setCategory] = useState(editing ? editing.category : "");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+
+  // Bekannte Kategorien aller Events (für Autocomplete), dedupliziert + sortiert.
+  const knownCategories = Array.from(
+    new Set(
+      items
+        .filter((i): i is Extract<TimelineItem, { type: "event" }> => i.type === "event")
+        .map((i) => i.category)
+        .filter(Boolean)
+    )
+  ).sort();
 
   // Beim Anlegen: ID aus dem Titel ableiten, sobald er getippt wird.
   function onTitleChange(value: string) {
@@ -79,6 +141,7 @@ export default function EventModal({ storyPath, storySlug, items, editing, onClo
           after: after.trim(),
           date: date.trim(),
           importance,
+          category: category.trim(),
         });
       } else {
         await invoke("create_event", {
@@ -90,6 +153,7 @@ export default function EventModal({ storyPath, storySlug, items, editing, onClo
           after: after.trim(),
           date: date.trim(),
           importance,
+          category: category.trim(),
         });
       }
       onSaved();
@@ -205,6 +269,13 @@ export default function EventModal({ storyPath, storySlug, items, editing, onClo
             <p className="text-[11px] text-zinc-600 mt-1">
               1 = kleines Detail, 5 = zentrales Story-Ereignis
             </p>
+          </div>
+
+          <div>
+            <label className="block text-xs text-zinc-500 mb-1">
+              Kategorie (optional)
+            </label>
+            <CategoryField value={category} suggestions={knownCategories} onChange={setCategory} />
           </div>
 
           {error && <p className="text-red-400 text-xs">{error}</p>}
