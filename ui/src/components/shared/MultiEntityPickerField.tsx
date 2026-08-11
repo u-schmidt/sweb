@@ -1,0 +1,150 @@
+/** MultiEntityPickerField — wie EntityPickerField, aber für Mehrfachauswahl
+ *  (z.B. Anwesende Charaktere, Storylines einer Szene). Ausgewählte Einträge
+ *  erscheinen als entfernbare Chips; ein "+ Hinzufügen"-Trigger öffnet eine
+ *  durchsuchbare Liste der restlichen Optionen. Ersetzt die alte Darstellung
+ *  "jede Option ein Toggle-Button", die bei wachsender Options-Anzahl (z.B.
+ *  20+ Charaktere) zu einem unübersichtlichen Block wurde — hier wächst die
+ *  sichtbare Fläche nur mit der Auswahl, nicht mit dem gesamten Bestand. */
+
+import { useEffect, useRef, useState } from "react";
+import { Plus, X } from "lucide-react";
+
+export interface MultiPickerOption {
+  id: string;
+  title: string;
+}
+
+interface Props {
+  label: string;
+  value: string[]; // ausgewählte IDs
+  options: MultiPickerOption[]; // alle wählbaren Optionen
+  onChange: (ids: string[]) => void;
+  placeholder?: string; // Text auf dem "+"-Trigger
+  chipClassName?: string; // Akzentfarbe der ausgewählten Chips
+}
+
+export default function MultiEntityPickerField({
+  label,
+  value,
+  options,
+  onChange,
+  placeholder = "Hinzufügen…",
+  chipClassName = "bg-zinc-200 text-zinc-900 border-zinc-200",
+}: Props) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const rootRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function onDocClick(e: MouseEvent) {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+    }
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [open]);
+
+  function remove(id: string) {
+    onChange(value.filter((v) => v !== id));
+  }
+
+  // Bleibt offen nach der Auswahl — mehrere Einträge nacheinander hinzufügen,
+  // ohne das Dropdown jedes Mal neu öffnen zu müssen (anders als beim
+  // Einzel-EntityPickerField, wo eine Auswahl die einzig mögliche ist).
+  function add(id: string) {
+    if (!value.includes(id)) onChange([...value, id]);
+    setQuery("");
+    inputRef.current?.focus();
+  }
+
+  // Referenzen, deren Ziel nicht (mehr) existiert (z.B. gelöschte Entität) —
+  // trotzdem anzeigen (rot markiert), damit sie sich entfernen lassen, statt
+  // stillschweigend zu verschwinden.
+  const orphanIds = value.filter((id) => !options.some((o) => o.id === id));
+  const available = options.filter((o) => !value.includes(o.id));
+  const filtered = available.filter((o) =>
+    o.title.toLowerCase().includes(query.trim().toLowerCase())
+  );
+
+  return (
+    <div className="flex items-start gap-2 text-sm" ref={rootRef}>
+      <span className="text-zinc-500 w-24 shrink-0 pt-1">{label}:</span>
+      <div className="flex-1 relative">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {value.map((id) => {
+            const opt = options.find((o) => o.id === id);
+            if (!opt) return null;
+            return (
+              <span
+                key={id}
+                className={`text-xs px-2 py-1 rounded border inline-flex items-center gap-1 ${chipClassName}`}
+              >
+                {opt.title}
+                <button
+                  type="button"
+                  onClick={() => remove(id)}
+                  title="Entfernen"
+                  className="hover:opacity-70"
+                >
+                  <X size={11} />
+                </button>
+              </span>
+            );
+          })}
+          {orphanIds.map((id) => (
+            <span
+              key={id}
+              title="Ziel existiert nicht mehr — Klick zum Entfernen"
+              className="text-xs px-2 py-1 rounded border border-red-500/40 bg-red-950/30 text-red-400 inline-flex items-center gap-1"
+            >
+              {id}
+              <button type="button" onClick={() => remove(id)} className="hover:opacity-70">
+                <X size={11} />
+              </button>
+            </span>
+          ))}
+          <button
+            type="button"
+            onClick={() => setOpen((o) => !o)}
+            className="text-xs px-2 py-1 rounded border border-dashed border-zinc-700 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200 inline-flex items-center gap-1"
+          >
+            <Plus size={11} />
+            {placeholder}
+          </button>
+        </div>
+
+        {open && (
+          <div className="absolute z-20 mt-1 w-56 bg-zinc-900 border border-zinc-700 rounded shadow-xl overflow-hidden">
+            <input
+              ref={inputRef}
+              autoFocus
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Suchen…"
+              className="w-full bg-zinc-950 border-b border-zinc-800 px-2 py-1.5 text-xs text-zinc-200 placeholder:text-zinc-600 outline-none"
+            />
+            <div className="max-h-48 overflow-auto">
+              {filtered.length === 0 ? (
+                <p className="px-2 py-1.5 text-xs text-zinc-600">
+                  {available.length === 0 ? "Alle bereits ausgewählt." : "Keine Treffer."}
+                </p>
+              ) : (
+                filtered.map((o) => (
+                  <button
+                    key={o.id}
+                    type="button"
+                    onClick={() => add(o.id)}
+                    className="w-full text-left px-2 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800"
+                  >
+                    {o.title}
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

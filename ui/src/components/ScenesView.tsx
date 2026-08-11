@@ -34,6 +34,7 @@ import EntityListColumn from "./shared/EntityListColumn";
 import EntityDetailHeader from "./shared/EntityDetailHeader";
 import InlineField from "./shared/InlineField";
 import EntityPickerField from "./shared/EntityPickerField";
+import MultiEntityPickerField from "./shared/MultiEntityPickerField";
 import RelationRow from "./shared/RelationRow";
 import Dropdown from "./Dropdown";
 import { renderMarkdown } from "../lib/markdown";
@@ -809,84 +810,27 @@ function SceneRelationFields({
         </p>
       )}
 
-      <div>
-        <span className="text-sm text-zinc-500">Anwesende Charaktere:</span>
-        <div className="flex flex-wrap gap-1.5 mt-1">
-          {characters.map((c) => {
-            const active = present.includes(c.id);
-            return (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => {
-                  const next = active
-                    ? present.filter((id) => id !== c.id)
-                    : [...present, c.id];
-                  onChange({ ...draft, characters: next });
-                }}
-                className={`text-xs px-2 py-1 rounded border transition-colors ${
-                  active
-                    ? "bg-zinc-200 text-zinc-900 border-zinc-200"
-                    : "bg-zinc-900 text-zinc-400 border-zinc-700 hover:border-zinc-500"
-                }`}
-              >
-                {c.title}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      <MultiEntityPickerField
+        label="Anwesend"
+        value={present}
+        options={characters.map((c) => ({ id: c.id, title: c.title }))}
+        onChange={(ids) => onChange({ ...draft, characters: ids })}
+      />
 
-      <div>
-        <span className="text-sm text-zinc-500">Storylines:</span>
-        {storylines.length === 0 ? (
-          <p className="text-xs text-zinc-600 mt-1">Noch keine Storylines angelegt.</p>
-        ) : (
-          <div className="flex flex-wrap gap-1.5 mt-1">
-            {storylines.map((sl) => {
-              const active = selectedStorylines.includes(sl.id);
-              return (
-                <button
-                  key={sl.id}
-                  type="button"
-                  onClick={() => {
-                    const next = active
-                      ? selectedStorylines.filter((id) => id !== sl.id)
-                      : [...selectedStorylines, sl.id];
-                    onChange({ ...draft, storylines: next });
-                  }}
-                  className={`text-xs px-2 py-1 rounded border transition-colors ${
-                    active
-                      ? "bg-cyan-200 text-zinc-900 border-cyan-200"
-                      : "bg-zinc-900 text-zinc-400 border-zinc-700 hover:border-zinc-500"
-                  }`}
-                >
-                  {sl.title}
-                </button>
-              );
-            })}
-            {/* Verwaiste Storyline-Referenzen (ID zeigt auf keine existierende Storyline) */}
-            {selectedStorylines
-              .filter((id) => !storylines.some((sl) => sl.id === id))
-              .map((orphanId) => (
-                <button
-                  key={orphanId}
-                  type="button"
-                  onClick={() =>
-                    onChange({
-                      ...draft,
-                      storylines: selectedStorylines.filter((id) => id !== orphanId),
-                    })
-                  }
-                  title="Storyline existiert nicht mehr — Klick zum Entfernen"
-                  className="text-xs px-2 py-1 rounded border border-red-500/40 bg-red-950/30 text-red-400 inline-flex items-center gap-1 hover:bg-red-900/30"
-                >
-                  {orphanId} <X size={11} />
-                </button>
-              ))}
-          </div>
-        )}
-      </div>
+      {storylines.length === 0 ? (
+        <div className="flex items-center gap-2 text-sm">
+          <span className="text-zinc-500 w-24 shrink-0">Storylines:</span>
+          <p className="text-xs text-zinc-600">Noch keine Storylines angelegt.</p>
+        </div>
+      ) : (
+        <MultiEntityPickerField
+          label="Storylines"
+          value={selectedStorylines}
+          options={storylines.map((sl) => ({ id: sl.id, title: sl.title }))}
+          onChange={(ids) => onChange({ ...draft, storylines: ids })}
+          chipClassName="bg-cyan-200 text-zinc-900 border-cyan-200"
+        />
+      )}
     </>
   );
 }
