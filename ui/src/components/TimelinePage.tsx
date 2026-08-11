@@ -9,7 +9,6 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
-import type { ReactNode } from "react";
 import { invoke } from "../runtime/tauri";
 import {
   BookOpen,
@@ -70,9 +69,12 @@ interface Props {
   // App.tsx (den Story-/Szenen-/Charaktere-/Orte-Views lesen) mitzieht. Ohne
   // das bliebe der App-State veraltet, wenn hier ein Event geändert wird.
   onReload: () => Promise<void>;
+  // Cross-View-Deep-Link: ein Szenen-Chip springt zur Szene in der
+  // Szenen-Ansicht statt hier inline editierbar zu sein (siehe SceneChip).
+  onNavigateToEntity?: (view: string, id: string) => void;
 }
 
-export default function TimelinePage({ storyPath, storySlug, entities, bodies, onReload }: Props) {
+export default function TimelinePage({ storyPath, storySlug, entities, bodies, onReload, onNavigateToEntity }: Props) {
   const [items, setItems] = useState<TimelineItem[]>([]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -108,9 +110,9 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
 
   // Nur Events ab der gewählten Mindestwichtigkeit UND (falls Kategorien
   // ausgewählt sind) mit passender Kategorie anzeigen (Zoom-/Lane-Filter).
-  // `afterOptions`/`eventOptions` (im Modal bzw. den SceneChips) bleiben
-  // bewusst auf der vollen `eventItems`-Liste, damit man Szenen/Events auch
-  // an aktuell ausgeblendete Events hängen kann.
+  // `afterOptions` (im EventModal) bleibt bewusst auf der vollen
+  // `eventItems`-Liste, damit man ein Event auch nach einem aktuell
+  // ausgeblendeten Event einsortieren kann.
   const visibleEvents = eventItems.filter(
     (i) =>
       i.importance >= minImportance &&
@@ -161,18 +163,20 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
     }
   }
 
-  // Alle Events als Dropdown-Optionen (für Umhängen/Abhängen von Szenen).
-  const eventOptions = eventItems.map((opt) => ({
-    value: opt.id,
-    label: opt.title,
-    icon: <div className="w-2 h-2 rounded-full bg-amber-500" />,
-    colorClass: "text-zinc-300",
-  }));
-
-  // Der aktuelle Event-Wert einer Szene (fürs Dropdown-Vorauswählen).
-  function sceneEventId(sceneId: string): string {
+  // Kontext-Zeile für einen Szenen-Chip: Ort + Charaktere (wichtiger für den
+  // Überblick als das Datum). Fällt auf das Datum zurück, wenn die Szene
+  // weder Ort noch Charaktere hat.
+  function sceneContext(sceneId: string, date: string): string {
     const scene = entities.find((e) => e.id === sceneId && e.type === "scene");
-    return scene?.event ?? "";
+    if (!scene) return date;
+    const locationTitle = scene.location
+      ? entities.find((e) => e.id === scene.location)?.title
+      : null;
+    const characterNames = (scene.characters ?? [])
+      .map((id) => entities.find((e) => e.id === id)?.title)
+      .filter((t): t is string => !!t);
+    const parts = [locationTitle, characterNames.join(", ") || null].filter(Boolean);
+    return parts.length > 0 ? parts.join(" · ") : date;
   }
 
   return (
@@ -294,11 +298,8 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                         <SceneChip
                           key={scene.id}
                           scene={scene}
-                          eventOptions={eventOptions}
-                          currentEventId={sceneEventId(scene.id)}
-                          onAssign={(eventId) =>
-                            assignSceneToEvent(scene.id, eventId)
-                          }
+                          context={sceneContext(scene.id, scene.date)}
+                          onClick={() => onNavigateToEntity?.("scenes", scene.id)}
                         />
                       ))}
                   </div>
@@ -378,11 +379,8 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                         <SceneChip
                           key={scene.id}
                           scene={scene}
-                          eventOptions={eventOptions}
-                          currentEventId={sceneEventId(scene.id)}
-                          onAssign={(eventId) =>
-                            assignSceneToEvent(scene.id, eventId)
-                          }
+                          context={sceneContext(scene.id, scene.date)}
+                          onClick={() => onNavigateToEntity?.("scenes", scene.id)}
                         />
                       ))}
 
@@ -503,34 +501,33 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
   );
 }
 
+// Reiner Anzeige-Chip: springt zur Szene in der Szenen-Ansicht statt das
+// Event hier inline umzuhängen — das ist eine seltene, größere Änderung und
+// gehört ins Szenen-Detail (dort gibt es dafür ein echtes Feld), nicht in
+// diesen Überblick. Zeigt stattdessen Ort/Charaktere, die für den Überblick
+// auf der Timeline relevanter sind.
 function SceneChip({
   scene,
-  eventOptions,
-  currentEventId,
-  onAssign,
+  context,
+  onClick,
 }: {
   scene: { id: string; title: string; date: string };
-  eventOptions: { value: string; label: string; icon: ReactNode; colorClass: string }[];
-  currentEventId: string;
-  onAssign: (eventId: string | null) => void;
+  context: string;
+  onClick: () => void;
 }) {
   return (
-    <div className="flex items-center gap-1.5 border border-zinc-700 bg-zinc-900/80 rounded px-2 py-1 max-w-[220px]">
+    <button
+      onClick={onClick}
+      title={[scene.title || scene.id, context].filter(Boolean).join(" — ")}
+      className="flex items-center gap-1.5 border border-zinc-700 bg-zinc-900/80 hover:border-zinc-600 rounded px-2 py-1 max-w-[220px] text-left transition-colors"
+    >
       <BookOpen size={10} className="text-sky-400 shrink-0" />
       <div className="min-w-0">
         <div className="text-[11px] text-zinc-300 truncate">
           {scene.title || scene.id}
         </div>
-        {scene.date && <div className="text-[9px] text-zinc-600">{scene.date}</div>}
+        {context && <div className="text-[9px] text-zinc-600 truncate">{context}</div>}
       </div>
-      {/* Dropdown: Szene umhängen (anderes Event) oder abhängen ("kein Event"). */}
-      <Dropdown
-        value={currentEventId}
-        options={eventOptions}
-        onChange={(id) => onAssign(id === "" ? null : id)}
-        placeholder="kein Event"
-        className="w-28 shrink-0"
-      />
-    </div>
+    </button>
   );
 }

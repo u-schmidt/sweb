@@ -291,6 +291,7 @@ function App() {
               entities={story.entities}
               bodies={story.bodies}
               onReload={() => loadStory(storyPath)}
+              onNavigateToEntity={goToEntity}
             />
           )}
 
