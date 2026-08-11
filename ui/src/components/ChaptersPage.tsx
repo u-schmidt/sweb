@@ -107,9 +107,11 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
     : [];
 
   // Szenen, die noch keinem Kapitel zugeordnet sind (fürs Hinzufügen).
-  const unassignedScenes = allScenes.filter(
-    (s) => !s.chapter || s.chapter === selected?.id
-  );
+  // Wichtig: NICHT `|| s.chapter === selected?.id` — jede Szene mit
+  // `chapter === selected.id` landet über den `extra`-Fallback oben ohnehin
+  // schon in `scenes`, würde hier also fälschlich nochmal als "hinzufügbar"
+  // auftauchen, obwohl sie bereits im Kapitel ist.
+  const unassignedScenes = allScenes.filter((s) => !s.chapter);
 
   // Das Manuskript: für jede Szene die effektive Version (die ausgewählte,
   // sonst die erste vorhandene als Fallback — damit das Kapitel trotzdem
