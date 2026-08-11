@@ -18,6 +18,11 @@ import {
   ChevronUp,
   AlertCircle,
   CalendarClock,
+  X,
+  ExternalLink,
+  Star,
+  MapPin,
+  Users,
 } from "lucide-react";
 import type { Entity, TimelineItem } from "../types";
 import EventModal from "./EventModal";
@@ -93,9 +98,15 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
   const [activeLocations, setActiveLocations] = useState<Set<string>>(new Set());
   const [activeCharacters, setActiveCharacters] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
+  // `modal` = die volle Bearbeiten-Oberfläche (EventModal), nur für "Neues
+  // Event" oder explizit über den "Bearbeiten"-Button in der Event-Vorschau.
+  // `eventPreview`/`scenePreview` = leichte, nicht-sticky Vorschauen für den
+  // schnellen Blick per Klick auf einen Timeline-Knoten bzw. Szenen-Chip.
   const [modal, setModal] = useState<
     "new" | Extract<TimelineItem, { type: "event" }> | null
   >(null);
+  const [eventPreview, setEventPreview] = useState<Extract<TimelineItem, { type: "event" }> | null>(null);
+  const [scenePreview, setScenePreview] = useState<{ id: string; title: string; date: string } | null>(null);
 
   // `full_timeline` liefert eine eigene, abgeleitete Struktur (Events als
   // primäre Zeit-Knoten, Szenen darunter gruppiert) — die gibt es so nicht in
@@ -221,6 +232,20 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
     return parts.length > 0 ? parts.join(" · ") : date;
   }
 
+  // Aufgelöste Detailfelder für die Szenen-Vorschau (Fokus/Ort/Anwesend als
+  // Namen statt IDs).
+  function sceneDetails(sceneId: string) {
+    const scene = entities.find((e) => e.id === sceneId && e.type === "scene");
+    return {
+      focusName: scene?.focus ? entities.find((e) => e.id === scene.focus)?.title ?? null : null,
+      locationName: scene?.location ? entities.find((e) => e.id === scene.location)?.title ?? null : null,
+      characterNames: (scene?.characters ?? [])
+        .map((id) => entities.find((e) => e.id === id)?.title)
+        .filter((t): t is string => !!t),
+    };
+  }
+  const scenePreviewDetails = scenePreview ? sceneDetails(scenePreview.id) : null;
+
   return (
     <div className="p-6 flex flex-col h-full">
       <div className="flex items-center gap-3 mb-3">
@@ -335,7 +360,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                           key={scene.id}
                           scene={scene}
                           context={sceneContext(scene.id, scene.date)}
-                          onClick={() => onNavigateToEntity?.("scenes", scene.id)}
+                          onClick={() => setScenePreview(scene)}
                         />
                       ))}
                   </div>
@@ -350,7 +375,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                     <button
                       onClick={() => {
                         setSelectedId(item.id);
-                        setModal(item);
+                        setEventPreview(item);
                       }}
                       className={`relative z-10 ${nodeSize} rounded-full border-2 flex items-center justify-center transition-colors ${
                         isSelected
@@ -373,7 +398,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                     <button
                       onClick={() => {
                         setSelectedId(item.id);
-                        setModal(item);
+                        setEventPreview(item);
                       }}
                       className={`text-left inline-flex flex-col border rounded-md px-3 py-2 transition-colors group ${
                         isSelected
@@ -416,7 +441,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                           key={scene.id}
                           scene={scene}
                           context={sceneContext(scene.id, scene.date)}
-                          onClick={() => onNavigateToEntity?.("scenes", scene.id)}
+                          onClick={() => setScenePreview(scene)}
                         />
                       ))}
 
@@ -514,6 +539,29 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
         </div>
       )}
 
+      {eventPreview && (
+        <EventPreview
+          item={eventPreview}
+          onClose={() => setEventPreview(null)}
+          onEdit={() => {
+            setModal(eventPreview);
+            setEventPreview(null);
+          }}
+        />
+      )}
+
+      {scenePreview && scenePreviewDetails && (
+        <ScenePreview
+          scene={scenePreview}
+          {...scenePreviewDetails}
+          onClose={() => setScenePreview(null)}
+          onOpen={() => {
+            onNavigateToEntity?.("scenes", scenePreview.id);
+            setScenePreview(null);
+          }}
+        />
+      )}
+
       {modal && (
         <EventModal
           storyPath={storyPath}
@@ -589,11 +637,11 @@ function FilterChipRow({
   );
 }
 
-// Reiner Anzeige-Chip: springt zur Szene in der Szenen-Ansicht statt das
-// Event hier inline umzuhängen — das ist eine seltene, größere Änderung und
-// gehört ins Szenen-Detail (dort gibt es dafür ein echtes Feld), nicht in
-// diesen Überblick. Zeigt stattdessen Ort/Charaktere, die für den Überblick
-// auf der Timeline relevanter sind.
+// Reiner Anzeige-Chip: öffnet eine leichte Szenen-Vorschau statt das Event
+// hier inline umzuhängen — das ist eine seltene, größere Änderung und gehört
+// ins Szenen-Detail (dort gibt es dafür ein echtes Feld), nicht in diesen
+// Überblick. Zeigt stattdessen Ort/Charaktere, die für den Überblick auf der
+// Timeline relevanter sind.
 function SceneChip({
   scene,
   context,
@@ -617,5 +665,158 @@ function SceneChip({
         {context && <div className="text-[9px] text-zinc-600 truncate">{context}</div>}
       </div>
     </button>
+  );
+}
+
+// Leichte, nicht-sticky Vorschau eines Events: schließt bei Klick außerhalb
+// oder Escape, ohne dass man erst über "Abbrechen"/X gehen muss. Für die
+// tatsächliche Bearbeitung führt der "Bearbeiten"-Button zum vollen
+// EventModal (das bleibt bewusst sticky — dort tippt man echte Inhalte ein).
+function EventPreview({
+  item,
+  onClose,
+  onEdit,
+}: {
+  item: Extract<TimelineItem, { type: "event" }>;
+  onClose: () => void;
+  onEdit: () => void;
+}) {
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+      onClick={onClose}
+    >
+      <div
+        className="w-[380px] max-w-[90vw] border border-zinc-700 bg-zinc-900 rounded-lg shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800">
+          <span className="text-[10px] uppercase tracking-wide text-zinc-500">Event</span>
+          <button onClick={onClose} className="text-zinc-500 hover:text-zinc-200" title="Schließen">
+            <X size={16} />
+          </button>
+        </div>
+        <div className="p-4 space-y-2">
+          <h2 className="text-base font-semibold text-zinc-100">{item.title}</h2>
+          <div className="flex items-center gap-2 flex-wrap text-xs text-zinc-500">
+            {item.date && <span>{item.date}</span>}
+            <span>Wichtigkeit {item.importance}/5</span>
+            {item.category && (
+              <span className={`border rounded px-1.5 py-0.5 ${categoryColor(item.category)}`}>
+                {item.category}
+              </span>
+            )}
+          </div>
+          {item.description ? (
+            <p className="text-sm text-zinc-300 whitespace-pre-wrap leading-relaxed">
+              {item.description}
+            </p>
+          ) : (
+            <p className="text-sm text-zinc-600">Keine Beschreibung.</p>
+          )}
+        </div>
+        <div className="flex justify-end gap-2 px-4 py-3 border-t border-zinc-800">
+          <button
+            onClick={onEdit}
+            className="text-xs bg-zinc-200 hover:bg-white text-zinc-900 px-3 py-1.5 rounded font-medium inline-flex items-center gap-1.5"
+          >
+            <Pencil size={12} />
+            Bearbeiten
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Leichte, nicht-sticky Vorschau einer Szene: schließt bei Klick außerhalb
+// oder Escape. "Szene öffnen" springt in die volle Szenen-Ansicht (dort
+// liegt auch das Event-Feld für ein Umhängen), das ist die einzige Stelle,
+// an der die Vorschau tatsächlich navigiert statt nur anzuzeigen.
+function ScenePreview({
+  scene,
+  focusName,
+  locationName,
+  characterNames,
+  onClose,
+  onOpen,
+}: {
+  scene: { id: string; title: string; date: string };
+  focusName: string | null;
+  locationName: string | null;
+  characterNames: string[];
+  onClose: () => void;
+  onOpen: () => void;
+}) {
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+      onClick={onClose}
+    >
+      <div
+        className="w-[380px] max-w-[90vw] border border-zinc-700 bg-zinc-900 rounded-lg shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800">
+          <span className="text-[10px] uppercase tracking-wide text-zinc-500">Szene</span>
+          <button onClick={onClose} className="text-zinc-500 hover:text-zinc-200" title="Schließen">
+            <X size={16} />
+          </button>
+        </div>
+        <div className="p-4 space-y-2 text-sm">
+          <h2 className="text-base font-semibold text-zinc-100">{scene.title || scene.id}</h2>
+          {scene.date && <div className="text-xs text-zinc-500">{scene.date}</div>}
+          {focusName && (
+            <div className="flex items-center gap-2 text-zinc-300">
+              <Star size={13} className="text-amber-400 shrink-0" />
+              <span className="text-zinc-500 w-16 shrink-0">Fokus</span>
+              {focusName}
+            </div>
+          )}
+          {locationName && (
+            <div className="flex items-center gap-2 text-zinc-300">
+              <MapPin size={13} className="text-zinc-500 shrink-0" />
+              <span className="text-zinc-500 w-16 shrink-0">Ort</span>
+              {locationName}
+            </div>
+          )}
+          {characterNames.length > 0 && (
+            <div className="flex items-center gap-2 text-zinc-300">
+              <Users size={13} className="text-zinc-500 shrink-0" />
+              <span className="text-zinc-500 w-16 shrink-0">Anwesend</span>
+              {characterNames.join(", ")}
+            </div>
+          )}
+          {!focusName && !locationName && characterNames.length === 0 && (
+            <p className="text-zinc-600">Keine weiteren Details.</p>
+          )}
+        </div>
+        <div className="flex justify-end gap-2 px-4 py-3 border-t border-zinc-800">
+          <button
+            onClick={onOpen}
+            className="text-xs bg-zinc-200 hover:bg-white text-zinc-900 px-3 py-1.5 rounded font-medium inline-flex items-center gap-1.5"
+          >
+            <ExternalLink size={12} />
+            Szene öffnen
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
