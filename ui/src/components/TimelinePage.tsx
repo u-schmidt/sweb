@@ -54,6 +54,16 @@ function categoryColor(category: string): string {
   return CATEGORY_COLORS[hash % CATEGORY_COLORS.length];
 }
 
+// Toggle eines Werts in einem Set-State (für die Mehrfachauswahl-Filter).
+function toggleInSet(setter: (updater: (prev: Set<string>) => Set<string>) => void, value: string) {
+  setter((prev) => {
+    const next = new Set(prev);
+    if (next.has(value)) next.delete(value);
+    else next.add(value);
+    return next;
+  });
+}
+
 interface Props {
   storyPath: string;
   storySlug: string;
@@ -80,6 +90,8 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [minImportance, setMinImportance] = useState(1);
   const [activeCategories, setActiveCategories] = useState<Set<string>>(new Set());
+  const [activeLocations, setActiveLocations] = useState<Set<string>>(new Set());
+  const [activeCharacters, setActiveCharacters] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [modal, setModal] = useState<
     "new" | Extract<TimelineItem, { type: "event" }> | null
@@ -108,25 +120,55 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
     new Set(eventItems.map((i) => i.category).filter(Boolean))
   ).sort();
 
-  // Nur Events ab der gewählten Mindestwichtigkeit UND (falls Kategorien
-  // ausgewählt sind) mit passender Kategorie anzeigen (Zoom-/Lane-Filter).
-  // `afterOptions` (im EventModal) bleibt bewusst auf der vollen
-  // `eventItems`-Liste, damit man ein Event auch nach einem aktuell
-  // ausgeblendeten Event einsortieren kann.
-  const visibleEvents = eventItems.filter(
-    (i) =>
-      i.importance >= minImportance &&
-      (activeCategories.size === 0 || activeCategories.has(i.category))
-  );
-
-  function toggleCategory(cat: string) {
-    setActiveCategories((prev) => {
-      const next = new Set(prev);
-      if (next.has(cat)) next.delete(cat);
-      else next.add(cat);
-      return next;
-    });
+  // Die vollen Szenen-Entitäten eines Events (für Ort-/Charakter-Filter —
+  // die TimelineItem-Szenen-Stubs tragen nur id/title/date, location/
+  // characters müssen aus der vollen Entitätenliste nachgeschlagen werden).
+  function scenesOfEvent(item: Extract<TimelineItem, { type: "event" }>): Entity[] {
+    return item.scenes
+      .map((s) => entities.find((e) => e.id === s.id && e.type === "scene"))
+      .filter((e): e is Entity => !!e);
   }
+
+  // Alle Orte/Charaktere, die über eine Szene an einem Event hängen (für die
+  // Filter-Chips), dedupliziert + alphabetisch sortiert.
+  const locationIds = new Set<string>();
+  const characterIds = new Set<string>();
+  for (const item of eventItems) {
+    for (const scene of scenesOfEvent(item)) {
+      if (scene.location) locationIds.add(scene.location);
+      for (const c of scene.characters ?? []) characterIds.add(c);
+    }
+  }
+  const allLocations = Array.from(locationIds)
+    .map((id) => entities.find((e) => e.id === id))
+    .filter((e): e is Entity => !!e)
+    .sort((a, b) => a.title.localeCompare(b.title));
+  const allCharacters = Array.from(characterIds)
+    .map((id) => entities.find((e) => e.id === id))
+    .filter((e): e is Entity => !!e)
+    .sort((a, b) => a.title.localeCompare(b.title));
+
+  // Nur Events ab der gewählten Mindestwichtigkeit UND (falls Kategorien/
+  // Orte/Charaktere ausgewählt sind) mit passender Kategorie bzw. mindestens
+  // einer passenden Szene anzeigen (Zoom-/Lane-Filter). `afterOptions` (im
+  // EventModal) bleibt bewusst auf der vollen `eventItems`-Liste, damit man
+  // ein Event auch nach einem aktuell ausgeblendeten Event einsortieren kann.
+  const visibleEvents = eventItems.filter((i) => {
+    if (i.importance < minImportance) return false;
+    if (activeCategories.size > 0 && !activeCategories.has(i.category)) return false;
+    if (activeLocations.size === 0 && activeCharacters.size === 0) return true;
+    const scenes = scenesOfEvent(i);
+    if (activeLocations.size > 0 && !scenes.some((s) => s.location && activeLocations.has(s.location))) {
+      return false;
+    }
+    if (
+      activeCharacters.size > 0 &&
+      !scenes.some((s) => (s.characters ?? []).some((c) => activeCharacters.has(c)))
+    ) {
+      return false;
+    }
+    return true;
+  });
 
   const unassigned =
     items.find(
@@ -181,10 +223,21 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
 
   return (
     <div className="p-6 flex flex-col h-full">
-      <div className="flex items-center gap-3 mb-4">
+      <div className="flex items-center gap-3 mb-3">
         <h1 className="text-xl font-bold tracking-tight">Timeline</h1>
-        {eventItems.length > 0 && (
-          <div className="flex items-center gap-1.5 ml-2">
+        <div className="flex-1" />
+        <button
+          onClick={() => setModal("new")}
+          className="text-xs border border-zinc-700 hover:border-zinc-500 px-2 py-1 rounded inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200"
+        >
+          <Plus size={12} />
+          Event
+        </button>
+      </div>
+
+      {eventItems.length > 0 && (
+        <div className="flex items-center gap-x-4 gap-y-2 flex-wrap mb-4">
+          <div className="flex items-center gap-1.5">
             <span className="text-[11px] text-zinc-500">Wichtigkeit:</span>
             <div className="flex items-center gap-0.5">
               <button
@@ -213,47 +266,30 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
               ))}
             </div>
           </div>
-        )}
-        {allCategories.length > 0 && (
-          <div className="flex items-center gap-1.5 ml-2">
-            <span className="text-[11px] text-zinc-500">Kategorie:</span>
-            <div className="flex items-center gap-0.5 flex-wrap">
-              <button
-                onClick={() => setActiveCategories(new Set())}
-                className={`text-[11px] px-2 py-1 rounded border transition-colors ${
-                  activeCategories.size === 0
-                    ? "border-amber-500 bg-amber-500/20 text-amber-300"
-                    : "border-zinc-700 text-zinc-500 hover:border-zinc-500 hover:text-zinc-300"
-                }`}
-              >
-                Alle
-              </button>
-              {allCategories.map((cat) => (
-                <button
-                  key={cat}
-                  onClick={() => toggleCategory(cat)}
-                  title={`Kategorie "${cat}" ein-/ausblenden`}
-                  className={`text-[11px] px-2 py-1 rounded border transition-colors ${
-                    activeCategories.has(cat)
-                      ? categoryColor(cat)
-                      : "border-zinc-700 text-zinc-500 hover:border-zinc-500 hover:text-zinc-300"
-                  }`}
-                >
-                  {cat}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-        <div className="flex-1" />
-        <button
-          onClick={() => setModal("new")}
-          className="text-xs border border-zinc-700 hover:border-zinc-500 px-2 py-1 rounded inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200"
-        >
-          <Plus size={12} />
-          Event
-        </button>
-      </div>
+          <FilterChipRow
+            label="Kategorie"
+            options={allCategories.map((c) => ({ value: c, label: c }))}
+            active={activeCategories}
+            onToggle={(v) => toggleInSet(setActiveCategories, v)}
+            onReset={() => setActiveCategories(new Set())}
+            colorFor={categoryColor}
+          />
+          <FilterChipRow
+            label="Ort"
+            options={allLocations.map((l) => ({ value: l.id, label: l.title }))}
+            active={activeLocations}
+            onToggle={(v) => toggleInSet(setActiveLocations, v)}
+            onReset={() => setActiveLocations(new Set())}
+          />
+          <FilterChipRow
+            label="Charakter"
+            options={allCharacters.map((c) => ({ value: c.id, label: c.title }))}
+            active={activeCharacters}
+            onToggle={(v) => toggleInSet(setActiveCharacters, v)}
+            onReset={() => setActiveCharacters(new Set())}
+          />
+        </div>
+      )}
 
       {error && (
         <div className="mb-4 flex items-center gap-2 text-red-400 text-sm bg-red-950/30 border border-red-900/50 rounded px-3 py-2">
@@ -497,6 +533,58 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
           }}
         />
       )}
+    </div>
+  );
+}
+
+// Eine Mehrfachauswahl-Filterzeile ("Alle" + ein Chip pro Wert). Wird für
+// Kategorie/Ort/Charakter wiederverwendet — alle drei folgen demselben
+// "Alle abwählbar, mehrere Werte gleichzeitig aktiv" Muster.
+function FilterChipRow({
+  label,
+  options,
+  active,
+  onToggle,
+  onReset,
+  colorFor,
+}: {
+  label: string;
+  options: { value: string; label: string }[];
+  active: Set<string>;
+  onToggle: (value: string) => void;
+  onReset: () => void;
+  colorFor?: (value: string) => string;
+}) {
+  if (options.length === 0) return null;
+  return (
+    <div className="flex items-center gap-1.5">
+      <span className="text-[11px] text-zinc-500">{label}:</span>
+      <div className="flex items-center gap-0.5 flex-wrap">
+        <button
+          onClick={onReset}
+          className={`text-[11px] px-2 py-1 rounded border transition-colors ${
+            active.size === 0
+              ? "border-amber-500 bg-amber-500/20 text-amber-300"
+              : "border-zinc-700 text-zinc-500 hover:border-zinc-500 hover:text-zinc-300"
+          }`}
+        >
+          Alle
+        </button>
+        {options.map((opt) => (
+          <button
+            key={opt.value}
+            onClick={() => onToggle(opt.value)}
+            title={`${label} "${opt.label}" ein-/ausblenden`}
+            className={`text-[11px] px-2 py-1 rounded border transition-colors ${
+              active.has(opt.value)
+                ? colorFor?.(opt.value) ?? "border-amber-500 bg-amber-500/20 text-amber-300"
+                : "border-zinc-700 text-zinc-500 hover:border-zinc-500 hover:text-zinc-300"
+            }`}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
