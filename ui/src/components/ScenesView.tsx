@@ -6,6 +6,10 @@
  *  - Kein permanenter Inline-Beat-Editor mehr; Beats sind Teil des Markdown-Bodys.
  *  - Szene anlegen/löschen in der linken Liste.
  *  - Events koppeln über `event:` und `timeline_after:` in den Metadaten.
+ *
+ *  Layout folgt demselben Muster wie Characters/Locations/Concepts/Storylines:
+ *  Cover/Galerie-Streifen neben Titel+Aktionen, Metadaten darunter, Beschreibung
+ *  als gerenderte Markdown-Karte, Verknüpfungen als klickbare Chips.
  */
 
 import { useEffect, useState } from "react";
@@ -20,13 +24,18 @@ import {
   Trash2,
   X,
   Edit3,
-  Check,
-  ChevronDown,
+  ExternalLink,
+  type LucideIcon,
 } from "lucide-react";
 import type { Entity } from "../types";
 import ImagesSection from "./ImagesSection";
 import MarkdownEditor from "./MarkdownEditor";
 import EntityListColumn from "./shared/EntityListColumn";
+import EntityDetailHeader from "./shared/EntityDetailHeader";
+import InlineField from "./shared/InlineField";
+import EntityPickerField from "./shared/EntityPickerField";
+import RelationRow from "./shared/RelationRow";
+import { renderMarkdown } from "../lib/markdown";
 
 interface Props {
   entities: Entity[];
@@ -38,6 +47,7 @@ interface Props {
   onImagePoolLoading: (msg: string | null) => void;
   onReload: () => Promise<void>;
   onFocusChange?: (id: string | null) => void;
+  onNavigateToEntity?: (view: string, id: string) => void;
   // Cross-View-Deep-Link: von einer anderen Sicht verlinkte Szene, die beim
   // Wechsel hierher sofort ausgewählt werden soll (z.B. von der Orte-Detailseite).
   focusRequestId?: string | null;
@@ -57,6 +67,7 @@ export default function ScenesView({
   onImagePoolLoading,
   onReload,
   onFocusChange,
+  onNavigateToEntity,
   focusRequestId,
   onConsumeFocusRequest,
   initialSelectedId,
@@ -97,7 +108,9 @@ export default function ScenesView({
   const [createSceneOpen, setCreateSceneOpen] = useState(false);
   const [createVersionOpen, setCreateVersionOpen] = useState(false);
   const [editingScene, setEditingScene] = useState(false);
+  const [savingScene, setSavingScene] = useState(false);
   const [sceneDrafts, setSceneDrafts] = useState<Partial<Entity>>({});
+  const [sceneBodyEditorOpen, setSceneBodyEditorOpen] = useState(false);
   const [editingVersion, setEditingVersion] = useState(false);
   const [confirmDeleteScene, setConfirmDeleteScene] = useState(false);
   const [confirmDeleteVersion, setConfirmDeleteVersion] = useState(false);
@@ -116,16 +129,20 @@ export default function ScenesView({
     : "";
 
   const charName = (id: string) => characters.find((c) => c.id === id)?.title ?? id;
-  const locName = (id: string) => locations.find((l) => l.id === id)?.title ?? id;
-  const eventName = (id: string) => events.find((e) => e.id === id)?.title ?? id;
 
   const beats = extractBeats(versionBody);
   const prose = extractProse(versionBody);
 
   // ───────────────────────── Speichern
 
-  async function saveSceneMeta() {
-    if (!selected || Object.keys(sceneDrafts).length === 0) return;
+  function startEditingScene() {
+    setSceneDrafts({});
+    setEditingScene(true);
+  }
+
+  async function finishEditingScene() {
+    if (!selected) return;
+    setSavingScene(true);
     setError(null);
     try {
       const updated = { ...selected, ...sceneDrafts, type: "scene" };
@@ -136,6 +153,39 @@ export default function ScenesView({
       });
       setSceneDrafts({});
       setEditingScene(false);
+      await onReload();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setSavingScene(false);
+    }
+  }
+
+  async function saveSceneBody(newBody: string) {
+    if (!selected) return;
+    setError(null);
+    try {
+      await invoke("update_entity", {
+        path: storyPath,
+        entity: selected,
+        body: newBody,
+      });
+      await onReload();
+    } catch (e) {
+      setError(String(e));
+      throw e; // an den MarkdownEditor weiterreichen (zeigt den Fehler dort)
+    }
+  }
+
+  async function saveSceneImages(newImages: string[]) {
+    if (!selected) return;
+    setError(null);
+    try {
+      await invoke("update_entity", {
+        path: storyPath,
+        entity: { ...selected, images: newImages },
+        body: bodies[selected.id] ?? "",
+      });
       await onReload();
     } catch (e) {
       setError(String(e));
@@ -170,6 +220,7 @@ export default function ScenesView({
   function resetEditors() {
     setEditingScene(false);
     setSceneDrafts({});
+    setSceneBodyEditorOpen(false);
     setEditingVersion(false);
     setConfirmDeleteScene(false);
     setConfirmDeleteVersion(false);
@@ -287,79 +338,76 @@ export default function ScenesView({
           <p className="text-zinc-500">Wähle oder lege eine Szene an.</p>
         ) : (
           <div className="max-w-3xl">
-            <div className="flex items-start justify-between gap-4">
-              <h1 className="text-2xl font-bold tracking-tight">{selected.title}</h1>
-              <div className="flex items-center gap-2 shrink-0">
-                {confirmDeleteScene ? (
-                  <span className="inline-flex items-center gap-1.5 text-xs">
-                    <span className="text-zinc-400">Löschen?</span>
-                    <button onClick={deleteScene} className="text-red-400 hover:text-red-300 font-medium">Ja</button>
-                    <button onClick={() => setConfirmDeleteScene(false)} className="text-zinc-500 hover:text-zinc-300">Nein</button>
-                  </span>
+            {/* Kopf: Cover/Galerie-Streifen + Titel/Aktionen/Metadaten */}
+            <div className="flex items-start gap-4">
+              <ImagesSection
+                compact
+                images={selected.images ?? []}
+                imagePoolPath={imagePoolPath}
+                storyPath={storyPath}
+                onChange={saveSceneImages}
+                onPickPool={onPickImagePool}
+                onLoading={onImagePoolLoading}
+              />
+              <div className="flex-1 min-w-0">
+                <EntityDetailHeader
+                  title={selected.title}
+                  entityLabel="Szene"
+                  editing={editingScene}
+                  saving={savingScene}
+                  confirmDelete={confirmDeleteScene}
+                  onToggleEdit={() => (editingScene ? finishEditingScene() : startEditingScene())}
+                  onOpenEditor={() => setSceneBodyEditorOpen(true)}
+                  onRequestDelete={() => setConfirmDeleteScene(true)}
+                  onConfirmDelete={deleteScene}
+                  onCancelDelete={() => setConfirmDeleteScene(false)}
+                />
+
+                {/* Metadaten (inline editierbar) + Verknüpfungen (als Chips, lesend) */}
+                <div className="mt-3 space-y-1.5">
+                  <InlineField
+                    label="Titel"
+                    value={editingScene ? (sceneDrafts.title ?? selected.title) : selected.title}
+                    editing={editingScene}
+                    onChange={(v) => setSceneDrafts((d) => ({ ...d, title: v }))}
+                  />
+                  <SceneRelationFields
+                    editing={editingScene}
+                    draft={sceneDrafts}
+                    entity={selected}
+                    characters={characters}
+                    locations={locations}
+                    events={events}
+                    storylines={storylines}
+                    onChange={setSceneDrafts}
+                    onNavigateToEntity={onNavigateToEntity}
+                  />
+                </div>
+              </div>
+            </div>
+            {error && <p className="text-red-400 text-xs mt-2">{error}</p>}
+
+            {/* Beschreibung — Notiz direkt am Szenen-Node (nicht an der Version).
+                Analog zu Characters/Locations/Concepts/Storylines. */}
+            <div className="mt-6">
+              <div className="flex items-center gap-2 mb-2">
+                <h2 className="text-sm font-semibold text-zinc-300">Beschreibung</h2>
+                <button
+                  onClick={() => setSceneBodyEditorOpen(true)}
+                  className="text-[11px] text-zinc-500 hover:text-zinc-300 inline-flex items-center gap-1"
+                >
+                  <ExternalLink size={11} />
+                  Im Editor öffnen
+                </button>
+              </div>
+              <div className="border border-zinc-800 rounded-lg p-4 min-h-[8rem]">
+                {(bodies[selected.id] ?? "").trim() ? (
+                  renderMarkdown(bodies[selected.id] ?? "")
                 ) : (
-                  <button
-                    onClick={() => setConfirmDeleteScene(true)}
-                    title="Szene löschen"
-                    className="text-zinc-600 hover:text-red-400 transition-colors"
-                  >
-                    <Trash2 size={16} />
-                  </button>
+                  <p className="text-sm text-zinc-600">Keine Beschreibung.</p>
                 )}
               </div>
             </div>
-
-            {error && <p className="text-red-400 text-xs mt-2">{error}</p>}
-
-            {/* Knoten-Metadaten (editierbar) */}
-            <MetaCard
-              title="Szene"
-              editing={editingScene}
-              onEdit={() => {
-                setSceneDrafts({});
-                setEditingScene(true);
-              }}
-              onSave={saveSceneMeta}
-              onCancel={() => {
-                setSceneDrafts({});
-                setEditingScene(false);
-              }}
-            >
-              {editingScene ? (
-                <SceneMetaEditor
-                  draft={sceneDrafts}
-                  entity={selected}
-                  characters={characters}
-                  locations={locations}
-                  events={events}
-                  storylines={storylines}
-                  onChange={setSceneDrafts}
-                />
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-sm">
-                  <Field icon={<Star size={13} className="text-amber-400" />} label="Titel" value={selected.title} />
-                  <Field icon={<Star size={13} className="text-amber-400" />} label="Fokus" value={selected.focus ? charName(selected.focus) : "—"} />
-                  <Field icon={<MapPin size={13} />} label="Ort" value={selected.location ? locName(selected.location) : "—"} />
-                  <Field icon={<GitBranch size={13} />} label="Event" value={selected.event ? eventName(selected.event) : "—"} />
-                  <Field icon={<GitBranch size={13} />} label="Nach" value={selected.timeline_after ? eventName(selected.timeline_after) : "—"} />
-                  {selected.characters?.length ? (
-                    <Field
-                      icon={<Users size={13} />}
-                      label="Anwesend"
-                      value={selected.characters.map(charName).join(", ")}
-                      wide
-                    />
-                  ) : null}
-                  {selected.storylines?.length ? (
-                    <Field
-                      icon={<GitBranch size={13} />}
-                      label="Storylines"
-                      value={selected.storylines.join(", ")}
-                      wide
-                    />
-                  ) : null}
-                </div>
-              )}
-            </MetaCard>
 
             {/* Versions-Tabs */}
             <div className="mt-6 flex items-center gap-2 flex-wrap">
@@ -449,32 +497,11 @@ export default function ScenesView({
                 {prose && (
                   <div>
                     <h3 className="text-xs text-zinc-500 uppercase tracking-wide mb-2">Ausformulierung</h3>
-                    <div className="text-sm text-zinc-300 whitespace-pre-wrap leading-relaxed">{prose}</div>
+                    <div className="text-sm text-zinc-300 leading-relaxed">{renderMarkdown(prose)}</div>
                   </div>
                 )}
               </div>
             )}
-
-            {/* Bilder */}
-            <ImagesSection
-              images={selected.images ?? []}
-              imagePoolPath={imagePoolPath}
-              storyPath={storyPath}
-              onChange={async (newImages) => {
-                try {
-                  await invoke("update_entity", {
-                    path: storyPath,
-                    entity: { ...selected, images: newImages },
-                    body: bodies[selected.id] ?? "",
-                  });
-                  await onReload();
-                } catch (e) {
-                  console.error(e);
-                }
-              }}
-              onPickPool={onPickImagePool}
-              onLoading={onImagePoolLoading}
-            />
           </div>
         )}
       </div>
@@ -505,70 +532,51 @@ export default function ScenesView({
           onClose={() => setEditingVersion(false)}
         />
       )}
+
+      {sceneBodyEditorOpen && selected && (
+        <MarkdownEditor
+          title={`${selected.title} — Beschreibung`}
+          initialBody={bodies[selected.id] ?? ""}
+          onSave={saveSceneBody}
+          onClose={() => setSceneBodyEditorOpen(false)}
+        />
+      )}
     </div>
   );
 }
 
 // ───────────────────────── Hilfskomponenten
 
-function MetaCard({
-  title,
-  editing,
-  onEdit,
-  onSave,
-  onCancel,
-  children,
-}: {
-  title: string;
-  editing: boolean;
-  onEdit: () => void;
-  onSave: () => void;
-  onCancel: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="border border-zinc-800 rounded-lg p-3">
-      <div className="flex items-center justify-between mb-2">
-        <span className="text-xs font-semibold text-zinc-500 uppercase tracking-wide">{title}</span>
-        {editing ? (
-          <span className="inline-flex items-center gap-2 text-xs">
-            <button onClick={onSave} className="text-zinc-100 hover:text-white font-medium inline-flex items-center gap-1">
-              <Check size={12} /> Speichern
-            </button>
-            <button onClick={onCancel} className="text-zinc-500 hover:text-zinc-300">Abbrechen</button>
-          </span>
-        ) : (
-          <button onClick={onEdit} className="text-xs text-zinc-500 hover:text-zinc-200 inline-flex items-center gap-1">
-            <Edit3 size={12} /> Bearbeiten
-          </button>
-        )}
-      </div>
-      {children}
-    </div>
-  );
-}
-
-function Field({
-  icon,
+// Einzelnes Verknüpfungs-Feld (lesend): Label + klickbarer Chip statt reinem
+// Text — macht die Ziel-Entität direkt erreichbar (analog zu den
+// Beziehungen-Zeilen in Characters/Locations).
+function RelField({
   label,
-  value,
-  wide = false,
+  icon,
+  iconClassName,
+  title,
+  onClick,
 }: {
-  icon: React.ReactNode;
   label: string;
-  value: string;
-  wide?: boolean;
+  icon: LucideIcon;
+  iconClassName: string;
+  title: string;
+  onClick: () => void;
 }) {
   return (
-    <div className={`flex items-center gap-2 ${wide ? "col-span-2" : ""}`}>
-      {icon}
-      <span className="text-zinc-500">{label}:</span>
-      <span className="text-zinc-200">{value}</span>
+    <div className="flex items-center gap-2 text-sm">
+      <span className="text-zinc-500 w-24 shrink-0">{label}:</span>
+      <RelationRow icon={icon} iconClassName={iconClassName} title={title} onClick={onClick} />
     </div>
   );
 }
 
-function SceneMetaEditor({
+// Fokus/Ort/Event/Nach/Anwesend/Storylines: lesend als klickbare Chips
+// (RelField/RelationRow), editierend als Picker-Felder bzw. Toggle-Chips.
+// Getrennt von der Titel-InlineField, weil das hier alles Referenzfelder auf
+// andere Entitäten sind (brauchen Auflösung ID -> Titel + Navigation).
+function SceneRelationFields({
+  editing,
   draft,
   entity,
   characters,
@@ -576,7 +584,9 @@ function SceneMetaEditor({
   events,
   storylines,
   onChange,
+  onNavigateToEntity,
 }: {
+  editing: boolean;
   draft: Partial<Entity>;
   entity: Entity;
   characters: Entity[];
@@ -584,11 +594,91 @@ function SceneMetaEditor({
   events: Entity[];
   storylines: Entity[];
   onChange: (d: Partial<Entity>) => void;
+  onNavigateToEntity?: (view: string, id: string) => void;
 }) {
-  const title = draft.title ?? entity.title ?? "";
+  const charTitle = (id: string) => characters.find((c) => c.id === id)?.title ?? id;
+  const locTitle = (id: string) => locations.find((l) => l.id === id)?.title ?? id;
+  const eventTitle = (id: string) => events.find((e) => e.id === id)?.title ?? id;
+  const storylineTitle = (id: string) => storylines.find((s) => s.id === id)?.title ?? id;
+
+  if (!editing) {
+    return (
+      <>
+        {entity.focus && (
+          <RelField
+            label="Fokus"
+            icon={Star}
+            iconClassName="text-amber-400"
+            title={charTitle(entity.focus)}
+            onClick={() => onNavigateToEntity?.("characters", entity.focus!)}
+          />
+        )}
+        {entity.location && (
+          <RelField
+            label="Ort"
+            icon={MapPin}
+            iconClassName="text-zinc-400"
+            title={locTitle(entity.location)}
+            onClick={() => onNavigateToEntity?.("locations", entity.location!)}
+          />
+        )}
+        {entity.event && (
+          <RelField
+            label="Event"
+            icon={GitBranch}
+            iconClassName="text-zinc-400"
+            title={eventTitle(entity.event)}
+            onClick={() => onNavigateToEntity?.("timeline", entity.event!)}
+          />
+        )}
+        {!entity.event && entity.timeline_after && (
+          <RelField
+            label="Nach"
+            icon={GitBranch}
+            iconClassName="text-zinc-400"
+            title={eventTitle(entity.timeline_after)}
+            onClick={() => onNavigateToEntity?.("timeline", entity.timeline_after!)}
+          />
+        )}
+        {entity.characters?.length ? (
+          <div className="flex items-start gap-2 text-sm">
+            <span className="text-zinc-500 w-24 shrink-0 pt-1">Anwesend:</span>
+            <div className="flex flex-wrap gap-1.5">
+              {entity.characters.map((cid) => (
+                <RelationRow
+                  key={cid}
+                  icon={Users}
+                  iconClassName="text-zinc-400"
+                  title={charTitle(cid)}
+                  onClick={() => onNavigateToEntity?.("characters", cid)}
+                />
+              ))}
+            </div>
+          </div>
+        ) : null}
+        {entity.storylines?.length ? (
+          <div className="flex items-start gap-2 text-sm">
+            <span className="text-zinc-500 w-24 shrink-0 pt-1">Storylines:</span>
+            <div className="flex flex-wrap gap-1.5">
+              {entity.storylines.map((sid) => (
+                <RelationRow
+                  key={sid}
+                  icon={GitBranch}
+                  iconClassName="text-cyan-400"
+                  title={storylineTitle(sid)}
+                  onClick={() => onNavigateToEntity?.("storylines", sid)}
+                />
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </>
+    );
+  }
+
   // WICHTIG: `draft.focus ?? entity.focus` würde bei undefined auf den alten
   // entity-Wert zurückfallen — dann ließe sich ein Feld nicht auf "kein Wert"
-  // zurücksetzen (Dropdown bliebe auf dem alten Eintrag). Stattdessen prüfen,
+  // zurücksetzen (Picker bliebe auf dem alten Eintrag). Stattdessen prüfen,
   // ob der Key im Draft überhaupt gesetzt ist (auch auf undefined).
   const draftHas = (k: keyof Entity) => Object.prototype.hasOwnProperty.call(draft, k);
   const focusId = draftHas("focus") ? (draft.focus ?? "") : (entity.focus ?? "");
@@ -613,65 +703,57 @@ function SceneMetaEditor({
   }
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-sm">
-      <div className="col-span-2">
-        <label className="block text-xs text-zinc-500 mb-1">Titel</label>
-        <input
-          value={title}
-          onChange={(e) => onChange({ ...draft, title: e.target.value })}
-          className="w-full bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-sm text-zinc-100 focus:outline-none focus:border-zinc-500"
-        />
-      </div>
-
-      <div>
-        <label className="block text-xs text-zinc-500 mb-1">Fokus-Charakter</label>
-        <EntityDropdown
-          value={focusId}
-          options={characters}
-          placeholder="— Charakter —"
-          onChange={(id) => onChange({ ...draft, focus: id || undefined })}
-        />
-      </div>
-
-      <div>
-        <label className="block text-xs text-zinc-500 mb-1">Ort</label>
-        <EntityDropdown
-          value={locationId}
-          options={locations}
-          placeholder="— Ort —"
-          onChange={(id) => onChange({ ...draft, location: id || undefined })}
-        />
-      </div>
-
-      <div>
-        <label className="block text-xs text-zinc-500 mb-1">Event</label>
-        <EntityDropdown
-          value={eventId}
-          options={events}
-          placeholder="— Event —"
-          onChange={setEvent}
-        />
-      </div>
-
-      <div className={`${eventId ? "opacity-50 pointer-events-none" : ""}`}>
-        <label className="block text-xs text-zinc-500 mb-1">Timeline nach</label>
-        <EntityDropdown
+    <>
+      <EntityPickerField
+        label="Fokus"
+        value={focusId}
+        options={characters.map((c) => ({ id: c.id, title: c.title }))}
+        editing
+        placeholder="Kein Fokus"
+        onChange={(id) => onChange({ ...draft, focus: id || undefined })}
+      />
+      <EntityPickerField
+        label="Ort"
+        value={locationId}
+        options={locations.map((l) => ({ id: l.id, title: l.title }))}
+        editing
+        placeholder="Kein Ort"
+        onChange={(id) => onChange({ ...draft, location: id || undefined })}
+      />
+      <EntityPickerField
+        label="Event"
+        value={eventId}
+        options={events.map((e) => ({ id: e.id, title: e.title }))}
+        editing
+        placeholder="Kein Event"
+        onChange={setEvent}
+      />
+      <div className={eventId ? "opacity-50 pointer-events-none" : ""}>
+        <EntityPickerField
+          label="Nach"
           value={afterId}
-          options={events}
-          placeholder="— Vorgänger —"
+          options={events.map((e) => ({ id: e.id, title: e.title }))}
+          editing
+          placeholder="Kein Vorgänger"
           onChange={(id) => onChange({ ...draft, timeline_after: id || undefined })}
         />
       </div>
-      {eventId && <p className="col-span-2 text-xs text-zinc-500 -mt-1"><GitBranch size={10} className="inline mr-1" />Timeline-Position kommt vom gekoppelten Event.</p>}
+      {eventId && (
+        <p className="text-xs text-zinc-500 pl-[6.5rem]">
+          <GitBranch size={10} className="inline mr-1" />
+          Timeline-Position kommt vom gekoppelten Event.
+        </p>
+      )}
 
-      <div className="col-span-2">
-        <label className="block text-xs text-zinc-500 mb-1">Anwesende Charaktere</label>
-        <div className="flex flex-wrap gap-1.5">
+      <div>
+        <span className="text-sm text-zinc-500">Anwesende Charaktere:</span>
+        <div className="flex flex-wrap gap-1.5 mt-1">
           {characters.map((c) => {
             const active = present.includes(c.id);
             return (
               <button
                 key={c.id}
+                type="button"
                 onClick={() => {
                   const next = active
                     ? present.filter((id) => id !== c.id)
@@ -691,17 +773,18 @@ function SceneMetaEditor({
         </div>
       </div>
 
-      <div className="col-span-2">
-        <label className="block text-xs text-zinc-500 mb-1">Storylines</label>
+      <div>
+        <span className="text-sm text-zinc-500">Storylines:</span>
         {storylines.length === 0 ? (
-          <p className="text-xs text-zinc-600">Noch keine Storylines angelegt.</p>
+          <p className="text-xs text-zinc-600 mt-1">Noch keine Storylines angelegt.</p>
         ) : (
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-1.5 mt-1">
             {storylines.map((sl) => {
               const active = selectedStorylines.includes(sl.id);
               return (
                 <button
                   key={sl.id}
+                  type="button"
                   onClick={() => {
                     const next = active
                       ? selectedStorylines.filter((id) => id !== sl.id)
@@ -724,6 +807,7 @@ function SceneMetaEditor({
               .map((orphanId) => (
                 <button
                   key={orphanId}
+                  type="button"
                   onClick={() =>
                     onChange({
                       ...draft,
@@ -739,63 +823,7 @@ function SceneMetaEditor({
           </div>
         )}
       </div>
-    </div>
-  );
-}
-
-function EntityDropdown({
-  value,
-  options,
-  placeholder,
-  onChange,
-}: {
-  value: string;
-  options: Entity[];
-  placeholder: string;
-  onChange: (id: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const selected = options.find((o) => o.id === value);
-
-  return (
-    <div className="relative">
-      <button
-        onClick={() => setOpen(!open)}
-        className="w-full text-left bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-sm focus:outline-none focus:border-zinc-500 flex items-center justify-between"
-      >
-        <span className={selected ? "text-zinc-100" : "text-zinc-500"}>
-          {selected?.title ?? placeholder}
-        </span>
-        <ChevronDown size={12} className="text-zinc-500" />
-      </button>
-      {open && (
-        <div className="absolute z-20 mt-1 w-full border border-zinc-700 bg-zinc-900 rounded shadow-lg max-h-48 overflow-auto">
-          <button
-            onClick={() => {
-              onChange("");
-              setOpen(false);
-            }}
-            className="w-full text-left px-2 py-1.5 text-xs text-zinc-500 hover:bg-zinc-800"
-          >
-            {placeholder}
-          </button>
-          {options.map((o) => (
-            <button
-              key={o.id}
-              onClick={() => {
-                onChange(o.id);
-                setOpen(false);
-              }}
-              className={`w-full text-left px-2 py-1.5 text-xs hover:bg-zinc-800 ${
-                o.id === value ? "text-zinc-100 bg-zinc-800" : "text-zinc-400"
-              }`}
-            >
-              {o.title}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
+    </>
   );
 }
 
