@@ -73,13 +73,16 @@ function deriveTitle(messages: Message[]): string {
 // bis dahin bekommt der Agent ohnehin die volle bisherige Session.
 const MAX_HISTORY_MESSAGES = 20;
 
-// Fallback-Timeout für eine Antwort (siehe send()). Der Agent macht bei
-// vielen Turns ausgiebig Tool-Calls (Datei-Suche/-Lese/-Patch-Runden), die
-// legitim mehrere Minuten dauern können — 90s hat solche Turns regelmäßig
-// als "hängengeblieben" abgebrochen, obwohl Hermes noch normal gearbeitet
-// hat. Jetzt, wo der Timeout den Run auch serverseitig stoppt (statt ihn nur
-// clientseitig aufzugeben, siehe run_id-Filterung oben), ist ein großzügigerer
-// Wert unproblematisch — er dient nur noch als echtes Totlauf-Netz.
+// Inaktivitäts-Timeout (siehe armStallTimeout/handleStall) — wird bei jedem
+// chat-delta neu gestartet, ist also KEINE feste Obergrenze pro Turn, sondern
+// die maximal erlaubte Funkstille. Der Agent macht bei vielen Turns ausgiebig
+// Tool-Calls (Datei-Suche/-Lese/-Patch-Runden), die legitim mehrere Minuten
+// dauern können — ein flacher 90s-Gesamt-Timeout hat solche (durchgehend
+// aktiven!) Turns regelmäßig mittendrin abgewürgt. Jetzt, wo der Timeout den
+// Run bei Auslösung auch serverseitig stoppt (statt ihn nur clientseitig
+// aufzugeben, siehe run_id-Filterung oben) und einen bereits gestreamten
+// Teiltext nicht mehr verwirft, ist ein großzügigerer Wert unproblematisch —
+// er dient nur noch als echtes "Agent antwortet gar nicht mehr"-Netz.
 const SEND_TIMEOUT_MS = 5 * 60 * 1000;
 
 export default function ChatPanel({
@@ -262,6 +265,11 @@ export default function ChatPanel({
           if (e.payload.runId !== runIdRef.current) return;
           streamTextRef.current += e.payload.delta;
           setStreamText(streamTextRef.current);
+          // Jedes echte Lebenszeichen verschiebt den Inaktivitäts-Timer neu
+          // nach hinten (siehe armStallTimeout) — sonst würde ein Turn, der
+          // die ganze Zeit sichtbar Text streamt, trotzdem nach fester
+          // Gesamtdauer abbrechen.
+          armStallTimeout();
         }),
         listen<{ runId: string }>("chat-done", (e) => {
           if (e.payload.runId !== runIdRef.current) return;
@@ -317,6 +325,48 @@ export default function ChatPanel({
       clearTimeout(sendTimeoutRef.current);
       sendTimeoutRef.current = null;
     }
+  }
+
+  // (Re)startet den Inaktivitäts-Timer. Läuft SEND_TIMEOUT_MS lang KEIN
+  // einziges Delta mehr auf, gilt der Run als hängengeblieben. Wird bei jedem
+  // chat-delta neu gestartet (siehe SSE-Effect oben) statt nur einmal beim
+  // Senden gesetzt — sonst hätte jeder Turn eine feste Gesamtdauer-Obergrenze,
+  // die ein aktiv (aber lange) streamender Agent trotz durchgehender
+  // Lebenszeichen irgendwann reißt.
+  function armStallTimeout() {
+    if (sendTimeoutRef.current) clearTimeout(sendTimeoutRef.current);
+    sendTimeoutRef.current = setTimeout(handleStall, SEND_TIMEOUT_MS);
+  }
+
+  // Der Run gilt als hängengeblieben (keine Aktivität mehr) — serverseitig
+  // stoppen und die UI zurücksetzen. Ein bereits gestreamter Teiltext ist
+  // real und wird NICHT verworfen (das war der eigentliche Bug: die alte
+  // Variante leerte streamTextRef einfach und zeigte nur den Fehler) —
+  // stattdessen landet er als Nachricht im Verlauf, markiert als abgebrochen.
+  function handleStall() {
+    console.warn(`[chat] Keine Aktivität seit ${SEND_TIMEOUT_MS / 1000}s — busy wird zurückgesetzt`);
+    const staleRunId = runIdRef.current;
+    runIdRef.current = null;
+    if (staleRunId) {
+      invoke("stop_chat", { runId: staleRunId }).catch((e) =>
+        console.warn("Stop nach Timeout fehlgeschlagen:", e)
+      );
+    }
+    const partial = streamTextRef.current.trim();
+    streamTextRef.current = "";
+    setStreamText(null);
+    setBusy(false);
+    stopTimer();
+    if (partial) {
+      applyMessages(activeSessionIdRef.current, (m) => [
+        ...m,
+        { role: "assistant", content: partial + "\n\n*(Antwort abgebrochen — der Agent hat zu lange nicht mehr reagiert.)*" },
+      ]);
+      setError("Antwort abgebrochen — der bisherige Text wurde übernommen.");
+    } else {
+      setError("Zeitüberschreitung — keine Antwort vom Agenten.");
+    }
+    setErrorKind("timeout");
   }
 
   // Fügt einer Session (per id) Nachrichten hinzu und persistiert sie. Legt
@@ -416,27 +466,7 @@ export default function ChatPanel({
     setBusy(true);
     setElapsed(0);
     timerRef.current = setInterval(() => setElapsed((s) => s + 1), 1000);
-    // Fallback: falls kein chat-done/chat-cancelled ankommt, nach
-    // SEND_TIMEOUT_MS beenden. Muss den Run auch serverseitig stoppen
-    // (stop_chat) — sonst rechnet Hermes im Hintergrund weiter, und dessen
-    // irgendwann eintreffendes chat-done würde (ohne die run_id-Filterung
-    // oben) als Antwort auf eine inzwischen längst andere Nachricht im Chat
-    // landen.
-    sendTimeoutRef.current = setTimeout(() => {
-      console.warn(`[chat] Timeout nach ${SEND_TIMEOUT_MS / 1000}s — busy wird zurückgesetzt`);
-      const staleRunId = runIdRef.current;
-      runIdRef.current = null;
-      if (staleRunId) {
-        invoke("stop_chat", { runId: staleRunId }).catch((e) =>
-          console.warn("Stop nach Timeout fehlgeschlagen:", e)
-        );
-      }
-      streamTextRef.current = "";
-      setStreamText(null);
-      setBusy(false);
-      stopTimer();
-      setError("Zeitüberschreitung — keine Antwort vom Agenten.");
-    }, SEND_TIMEOUT_MS);
+    armStallTimeout();
 
     try {
       const runId = await invoke<string>("start_chat", {
