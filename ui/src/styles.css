@@ -1,7 +1,57 @@
 @import "tailwindcss";
 
+/* ── Theme-Tokens ──
+ * Semantische Farb-Utilities (bg-surface-0, text-ink, border-line, …), die
+ * zur Laufzeit zwischen Dunkel/Hell umschalten — über das data-theme-Attribut
+ * auf <html> (siehe lib/theme.ts), nicht über einen Build-Schritt.
+ *
+ * @theme inline registriert die Tailwind-Utilities, zeigt aber auf die
+ * CSS-Variablen unten statt auf feste Werte — nur so bleiben die Utilities
+ * zur Laufzeit umschaltbar. Aktuell nutzen erst App.tsx (Kopfzeile) und
+ * Sidebar.tsx diese Tokens; der Rest der App verwendet noch feste
+ * zinc-*-Klassen direkt (bewusst, siehe Kommentar in App.tsx) und wandert
+ * erst in einem separaten Schritt um.
+ */
+@theme inline {
+  --color-surface-0: var(--surface-0);
+  --color-surface-1: var(--surface-1);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-secondary: var(--ink-secondary);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-faint: var(--ink-faint);
+}
+
+:root {
+  color-scheme: dark;
+  --surface-0: #09090b; /* Seitenhintergrund (zinc-950) */
+  --surface-1: #18181b; /* Kopfzeile/Sidebar/Karten (zinc-900) */
+  --surface-2: #27272a; /* Hover/alternierende Zeilen (zinc-800) */
+  --line: #27272a; /* Standard-Trennlinie (zinc-800) */
+  --line-strong: #3f3f46; /* betonte/Hover-Trennlinie (zinc-700) */
+  --ink: #f4f4f5; /* Haupttext, Überschriften (zinc-100) */
+  --ink-secondary: #a1a1aa; /* Fließtext, Standard-Label (zinc-400) */
+  --ink-muted: #71717a; /* schwächeres Label (zinc-500) */
+  --ink-faint: #52525b; /* Platzhalter, sehr schwacher Hinweistext (zinc-600) */
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --surface-0: #fafafa; /* zinc-50 */
+  --surface-1: #ffffff;
+  --surface-2: #f4f4f5; /* zinc-100 */
+  --line: #e4e4e7; /* zinc-200 */
+  --line-strong: #d4d4d8; /* zinc-300 */
+  --ink: #18181b; /* zinc-900 */
+  --ink-secondary: #52525b; /* zinc-600 */
+  --ink-muted: #71717a; /* zinc-500 */
+  --ink-faint: #a1a1aa; /* zinc-400 */
+}
+
 html, body {
-  background-color: #09090b;
+  background-color: var(--surface-0);
   margin: 0;
   min-height: 100vh;
 }

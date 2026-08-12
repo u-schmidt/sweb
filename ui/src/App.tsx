@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke, listen, isMacTauriWindow } from "./runtime/tauri";
+import { applyTheme } from "./lib/theme";
 import { FolderOpen, Plus, Loader2, X, MessageSquare } from "lucide-react";
 import Sidebar from "./components/Sidebar";
 import ChatPanel from "./components/ChatPanel";
@@ -90,7 +91,8 @@ function App() {
   useEffect(() => {
     (async () => {
       try {
-        const settings = await invoke<{ last_story_path: string | null; image_pool_path: string | null }>("load_settings");
+        const settings = await invoke<{ last_story_path: string | null; image_pool_path: string | null; theme?: string | null }>("load_settings");
+        applyTheme(settings.theme);
         if (settings.image_pool_path) setImagePoolPath(settings.image_pool_path);
         if (settings.last_story_path) {
           setStoryPath(settings.last_story_path);
@@ -198,45 +200,49 @@ function App() {
     .join(" | ");
 
   return (
-    <div className="h-screen flex flex-col bg-zinc-950 text-zinc-100">
+    <div className="h-screen flex flex-col bg-surface-0 text-ink">
       {/* Kopfzeile — eine einzige, schlanke Reihe (macOS: Traffic-Lights
           schweben darüber, siehe trafficLightPosition in tauri.conf.json;
           data-tauri-drag-region macht sie ziehbar). Zeigt nur den Story-Titel
           statt des vollen Pfads (der bleibt als Tooltip erhalten), und die
           rechten Aktionen sind bewusst unauffällig (ghost-Buttons, Chat nur
-          als Icon) statt gleichwertig neben dem Markenlogo zu stehen. */}
+          als Icon) statt gleichwertig neben dem Markenlogo zu stehen.
+          Nutzt schon die Theme-Tokens (styles.css) statt fester zinc-*-
+          Klassen — Validierungs-Slice für den Hell/Dunkel-Umschalter, siehe
+          SettingsPage "Darstellung". Der Rest der App zieht in einem
+          separaten Schritt nach. */}
       <header
         data-tauri-drag-region
-        className={`h-10 shrink-0 border-b border-zinc-800 flex items-center gap-2 pr-4 ${
+        className={`h-10 shrink-0 border-b border-line flex items-center gap-2 pr-4 ${
           RESERVE_TRAFFIC_LIGHTS ? "pl-20" : "pl-4"
         }`}
       >
         <span className="text-sm font-semibold tracking-tight">Sweb</span>
-        <span className="text-zinc-600 text-[10px]">Story-Web</span>
+        <span className="text-ink-faint text-[10px]">Story-Web</span>
         <div data-tauri-drag-region className="flex-1" />
 
         {storyEntity && (
-          <span className="text-zinc-500 text-xs truncate max-w-[200px]" title={storyPath ?? undefined}>
+          <span className="text-ink-muted text-xs truncate max-w-[200px]" title={storyPath ?? undefined}>
             {storyEntity.title}
           </span>
         )}
 
         {loading && (
-          <span className="text-xs text-zinc-400 inline-flex items-center gap-2">
+          <span className="text-xs text-ink-secondary inline-flex items-center gap-2">
             <Loader2 size={12} className="animate-spin" />
             {loading}
           </span>
         )}
 
         <button
-          className="text-xs px-1.5 py-1 rounded inline-flex items-center gap-1 text-zinc-500 hover:text-zinc-200 hover:bg-zinc-900"
+          className="text-xs px-1.5 py-1 rounded inline-flex items-center gap-1 text-ink-muted hover:text-ink hover:bg-surface-1"
           onClick={() => setNewStoryOpen(true)}
         >
           <Plus size={13} />
           Neu
         </button>
         <button
-          className="text-xs px-1.5 py-1 rounded inline-flex items-center gap-1 text-zinc-500 hover:text-zinc-200 hover:bg-zinc-900"
+          className="text-xs px-1.5 py-1 rounded inline-flex items-center gap-1 text-ink-muted hover:text-ink hover:bg-surface-1"
           onClick={openStory}
         >
           <FolderOpen size={13} />
@@ -246,7 +252,7 @@ function App() {
           title="Chat"
           aria-label="Chat"
           className={`w-7 h-7 rounded inline-flex items-center justify-center ${
-            chatOpen ? "text-zinc-200 bg-zinc-900" : "text-zinc-500 hover:text-zinc-200 hover:bg-zinc-900"
+            chatOpen ? "text-ink bg-surface-1" : "text-ink-muted hover:text-ink hover:bg-surface-1"
           }`}
           onClick={() => setChatOpen((v) => !v)}
         >

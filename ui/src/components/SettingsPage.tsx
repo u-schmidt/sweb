@@ -6,6 +6,7 @@
 
 import { useEffect, useState } from "react";
 import { invoke } from "../runtime/tauri";
+import { applyTheme } from "../lib/theme";
 import {
   FolderOpen,
   Image,
@@ -187,12 +188,21 @@ export default function SettingsPage() {
             <div className="mt-1">
               <Dropdown
                 value={draft.theme}
-                options={[{ value: "dark", label: "Dunkel" }]}
-                onChange={(v) => setDraft((d) => ({ ...d, theme: v }))}
+                options={[
+                  { value: "dark", label: "Dunkel" },
+                  { value: "light", label: "Hell" },
+                ]}
+                onChange={(v) => {
+                  setDraft((d) => ({ ...d, theme: v }));
+                  applyTheme(v); // Live-Vorschau, unabhängig vom "Speichern"-Klick
+                }}
                 placeholder="Theme wählen…"
                 className="w-full"
               />
             </div>
+            <span className="text-zinc-600 text-xs">
+              Bisher nur die Kopfzeile + Seitenleiste folgen dem Theme — der Rest der App wird noch umgestellt.
+            </span>
           </label>
         </section>
 

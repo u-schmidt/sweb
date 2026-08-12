@@ -45,8 +45,8 @@ export default function Sidebar({ currentView, onNavigate }: Props) {
           w-full flex items-center gap-3
           px-4 py-2.5 text-sm transition-colors cursor-pointer
           ${active
-            ? "text-zinc-100 border-l-2 border-zinc-400 bg-zinc-900"
-            : "text-zinc-500 hover:text-zinc-300 border-l-2 border-transparent hover:bg-zinc-900/50"
+            ? "text-ink border-l-2 border-ink-secondary bg-surface-1"
+            : "text-ink-muted hover:text-ink-secondary border-l-2 border-transparent hover:bg-surface-1/50"
           }
         `}
       >
@@ -57,11 +57,11 @@ export default function Sidebar({ currentView, onNavigate }: Props) {
   };
 
   return (
-    <aside className="w-48 bg-zinc-950 border-r border-zinc-800 flex flex-col shrink-0">
+    <aside className="w-48 bg-surface-0 border-r border-line flex flex-col shrink-0">
       <div className="flex flex-col">{NAV_ITEMS.map(renderItem)}</div>
       <div className="flex-1" />
       <div className="flex flex-col">
-        <div className="border-t border-zinc-800 my-1" />
+        <div className="border-t border-line my-1" />
         {BOTTOM_ITEMS.map(renderItem)}
       </div>
     </aside>
