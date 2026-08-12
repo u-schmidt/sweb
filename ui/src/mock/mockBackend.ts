@@ -517,16 +517,16 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       const timer = setInterval(() => {
         if (i >= words.length) {
           clearInterval(timer);
-          emit("chat-done", undefined);
+          emit("chat-done", { runId });
           return;
         }
-        emit("chat-delta", (i === 0 ? "" : " ") + words[i]);
+        emit("chat-delta", { runId, delta: (i === 0 ? "" : " ") + words[i] });
         i++;
       }, 40);
       return runId;
     }
     case "stop_chat":
-      emit("chat-cancelled", undefined);
+      emit("chat-cancelled", { runId: args.runId });
       return null;
 
     default:

@@ -73,6 +73,15 @@ function deriveTitle(messages: Message[]): string {
 // bis dahin bekommt der Agent ohnehin die volle bisherige Session.
 const MAX_HISTORY_MESSAGES = 20;
 
+// Fallback-Timeout für eine Antwort (siehe send()). Der Agent macht bei
+// vielen Turns ausgiebig Tool-Calls (Datei-Suche/-Lese/-Patch-Runden), die
+// legitim mehrere Minuten dauern können — 90s hat solche Turns regelmäßig
+// als "hängengeblieben" abgebrochen, obwohl Hermes noch normal gearbeitet
+// hat. Jetzt, wo der Timeout den Run auch serverseitig stoppt (statt ihn nur
+// clientseitig aufzugeben, siehe run_id-Filterung oben), ist ein großzügigerer
+// Wert unproblematisch — er dient nur noch als echtes Totlauf-Netz.
+const SEND_TIMEOUT_MS = 5 * 60 * 1000;
+
 export default function ChatPanel({
   onClose,
   context,
@@ -243,22 +252,33 @@ export default function ChatPanel({
     let active = true;
     const setup = async () => {
       const [a, b, c] = await Promise.all([
-        listen<string>("chat-delta", (e) => {
-          streamTextRef.current += e.payload;
+        // Jedes Event trägt die run_id, für die es bestimmt ist (siehe
+        // start_chat in src-tauri/src/lib.rs). Ohne den Abgleich gegen
+        // runIdRef würde ein verlassener Run (90s-Timeout abgelaufen, aber
+        // Hermes rechnet serverseitig weiter) seine späten Events noch in die
+        // AKTUELLE Unterhaltung schreiben — verwechselbar mit einer echten,
+        // aber falsch zugeordneten Antwort.
+        listen<{ runId: string; delta: string }>("chat-delta", (e) => {
+          if (e.payload.runId !== runIdRef.current) return;
+          streamTextRef.current += e.payload.delta;
           setStreamText(streamTextRef.current);
         }),
-        listen("chat-done", () => {
+        listen<{ runId: string }>("chat-done", (e) => {
+          if (e.payload.runId !== runIdRef.current) return;
           const final = streamTextRef.current.trim();
           streamTextRef.current = "";
           setStreamText(null);
           setBusy(false);
+          runIdRef.current = null;
           stopTimer();
           if (final) applyMessages(activeSessionIdRef.current, (m) => [...m, { role: "assistant", content: final }]);
         }),
-        listen("chat-cancelled", () => {
+        listen<{ runId: string }>("chat-cancelled", (e) => {
+          if (e.payload.runId !== runIdRef.current) return;
           streamTextRef.current = "";
           setStreamText(null);
           setBusy(false);
+          runIdRef.current = null;
           stopTimer();
           setError("Antwort abgebrochen.");
           setErrorKind("cancelled");
@@ -354,7 +374,10 @@ export default function ChatPanel({
         console.warn("Stop fehlgeschlagen:", e);
       }
     }
-    // Fallback: UI direkt zurücksetzen.
+    // Fallback: UI direkt zurücksetzen. runIdRef sofort leeren, nicht erst
+    // auf das chat-cancelled-Event warten — sonst würden späte Events dieses
+    // Runs (z.B. wenn stop_chat fehlschlägt) noch als "aktuell" durchgehen.
+    runIdRef.current = null;
     setStreamText(null);
     setBusy(false);
     stopTimer();
@@ -393,15 +416,27 @@ export default function ChatPanel({
     setBusy(true);
     setElapsed(0);
     timerRef.current = setInterval(() => setElapsed((s) => s + 1), 1000);
-    // Fallback: falls kein chat-done/chat-cancelled ankommt, nach 90s beenden.
+    // Fallback: falls kein chat-done/chat-cancelled ankommt, nach
+    // SEND_TIMEOUT_MS beenden. Muss den Run auch serverseitig stoppen
+    // (stop_chat) — sonst rechnet Hermes im Hintergrund weiter, und dessen
+    // irgendwann eintreffendes chat-done würde (ohne die run_id-Filterung
+    // oben) als Antwort auf eine inzwischen längst andere Nachricht im Chat
+    // landen.
     sendTimeoutRef.current = setTimeout(() => {
-      console.warn("[chat] Timeout nach 90s — busy wird zurückgesetzt");
+      console.warn(`[chat] Timeout nach ${SEND_TIMEOUT_MS / 1000}s — busy wird zurückgesetzt`);
+      const staleRunId = runIdRef.current;
+      runIdRef.current = null;
+      if (staleRunId) {
+        invoke("stop_chat", { runId: staleRunId }).catch((e) =>
+          console.warn("Stop nach Timeout fehlgeschlagen:", e)
+        );
+      }
       streamTextRef.current = "";
       setStreamText(null);
       setBusy(false);
       stopTimer();
       setError("Zeitüberschreitung — keine Antwort vom Agenten.");
-    }, 90000);
+    }, SEND_TIMEOUT_MS);
 
     try {
       const runId = await invoke<string>("start_chat", {

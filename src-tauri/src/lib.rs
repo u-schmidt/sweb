@@ -362,6 +362,15 @@ fn start_chat(
     // SSE-Stream in einem Thread lesen und deltas als `chat-delta`-Event emittieren.
     let stream_url = format!("{base}/v1/runs/{run_id}/events");
     let api_key2 = api_key.clone();
+    // Eigene Kopie für den Thread — `run_id` selbst ist ein &str, das aus der
+    // lokalen `json`-Variable geliehen ist und die Funktion nicht überlebt.
+    // Jedes emittierte Event trägt die run_id im Payload mit: ohne das kann
+    // die UI Events eines abgebrochenen/verlassenen Runs (siehe 90s-Timeout in
+    // ChatPanel.send) nicht von denen des aktuell aktiven Runs unterscheiden —
+    // beide landen sonst im selben globalen `chat-delta`/`chat-done`, und ein
+    // spät eintreffendes `run.completed` eines längst aufgegebenen Runs
+    // überschreibt die echte Antwort mit veraltetem Text.
+    let run_id_owned = run_id.to_string();
     std::thread::spawn(move || {
         eprintln!("[sweb-chat] SSE-Thread gestartet für {stream_url}");
         let resp = match ureq::get(&stream_url)
@@ -404,14 +413,23 @@ fn start_chat(
                             eprintln!("[sweb-chat] Event: {ev}");
                             if ev == "message.delta" {
                                 if let Some(delta) = v.get("delta").and_then(|d| d.as_str()) {
-                                    let _ = app.emit("chat-delta", delta.to_string());
+                                    let _ = app.emit(
+                                        "chat-delta",
+                                        serde_json::json!({ "runId": run_id_owned, "delta": delta }),
+                                    );
                                 }
                             }
                             if ev == "run.completed" {
-                                let _ = app.emit("chat-done", ());
+                                let _ = app.emit(
+                                    "chat-done",
+                                    serde_json::json!({ "runId": run_id_owned }),
+                                );
                             }
                             if ev == "run.cancelled" {
-                                let _ = app.emit("chat-cancelled", ());
+                                let _ = app.emit(
+                                    "chat-cancelled",
+                                    serde_json::json!({ "runId": run_id_owned }),
+                                );
                             }
                         }
                     }
