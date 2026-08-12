@@ -19,6 +19,7 @@ import { useEffect, useMemo, useState } from "react";
 import { invoke, convertFileSrc, listen } from "../runtime/tauri";
 import { Image as ImageIcon, Plus, X, FolderOpen, Star, ChevronLeft, ChevronRight } from "lucide-react";
 import type { PoolImage } from "../types";
+import { useEscapeKey } from "../hooks/useEscapeKey";
 
 interface Props {
   images: string[];
@@ -69,6 +70,8 @@ export default function ImagesSection({
   // Index innerhalb `images` (nicht Pool-Index!) — die Galerie zeigt nur die
   // dieser Entität zugeordneten Bilder, nicht den ganzen Pool.
   const [galleryIndex, setGalleryIndex] = useState<number | null>(null);
+
+  useEscapeKey(() => setPickerOpen(false));
 
   async function loadPool() {
     if (!imagePoolPath) {
@@ -175,8 +178,14 @@ export default function ImagesSection({
   const restHashes = images.slice(1);
 
   const pickerModal = pickerOpen && (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70">
-      <div className="w-[40rem] max-w-[90vw] border border-zinc-700 bg-zinc-900 rounded-lg shadow-xl p-5">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70"
+      onClick={() => setPickerOpen(false)}
+    >
+      <div
+        className="w-[40rem] max-w-[90vw] border border-zinc-700 bg-zinc-900 rounded-lg shadow-xl p-5"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-sm font-semibold text-zinc-100">Bild aus Pool wählen</h3>
           <button

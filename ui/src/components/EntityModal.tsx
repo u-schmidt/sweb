@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { invoke } from "../runtime/tauri";
 import { X } from "lucide-react";
+import { useEscapeKey } from "../hooks/useEscapeKey";
 
 interface Props {
   title: string;          // Modal-Titel, z.B. "Neuer Charakter"
@@ -38,6 +39,8 @@ export default function EntityModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEscapeKey(onClose);
+
   function onNameChange(v: string) {
     setName(v);
     setId(slugify(v)); // ID auto aus dem Namen ableiten
@@ -67,8 +70,11 @@ export default function EntityModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70">
-      <div className="w-[30rem] max-w-[90vw] border border-zinc-700 bg-zinc-900 rounded-lg shadow-xl p-5">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70" onClick={onClose}>
+      <div
+        className="w-[30rem] max-w-[90vw] border border-zinc-700 bg-zinc-900 rounded-lg shadow-xl p-5"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-sm font-semibold text-zinc-100">{title}</h2>
           <button onClick={onClose} className="text-zinc-500 hover:text-zinc-200">

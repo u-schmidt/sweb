@@ -28,6 +28,7 @@ import type { Entity, TimelineItem } from "../types";
 import EventModal from "./EventModal";
 import Dropdown from "./Dropdown";
 import { statusStage } from "../lib/statusMeta";
+import { useEscapeKey } from "../hooks/useEscapeKey";
 
 // Knoten-/Icon-Größe je Wichtigkeitsstufe (1 = klein, 5 = zentral). Als feste
 // Klassen-Map statt Interpolation, damit Tailwind die Klassen beim Scannen
@@ -703,13 +704,7 @@ function EventPreview({
   onClose: () => void;
   onEdit: () => void;
 }) {
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  useEscapeKey(onClose);
 
   return (
     <div
@@ -786,13 +781,7 @@ function ScenePreview({
   onClose: () => void;
   onOpen: () => void;
 }) {
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  useEscapeKey(onClose);
 
   return (
     <div

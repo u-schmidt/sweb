@@ -10,6 +10,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle, Check, Eye, Loader2, Pencil, X } from "lucide-react";
 import { renderMarkdown } from "../lib/markdown";
+import { useEscapeKey } from "../hooks/useEscapeKey";
 
 interface Props {
   title: string;          // z.B. Charaktername
@@ -94,18 +95,14 @@ export default function MarkdownEditor({ title, initialBody, onSave, onClose }: 
     flushSave(body).then(onClose);
   }
 
-  useEffect(() => {
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") requestClose();
-    }
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [body]);
+  useEscapeKey(requestClose);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70">
-      <div className="w-[80vw] max-w-3xl h-[80vh] flex flex-col border border-zinc-700 bg-zinc-900 rounded-lg shadow-xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70" onClick={requestClose}>
+      <div
+        className="w-[80vw] max-w-3xl h-[80vh] flex flex-col border border-zinc-700 bg-zinc-900 rounded-lg shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800 gap-3">
           <div className="min-w-0">

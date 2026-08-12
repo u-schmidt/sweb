@@ -8,6 +8,7 @@ import Dropdown, { type DropdownOption } from "./Dropdown";
 import { STATUS_DROPDOWN_OPTIONS } from "../lib/statusMeta";
 import MultiEntityPickerField from "./shared/MultiEntityPickerField";
 import ConfirmDeleteInline from "./shared/ConfirmDeleteInline";
+import { useEscapeKey } from "../hooks/useEscapeKey";
 
 interface Props {
   storyPath: string;
@@ -97,6 +98,8 @@ export default function EventModal({ storyPath, storySlug, items, scenes, bodies
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+
+  useEscapeKey(onClose);
 
   // Welche Szenen aktuell diesem Event zugeordnet sind (per `scene.event`).
   // Lokal gehalten und nach jeder Änderung direkt aktualisiert, statt bei
@@ -243,8 +246,11 @@ export default function EventModal({ storyPath, storySlug, items, scenes, bodies
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
-      <div className="w-[420px] max-h-[80vh] overflow-auto border border-zinc-700 bg-zinc-900 rounded-lg shadow-xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={onClose}>
+      <div
+        className="w-[420px] max-h-[80vh] overflow-auto border border-zinc-700 bg-zinc-900 rounded-lg shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800">
           <h2 className="text-sm font-semibold text-zinc-100">
             {isEdit ? "Event bearbeiten" : "Neues Event"}

@@ -41,6 +41,7 @@ import Dropdown from "./Dropdown";
 import { renderMarkdown } from "../lib/markdown";
 import { STATUS_DROPDOWN_OPTIONS, statusStage } from "../lib/statusMeta";
 import { extractBeats, extractProse } from "../lib/sceneVersion";
+import { useEscapeKey } from "../hooks/useEscapeKey";
 
 interface Props {
   entities: Entity[];
@@ -849,6 +850,8 @@ function CreateSceneModal({
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
 
+  useEscapeKey(onCancel);
+
   const fullId = sceneId.trim();
   const finalId = fullId.startsWith("scene-") ? fullId : fullId ? `scene-${fullId}` : "";
   const duplicate = existingIds.includes(finalId);
@@ -864,8 +867,11 @@ function CreateSceneModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70">
-      <div className="w-[26rem] max-w-[90vw] border border-zinc-700 bg-zinc-900 rounded-lg shadow-xl p-5">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70" onClick={onCancel}>
+      <div
+        className="w-[26rem] max-w-[90vw] border border-zinc-700 bg-zinc-900 rounded-lg shadow-xl p-5"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-sm font-semibold text-zinc-100">Neue Szene</h3>
           <button onClick={onCancel} className="text-zinc-500 hover:text-zinc-200">
@@ -921,6 +927,8 @@ function CreateVersionModal({
   const [label, setLabel] = useState("");
   const [busy, setBusy] = useState(false);
 
+  useEscapeKey(onCancel);
+
   async function submit() {
     if (!versionId.trim()) return;
     setBusy(true);
@@ -932,8 +940,11 @@ function CreateVersionModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70">
-      <div className="w-[26rem] max-w-[90vw] border border-zinc-700 bg-zinc-900 rounded-lg shadow-xl p-5">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70" onClick={onCancel}>
+      <div
+        className="w-[26rem] max-w-[90vw] border border-zinc-700 bg-zinc-900 rounded-lg shadow-xl p-5"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-sm font-semibold text-zinc-100">Neue Version</h3>
           <button onClick={onCancel} className="text-zinc-500 hover:text-zinc-200">
