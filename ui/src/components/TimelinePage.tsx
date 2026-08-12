@@ -8,7 +8,7 @@
  *  - Keine großen, gestreckten Listbox-Karten mehr.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "../runtime/tauri";
 import {
   BookOpen,
@@ -306,7 +306,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
               ))}
             </div>
           </div>
-          <FilterChipRow
+          <FilterDropdown
             label="Kategorie"
             options={allCategories.map((c) => ({ value: c, label: c }))}
             active={activeCategories}
@@ -314,14 +314,14 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
             onReset={() => setActiveCategories(new Set())}
             colorFor={categoryColor}
           />
-          <FilterChipRow
+          <FilterDropdown
             label="Ort"
             options={allLocations.map((l) => ({ value: l.id, label: l.title }))}
             active={activeLocations}
             onToggle={(v) => toggleInSet(setActiveLocations, v)}
             onReset={() => setActiveLocations(new Set())}
           />
-          <FilterChipRow
+          <FilterDropdown
             label="Charakter"
             options={allCharacters.map((c) => ({ value: c.id, label: c.title }))}
             active={activeCharacters}
@@ -608,10 +608,14 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
   );
 }
 
-// Eine Mehrfachauswahl-Filterzeile ("Alle" + ein Chip pro Wert). Wird für
-// Kategorie/Ort/Charakter wiederverwendet — alle drei folgen demselben
-// "Alle abwählbar, mehrere Werte gleichzeitig aktiv" Muster.
-function FilterChipRow({
+// Eine Mehrfachauswahl-Filterzeile als kompaktes Dropdown statt einem Chip
+// pro Wert — Kategorie/Ort/Charakter folgen alle demselben "Alle abwählbar,
+// mehrere Werte gleichzeitig aktiv" Muster. Wuchs früher (als Chip-Reihe)
+// mit der GESAMTEN Optionsanzahl und sprengte bei vielen Orten/Charakteren
+// die Filterzeile über mehrere Zeilen; der Trigger-Button bleibt jetzt
+// unabhängig von der Story-Größe konstant klein (siehe MultiEntityPickerField
+// für dasselbe Muster bei Entitäts-Feldern statt Filtern).
+function FilterDropdown({
   label,
   options,
   active,
@@ -626,36 +630,92 @@ function FilterChipRow({
   onReset: () => void;
   colorFor?: (value: string) => string;
 }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function onDocClick(e: MouseEvent) {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+    }
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [open]);
+
   if (options.length === 0) return null;
+
+  const filtered = query.trim()
+    ? options.filter((o) => o.label.toLowerCase().includes(query.trim().toLowerCase()))
+    : options;
+
+  // Beschriftung des Triggers: Name bei genau einer Auswahl, sonst nur die
+  // Anzahl — sonst würde der Button selbst wieder mit der Auswahl wachsen.
+  const triggerLabel =
+    active.size === 0
+      ? label
+      : active.size === 1
+      ? options.find((o) => active.has(o.value))?.label ?? label
+      : `${label} · ${active.size}`;
+
   return (
-    <div className="flex items-center gap-1.5">
-      <span className="text-[11px] text-zinc-500">{label}:</span>
-      <div className="flex items-center gap-0.5 flex-wrap">
-        <button
-          onClick={onReset}
-          className={`text-[11px] px-2 py-1 rounded border transition-colors ${
-            active.size === 0
-              ? "border-amber-500 bg-amber-500/20 text-amber-300"
-              : "border-zinc-700 text-zinc-500 hover:border-zinc-500 hover:text-zinc-300"
-          }`}
-        >
-          Alle
-        </button>
-        {options.map((opt) => (
-          <button
-            key={opt.value}
-            onClick={() => onToggle(opt.value)}
-            title={`${label} "${opt.label}" ein-/ausblenden`}
-            className={`text-[11px] px-2 py-1 rounded border transition-colors ${
-              active.has(opt.value)
-                ? colorFor?.(opt.value) ?? "border-amber-500 bg-amber-500/20 text-amber-300"
-                : "border-zinc-700 text-zinc-500 hover:border-zinc-500 hover:text-zinc-300"
-            }`}
-          >
-            {opt.label}
-          </button>
-        ))}
-      </div>
+    <div className="relative" ref={rootRef}>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className={`text-[11px] pl-2 pr-1.5 py-1 rounded border inline-flex items-center gap-1 max-w-[170px] transition-colors ${
+          active.size > 0
+            ? "border-amber-500 bg-amber-500/20 text-amber-300"
+            : "border-zinc-700 text-zinc-500 hover:border-zinc-500 hover:text-zinc-300"
+        }`}
+      >
+        <span className="truncate">{triggerLabel}</span>
+        <ChevronDown size={11} className="shrink-0" />
+      </button>
+
+      {open && (
+        <div className="absolute z-20 mt-1 w-56 bg-zinc-900 border border-zinc-700 rounded shadow-xl overflow-hidden">
+          {options.length > 6 && (
+            <input
+              autoFocus
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={`${label} suchen…`}
+              className="w-full bg-zinc-950 border-b border-zinc-800 px-2 py-1.5 text-xs text-zinc-200 placeholder:text-zinc-600 outline-none"
+            />
+          )}
+          <div className="max-h-56 overflow-auto py-1">
+            <button
+              type="button"
+              onClick={onReset}
+              className={`w-full text-left px-2 py-1.5 text-xs rounded transition-colors ${
+                active.size === 0 ? "text-amber-300 bg-amber-500/10" : "text-zinc-300 hover:bg-zinc-800"
+              }`}
+            >
+              Alle
+            </button>
+            {filtered.length === 0 ? (
+              <p className="px-2 py-1.5 text-xs text-zinc-600">Keine Treffer.</p>
+            ) : (
+              filtered.map((opt) => {
+                const isActive = active.has(opt.value);
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => onToggle(opt.value)}
+                    className={`w-full text-left px-2 py-1.5 text-xs rounded truncate transition-colors ${
+                      isActive ? colorFor?.(opt.value) ?? "text-amber-300 bg-amber-500/10" : "text-zinc-300 hover:bg-zinc-800"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
