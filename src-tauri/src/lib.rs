@@ -104,63 +104,140 @@ fn save_settings(app: tauri::AppHandle, settings: Settings) -> Result<(), String
     Ok(())
 }
 
-// ─── Chat-History-Persistenz (Stufe C) ───
-// Der Chat-Verlauf wird als JSON im App-Config-Verzeichnis gespeichert, damit
-// er App-Neustarts überlebt. Nutzt dieselbe ChatMessage-Struct wie der Chat.
+// ─── Chat-Session-Persistenz ───
+// Sessions werden PRO STORY gespeichert (eine JSON-Datei je Story-Pfad,
+// benannt nach dessen Hash — analog zu image_cache_path), nicht mehr in
+// einer einzigen globalen Datei. Eine einzige globale Datei hätte bedeutet,
+// dass alle Stories denselben Chat-Verlauf teilen, obwohl der System-Prompt
+// story-spezifischen Kontext bekommt ("Story: X", "Fokussierte Entität…") —
+// ein Story-Wechsel hätte den Agenten mitten in einem fremden Kontext
+// weiterreden lassen. Die alte globale chat_history.json (Vorgänger-Format,
+// nur ein Slot) wird bewusst NICHT migriert — verwaist, aber harmlos liegen
+// gelassen.
 
-// Der Pfad zur Chat-History-Datei im App-Config-Verzeichnis.
-fn chat_history_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+// Der Pfad zur Sessions-Datei einer Story im App-Config-Verzeichnis.
+fn chat_sessions_path(app: &tauri::AppHandle, story_path: &str) -> Result<PathBuf, String> {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+
     let dir = app
         .path()
         .app_config_dir()
         .map_err(|e| format!("Config-Verzeichnis nicht gefunden: {e}"))?;
     std::fs::create_dir_all(&dir)
         .map_err(|e| format!("Config-Verzeichnis konnte nicht erstellt werden: {e}"))?;
-    Ok(dir.join("chat_history.json"))
+    let mut hasher = DefaultHasher::new();
+    story_path.hash(&mut hasher);
+    Ok(dir.join(format!("chat-{:016x}.json", hasher.finish())))
 }
 
-// Persistierter Chat-Zustand: Nachrichten UND die zugehörige session_id.
-// Ohne die session_id hier mit zu speichern, würde ein "Neu" (frische
-// session_id) einen App-Neustart nicht überleben — der Client würde beim
-// nächsten Start stillschweigend auf die alte Default-Session zurückfallen,
-// obwohl der Nutzer explizit neu gestartet hat.
-#[derive(Serialize, Deserialize, Default)]
-struct ChatHistory {
+// Unix-Sekunden seit Epoch — für created_at/updated_at (siehe today_iso in
+// writer.rs für dasselbe Muster bei Datumswerten).
+fn now_ts() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+struct ChatSession {
+    id: String,
     #[serde(default)]
-    session_id: String,
+    title: String,
+    #[serde(default)]
+    created_at: i64,
+    #[serde(default)]
+    updated_at: i64,
     #[serde(default)]
     messages: Vec<ChatMessage>,
 }
 
-// Liest den gespeicherten Chat-Zustand. Gibt einen leeren Zustand zurück,
-// wenn keine Datei existiert oder sie kaputt ist (kein fataler Fehler).
-#[tauri::command]
-fn load_chat_history(app: tauri::AppHandle) -> Result<ChatHistory, String> {
-    let path = chat_history_path(&app)?;
+#[derive(Serialize, Deserialize, Default)]
+struct ChatStore {
+    #[serde(default)]
+    active_session_id: String,
+    #[serde(default)]
+    sessions: Vec<ChatSession>,
+}
+
+fn read_chat_store(app: &tauri::AppHandle, story_path: &str) -> Result<ChatStore, String> {
+    let path = chat_sessions_path(app, story_path)?;
     if !path.exists() {
-        return Ok(ChatHistory::default());
+        return Ok(ChatStore::default());
     }
     let raw = std::fs::read_to_string(&path)
-        .map_err(|e| format!("Chat-Verlauf konnte nicht gelesen werden: {e}"))?;
-    serde_json::from_str(&raw).map_err(|e| format!("Chat-Verlauf-Datei ist kaputt: {e}"))
+        .map_err(|e| format!("Chat-Sessions konnten nicht gelesen werden: {e}"))?;
+    serde_json::from_str(&raw).map_err(|e| format!("Chat-Sessions-Datei ist kaputt: {e}"))
 }
 
-// Speichert den Chat-Zustand als JSON.
-#[tauri::command]
-fn save_chat_history(
-    app: tauri::AppHandle,
-    session_id: String,
-    messages: Vec<ChatMessage>,
-) -> Result<(), String> {
-    let path = chat_history_path(&app)?;
-    let raw = serde_json::to_string_pretty(&ChatHistory {
-        session_id,
-        messages,
-    })
-    .map_err(|e| format!("Chat-Verlauf konnte nicht serialisiert werden: {e}"))?;
+fn write_chat_store(app: &tauri::AppHandle, story_path: &str, store: &ChatStore) -> Result<(), String> {
+    let path = chat_sessions_path(app, story_path)?;
+    let raw = serde_json::to_string_pretty(store)
+        .map_err(|e| format!("Chat-Sessions konnten nicht serialisiert werden: {e}"))?;
     std::fs::write(&path, raw)
-        .map_err(|e| format!("Chat-Verlauf konnte nicht geschrieben werden: {e}"))?;
+        .map_err(|e| format!("Chat-Sessions konnten nicht geschrieben werden: {e}"))?;
     Ok(())
+}
+
+// Liest alle Sessions einer Story. Gibt einen leeren Store zurück, wenn noch
+// keine Datei existiert oder sie kaputt ist (kein fataler Fehler).
+#[tauri::command]
+fn list_chat_sessions(app: tauri::AppHandle, story_path: String) -> Result<ChatStore, String> {
+    read_chat_store(&app, &story_path)
+}
+
+// Speichert eine Session (Update, falls die id schon existiert, sonst neu
+// angelegt) und markiert sie als aktive Session der Story.
+#[tauri::command]
+fn save_chat_session(
+    app: tauri::AppHandle,
+    story_path: String,
+    session: ChatSession,
+) -> Result<ChatStore, String> {
+    let mut store = read_chat_store(&app, &story_path)?;
+    let mut session = session;
+    let id = session.id.clone();
+    session.updated_at = now_ts();
+    match store.sessions.iter_mut().find(|s| s.id == id) {
+        Some(existing) => {
+            if session.created_at == 0 {
+                session.created_at = existing.created_at;
+            }
+            *existing = session;
+        }
+        None => {
+            if session.created_at == 0 {
+                session.created_at = session.updated_at;
+            }
+            store.sessions.push(session);
+        }
+    }
+    store.active_session_id = id;
+    write_chat_store(&app, &story_path, &store)?;
+    Ok(store)
+}
+
+// Löscht eine Session. War sie aktiv, wird die zuletzt aktualisierte
+// verbleibende Session neue aktive Session (leerer String, falls keine übrig).
+#[tauri::command]
+fn delete_chat_session(
+    app: tauri::AppHandle,
+    story_path: String,
+    session_id: String,
+) -> Result<ChatStore, String> {
+    let mut store = read_chat_store(&app, &story_path)?;
+    store.sessions.retain(|s| s.id != session_id);
+    if store.active_session_id == session_id {
+        store.active_session_id = store
+            .sessions
+            .iter()
+            .max_by_key(|s| s.updated_at)
+            .map(|s| s.id.clone())
+            .unwrap_or_default();
+    }
+    write_chat_store(&app, &story_path, &store)?;
+    Ok(store)
 }
 
 // Ein Chat-Nachrichtenpaar für den Hermes-API-Server.
@@ -902,8 +979,9 @@ pub fn run() {
             pick_folder,
             load_settings,
             save_settings,
-            load_chat_history,
-            save_chat_history,
+            list_chat_sessions,
+            save_chat_session,
+            delete_chat_session,
             start_chat,
             stop_chat
         ])

@@ -2,19 +2,39 @@
  *  mit dem Agenten spricht. Nutzt die Settings (api_base_url + api_key), die
  *  in der SettingsPage hinterlegt werden. Global in allen Sichten sichtbar.
  *
- *  Stufe A: Session-Reset + Verlauf wird in App.tsx gehalten (überlebt Close/Open).
- *  Stufe B: Asynchrones Streaming über /v1/runs — Live-Chunks (chat-delta-Event),
- *           Stoppuhr, Abbrechen (stop_chat), Abbruch beim Schließen. */
+ *  Sessions werden PRO STORY gespeichert (list_chat_sessions/save_chat_session/
+ *  delete_chat_session, siehe chat_sessions_path in src-tauri/src/lib.rs) —
+ *  echte, wechselbare Unterhaltungen statt einem einzigen globalen Slot, der
+ *  bei "Neu" überschrieben wurde. Deshalb lebt der gesamte Session-Zustand
+ *  jetzt HIER (nicht mehr in App.tsx) — die Persistenz-Quelle ist die Datei,
+ *  ein Remount beim Panel-Öffnen lädt exakt denselben Stand erneut.
+ *
+ *  Streaming über /v1/runs — Live-Chunks (chat-delta-Event), Stoppuhr,
+ *  Abbrechen (stop_chat), Abbruch beim Schließen. */
 
 import { useEffect, useRef, useState } from "react";
 import { invoke, listen } from "../runtime/tauri";
-import { Bot, Send, Loader2, Plus, X, Square, ChevronLeft, ChevronRight } from "lucide-react";
+import { Bot, Send, Loader2, Plus, X, Square, ChevronLeft, ChevronRight, ChevronDown, Trash2 } from "lucide-react";
 import { renderMarkdown } from "../lib/markdown";
+import ConfirmDeleteInline from "./shared/ConfirmDeleteInline";
 
 export type Message = {
   role: "user" | "assistant";
   content: string;
 };
+
+interface ChatSession {
+  id: string;
+  title: string;
+  created_at: number;
+  updated_at: number;
+  messages: Message[];
+}
+
+interface ChatStore {
+  active_session_id: string;
+  sessions: ChatSession[];
+}
 
 // Breite + Eingeklappt-Zustand überleben Panel-Close/Open (localStorage) —
 // reines Layout-Detail, braucht keinen Roundtrip über die Rust-Settings.
@@ -30,6 +50,20 @@ function loadStoredWidth(): number {
   return raw >= MIN_WIDTH && raw <= MAX_WIDTH ? raw : DEFAULT_WIDTH;
 }
 
+function freshSessionId(): string {
+  return `chat-${Date.now()}`;
+}
+
+// Session-Titel aus der ersten User-Nachricht ableiten (gekürzt) — keine
+// manuelle Benennung in v1, das Feld existiert aber schon für später.
+function deriveTitle(messages: Message[]): string {
+  const firstUser = messages.find((m) => m.role === "user");
+  if (!firstUser) return "Neue Unterhaltung";
+  const text = firstUser.content.trim().replace(/\s+/g, " ");
+  if (!text) return "Neue Unterhaltung";
+  return text.length > 48 ? text.slice(0, 48) + "…" : text;
+}
+
 // Wie viele vorherige Nachrichten als `conversation_history` an den Hermes-
 // Server mitgeschickt werden — ein Sliding Window statt der kompletten
 // Session. Ohne das wächst die pro Anfrage gesendete (und vom Modell
@@ -42,19 +76,14 @@ const MAX_HISTORY_MESSAGES = 20;
 export default function ChatPanel({
   onClose,
   context,
-  messages,
-  onMessagesChange,
-  sessionId,
-  onResetSession,
+  storyPath,
 }: {
   onClose: () => void;
   context: string;
-  messages: Message[];
-  onMessagesChange: React.Dispatch<React.SetStateAction<Message[]>>;
-  // Session-ID + ihr Reset leben in App.tsx (dort sitzt auch die Persistenz —
-  // ein "Neu" muss einen App-Neustart überleben, siehe resetChatSession dort).
-  sessionId: string;
-  onResetSession: () => void;
+  // Story, der die Sessions gehören (siehe Kommentar oben) — leer, wenn
+  // (noch) keine Story geladen ist; Persistenz ist dann deaktiviert
+  // (Sessions bleiben rein im Speicher dieses Panels).
+  storyPath: string;
 }) {
   const [width, setWidth] = useState<number>(loadStoredWidth);
   const [collapsed, setCollapsed] = useState<boolean>(
@@ -68,10 +97,38 @@ export default function ChatPanel({
   // Ab wie vielen Nachrichten die "Neue Session empfohlen"-Warnung erscheint
   // (aus den Settings, Default 20).
   const [warningThreshold, setWarningThreshold] = useState<number>(20);
-  // Bestätigungs-Schritt für den "Neu"-Button: erst "Wirklich?" zeigen, dann löschen.
-  const [confirmReset, setConfirmReset] = useState(false);
   const [elapsed, setElapsed] = useState(0); // Stoppuhr in Sekunden
   const [streamText, setStreamText] = useState<string | null>(null); // laufender Stream
+
+  // ── Sessions ──
+  const [sessions, setSessions] = useState<ChatSession[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<string>("");
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const switcherRef = useRef<HTMLDivElement>(null);
+  // Der Chat-Done-Listener wird einmalig (Mount) registriert und würde sonst
+  // eine veraltete activeSessionId aus seinem Erst-Render-Closure sehen —
+  // die Ref hält immer den aktuellen Wert.
+  const activeSessionIdRef = useRef(activeSessionId);
+  useEffect(() => {
+    activeSessionIdRef.current = activeSessionId;
+  }, [activeSessionId]);
+  // Dieselbe Story-über-Zeit-Problematik gilt für storyPath: die Chat-Done-
+  // Listener-Closure entsteht einmalig beim Mount (siehe SSE-Effect unten) —
+  // öffnet der Nutzer den Chat, BEVOR eine Story geladen ist, und lädt dann
+  // eine, würde persistSession() sonst für immer den leeren storyPath vom
+  // Mount-Zeitpunkt sehen und Antworten stillschweigend nicht speichern.
+  const storyPathRef = useRef(storyPath);
+  useEffect(() => {
+    storyPathRef.current = storyPath;
+  }, [storyPath]);
+  // applyMessages() braucht den JEWEILS AKTUELLEN sessions-Stand synchron
+  // (nicht erst nach dem nächsten Render) — siehe applyMessages weiter unten.
+  const sessionsRef = useRef<ChatSession[]>(sessions);
+  useEffect(() => {
+    sessionsRef.current = sessions;
+  }, [sessions]);
+
   const runIdRef = useRef<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -83,6 +140,9 @@ export default function ChatPanel({
   // auf "Agent denkt…" hängen bleibt.
   const sendTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const activeSession = sessions.find((s) => s.id === activeSessionId) ?? null;
+  const messages = activeSession?.messages ?? [];
+
   useEffect(() => {
     window.localStorage.setItem(WIDTH_STORAGE_KEY, String(width));
   }, [width]);
@@ -90,6 +150,38 @@ export default function ChatPanel({
   useEffect(() => {
     window.localStorage.setItem(COLLAPSED_STORAGE_KEY, collapsed ? "1" : "0");
   }, [collapsed]);
+
+  // Sessions laden, sobald (oder wann immer) eine Story-Story bekannt ist.
+  // Ohne storyPath bleibt die Session rein lokal (kein Roundtrip möglich).
+  useEffect(() => {
+    if (!storyPath) {
+      setSessions([]);
+      setActiveSessionId("");
+      return;
+    }
+    invoke<ChatStore>("list_chat_sessions", { storyPath })
+      .then((store) => {
+        setSessions(store.sessions ?? []);
+        setActiveSessionId(store.active_session_id ?? "");
+      })
+      .catch(() => {
+        setSessions([]);
+        setActiveSessionId("");
+      });
+  }, [storyPath]);
+
+  // Popover schließen bei Klick außerhalb (wie MultiEntityPickerField/FilterDropdown).
+  useEffect(() => {
+    if (!switcherOpen) return;
+    function onDocClick(e: MouseEvent) {
+      if (switcherRef.current && !switcherRef.current.contains(e.target as Node)) {
+        setSwitcherOpen(false);
+        setConfirmDeleteId(null);
+      }
+    }
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [switcherOpen]);
 
   // Drag-Resize über den linken Rand. `handleMove`/`handleUp` werden pro
   // Drag-Vorgang neu erzeugt (nicht als stabile Component-Level-Funktionen) —
@@ -161,7 +253,7 @@ export default function ChatPanel({
           setStreamText(null);
           setBusy(false);
           stopTimer();
-          if (final) onMessagesChange((m) => [...m, { role: "assistant", content: final }]);
+          if (final) applyMessages(activeSessionIdRef.current, (m) => [...m, { role: "assistant", content: final }]);
         }),
         listen("chat-cancelled", () => {
           streamTextRef.current = "";
@@ -193,6 +285,7 @@ export default function ChatPanel({
       unlistenDone?.();
       unlistenCancelled?.();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function stopTimer() {
@@ -204,6 +297,50 @@ export default function ChatPanel({
       clearTimeout(sendTimeoutRef.current);
       sendTimeoutRef.current = null;
     }
+  }
+
+  // Fügt einer Session (per id) Nachrichten hinzu und persistiert sie. Legt
+  // die Session neu an, falls die id noch nicht existiert (erste Nachricht
+  // nach "Neue Unterhaltung") — ein einziger Pfad für beide Fälle statt
+  // getrennter "create" + "update"-Logik.
+  //
+  // Berechnet das Ergebnis synchron aus sessionsRef (nicht aus dem
+  // setSessions-Updater-Rückgabewert!) — der Updater läuft zwar innerhalb
+  // von setSessions, aber sein Rückgabewert steht dem Aufrufer erst nach dem
+  // nächsten Render zur Verfügung. Ein Muster wie "toPersist in einer
+  // äußeren Variable aus dem Updater heraus setzen und direkt danach lesen"
+  // ist genau deshalb ein Antipattern — hier schlug es fehl: persistSession
+  // wurde nie aufgerufen, weil toPersist beim Lesen noch null war.
+  function applyMessages(id: string, updater: (prev: Message[]) => Message[]) {
+    const prev = sessionsRef.current;
+    const current = prev.find((s) => s.id === id);
+    let result: ChatSession;
+    let nextSessions: ChatSession[];
+    if (current) {
+      const nextMessages = updater(current.messages);
+      result = { ...current, messages: nextMessages, title: current.title || deriveTitle(nextMessages) };
+      nextSessions = prev.map((s) => (s.id === id ? result : s));
+    } else {
+      const nextMessages = updater([]);
+      const now = Math.floor(Date.now() / 1000);
+      result = { id, title: deriveTitle(nextMessages), created_at: now, updated_at: now, messages: nextMessages };
+      nextSessions = [...prev, result];
+    }
+    sessionsRef.current = nextSessions;
+    setSessions(nextSessions);
+    persistSession(result);
+  }
+
+  function persistSession(session: ChatSession) {
+    const path = storyPathRef.current;
+    if (!path) return;
+    invoke<ChatStore>("save_chat_session", { storyPath: path, session })
+      .then((store) => {
+        sessionsRef.current = store.sessions ?? [];
+        setSessions(sessionsRef.current);
+        setActiveSessionId(store.active_session_id ?? session.id);
+      })
+      .catch((e) => console.warn("Session konnte nicht gespeichert werden:", e));
   }
 
   // Abbruch: stop_chat aufrufen. Der chat-cancelled-Event beendet busy.
@@ -238,10 +375,21 @@ export default function ChatPanel({
     setInput("");
     setError(null);
     setErrorKind(null);
-    setConfirmReset(false);
     setStreamText(null);
     streamTextRef.current = "";
-    onMessagesChange((m) => [...m, { role: "user", content: text }]);
+
+    // Zielsession bestimmen: die aktive, oder — falls "Neue Unterhaltung"
+    // gewählt wurde und noch keine existiert — jetzt anlegen. Muss VOR dem
+    // ersten invoke feststehen, da start_chat dieselbe id als Hermes-
+    // Session-Schlüssel nutzt (Agent-seitige Kontinuität).
+    let targetId = activeSessionIdRef.current;
+    if (!targetId) {
+      targetId = freshSessionId();
+      activeSessionIdRef.current = targetId;
+      setActiveSessionId(targetId);
+    }
+
+    applyMessages(targetId, (m) => [...m, { role: "user", content: text }]);
     setBusy(true);
     setElapsed(0);
     timerRef.current = setInterval(() => setElapsed((s) => s + 1), 1000);
@@ -260,7 +408,7 @@ export default function ChatPanel({
         instructions: systemPrompt,
         history: messages.slice(-MAX_HISTORY_MESSAGES),
         userMessage: text,
-        sessionId,
+        sessionId: targetId,
       });
       runIdRef.current = runId;
     } catch (e) {
@@ -289,27 +437,51 @@ export default function ChatPanel({
     if (last) send(last.content);
   }
 
-  // "Neu" klicken: erst den Bestätigungs-Modus aktivieren (nicht sofort löschen).
-  function resetSession() {
-    setConfirmReset(true);
-  }
-
-  // "Wirklich?" klicken: Session wirklich zurücksetzen.
-  function doResetSession() {
-    setConfirmReset(false);
-    if (busy) cancel();
-    onResetSession();
+  // Wechselt zu einer anderen Session ODER startet eine neue ("Neue
+  // Unterhaltung" — id bleibt leer, bis die erste Nachricht sie anlegt).
+  // Nicht-destruktiv: die vorige Unterhaltung bleibt in der Liste erhalten,
+  // deshalb braucht es (anders als früher) keine Löschbestätigung mehr.
+  function switchSession(id: string) {
+    if (busy) return; // während einer laufenden Antwort nicht wechseln
+    activeSessionIdRef.current = id;
+    setActiveSessionId(id);
+    setSwitcherOpen(false);
     setError(null);
+    setErrorKind(null);
   }
 
-  // "Abbrechen" klicken: Bestätigungs-Modus verlassen, Verlauf behalten.
-  function cancelReset() {
-    setConfirmReset(false);
+  function startNewSession() {
+    switchSession("");
+  }
+
+  function requestDeleteSession(id: string) {
+    setConfirmDeleteId(id);
+  }
+
+  function doDeleteSession(id: string) {
+    setConfirmDeleteId(null);
+    if (!storyPath) {
+      sessionsRef.current = sessionsRef.current.filter((s) => s.id !== id);
+      setSessions(sessionsRef.current);
+      if (activeSessionId === id) switchSession("");
+      return;
+    }
+    invoke<ChatStore>("delete_chat_session", { storyPath, sessionId: id })
+      .then((store) => {
+        sessionsRef.current = store.sessions ?? [];
+        setSessions(sessionsRef.current);
+        const nextActive = store.active_session_id ?? "";
+        activeSessionIdRef.current = nextActive;
+        setActiveSessionId(nextActive);
+      })
+      .catch((e) => setError(String(e)));
   }
 
   const systemPrompt = context
     ? `Du bist der Sweb-Begleiter und arbeitest gemeinsam mit dem Nutzer an seiner Story. Aktueller Kontext in Sweb:\n${context}\n\nNutze diesen Kontext, um zu verstehen, woran der Nutzer gerade arbeitet, und hilf ihm gezielt dabei.`
     : `Du bist der Sweb-Begleiter und arbeitest gemeinsam mit dem Nutzer an seiner Story.`;
+
+  const sortedSessions = [...sessions].sort((a, b) => b.updated_at - a.updated_at);
 
   // Eingeklappt: schmale Leiste statt des vollen Panels. Session/Verlauf
   // bleiben unverändert (nur ein Layout-Zustand) — "Panel schließen" (X)
@@ -359,45 +531,80 @@ export default function ChatPanel({
         />
       </div>
 
-      {/* Kopf */}
+      {/* Kopf — Session-Umschalter statt statischem Titel */}
       <div className="px-4 py-3 border-b border-zinc-800 flex items-center gap-2 shrink-0">
-        <Bot size={15} className="text-zinc-400" />
-        <span className="text-sm font-semibold">Hermes-Chat</span>
-        <div className="flex-1" />
+        <Bot size={15} className="text-zinc-400 shrink-0" />
+        <div className="relative min-w-0 flex-1" ref={switcherRef}>
+          <button
+            onClick={() => setSwitcherOpen((o) => !o)}
+            title="Sessions"
+            className="w-full text-left text-sm font-semibold truncate inline-flex items-center gap-1 hover:text-zinc-300"
+          >
+            <span className="truncate">{activeSession?.title || "Neue Unterhaltung"}</span>
+            <ChevronDown size={12} className="shrink-0 text-zinc-500" />
+          </button>
+
+          {switcherOpen && (
+            <div className="absolute z-30 mt-1 left-0 w-72 bg-zinc-900 border border-zinc-700 rounded shadow-xl overflow-hidden">
+              <div className="max-h-64 overflow-auto py-1">
+                {sortedSessions.length === 0 ? (
+                  <p className="px-3 py-2 text-xs text-zinc-600">Noch keine Sessions.</p>
+                ) : (
+                  sortedSessions.map((s) => (
+                    <div
+                      key={s.id}
+                      className={`group flex items-center gap-1 px-2 py-1.5 ${
+                        s.id === activeSessionId ? "bg-zinc-800" : "hover:bg-zinc-800/60"
+                      }`}
+                    >
+                      {confirmDeleteId === s.id ? (
+                        <div className="flex-1">
+                          <ConfirmDeleteInline
+                            variant="text"
+                            onConfirm={() => doDeleteSession(s.id)}
+                            onCancel={() => setConfirmDeleteId(null)}
+                          />
+                        </div>
+                      ) : (
+                        <>
+                          <button onClick={() => switchSession(s.id)} className="flex-1 min-w-0 text-left" disabled={busy}>
+                            <div className={`text-xs truncate ${s.id === activeSessionId ? "text-zinc-100" : "text-zinc-300"}`}>
+                              {s.title}
+                            </div>
+                            <div className="text-[10px] text-zinc-600">{s.messages.length} Nachrichten</div>
+                          </button>
+                          <button
+                            onClick={() => requestDeleteSession(s.id)}
+                            title="Session löschen"
+                            disabled={busy}
+                            className="opacity-0 group-hover:opacity-100 text-zinc-600 hover:text-red-400 p-1 rounded shrink-0 disabled:opacity-0"
+                          >
+                            <Trash2 size={11} />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+              <button
+                onClick={startNewSession}
+                disabled={busy}
+                className="w-full text-left px-2 py-1.5 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 border-t border-zinc-800 inline-flex items-center gap-1 disabled:opacity-40"
+              >
+                <Plus size={11} /> Neue Unterhaltung
+              </button>
+            </div>
+          )}
+        </div>
         <button
           onClick={() => setCollapsed(true)}
           title="Chat einklappen"
-          className="text-zinc-500 hover:text-zinc-200"
+          className="text-zinc-500 hover:text-zinc-200 shrink-0"
         >
           <ChevronRight size={15} />
         </button>
-        {confirmReset ? (
-          <>
-            <button
-              onClick={doResetSession}
-              className="inline-flex items-center gap-1 text-xs text-red-400 hover:text-red-300"
-              title="Verlauf wirklich löschen und neue Session starten"
-            >
-              <X size={13} /> Wirklich?
-            </button>
-            <button
-              onClick={cancelReset}
-              className="inline-flex items-center gap-1 text-xs text-zinc-500 hover:text-zinc-200"
-              title="Abbrechen, Verlauf behalten"
-            >
-              Abbrechen
-            </button>
-          </>
-        ) : (
-          <button
-            onClick={resetSession}
-            className="inline-flex items-center gap-1 text-xs text-zinc-500 hover:text-zinc-200"
-            title="Neue Session starten (Kontext zurücksetzen)"
-          >
-            <Plus size={13} /> Neu
-          </button>
-        )}
-        <button onClick={onClose} className="text-zinc-500 hover:text-zinc-200" title="Panel schließen">
+        <button onClick={onClose} className="text-zinc-500 hover:text-zinc-200 shrink-0" title="Panel schließen">
           <X size={15} />
         </button>
       </div>
@@ -415,7 +622,7 @@ export default function ChatPanel({
         {messages.length >= warningThreshold && (
           <div className="text-xs text-amber-400 bg-amber-950/40 border border-amber-800 rounded-lg px-3 py-2">
             Diese Session hat {messages.length} Nachrichten. Eine neue Session wird empfohlen
-            (Token-Window). <button onClick={resetSession} className="underline underline-offset-2 hover:text-amber-200">Neu starten</button>
+            (Token-Window). <button onClick={startNewSession} className="underline underline-offset-2 hover:text-amber-200">Neu starten</button>
           </div>
         )}
         {messages.length === 0 && !busy && (
@@ -501,7 +708,8 @@ export default function ChatPanel({
           <button
             onClick={() => send()}
             disabled={!input.trim() || busy}
-            className="text-xs bg-zinc-200 hover:bg-white text-zinc-900 px-2.5 py-1.5 rounded font-medium disabled:opacity-50"
+            title="Senden"
+            className="text-xs border border-zinc-700 hover:border-zinc-500 text-zinc-400 hover:text-zinc-200 px-2.5 py-1.5 rounded disabled:opacity-40 disabled:hover:border-zinc-700 disabled:hover:text-zinc-400"
           >
             <Send size={13} />
           </button>

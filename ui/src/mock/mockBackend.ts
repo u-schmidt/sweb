@@ -85,8 +85,22 @@ let settings: Record<string, any> = {
   api_base_url: null,
   chat_session_warning_threshold: 20,
 };
-let chatHistory: { role: string; content: string }[] = [];
-let chatSessionId = "";
+// Chat-Sessions, wie im echten Backend PRO STORY-PFAD (siehe chat_sessions_path
+// in src-tauri/src/lib.rs) statt in einer einzigen globalen Historie.
+type MockChatSession = {
+  id: string;
+  title: string;
+  created_at: number;
+  updated_at: number;
+  messages: { role: string; content: string }[];
+};
+type MockChatStore = { active_session_id: string; sessions: MockChatSession[] };
+const chatStores: Record<string, MockChatStore> = {};
+
+function getChatStore(storyPath: string): MockChatStore {
+  if (!chatStores[storyPath]) chatStores[storyPath] = { active_session_id: "", sessions: [] };
+  return chatStores[storyPath];
+}
 // Hashes, die per "copy_image_to_story" story-lokal "kopiert" wurden (Mock
 // simuliert nur die Verknüpfung, kein echtes Dateisystem).
 let storyImageHashes: string[] = [];
@@ -247,12 +261,34 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       settings = { ...args.settings };
       return null;
 
-    case "load_chat_history":
-      return { session_id: chatSessionId, messages: chatHistory };
-    case "save_chat_history":
-      chatSessionId = args.sessionId;
-      chatHistory = args.messages;
-      return null;
+    case "list_chat_sessions": {
+      const store = getChatStore(args.storyPath);
+      return { active_session_id: store.active_session_id, sessions: store.sessions.map((s) => ({ ...s })) };
+    }
+    case "save_chat_session": {
+      const store = getChatStore(args.storyPath);
+      const incoming = args.session as MockChatSession;
+      const now = Math.floor(Date.now() / 1000);
+      const idx = store.sessions.findIndex((s) => s.id === incoming.id);
+      const saved: MockChatSession = {
+        ...incoming,
+        created_at: incoming.created_at || (idx >= 0 ? store.sessions[idx].created_at : now),
+        updated_at: now,
+      };
+      if (idx >= 0) store.sessions[idx] = saved;
+      else store.sessions.push(saved);
+      store.active_session_id = saved.id;
+      return { active_session_id: store.active_session_id, sessions: store.sessions.map((s) => ({ ...s })) };
+    }
+    case "delete_chat_session": {
+      const store = getChatStore(args.storyPath);
+      store.sessions = store.sessions.filter((s) => s.id !== args.sessionId);
+      if (store.active_session_id === args.sessionId) {
+        const latest = [...store.sessions].sort((a, b) => b.updated_at - a.updated_at)[0];
+        store.active_session_id = latest ? latest.id : "";
+      }
+      return { active_session_id: store.active_session_id, sessions: store.sessions.map((s) => ({ ...s })) };
+    }
 
     case "load_story":
       return {
