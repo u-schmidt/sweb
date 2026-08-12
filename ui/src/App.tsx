@@ -188,7 +188,8 @@ function App() {
 
   // Gemeinsame Props für alle Master-Detail-Views (Szenen, Charaktere, Orte,
   // Kapitel, Konzepte, Storylines). Vermeidet 6× duplizierte Prop-Zeilen.
-  const storySlug = story?.entities.find((e) => e.type === "story")?.slug ?? "";
+  const storyEntity = story?.entities.find((e) => e.type === "story");
+  const storySlug = storyEntity?.slug ?? "";
   const entityViewProps = story
     ? {
         entities: story.entities,
@@ -225,24 +226,25 @@ function App() {
 
   return (
     <div className="h-screen flex flex-col bg-zinc-950 text-zinc-100">
-      {/* Schmaler Streifen NUR für die nativen Traffic-Lights (macOS, Overlay-
-          Titlebar in tauri.conf.json): kein eigener Inhalt, nur die App-
-          Hintergrundfarbe statt der hellen System-Titelleiste, plus
-          data-tauri-drag-region zum Verschieben des Fensters. Die eigentliche
-          Kopfzeile bleibt darunter unverändert wie vorher. */}
-      {RESERVE_TRAFFIC_LIGHTS && (
-        <div data-tauri-drag-region className="h-9 shrink-0 bg-zinc-950" />
-      )}
+      {/* Kopfzeile — eine einzige, schlanke Reihe (macOS: Traffic-Lights
+          schweben darüber, siehe trafficLightPosition in tauri.conf.json;
+          data-tauri-drag-region macht sie ziehbar). Zeigt nur den Story-Titel
+          statt des vollen Pfads (der bleibt als Tooltip erhalten), und die
+          rechten Aktionen sind bewusst unauffällig (ghost-Buttons, Chat nur
+          als Icon) statt gleichwertig neben dem Markenlogo zu stehen. */}
+      <header
+        data-tauri-drag-region
+        className={`h-10 shrink-0 border-b border-zinc-800 flex items-center gap-2 pr-4 ${
+          RESERVE_TRAFFIC_LIGHTS ? "pl-20" : "pl-4"
+        }`}
+      >
+        <span className="text-sm font-semibold tracking-tight">Sweb</span>
+        <span className="text-zinc-600 text-[10px]">Story-Web</span>
+        <div data-tauri-drag-region className="flex-1" />
 
-      {/* Header */}
-      <header className="border-b border-zinc-800 pl-4 pr-6 py-3 flex items-center gap-3 shrink-0">
-        <span className="text-xl font-bold tracking-tight">Sweb</span>
-        <span className="text-zinc-600 text-xs">Story-Web</span>
-        <div className="flex-1" />
-
-        {storyPath && (
-          <span className="text-zinc-600 text-xs truncate max-w-[300px]">
-            {storyPath}
+        {storyEntity && (
+          <span className="text-zinc-500 text-xs truncate max-w-[200px]" title={storyPath ?? undefined}>
+            {storyEntity.title}
           </span>
         )}
 
@@ -254,29 +256,28 @@ function App() {
         )}
 
         <button
-          className="text-xs border border-zinc-700 hover:border-zinc-500 px-2 py-1 rounded inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200"
+          className="text-xs px-1.5 py-1 rounded inline-flex items-center gap-1 text-zinc-500 hover:text-zinc-200 hover:bg-zinc-900"
           onClick={() => setNewStoryOpen(true)}
         >
-          <Plus size={12} />
-          Neue Story…
+          <Plus size={13} />
+          Neu
         </button>
         <button
-          className="text-xs border border-zinc-700 hover:border-zinc-500 px-2 py-1 rounded inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200"
+          className="text-xs px-1.5 py-1 rounded inline-flex items-center gap-1 text-zinc-500 hover:text-zinc-200 hover:bg-zinc-900"
           onClick={openStory}
         >
-          <FolderOpen size={12} />
-          Story öffnen…
+          <FolderOpen size={13} />
+          Öffnen
         </button>
         <button
-          className={`text-xs border px-2 py-1 rounded inline-flex items-center gap-1 ${
-            chatOpen
-              ? "border-zinc-500 text-zinc-200"
-              : "border-zinc-700 hover:border-zinc-500 text-zinc-400 hover:text-zinc-200"
+          title="Chat"
+          aria-label="Chat"
+          className={`w-7 h-7 rounded inline-flex items-center justify-center ${
+            chatOpen ? "text-zinc-200 bg-zinc-900" : "text-zinc-500 hover:text-zinc-200 hover:bg-zinc-900"
           }`}
           onClick={() => setChatOpen((v) => !v)}
         >
-          <MessageSquare size={12} />
-          Chat
+          <MessageSquare size={14} />
         </button>
       </header>
 

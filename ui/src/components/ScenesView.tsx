@@ -401,7 +401,6 @@ export default function ScenesView({
                   saving={savingScene}
                   confirmDelete={confirmDeleteScene}
                   onToggleEdit={() => (editingScene ? finishEditingScene() : startEditingScene())}
-                  onOpenEditor={() => setSceneBodyEditorOpen(true)}
                   onRequestDelete={() => setConfirmDeleteScene(true)}
                   onConfirmDelete={deleteScene}
                   onCancelDelete={() => setConfirmDeleteScene(false)}

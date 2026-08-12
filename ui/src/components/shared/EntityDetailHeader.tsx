@@ -1,9 +1,14 @@
-/** EntityDetailHeader — Titel + Bearbeiten/Editor/Löschen-Buttons mit
+/** EntityDetailHeader — Titel + Bearbeiten/Löschen-Buttons mit
  *  2-Stufen-Löschbestätigung. War identisch in CharactersPage/LocationsPage/
  *  ChaptersPage/ConceptsPage/StorylinesPage dupliziert; jetzt eine
- *  gemeinsame Komponente. */
+ *  gemeinsame Komponente.
+ *
+ *  Kein "Editor"-Button mehr — redundant zum "Im Editor öffnen"-Link bei
+ *  der Beschreibung, und hat lange Titel + Status-Badge + 3 Buttons in
+ *  schmalen Containern zum Umbrechen gebracht. Löschen ist jetzt icon-only
+ *  (mit Tooltip), da die 2-stufige Bestätigung ohnehin vor Fehlklicks schützt. */
 
-import { Pencil, ExternalLink, Trash2 } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
 import { STATUS_DROPDOWN_OPTIONS, statusStage } from "../../lib/statusMeta";
 import Dropdown from "../Dropdown";
 import ConfirmDeleteInline from "./ConfirmDeleteInline";
@@ -15,7 +20,6 @@ interface Props {
   saving: boolean;
   confirmDelete: boolean;
   onToggleEdit: () => void;
-  onOpenEditor: () => void;
   onRequestDelete: () => void;
   onConfirmDelete: () => void;
   onCancelDelete: () => void;
@@ -32,7 +36,6 @@ export default function EntityDetailHeader({
   saving,
   confirmDelete,
   onToggleEdit,
-  onOpenEditor,
   onRequestDelete,
   onConfirmDelete,
   onCancelDelete,
@@ -41,8 +44,10 @@ export default function EntityDetailHeader({
 }: Props) {
   const stage = statusStage(status);
   return (
-    <div className="flex items-center gap-3">
-      <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
+    <div className="flex items-center gap-3 min-w-0">
+      <h1 className="text-2xl font-bold tracking-tight truncate min-w-0" title={title}>
+        {title}
+      </h1>
       {onStatusChange && (
         editing ? (
           <Dropdown
@@ -54,14 +59,14 @@ export default function EntityDetailHeader({
           />
         ) : (
           stage.key !== "" && (
-            <span className={`text-xs px-2 py-0.5 rounded-full border ${stage.badgeClass}`}>
+            <span className={`shrink-0 text-xs px-2 py-0.5 rounded-full border ${stage.badgeClass}`}>
               {stage.label}
             </span>
           )
         )
       )}
       {confirmDelete ? (
-        <div className="ml-auto">
+        <div className="ml-auto shrink-0">
           <ConfirmDeleteInline onConfirm={onConfirmDelete} onCancel={onCancelDelete} saving={saving} />
         </div>
       ) : (
@@ -69,7 +74,7 @@ export default function EntityDetailHeader({
           <button
             onClick={onToggleEdit}
             disabled={saving}
-            className={`text-xs border px-2 py-1 rounded inline-flex items-center gap-1 transition-colors disabled:opacity-50 ${
+            className={`shrink-0 text-xs border px-2 py-1 rounded inline-flex items-center gap-1 transition-colors disabled:opacity-50 ${
               editing
                 ? "border-zinc-400 text-zinc-100"
                 : "border-zinc-700 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200"
@@ -79,19 +84,12 @@ export default function EntityDetailHeader({
             {editing ? (saving ? "Speichern…" : "Fertig") : "Bearbeiten"}
           </button>
           <button
-            onClick={onOpenEditor}
-            className="text-xs border border-zinc-700 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200 px-2 py-1 rounded inline-flex items-center gap-1"
-          >
-            <ExternalLink size={12} />
-            Editor
-          </button>
-          <button
             onClick={onRequestDelete}
             title={`${entityLabel} löschen`}
-            className="text-xs border border-zinc-800 text-zinc-600 hover:text-red-400 hover:border-red-500/50 px-2 py-1 rounded inline-flex items-center gap-1 ml-auto"
+            aria-label={`${entityLabel} löschen`}
+            className="shrink-0 border border-zinc-800 text-zinc-600 hover:text-red-400 hover:border-red-500/50 p-1.5 rounded ml-auto"
           >
             <Trash2 size={12} />
-            Löschen
           </button>
         </>
       )}

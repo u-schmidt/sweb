@@ -129,7 +129,6 @@ export default function CharactersPage({ entities, bodies, storyPath, storySlug,
                   saving={saving}
                   confirmDelete={confirmDelete}
                   onToggleEdit={() => (editing ? finishEditing() : startEditing())}
-                  onOpenEditor={() => setEditorOpen(true)}
                   onRequestDelete={() => setConfirmDelete(true)}
                   onConfirmDelete={deleteSelected}
                   onCancelDelete={() => setConfirmDelete(false)}
