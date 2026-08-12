@@ -191,7 +191,7 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
   return (
     <div className="flex h-full">
       <EntityListColumn
-        icon={<BookOpen size={14} className="text-zinc-500" />}
+        icon={<BookOpen size={14} className="text-ink-muted" />}
         label="Kapitel"
         items={chapters}
         selectedId={selectedId}
@@ -199,13 +199,13 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
         onCreate={() => setCreateOpen(true)}
         createTitle="Neues Kapitel"
         emptyText="Noch keine Kapitel."
-        renderSubtitle={(c) => (c.order?.length ?? 0) > 0 ? <div className="text-xs text-zinc-500 truncate">{c.order!.length} Szenen</div> : null}
+        renderSubtitle={(c) => (c.order?.length ?? 0) > 0 ? <div className="text-xs text-ink-muted truncate">{c.order!.length} Szenen</div> : null}
       />
 
       {/* Rechte Spalte: Detail + Szenen */}
       <div className="flex-1 overflow-auto p-6">
         {!selected ? (
-          <p className="text-zinc-500 text-sm">Wähle ein Kapitel.</p>
+          <p className="text-ink-muted text-sm">Wähle ein Kapitel.</p>
         ) : (
           <>
             {/* Kopf: Cover/Galerie-Streifen + Titel/Aktionen/Metadaten */}
@@ -250,7 +250,7 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
                 hier zu lesen ist. */}
             <div className="mt-6">
               <div className="flex items-center gap-2 mb-2 flex-wrap">
-                <h2 className="text-sm font-semibold text-zinc-400 uppercase tracking-wide">
+                <h2 className="text-sm font-semibold text-ink-secondary uppercase tracking-wide">
                   Manuskript ({scenes.length} Szene{scenes.length === 1 ? "" : "n"}
                   {totalWords > 0 ? `, ${totalWords} Wörter` : ""})
                 </h2>
@@ -278,7 +278,7 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
               )}
 
               {scenes.length === 0 ? (
-                <p className="text-sm text-zinc-600">
+                <p className="text-sm text-ink-faint">
                   Diesem Kapitel sind noch keine Szenen zugeordnet. Füge oben eine Szene hinzu.
                 </p>
               ) : (
@@ -287,29 +287,29 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
                     const stage = statusStage(effectiveVersion?.status);
                     const isCollapsed = collapsedScenes.has(s.id);
                     return (
-                      <div key={s.id} className="border border-zinc-800 rounded-lg overflow-hidden">
+                      <div key={s.id} className="border border-line rounded-lg overflow-hidden">
                         {/* Szenen-Kopfzeile: Ein-/Ausklappen + Reihenfolge + Titel + Version/Status/Wortzahl + Reorder */}
-                        <div className="flex items-center gap-2 px-3 py-2 bg-zinc-900/60 flex-wrap">
+                        <div className="flex items-center gap-2 px-3 py-2 bg-surface-1/60 flex-wrap">
                           <button
                             onClick={() => toggleCollapsed(s.id)}
                             title={isCollapsed ? "Ausformulierung einblenden" : "Ausformulierung ausblenden"}
-                            className="text-zinc-500 hover:text-zinc-200 p-0.5 rounded hover:bg-zinc-800 shrink-0"
+                            className="text-ink-muted hover:text-ink p-0.5 rounded hover:bg-surface-2 shrink-0"
                           >
                             {isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
                           </button>
-                          <span className="text-xs text-zinc-600 w-5 shrink-0 text-right">
+                          <span className="text-xs text-ink-faint w-5 shrink-0 text-right">
                             {index + 1}
                           </span>
                           <BookOpen size={13} className="text-sky-400 shrink-0" />
                           <button
                             onClick={() => onNavigateToEntity?.("scenes", s.id)}
-                            className="text-sm font-medium text-zinc-200 hover:underline truncate"
+                            className="text-sm font-medium text-ink hover:underline truncate"
                           >
                             {s.title}
                           </button>
                           {effectiveVersion ? (
                             <>
-                              <span className="text-xs text-zinc-500 truncate">
+                              <span className="text-xs text-ink-muted truncate">
                                 {effectiveVersion.label || effectiveVersion.id}
                               </span>
                               {stage.key !== "" && (
@@ -325,7 +325,7 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
                                   nicht ausgewählt
                                 </span>
                               )}
-                              <span className="text-[10px] text-zinc-600 shrink-0">{words} Wörter</span>
+                              <span className="text-[10px] text-ink-faint shrink-0">{words} Wörter</span>
                             </>
                           ) : (
                             <span className="text-xs text-red-400 shrink-0">
@@ -333,7 +333,7 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
                             </span>
                           )}
                           {s.event && (
-                            <span className="text-[10px] text-zinc-500 shrink-0">
+                            <span className="text-[10px] text-ink-muted shrink-0">
                               {s.event}
                             </span>
                           )}
@@ -342,7 +342,7 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
                               onClick={() => moveScene(index, -1)}
                               disabled={index === 0 || saving}
                               title="Nach oben"
-                              className="text-zinc-500 hover:text-zinc-200 disabled:opacity-30 p-1 rounded hover:bg-zinc-800"
+                              className="text-ink-muted hover:text-ink disabled:opacity-30 p-1 rounded hover:bg-surface-2"
                             >
                               <ChevronUp size={14} />
                             </button>
@@ -350,7 +350,7 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
                               onClick={() => moveScene(index, 1)}
                               disabled={index === scenes.length - 1 || saving}
                               title="Nach unten"
-                              className="text-zinc-500 hover:text-zinc-200 disabled:opacity-30 p-1 rounded hover:bg-zinc-800"
+                              className="text-ink-muted hover:text-ink disabled:opacity-30 p-1 rounded hover:bg-surface-2"
                             >
                               <ChevronDown size={14} />
                             </button>
@@ -358,7 +358,7 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
                               onClick={() => removeScene(s.id)}
                               disabled={saving}
                               title="Aus Kapitel entfernen"
-                              className="text-zinc-500 hover:text-red-400 disabled:opacity-30 p-1 rounded hover:bg-zinc-800"
+                              className="text-ink-muted hover:text-red-400 disabled:opacity-30 p-1 rounded hover:bg-surface-2"
                             >
                               <X size={14} />
                             </button>
@@ -368,11 +368,11 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
                         {!isCollapsed && (
                           <div className="px-4 py-3">
                             {prose ? (
-                              <div className="text-sm text-zinc-300 leading-relaxed">
+                              <div className="text-sm text-ink-secondary leading-relaxed">
                                 {renderMarkdown(prose)}
                               </div>
                             ) : (
-                              <p className="text-xs text-zinc-600 italic">
+                              <p className="text-xs text-ink-faint italic">
                                 {sceneVersions.length === 0
                                   ? "Noch keine Version angelegt."
                                   : "Diese Version hat noch keine Ausformulierung."}
@@ -391,20 +391,20 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
                 der eigentliche Kapitelinhalt (das ist das Manuskript oben). */}
             <div className="mt-6">
               <div className="flex items-center gap-2 mb-2">
-                <h2 className="text-sm font-semibold text-zinc-300">Notizen</h2>
+                <h2 className="text-sm font-semibold text-ink-secondary">Notizen</h2>
                 <button
                   onClick={() => setEditorOpen(true)}
-                  className="text-[11px] text-zinc-500 hover:text-zinc-300 inline-flex items-center gap-1"
+                  className="text-[11px] text-ink-muted hover:text-ink-secondary inline-flex items-center gap-1"
                 >
                   <ExternalLink size={11} />
                   Im Editor öffnen
                 </button>
               </div>
-              <div className="border border-zinc-800 rounded-lg p-4 min-h-[8rem]">
+              <div className="border border-line rounded-lg p-4 min-h-[8rem]">
                 {body.trim() ? (
                   renderMarkdown(body)
                 ) : (
-                  <p className="text-sm text-zinc-600">Keine Notizen.</p>
+                  <p className="text-sm text-ink-faint">Keine Notizen.</p>
                 )}
               </div>
             </div>

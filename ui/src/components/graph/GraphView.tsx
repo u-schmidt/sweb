@@ -331,7 +331,7 @@ export default function GraphView({ entities, edges, onNavigate }: Props) {
         <div className="flex-1" />
         <button
           onClick={resetLayout}
-          className="text-xs border border-zinc-700 hover:border-zinc-500 px-2 py-1 rounded inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200"
+          className="text-xs border border-line-strong hover:border-ink-muted px-2 py-1 rounded inline-flex items-center gap-1 text-ink-secondary hover:text-ink"
         >
           <RotateCcw size={12} />
           Layout zurücksetzen
@@ -351,8 +351,8 @@ export default function GraphView({ entities, edges, onNavigate }: Props) {
                 onClick={() => toggleType(type)}
                 className={`text-xs border rounded-full px-2.5 py-1 inline-flex items-center gap-1.5 transition-colors ${
                   hidden
-                    ? "border-zinc-800 text-zinc-600 hover:border-zinc-700"
-                    : "border-zinc-700 text-zinc-300 hover:border-zinc-500"
+                    ? "border-line text-ink-faint hover:border-ink-muted"
+                    : "border-line-strong text-ink-secondary hover:border-ink-muted"
                 }`}
               >
                 <Icon size={12} style={{ color: hidden ? undefined : meta.hex }} />
@@ -365,10 +365,10 @@ export default function GraphView({ entities, edges, onNavigate }: Props) {
 
       <div
         ref={containerRef}
-        className="flex-1 min-h-0 relative border border-zinc-800 rounded-lg bg-zinc-950 overflow-hidden"
+        className="flex-1 min-h-0 relative border border-line rounded-lg bg-surface-0 overflow-hidden"
       >
         {visibleEntities.length === 0 ? (
-          <div className="absolute inset-0 flex items-center justify-center text-sm text-zinc-600">
+          <div className="absolute inset-0 flex items-center justify-center text-sm text-ink-faint">
             {entities.length === 0 ? "Noch keine Entitäten." : "Alle Typen ausgeblendet."}
           </div>
         ) : (
@@ -476,14 +476,14 @@ function InfoPanel({
     .filter((x): x is { other: Entity; kind: string } => !!x);
 
   return (
-    <div className="absolute top-3 right-3 w-64 max-h-[calc(100%-1.5rem)] overflow-auto bg-zinc-900 border border-zinc-700 rounded-lg shadow-xl p-3 z-20">
+    <div className="absolute top-3 right-3 w-64 max-h-[calc(100%-1.5rem)] overflow-auto bg-surface-1 border border-line-strong rounded-lg shadow-xl p-3 z-20">
       <div className="flex items-start gap-2">
         {Icon && <Icon size={16} style={{ color: meta.hex }} className="shrink-0 mt-0.5" />}
         <div className="min-w-0 flex-1">
-          <div className="text-[10px] uppercase tracking-wide text-zinc-500">{meta?.singular ?? node.type}</div>
-          <div className="text-sm font-semibold text-zinc-100 truncate">{node.title}</div>
+          <div className="text-[10px] uppercase tracking-wide text-ink-muted">{meta?.singular ?? node.type}</div>
+          <div className="text-sm font-semibold text-ink truncate">{node.title}</div>
         </div>
-        <button onClick={onClose} className="text-zinc-500 hover:text-zinc-200 shrink-0">
+        <button onClick={onClose} className="text-ink-muted hover:text-ink shrink-0">
           <X size={14} />
         </button>
       </div>
@@ -491,7 +491,7 @@ function InfoPanel({
       {meta && (
         <button
           onClick={() => onNavigate(meta.view)}
-          className="mt-2.5 w-full text-xs border border-zinc-700 hover:border-zinc-500 rounded px-2 py-1.5 inline-flex items-center justify-center gap-1.5 text-zinc-300 hover:text-zinc-100"
+          className="mt-2.5 w-full text-xs border border-line-strong hover:border-ink-muted rounded px-2 py-1.5 inline-flex items-center justify-center gap-1.5 text-ink-secondary hover:text-ink"
         >
           <ExternalLink size={11} />
           Öffnen
@@ -500,7 +500,7 @@ function InfoPanel({
 
       {connections.length > 0 ? (
         <div className="mt-3">
-          <div className="text-[10px] uppercase tracking-wide text-zinc-500 mb-1.5">
+          <div className="text-[10px] uppercase tracking-wide text-ink-muted mb-1.5">
             Verbindungen ({connections.length})
           </div>
           <div className="space-y-0.5">
@@ -511,18 +511,18 @@ function InfoPanel({
                 <button
                   key={i}
                   onClick={() => onSelect(other.id)}
-                  className="w-full flex items-center gap-1.5 text-left text-xs px-1.5 py-1 rounded hover:bg-zinc-800"
+                  className="w-full flex items-center gap-1.5 text-left text-xs px-1.5 py-1 rounded hover:bg-surface-2"
                 >
                   {OtherIcon && <OtherIcon size={11} style={{ color: otherMeta.hex }} className="shrink-0" />}
-                  <span className="truncate flex-1 text-zinc-300">{other.title}</span>
-                  <span className="text-[10px] text-zinc-600 shrink-0">{EDGE_LABELS[kind] ?? kind}</span>
+                  <span className="truncate flex-1 text-ink-secondary">{other.title}</span>
+                  <span className="text-[10px] text-ink-faint shrink-0">{EDGE_LABELS[kind] ?? kind}</span>
                 </button>
               );
             })}
           </div>
         </div>
       ) : (
-        <p className="mt-3 text-xs text-zinc-600">Keine Verbindungen.</p>
+        <p className="mt-3 text-xs text-ink-faint">Keine Verbindungen.</p>
       )}
     </div>
   );

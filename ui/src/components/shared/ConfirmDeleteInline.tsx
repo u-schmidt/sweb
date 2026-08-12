@@ -23,7 +23,7 @@ export default function ConfirmDeleteInline({
   if (variant === "text") {
     return (
       <span className="inline-flex items-center gap-1.5 text-xs">
-        <span className="text-zinc-400">Wirklich löschen?</span>
+        <span className="text-ink-secondary">Wirklich löschen?</span>
         <button
           onClick={onConfirm}
           disabled={saving}
@@ -31,7 +31,7 @@ export default function ConfirmDeleteInline({
         >
           Ja, löschen
         </button>
-        <button onClick={onCancel} className="text-zinc-500 hover:text-zinc-300">
+        <button onClick={onCancel} className="text-ink-muted hover:text-ink-secondary">
           Abbrechen
         </button>
       </span>
@@ -48,7 +48,7 @@ export default function ConfirmDeleteInline({
       >
         Ja, löschen
       </button>
-      <button onClick={onCancel} className="text-xs text-zinc-400 hover:text-zinc-200 px-2 py-1">
+      <button onClick={onCancel} className="text-xs text-ink-secondary hover:text-ink px-2 py-1">
         Abbrechen
       </button>
     </div>

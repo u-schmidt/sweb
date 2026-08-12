@@ -59,10 +59,10 @@ function CategoryField({
         onFocus={() => setShowSuggestions(true)}
         onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
         placeholder="z.B. Politik, Beziehung, Mystery…"
-        className="w-full bg-zinc-950 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:border-zinc-500 outline-none"
+        className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:border-ink-muted outline-none"
       />
       {showSuggestions && filtered.length > 0 && (
-        <div className="absolute left-0 right-0 top-full mt-1 z-20 border border-zinc-700 bg-zinc-900 rounded shadow-lg max-h-40 overflow-auto">
+        <div className="absolute left-0 right-0 top-full mt-1 z-20 border border-line-strong bg-surface-1 rounded shadow-lg max-h-40 overflow-auto">
           {filtered.map((s) => (
             <button
               key={s}
@@ -72,7 +72,7 @@ function CategoryField({
                 onChange(s);
                 setShowSuggestions(false);
               }}
-              className="w-full text-left px-2 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800"
+              className="w-full text-left px-2 py-1.5 text-xs text-ink-secondary hover:bg-surface-2"
             >
               {s}
             </button>
@@ -248,55 +248,55 @@ export default function EventModal({ storyPath, storySlug, items, scenes, bodies
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={onClose}>
       <div
-        className="w-[420px] max-h-[80vh] overflow-auto border border-zinc-700 bg-zinc-900 rounded-lg shadow-xl"
+        className="w-[420px] max-h-[80vh] overflow-auto border border-line-strong bg-surface-1 rounded-lg shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800">
-          <h2 className="text-sm font-semibold text-zinc-100">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-line">
+          <h2 className="text-sm font-semibold text-ink">
             {isEdit ? "Event bearbeiten" : "Neues Event"}
           </h2>
-          <button onClick={onClose} className="text-zinc-500 hover:text-zinc-200">
+          <button onClick={onClose} className="text-ink-muted hover:text-ink">
             <X size={16} />
           </button>
         </div>
 
         <div className="p-4 space-y-3">
           <div>
-            <label className="block text-xs text-zinc-500 mb-1">Titel</label>
+            <label className="block text-xs text-ink-muted mb-1">Titel</label>
             <input
               value={title}
               onChange={(e) => onTitleChange(e.target.value)}
               placeholder="z.B. Erstkontakt"
-              className="w-full bg-zinc-950 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:border-zinc-500 outline-none"
+              className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:border-ink-muted outline-none"
             />
           </div>
 
           {!isEdit && (
             <div>
-              <label className="block text-xs text-zinc-500 mb-1">ID</label>
+              <label className="block text-xs text-ink-muted mb-1">ID</label>
               <input
                 value={id}
                 onChange={(e) => setId(e.target.value)}
                 placeholder="z.B. erstkontakt"
-                className="w-full bg-zinc-950 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:border-zinc-500 outline-none"
+                className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:border-ink-muted outline-none"
               />
-              <p className="text-[11px] text-zinc-600 mt-1">Datei wird event-{id || "…"}.md</p>
+              <p className="text-[11px] text-ink-faint mt-1">Datei wird event-{id || "…"}.md</p>
             </div>
           )}
 
           <div>
-            <label className="block text-xs text-zinc-500 mb-1">Beschreibung</label>
+            <label className="block text-xs text-ink-muted mb-1">Beschreibung</label>
             <textarea
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               rows={3}
               placeholder="Was passiert in diesem Event?"
-              className="w-full bg-zinc-950 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:border-zinc-500 outline-none resize-none"
+              className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:border-ink-muted outline-none resize-none"
             />
           </div>
 
           <div>
-            <label className="block text-xs text-zinc-500 mb-1">
+            <label className="block text-xs text-ink-muted mb-1">
               Nach welchem Element? (optional)
             </label>
             <Dropdown
@@ -308,17 +308,17 @@ export default function EventModal({ storyPath, storySlug, items, scenes, bodies
           </div>
 
           <div>
-            <label className="block text-xs text-zinc-500 mb-1">Datum (optional)</label>
+            <label className="block text-xs text-ink-muted mb-1">Datum (optional)</label>
             <input
               value={date}
               onChange={(e) => setDate(e.target.value)}
               placeholder="z.B. 2024-05-04"
-              className="w-full bg-zinc-950 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:border-zinc-500 outline-none"
+              className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:border-ink-muted outline-none"
             />
           </div>
 
           <div>
-            <label className="block text-xs text-zinc-500 mb-1">
+            <label className="block text-xs text-ink-muted mb-1">
               Wichtigkeit
             </label>
             <div className="flex items-center gap-1">
@@ -331,27 +331,27 @@ export default function EventModal({ storyPath, storySlug, items, scenes, bodies
                   className={`flex-1 text-xs py-1.5 rounded border transition-colors ${
                     level === importance
                       ? "border-amber-500 bg-amber-500/20 text-amber-300"
-                      : "border-zinc-700 text-zinc-500 hover:border-zinc-500 hover:text-zinc-300"
+                      : "border-line-strong text-ink-muted hover:border-ink-muted hover:text-ink-secondary"
                   }`}
                 >
                   {level}
                 </button>
               ))}
             </div>
-            <p className="text-[11px] text-zinc-600 mt-1">
+            <p className="text-[11px] text-ink-faint mt-1">
               1 = kleines Detail, 5 = zentrales Story-Ereignis
             </p>
           </div>
 
           <div>
-            <label className="block text-xs text-zinc-500 mb-1">
+            <label className="block text-xs text-ink-muted mb-1">
               Kategorie (optional)
             </label>
             <CategoryField value={category} suggestions={knownCategories} onChange={setCategory} />
           </div>
 
           <div>
-            <label className="block text-xs text-zinc-500 mb-1">Status</label>
+            <label className="block text-xs text-ink-muted mb-1">Status</label>
             <Dropdown
               value={status}
               options={STATUS_DROPDOWN_OPTIONS}
@@ -371,7 +371,7 @@ export default function EventModal({ storyPath, storySlug, items, scenes, bodies
                 placeholder="Szene zuordnen…"
               />
               {savingScenes && (
-                <p className="text-[11px] text-zinc-600 mt-1">Speichert…</p>
+                <p className="text-[11px] text-ink-faint mt-1">Speichert…</p>
               )}
             </div>
           )}
@@ -379,7 +379,7 @@ export default function EventModal({ storyPath, storySlug, items, scenes, bodies
           {error && <p className="text-red-400 text-xs">{error}</p>}
         </div>
 
-        <div className="flex items-center justify-between gap-2 px-4 py-3 border-t border-zinc-800">
+        <div className="flex items-center justify-between gap-2 px-4 py-3 border-t border-line">
           {/* Löschen (nur im Bearbeiten-Modus) */}
           {isEdit && (
             confirmingDelete ? (
@@ -402,7 +402,7 @@ export default function EventModal({ storyPath, storySlug, items, scenes, bodies
             <div className="flex items-center gap-2 ml-auto">
               <button
                 onClick={onClose}
-                className="text-xs text-zinc-500 hover:text-zinc-300 px-3 py-1.5 rounded"
+                className="text-xs text-ink-muted hover:text-ink-secondary px-3 py-1.5 rounded"
               >
                 Abbrechen
               </button>

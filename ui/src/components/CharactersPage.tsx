@@ -93,7 +93,7 @@ export default function CharactersPage({ entities, bodies, storyPath, storySlug,
   return (
     <div className="flex h-full">
       <EntityListColumn
-        icon={<Users size={14} className="text-zinc-500" />}
+        icon={<Users size={14} className="text-ink-muted" />}
         label="Charaktere"
         items={characters}
         selectedId={selectedId}
@@ -101,13 +101,13 @@ export default function CharactersPage({ entities, bodies, storyPath, storySlug,
         onCreate={() => setCreateOpen(true)}
         createTitle="Neuer Charakter"
         emptyText="Noch keine Charaktere."
-        renderSubtitle={(c) => c.role ? <div className="text-xs text-zinc-500 truncate">{c.role}</div> : null}
+        renderSubtitle={(c) => c.role ? <div className="text-xs text-ink-muted truncate">{c.role}</div> : null}
       />
 
       {/* Rechte Spalte: Detail + Szenen */}
       <div className="flex-1 overflow-auto p-6">
         {!selected ? (
-          <p className="text-zinc-500 text-sm">Wähle einen Charakter.</p>
+          <p className="text-ink-muted text-sm">Wähle einen Charakter.</p>
         ) : (
           <>
             {/* Kopf: Cover/Galerie-Streifen + Titel/Aktionen/Metadaten */}
@@ -154,30 +154,30 @@ export default function CharactersPage({ entities, bodies, storyPath, storySlug,
                 Chat-Panel ist links/rechts ohnehin wenig Platz übrig. */}
             <div className="mt-6">
               <div className="flex items-center gap-2 mb-2">
-                <h2 className="text-sm font-semibold text-zinc-300">Beschreibung</h2>
+                <h2 className="text-sm font-semibold text-ink-secondary">Beschreibung</h2>
                 <button
                   onClick={() => setEditorOpen(true)}
-                  className="text-[11px] text-zinc-500 hover:text-zinc-300 inline-flex items-center gap-1"
+                  className="text-[11px] text-ink-muted hover:text-ink-secondary inline-flex items-center gap-1"
                 >
                   <ExternalLink size={11} />
                   Im Editor öffnen
                 </button>
               </div>
-              <div className="border border-zinc-800 rounded-lg p-4 min-h-[8rem]">
+              <div className="border border-line rounded-lg p-4 min-h-[8rem]">
                 {body.trim() ? (
                   renderMarkdown(body)
                 ) : (
-                  <p className="text-sm text-zinc-600">Keine Beschreibung.</p>
+                  <p className="text-sm text-ink-faint">Keine Beschreibung.</p>
                 )}
               </div>
             </div>
 
             {/* Szenen des Charakters */}
             {scenes.length === 0 ? (
-              <p className="mt-4 text-xs text-zinc-600">Kommt in keiner Szene vor.</p>
+              <p className="mt-4 text-xs text-ink-faint">Kommt in keiner Szene vor.</p>
             ) : (
               <div className="mt-4 flex flex-wrap items-center gap-1.5">
-                <span className="text-xs text-zinc-500 shrink-0">Szenen:</span>
+                <span className="text-xs text-ink-muted shrink-0">Szenen:</span>
                 {scenes.map((s) => {
                   const locationTitle = s.location
                     ? entities.find((e) => e.id === s.location)?.title ?? s.location

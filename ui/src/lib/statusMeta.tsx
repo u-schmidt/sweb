@@ -19,7 +19,7 @@ export interface StatusStage {
 }
 
 export const STATUS_STAGES: StatusStage[] = [
-  { key: "", label: "Neu", badgeClass: "text-zinc-400 bg-zinc-800/60 border-zinc-700", dotClass: "bg-zinc-500" },
+  { key: "", label: "Neu", badgeClass: "text-ink-secondary bg-surface-2/60 border-line-strong", dotClass: "bg-ink-muted" },
   { key: "draft", label: "Entwurf", badgeClass: "text-amber-400 bg-amber-950/40 border-amber-800/50", dotClass: "bg-amber-400" },
   { key: "reviewed", label: "Geprüft", badgeClass: "text-blue-400 bg-blue-950/40 border-blue-800/50", dotClass: "bg-blue-400" },
   { key: "final", label: "Fertig", badgeClass: "text-emerald-400 bg-emerald-950/40 border-emerald-800/50", dotClass: "bg-emerald-400" },

@@ -100,22 +100,22 @@ export default function MarkdownEditor({ title, initialBody, onSave, onClose }: 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70" onClick={requestClose}>
       <div
-        className="w-[80vw] max-w-3xl h-[80vh] flex flex-col border border-zinc-700 bg-zinc-900 rounded-lg shadow-xl"
+        className="w-[80vw] max-w-3xl h-[80vh] flex flex-col border border-line-strong bg-surface-1 rounded-lg shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800 gap-3">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-line gap-3">
           <div className="min-w-0">
-            <h2 className="text-sm font-semibold text-zinc-100 truncate">{title}</h2>
+            <h2 className="text-sm font-semibold text-ink truncate">{title}</h2>
             <SaveStatusLine status={status} />
           </div>
           <div className="flex items-center gap-1 shrink-0">
-            <div className="flex items-center border border-zinc-700 rounded overflow-hidden mr-1">
+            <div className="flex items-center border border-line-strong rounded overflow-hidden mr-1">
               <button
                 onClick={() => setMode("edit")}
                 title="Bearbeiten"
                 className={`px-2 py-1 text-xs inline-flex items-center gap-1 ${
-                  mode === "edit" ? "bg-zinc-700 text-zinc-100" : "text-zinc-500 hover:text-zinc-300"
+                  mode === "edit" ? "bg-surface-2 text-ink" : "text-ink-muted hover:text-ink-secondary"
                 }`}
               >
                 <Pencil size={11} /> Bearbeiten
@@ -124,13 +124,13 @@ export default function MarkdownEditor({ title, initialBody, onSave, onClose }: 
                 onClick={() => setMode("preview")}
                 title="Vorschau"
                 className={`px-2 py-1 text-xs inline-flex items-center gap-1 ${
-                  mode === "preview" ? "bg-zinc-700 text-zinc-100" : "text-zinc-500 hover:text-zinc-300"
+                  mode === "preview" ? "bg-surface-2 text-ink" : "text-ink-muted hover:text-ink-secondary"
                 }`}
               >
                 <Eye size={11} /> Vorschau
               </button>
             </div>
-            <button onClick={requestClose} className="text-zinc-500 hover:text-zinc-200">
+            <button onClick={requestClose} className="text-ink-muted hover:text-ink">
               <X size={16} />
             </button>
           </div>
@@ -143,24 +143,24 @@ export default function MarkdownEditor({ title, initialBody, onSave, onClose }: 
             onChange={(e) => handleChange(e.target.value)}
             spellCheck={false}
             autoFocus
-            className="flex-1 w-full bg-zinc-950 border-0 p-4 text-sm text-zinc-100 focus:outline-none resize-none font-mono leading-relaxed"
+            className="flex-1 w-full bg-surface-0 border-0 p-4 text-sm text-ink focus:outline-none resize-none font-mono leading-relaxed"
             placeholder="## Physical Appearance&#10;...&#10;&#10;## History&#10;..."
           />
         ) : (
-          <div className="flex-1 w-full overflow-auto bg-zinc-950 p-4 text-sm text-zinc-300">
+          <div className="flex-1 w-full overflow-auto bg-surface-0 p-4 text-sm text-ink-secondary">
             {body.trim() ? renderMarkdown(body) : (
-              <p className="text-zinc-600">Nichts zu zeigen.</p>
+              <p className="text-ink-faint">Nichts zu zeigen.</p>
             )}
           </div>
         )}
 
         {error && (
-          <div className="flex items-center gap-2 text-red-400 text-xs px-4 py-2 border-t border-zinc-800">
+          <div className="flex items-center gap-2 text-red-400 text-xs px-4 py-2 border-t border-line">
             <AlertCircle size={12} className="shrink-0" />
             <span className="flex-1">Speichern fehlgeschlagen: {error}</span>
             <button
               onClick={() => flushSave(body)}
-              className="text-zinc-300 hover:text-white underline underline-offset-2 shrink-0"
+              className="text-ink-secondary hover:text-ink underline underline-offset-2 shrink-0"
             >
               Erneut versuchen
             </button>
@@ -174,7 +174,7 @@ export default function MarkdownEditor({ title, initialBody, onSave, onClose }: 
 function SaveStatusLine({ status }: { status: SaveStatus }) {
   if (status === "saving") {
     return (
-      <p className="text-[11px] text-zinc-500 inline-flex items-center gap-1">
+      <p className="text-[11px] text-ink-muted inline-flex items-center gap-1">
         <Loader2 size={10} className="animate-spin" /> Speichert…
       </p>
     );
@@ -187,7 +187,7 @@ function SaveStatusLine({ status }: { status: SaveStatus }) {
     );
   }
   return (
-    <p className="text-[11px] text-zinc-600 inline-flex items-center gap-1">
+    <p className="text-[11px] text-ink-faint inline-flex items-center gap-1">
       <Check size={10} /> Gespeichert
     </p>
   );

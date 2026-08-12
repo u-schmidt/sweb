@@ -34,5 +34,5 @@ export const ENTITY_TYPE_META: Record<string, EntityTypeMeta> = {
   chapter: { label: "Kapitel", singular: "Kapitel", icon: Map, color: "text-purple-400", hex: "#c084fc", view: "chapters" },
   storyline: { label: "Storylines", singular: "Storyline", icon: GitBranch, color: "text-cyan-400", hex: "#22d3ee", view: "storylines" },
   event: { label: "Events", singular: "Event", icon: CalendarClock, color: "text-emerald-400", hex: "#34d399", view: "timeline" },
-  concept: { label: "Konzepte", singular: "Konzept", icon: Lightbulb, color: "text-zinc-300", hex: "#d4d4d8", view: "concepts" },
+  concept: { label: "Konzepte", singular: "Konzept", icon: Lightbulb, color: "text-ink-secondary", hex: "#d4d4d8", view: "concepts" },
 };

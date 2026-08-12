@@ -57,15 +57,15 @@ export default function EntityPickerField({
   if (!editing) {
     return (
       <div className="flex items-center gap-2 text-sm">
-        <span className="text-zinc-500 w-24 shrink-0">{label}:</span>
-        <span className="text-zinc-400">{selectedTitle || "—"}</span>
+        <span className="text-ink-muted w-24 shrink-0">{label}:</span>
+        <span className="text-ink-secondary">{selectedTitle || "—"}</span>
       </div>
     );
   }
 
   return (
     <div className="flex items-center gap-2 text-sm" ref={rootRef}>
-      <span className="text-zinc-500 w-24 shrink-0">{label}:</span>
+      <span className="text-ink-muted w-24 shrink-0">{label}:</span>
       <div className="flex-1 relative">
         <button
           type="button"
@@ -73,22 +73,22 @@ export default function EntityPickerField({
             setOpen((o) => !o);
             setQuery("");
           }}
-          className="w-full flex items-center justify-between gap-2 bg-zinc-950 border border-zinc-700 rounded px-2 py-1 text-left text-zinc-100 hover:border-zinc-600 focus:border-zinc-500 outline-none"
+          className="w-full flex items-center justify-between gap-2 bg-surface-0 border border-line-strong rounded px-2 py-1 text-left text-ink hover:border-ink-muted focus:border-ink-muted outline-none"
         >
-          <span className={selectedTitle ? "" : "text-zinc-600"}>
+          <span className={selectedTitle ? "" : "text-ink-faint"}>
             {selectedTitle || placeholder}
           </span>
-          <ChevronsUpDown size={12} className="text-zinc-600 shrink-0" />
+          <ChevronsUpDown size={12} className="text-ink-faint shrink-0" />
         </button>
 
         {open && (
-          <div className="absolute z-20 mt-1 w-full bg-zinc-900 border border-zinc-700 rounded shadow-xl overflow-hidden">
+          <div className="absolute z-20 mt-1 w-full bg-surface-1 border border-line-strong rounded shadow-xl overflow-hidden">
             <input
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Suchen…"
-              className="w-full bg-zinc-950 border-b border-zinc-800 px-2 py-1.5 text-xs text-zinc-200 placeholder:text-zinc-600 outline-none"
+              className="w-full bg-surface-0 border-b border-line px-2 py-1.5 text-xs text-ink placeholder:text-ink-faint outline-none"
             />
             <div className="max-h-48 overflow-auto">
               <button
@@ -97,13 +97,13 @@ export default function EntityPickerField({
                   onChange("");
                   setOpen(false);
                 }}
-                className="w-full text-left px-2 py-1.5 text-xs text-zinc-500 hover:bg-zinc-800 flex items-center gap-1.5"
+                className="w-full text-left px-2 py-1.5 text-xs text-ink-muted hover:bg-surface-2 flex items-center gap-1.5"
               >
                 <X size={11} />
                 {placeholder}
               </button>
               {filtered.length === 0 && (
-                <p className="px-2 py-1.5 text-xs text-zinc-600">Keine Treffer.</p>
+                <p className="px-2 py-1.5 text-xs text-ink-faint">Keine Treffer.</p>
               )}
               {filtered.map((o) => (
                 <button
@@ -113,8 +113,8 @@ export default function EntityPickerField({
                     onChange(o.id);
                     setOpen(false);
                   }}
-                  className={`w-full text-left px-2 py-1.5 text-xs flex items-center gap-1.5 hover:bg-zinc-800 ${
-                    o.id === value ? "text-zinc-100" : "text-zinc-300"
+                  className={`w-full text-left px-2 py-1.5 text-xs flex items-center gap-1.5 hover:bg-surface-2 ${
+                    o.id === value ? "text-ink" : "text-ink-secondary"
                   }`}
                 >
                   <Check size={11} className={o.id === value ? "opacity-100" : "opacity-0"} />

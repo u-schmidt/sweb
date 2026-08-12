@@ -21,10 +21,10 @@ export default function RelationRow({ icon: Icon, iconClassName, title, subtitle
     <button
       onClick={onClick}
       title={subtitle}
-      className="inline-flex items-center gap-1.5 text-xs bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-600 rounded-full pl-2 pr-3 py-1 transition-colors max-w-full"
+      className="inline-flex items-center gap-1.5 text-xs bg-surface-1 hover:bg-surface-2 border border-line hover:border-ink-muted rounded-full pl-2 pr-3 py-1 transition-colors max-w-full"
     >
       <Icon size={12} className={`shrink-0 ${iconClassName}`} />
-      <span className="text-zinc-200 truncate">{title}</span>
+      <span className="text-ink truncate">{title}</span>
       {badge && (
         <span className="text-[9px] uppercase tracking-wide text-amber-400 shrink-0">{badge}</span>
       )}

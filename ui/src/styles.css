@@ -7,10 +7,12 @@
  *
  * @theme inline registriert die Tailwind-Utilities, zeigt aber auf die
  * CSS-Variablen unten statt auf feste Werte — nur so bleiben die Utilities
- * zur Laufzeit umschaltbar. Aktuell nutzen erst App.tsx (Kopfzeile) und
- * Sidebar.tsx diese Tokens; der Rest der App verwendet noch feste
- * zinc-*-Klassen direkt (bewusst, siehe Kommentar in App.tsx) und wandert
- * erst in einem separaten Schritt um.
+ * zur Laufzeit umschaltbar. Ein paar Stellen bleiben bewusst bei festen
+ * zinc-*-Farben statt Tokens: helle "invertierte" Buttons/Chips (z.B. der
+ * primäre "Anlegen"-Button — helles bg + dunkler Text, unabhängig vom
+ * Theme) und die Overlay-Steuerelemente/Lightbox in ImagesSection.tsx (die
+ * liegen über beliebigen Fotos bzw. einem immer-dunklen Vollbild-Hintergrund,
+ * nicht über einer Theme-Fläche).
  */
 @theme inline {
   --color-surface-0: var(--surface-0);

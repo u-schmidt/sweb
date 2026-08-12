@@ -31,9 +31,9 @@ export function renderMarkdown(text: string): ReactNode[] {
       if (m.index > last) parts.push(s.slice(last, m.index));
       const tok = m[0];
       if (tok.startsWith("**")) {
-        parts.push(<strong key={key++} className="font-semibold text-zinc-100">{tok.slice(2, -2)}</strong>);
+        parts.push(<strong key={key++} className="font-semibold text-ink">{tok.slice(2, -2)}</strong>);
       } else {
-        parts.push(<code key={key++} className="bg-zinc-800 rounded px-1 text-zinc-200">{tok.slice(1, -1)}</code>);
+        parts.push(<code key={key++} className="bg-surface-2 rounded px-1 text-ink">{tok.slice(1, -1)}</code>);
       }
       last = m.index + tok.length;
     }
@@ -54,7 +54,7 @@ export function renderMarkdown(text: string): ReactNode[] {
       }
       i++; // schließende ```
       nodes.push(
-        <pre key={key++} className="bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-zinc-200 overflow-x-auto my-1">
+        <pre key={key++} className="bg-surface-1 border border-line rounded-lg px-3 py-2 text-xs text-ink overflow-x-auto my-1">
           {buf.join("\n")}
         </pre>
       );

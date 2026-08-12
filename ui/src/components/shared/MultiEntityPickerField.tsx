@@ -69,7 +69,7 @@ export default function MultiEntityPickerField({
 
   return (
     <div className="flex items-start gap-2 text-sm" ref={rootRef}>
-      <span className="text-zinc-500 w-24 shrink-0 pt-1">{label}:</span>
+      <span className="text-ink-muted w-24 shrink-0 pt-1">{label}:</span>
       <div className="flex-1 relative">
         <div className="flex flex-wrap items-center gap-1.5">
           {value.map((id) => {
@@ -107,7 +107,7 @@ export default function MultiEntityPickerField({
           <button
             type="button"
             onClick={() => setOpen((o) => !o)}
-            className="text-xs px-2 py-1 rounded border border-dashed border-zinc-700 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200 inline-flex items-center gap-1"
+            className="text-xs px-2 py-1 rounded border border-dashed border-line-strong text-ink-secondary hover:border-ink-muted hover:text-ink inline-flex items-center gap-1"
           >
             <Plus size={11} />
             {placeholder}
@@ -115,18 +115,18 @@ export default function MultiEntityPickerField({
         </div>
 
         {open && (
-          <div className="absolute z-20 mt-1 w-56 bg-zinc-900 border border-zinc-700 rounded shadow-xl overflow-hidden">
+          <div className="absolute z-20 mt-1 w-56 bg-surface-1 border border-line-strong rounded shadow-xl overflow-hidden">
             <input
               ref={inputRef}
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Suchen…"
-              className="w-full bg-zinc-950 border-b border-zinc-800 px-2 py-1.5 text-xs text-zinc-200 placeholder:text-zinc-600 outline-none"
+              className="w-full bg-surface-0 border-b border-line px-2 py-1.5 text-xs text-ink placeholder:text-ink-faint outline-none"
             />
             <div className="max-h-48 overflow-auto">
               {filtered.length === 0 ? (
-                <p className="px-2 py-1.5 text-xs text-zinc-600">
+                <p className="px-2 py-1.5 text-xs text-ink-faint">
                   {available.length === 0 ? "Alle bereits ausgewählt." : "Keine Treffer."}
                 </p>
               ) : (
@@ -135,7 +135,7 @@ export default function MultiEntityPickerField({
                     key={o.id}
                     type="button"
                     onClick={() => add(o.id)}
-                    className="w-full text-left px-2 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800"
+                    className="w-full text-left px-2 py-1.5 text-xs text-ink-secondary hover:bg-surface-2"
                   >
                     {o.title}
                   </button>

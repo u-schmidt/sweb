@@ -72,32 +72,32 @@ export default function EntityModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70" onClick={onClose}>
       <div
-        className="w-[30rem] max-w-[90vw] border border-zinc-700 bg-zinc-900 rounded-lg shadow-xl p-5"
+        className="w-[30rem] max-w-[90vw] border border-line-strong bg-surface-1 rounded-lg shadow-xl p-5"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-sm font-semibold text-zinc-100">{title}</h2>
-          <button onClick={onClose} className="text-zinc-500 hover:text-zinc-200">
+          <h2 className="text-sm font-semibold text-ink">{title}</h2>
+          <button onClick={onClose} className="text-ink-muted hover:text-ink">
             <X size={16} />
           </button>
         </div>
 
         <div className="space-y-3">
           <div>
-            <label className="block text-xs text-zinc-500 mb-1">Titel</label>
+            <label className="block text-xs text-ink-muted mb-1">Titel</label>
             <input
               value={name}
               onChange={(e) => onNameChange(e.target.value)}
               autoFocus
-              className="w-full bg-zinc-950 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:border-zinc-500 outline-none"
+              className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:border-ink-muted outline-none"
             />
           </div>
           <div>
-            <label className="block text-xs text-zinc-500 mb-1">ID (Slug)</label>
+            <label className="block text-xs text-ink-muted mb-1">ID (Slug)</label>
             <input
               value={id}
               onChange={(e) => setId(slugify(e.target.value))}
-              className="w-full bg-zinc-950 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:border-zinc-500 outline-none"
+              className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:border-ink-muted outline-none"
             />
           </div>
         </div>
@@ -107,7 +107,7 @@ export default function EntityModal({
         <div className="flex items-center justify-end gap-2 mt-5">
           <button
             onClick={onClose}
-            className="text-xs text-zinc-500 hover:text-zinc-300 px-3 py-1.5 rounded"
+            className="text-xs text-ink-muted hover:text-ink-secondary px-3 py-1.5 rounded"
           >
             Abbrechen
           </button>

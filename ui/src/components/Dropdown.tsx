@@ -53,9 +53,9 @@ export default function Dropdown({ value, options, onChange, placeholder = "Ausw
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className={`w-full flex items-center justify-between gap-2 bg-zinc-950 border border-zinc-700 rounded px-2 py-1.5 text-sm text-left outline-none transition-colors ${
-          open ? "border-zinc-500" : "hover:border-zinc-500"
-        } ${selected ? "text-zinc-100" : "text-zinc-500"}`}
+        className={`w-full flex items-center justify-between gap-2 bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-left outline-none transition-colors ${
+          open ? "border-line-strong" : "hover:border-ink-muted"
+        } ${selected ? "text-ink" : "text-ink-muted"}`}
       >
         <span className="flex items-center gap-2 min-w-0">
           {selected ? (
@@ -67,19 +67,19 @@ export default function Dropdown({ value, options, onChange, placeholder = "Ausw
             <span className="truncate">{placeholder}</span>
           )}
         </span>
-        <ChevronDown size={14} className={`shrink-0 text-zinc-500 transition-transform ${open ? "rotate-180" : ""}`} />
+        <ChevronDown size={14} className={`shrink-0 text-ink-muted transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
 
       {/* Panel */}
       {open && (
-        <div className="absolute left-0 right-0 top-full mt-1 z-50 max-h-64 overflow-auto border border-zinc-700 bg-zinc-900 rounded-md shadow-xl">
+        <div className="absolute left-0 right-0 top-full mt-1 z-50 max-h-64 overflow-auto border border-line-strong bg-surface-1 rounded-md shadow-xl">
           {/* "kein Wert" Option (nur wenn gewünscht) */}
           {showEmptyOption && (
             <button
               type="button"
               onClick={() => select({ value: "", label: "" })}
-              className={`w-full flex items-center px-2 py-1.5 text-sm text-left hover:bg-zinc-800 ${
-                value === "" ? "text-zinc-100 bg-zinc-800/50" : "text-zinc-500"
+              className={`w-full flex items-center px-2 py-1.5 text-sm text-left hover:bg-surface-2 ${
+                value === "" ? "text-ink bg-surface-2/50" : "text-ink-muted"
               }`}
             >
               {placeholder}
@@ -91,8 +91,8 @@ export default function Dropdown({ value, options, onChange, placeholder = "Ausw
               key={option.value}
               type="button"
               onClick={() => select(option)}
-              className={`w-full flex items-center gap-2 px-2 py-1.5 text-sm text-left hover:bg-zinc-800 ${
-                value === option.value ? "text-zinc-100 bg-zinc-800/50" : "text-zinc-300"
+              className={`w-full flex items-center gap-2 px-2 py-1.5 text-sm text-left hover:bg-surface-2 ${
+                value === option.value ? "text-ink bg-surface-2/50" : "text-ink-secondary"
               }`}
             >
               {option.icon}

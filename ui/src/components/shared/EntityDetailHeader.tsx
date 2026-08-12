@@ -76,8 +76,8 @@ export default function EntityDetailHeader({
             disabled={saving}
             className={`shrink-0 text-xs border px-2 py-1 rounded inline-flex items-center gap-1 transition-colors disabled:opacity-50 ${
               editing
-                ? "border-zinc-400 text-zinc-100"
-                : "border-zinc-700 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200"
+                ? "border-ink-secondary text-ink"
+                : "border-line-strong text-ink-secondary hover:border-ink-muted hover:text-ink"
             }`}
           >
             <Pencil size={12} />
@@ -87,7 +87,7 @@ export default function EntityDetailHeader({
             onClick={onRequestDelete}
             title={`${entityLabel} löschen`}
             aria-label={`${entityLabel} löschen`}
-            className="shrink-0 border border-zinc-800 text-zinc-600 hover:text-red-400 hover:border-red-500/50 p-1.5 rounded ml-auto"
+            className="shrink-0 border border-line text-ink-faint hover:text-red-400 hover:border-red-500/50 p-1.5 rounded ml-auto"
           >
             <Trash2 size={12} />
           </button>

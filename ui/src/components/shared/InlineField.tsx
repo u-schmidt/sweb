@@ -17,15 +17,15 @@ interface Props {
 export default function InlineField({ label, value, editing, onChange }: Props) {
   return (
     <div className="flex items-center gap-2 text-sm">
-      <span className="text-zinc-500 w-24 shrink-0">{label}:</span>
+      <span className="text-ink-muted w-24 shrink-0">{label}:</span>
       {editing ? (
         <input
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          className="flex-1 bg-zinc-950 border border-zinc-700 rounded px-2 py-1 text-zinc-100 focus:border-zinc-500 outline-none"
+          className="flex-1 bg-surface-0 border border-line-strong rounded px-2 py-1 text-ink focus:border-ink-muted outline-none"
         />
       ) : (
-        <span className="text-zinc-400">{value || "—"}</span>
+        <span className="text-ink-secondary">{value || "—"}</span>
       )}
     </div>
   );

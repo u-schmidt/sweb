@@ -268,7 +268,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
         <div className="flex-1" />
         <button
           onClick={() => setModal("new")}
-          className="text-xs border border-zinc-700 hover:border-zinc-500 px-2 py-1 rounded inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200"
+          className="text-xs border border-line-strong hover:border-ink-muted px-2 py-1 rounded inline-flex items-center gap-1 text-ink-secondary hover:text-ink"
         >
           <Plus size={12} />
           Event
@@ -278,14 +278,14 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
       {eventItems.length > 0 && (
         <div className="flex items-center gap-x-4 gap-y-2 flex-wrap mb-4">
           <div className="flex items-center gap-1.5">
-            <span className="text-[11px] text-zinc-500">Wichtigkeit:</span>
+            <span className="text-[11px] text-ink-muted">Wichtigkeit:</span>
             <div className="flex items-center gap-0.5">
               <button
                 onClick={() => setMinImportance(1)}
                 className={`text-[11px] px-2 py-1 rounded border transition-colors ${
                   minImportance === 1
                     ? "border-amber-500 bg-amber-500/20 text-amber-300"
-                    : "border-zinc-700 text-zinc-500 hover:border-zinc-500 hover:text-zinc-300"
+                    : "border-line-strong text-ink-muted hover:border-ink-muted hover:text-ink-secondary"
                 }`}
               >
                 Alle
@@ -298,7 +298,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                   className={`text-[11px] px-2 py-1 rounded border transition-colors ${
                     minImportance === level
                       ? "border-amber-500 bg-amber-500/20 text-amber-300"
-                      : "border-zinc-700 text-zinc-500 hover:border-zinc-500 hover:text-zinc-300"
+                      : "border-line-strong text-ink-muted hover:border-ink-muted hover:text-ink-secondary"
                   }`}
                 >
                   ≥{level}
@@ -339,12 +339,12 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
       )}
 
       {eventItems.length === 0 && !unassigned && (
-        <p className="text-zinc-500 text-sm">Noch keine Timeline-Einträge.</p>
+        <p className="text-ink-muted text-sm">Noch keine Timeline-Einträge.</p>
       )}
 
       {/* Vertikale Timeline */}
       {eventItems.length > 0 && visibleEvents.length === 0 && (
-        <p className="text-zinc-500 text-sm">
+        <p className="text-ink-muted text-sm">
           Kein Event entspricht den gewählten Filtern.
         </p>
       )}
@@ -352,7 +352,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
         <div className="flex-1 overflow-auto min-h-0">
           <div className="relative max-w-3xl mx-auto py-4">
             {/* Vertikale Achsenlinie */}
-            <div className="absolute left-1/2 top-0 bottom-0 w-0.5 bg-zinc-700 -translate-x-1/2" />
+            <div className="absolute left-1/2 top-0 bottom-0 w-0.5 bg-line-strong -translate-x-1/2" />
 
             {visibleEvents.map((item, index) => {
               const isSelected = item.id === selectedId;
@@ -383,7 +383,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                   {/* Mittelachse mit Event-Knoten */}
                   <div className="relative w-10 shrink-0 flex flex-col items-center">
                     {!isFirst && (
-                      <div className="flex-1 w-0.5 bg-zinc-700" />
+                      <div className="flex-1 w-0.5 bg-line-strong" />
                     )}
 
                     {/* Event-Punkt auf der Achse */}
@@ -396,7 +396,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                       className={`relative z-10 ${nodeSize} rounded-full border-2 flex items-center justify-center transition-colors ${
                         isSelected
                           ? "border-amber-400 bg-amber-500 text-zinc-900"
-                          : "border-amber-500 bg-zinc-900 text-amber-500 hover:bg-zinc-800"
+                          : "border-amber-500 bg-surface-1 text-amber-500 hover:bg-surface-2"
                       }`}
                       title={`${item.title} (Wichtigkeit ${item.importance})`}
                     >
@@ -404,7 +404,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                     </button>
 
                     {!isLast && (
-                      <div className="flex-1 w-0.5 bg-zinc-700" />
+                      <div className="flex-1 w-0.5 bg-line-strong" />
                     )}
                   </div>
 
@@ -419,18 +419,18 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                       }}
                       className={`text-left inline-flex flex-col border rounded-md px-3 py-2 transition-colors group ${
                         isSelected
-                          ? "border-amber-500/60 bg-zinc-900"
-                          : "border-zinc-800 bg-zinc-950 hover:border-zinc-600"
+                          ? "border-amber-500/60 bg-surface-1"
+                          : "border-line bg-surface-0 hover:border-ink-muted"
                       }`}
                     >
-                      <span className="text-[10px] uppercase tracking-wide text-zinc-500">
+                      <span className="text-[10px] uppercase tracking-wide text-ink-muted">
                         Event
                       </span>
-                      <span className="text-sm font-medium text-zinc-200">
+                      <span className="text-sm font-medium text-ink">
                         {item.title}
                       </span>
                       {item.date && (
-                        <span className="text-[10px] text-zinc-500 mt-0.5">
+                        <span className="text-[10px] text-ink-muted mt-0.5">
                           {item.date}
                         </span>
                       )}
@@ -442,11 +442,11 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                         </span>
                       )}
                       {item.description && (
-                        <span className="text-xs text-zinc-400 mt-1 line-clamp-1">
+                        <span className="text-xs text-ink-secondary mt-1 line-clamp-1">
                           {item.description}
                         </span>
                       )}
-                      <span className="absolute top-2 right-2 text-zinc-600 opacity-0 group-hover:opacity-100">
+                      <span className="absolute top-2 right-2 text-ink-faint opacity-0 group-hover:opacity-100">
                         <Pencil size={10} />
                       </span>
                     </button>
@@ -466,7 +466,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                     {item.scenes.length > 6 && (
                       <button
                         onClick={() => toggleExpanded(item.id)}
-                        className="text-[10px] text-zinc-500 hover:text-zinc-300 inline-flex items-center gap-0.5 mt-1"
+                        className="text-[10px] text-ink-muted hover:text-ink-secondary inline-flex items-center gap-0.5 mt-1"
                       >
                         {isExpanded ? (
                           <>
@@ -488,10 +488,10 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
 
           {/* Unzugeordnete Szenen */}
           {unassigned && unassigned.scenes.length > 0 && (
-            <div className="mt-8 border-t border-zinc-800 pt-4 max-w-3xl mx-auto">
+            <div className="mt-8 border-t border-line pt-4 max-w-3xl mx-auto">
               <div className="flex items-center gap-2 mb-3">
-                <AlertCircle size={14} className="text-zinc-500" />
-                <span className="text-xs font-medium text-zinc-400 uppercase tracking-wide">
+                <AlertCircle size={14} className="text-ink-muted" />
+                <span className="text-xs font-medium text-ink-secondary uppercase tracking-wide">
                   Unzugeordnete Szenen
                 </span>
               </div>
@@ -499,10 +499,10 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                 {unassigned.scenes.map((scene) => (
                   <div
                     key={scene.id}
-                    className="flex items-center gap-2 border border-dashed border-zinc-700 rounded px-2 py-1.5 bg-zinc-950"
+                    className="flex items-center gap-2 border border-dashed border-line-strong rounded px-2 py-1.5 bg-surface-0"
                   >
                     <BookOpen size={12} className="text-sky-400" />
-                    <span className="text-xs text-zinc-300">
+                    <span className="text-xs text-ink-secondary">
                       {scene.title || scene.id}
                     </span>
                     <Dropdown
@@ -511,7 +511,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                         value: opt.id,
                         label: opt.title,
                         icon: <div className="w-2 h-2 rounded-full bg-amber-500" />,
-                        colorClass: "text-zinc-300",
+                        colorClass: "text-ink-secondary",
                       }))}
                       onChange={(id) => assignSceneToEvent(scene.id, id)}
                       placeholder="Zuweisen…"
@@ -530,13 +530,13 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
       {visibleEvents.length === 0 && unassigned && unassigned.scenes.length > 0 && (
         <div className="flex-1 overflow-auto">
           <div className="flex items-center gap-2 mb-3">
-            <AlertCircle size={14} className="text-zinc-500" />
-            <span className="text-xs font-medium text-zinc-400 uppercase tracking-wide">
+            <AlertCircle size={14} className="text-ink-muted" />
+            <span className="text-xs font-medium text-ink-secondary uppercase tracking-wide">
               Unzugeordnete Szenen
             </span>
           </div>
           {eventItems.length === 0 && (
-            <p className="text-zinc-500 text-sm mb-3">
+            <p className="text-ink-muted text-sm mb-3">
               Erstelle ein Event, um Szenen auf der Timeline anzuordnen.
             </p>
           )}
@@ -544,10 +544,10 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
             {unassigned.scenes.map((scene) => (
               <div
                 key={scene.id}
-                className="flex items-center gap-2 border border-dashed border-zinc-700 rounded px-2 py-1.5 bg-zinc-950"
+                className="flex items-center gap-2 border border-dashed border-line-strong rounded px-2 py-1.5 bg-surface-0"
               >
                 <BookOpen size={12} className="text-sky-400" />
-                <span className="text-xs text-zinc-300">
+                <span className="text-xs text-ink-secondary">
                   {scene.title || scene.id}
                 </span>
               </div>
@@ -666,7 +666,7 @@ function FilterDropdown({
         className={`text-[11px] pl-2 pr-1.5 py-1 rounded border inline-flex items-center gap-1 max-w-[170px] transition-colors ${
           active.size > 0
             ? "border-amber-500 bg-amber-500/20 text-amber-300"
-            : "border-zinc-700 text-zinc-500 hover:border-zinc-500 hover:text-zinc-300"
+            : "border-line-strong text-ink-muted hover:border-ink-muted hover:text-ink-secondary"
         }`}
       >
         <span className="truncate">{triggerLabel}</span>
@@ -674,14 +674,14 @@ function FilterDropdown({
       </button>
 
       {open && (
-        <div className="absolute z-20 mt-1 w-56 bg-zinc-900 border border-zinc-700 rounded shadow-xl overflow-hidden">
+        <div className="absolute z-20 mt-1 w-56 bg-surface-1 border border-line-strong rounded shadow-xl overflow-hidden">
           {options.length > 6 && (
             <input
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={`${label} suchen…`}
-              className="w-full bg-zinc-950 border-b border-zinc-800 px-2 py-1.5 text-xs text-zinc-200 placeholder:text-zinc-600 outline-none"
+              className="w-full bg-surface-0 border-b border-line px-2 py-1.5 text-xs text-ink placeholder:text-ink-faint outline-none"
             />
           )}
           <div className="max-h-56 overflow-auto py-1">
@@ -689,13 +689,13 @@ function FilterDropdown({
               type="button"
               onClick={onReset}
               className={`w-full text-left px-2 py-1.5 text-xs rounded transition-colors ${
-                active.size === 0 ? "text-amber-300 bg-amber-500/10" : "text-zinc-300 hover:bg-zinc-800"
+                active.size === 0 ? "text-amber-300 bg-amber-500/10" : "text-ink-secondary hover:bg-surface-2"
               }`}
             >
               Alle
             </button>
             {filtered.length === 0 ? (
-              <p className="px-2 py-1.5 text-xs text-zinc-600">Keine Treffer.</p>
+              <p className="px-2 py-1.5 text-xs text-ink-faint">Keine Treffer.</p>
             ) : (
               filtered.map((opt) => {
                 const isActive = active.has(opt.value);
@@ -705,7 +705,7 @@ function FilterDropdown({
                     type="button"
                     onClick={() => onToggle(opt.value)}
                     className={`w-full text-left px-2 py-1.5 text-xs rounded truncate transition-colors ${
-                      isActive ? colorFor?.(opt.value) ?? "text-amber-300 bg-amber-500/10" : "text-zinc-300 hover:bg-zinc-800"
+                      isActive ? colorFor?.(opt.value) ?? "text-amber-300 bg-amber-500/10" : "text-ink-secondary hover:bg-surface-2"
                     }`}
                   >
                     {opt.label}
@@ -738,14 +738,14 @@ function SceneChip({
     <button
       onClick={onClick}
       title={[scene.title || scene.id, context].filter(Boolean).join(" — ")}
-      className="flex items-center gap-1.5 border border-zinc-700 bg-zinc-900/80 hover:border-zinc-600 rounded px-2 py-1 max-w-[220px] text-left transition-colors"
+      className="flex items-center gap-1.5 border border-line-strong bg-surface-1/80 hover:border-ink-muted rounded px-2 py-1 max-w-[220px] text-left transition-colors"
     >
       <BookOpen size={10} className="text-sky-400 shrink-0" />
       <div className="min-w-0">
-        <div className="text-[11px] text-zinc-300 truncate">
+        <div className="text-[11px] text-ink-secondary truncate">
           {scene.title || scene.id}
         </div>
-        {context && <div className="text-[9px] text-zinc-600 truncate">{context}</div>}
+        {context && <div className="text-[9px] text-ink-faint truncate">{context}</div>}
       </div>
     </button>
   );
@@ -772,18 +772,18 @@ function EventPreview({
       onClick={onClose}
     >
       <div
-        className="w-[380px] max-w-[90vw] border border-zinc-700 bg-zinc-900 rounded-lg shadow-xl"
+        className="w-[380px] max-w-[90vw] border border-line-strong bg-surface-1 rounded-lg shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800">
-          <span className="text-[10px] uppercase tracking-wide text-zinc-500">Event</span>
-          <button onClick={onClose} className="text-zinc-500 hover:text-zinc-200" title="Schließen">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-line">
+          <span className="text-[10px] uppercase tracking-wide text-ink-muted">Event</span>
+          <button onClick={onClose} className="text-ink-muted hover:text-ink" title="Schließen">
             <X size={16} />
           </button>
         </div>
         <div className="p-4 space-y-2">
-          <h2 className="text-base font-semibold text-zinc-100">{item.title}</h2>
-          <div className="flex items-center gap-2 flex-wrap text-xs text-zinc-500">
+          <h2 className="text-base font-semibold text-ink">{item.title}</h2>
+          <div className="flex items-center gap-2 flex-wrap text-xs text-ink-muted">
             {item.date && <span>{item.date}</span>}
             <span>Wichtigkeit {item.importance}/5</span>
             {item.category && (
@@ -801,14 +801,14 @@ function EventPreview({
             })()}
           </div>
           {item.description ? (
-            <p className="text-sm text-zinc-300 whitespace-pre-wrap leading-relaxed">
+            <p className="text-sm text-ink-secondary whitespace-pre-wrap leading-relaxed">
               {item.description}
             </p>
           ) : (
-            <p className="text-sm text-zinc-600">Keine Beschreibung.</p>
+            <p className="text-sm text-ink-faint">Keine Beschreibung.</p>
           )}
         </div>
-        <div className="flex justify-end gap-2 px-4 py-3 border-t border-zinc-800">
+        <div className="flex justify-end gap-2 px-4 py-3 border-t border-line">
           <button
             onClick={onEdit}
             className="text-xs bg-zinc-200 hover:bg-white text-zinc-900 px-3 py-1.5 rounded font-medium inline-flex items-center gap-1.5"
@@ -849,44 +849,44 @@ function ScenePreview({
       onClick={onClose}
     >
       <div
-        className="w-[380px] max-w-[90vw] border border-zinc-700 bg-zinc-900 rounded-lg shadow-xl"
+        className="w-[380px] max-w-[90vw] border border-line-strong bg-surface-1 rounded-lg shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800">
-          <span className="text-[10px] uppercase tracking-wide text-zinc-500">Szene</span>
-          <button onClick={onClose} className="text-zinc-500 hover:text-zinc-200" title="Schließen">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-line">
+          <span className="text-[10px] uppercase tracking-wide text-ink-muted">Szene</span>
+          <button onClick={onClose} className="text-ink-muted hover:text-ink" title="Schließen">
             <X size={16} />
           </button>
         </div>
         <div className="p-4 space-y-2 text-sm">
-          <h2 className="text-base font-semibold text-zinc-100">{scene.title || scene.id}</h2>
-          {scene.date && <div className="text-xs text-zinc-500">{scene.date}</div>}
+          <h2 className="text-base font-semibold text-ink">{scene.title || scene.id}</h2>
+          {scene.date && <div className="text-xs text-ink-muted">{scene.date}</div>}
           {focusName && (
-            <div className="flex items-center gap-2 text-zinc-300">
+            <div className="flex items-center gap-2 text-ink-secondary">
               <Star size={13} className="text-amber-400 shrink-0" />
-              <span className="text-zinc-500 w-16 shrink-0">Fokus</span>
+              <span className="text-ink-muted w-16 shrink-0">Fokus</span>
               {focusName}
             </div>
           )}
           {locationName && (
-            <div className="flex items-center gap-2 text-zinc-300">
-              <MapPin size={13} className="text-zinc-500 shrink-0" />
-              <span className="text-zinc-500 w-16 shrink-0">Ort</span>
+            <div className="flex items-center gap-2 text-ink-secondary">
+              <MapPin size={13} className="text-ink-muted shrink-0" />
+              <span className="text-ink-muted w-16 shrink-0">Ort</span>
               {locationName}
             </div>
           )}
           {characterNames.length > 0 && (
-            <div className="flex items-center gap-2 text-zinc-300">
-              <Users size={13} className="text-zinc-500 shrink-0" />
-              <span className="text-zinc-500 w-16 shrink-0">Anwesend</span>
+            <div className="flex items-center gap-2 text-ink-secondary">
+              <Users size={13} className="text-ink-muted shrink-0" />
+              <span className="text-ink-muted w-16 shrink-0">Anwesend</span>
               {characterNames.join(", ")}
             </div>
           )}
           {!focusName && !locationName && characterNames.length === 0 && (
-            <p className="text-zinc-600">Keine weiteren Details.</p>
+            <p className="text-ink-faint">Keine weiteren Details.</p>
           )}
         </div>
-        <div className="flex justify-end gap-2 px-4 py-3 border-t border-zinc-800">
+        <div className="flex justify-end gap-2 px-4 py-3 border-t border-line">
           <button
             onClick={onOpen}
             className="text-xs bg-zinc-200 hover:bg-white text-zinc-900 px-3 py-1.5 rounded font-medium inline-flex items-center gap-1.5"

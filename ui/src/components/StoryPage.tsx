@@ -179,7 +179,7 @@ export default function StoryPage({
           <h1 className="text-2xl sm:text-3xl font-bold text-white drop-shadow">
             {story?.title ?? "Story"}
           </h1>
-          <div className="text-zinc-300 text-sm mt-1 drop-shadow flex items-center gap-2">
+          <div className="text-ink-secondary text-sm mt-1 drop-shadow flex items-center gap-2">
             {story?.genre && <span>Genre: {story.genre}</span>}
             {story && (
               <Dropdown
@@ -199,20 +199,20 @@ export default function StoryPage({
           Characters/Locations/Concepts/Storylines/Scenes). */}
       <section className="mt-6">
         <div className="flex items-center gap-2 mb-2">
-          <h2 className="text-sm font-semibold text-zinc-300">Beschreibung</h2>
+          <h2 className="text-sm font-semibold text-ink-secondary">Beschreibung</h2>
           <button
             onClick={() => setStoryBodyEditorOpen(true)}
-            className="text-[11px] text-zinc-500 hover:text-zinc-300 inline-flex items-center gap-1"
+            className="text-[11px] text-ink-muted hover:text-ink-secondary inline-flex items-center gap-1"
           >
             <ExternalLink size={11} />
             Im Editor öffnen
           </button>
         </div>
-        <div className="border border-zinc-800 rounded-lg p-4 min-h-[8rem]">
+        <div className="border border-line rounded-lg p-4 min-h-[8rem]">
           {story && (bodies[story.id] ?? "").trim() ? (
             renderMarkdown(bodies[story.id] ?? "")
           ) : (
-            <p className="text-sm text-zinc-600">Keine Beschreibung.</p>
+            <p className="text-sm text-ink-faint">Keine Beschreibung.</p>
           )}
         </div>
       </section>
@@ -221,7 +221,7 @@ export default function StoryPage({
           frühere Aufteilung in separate Schnellstart-Kacheln und
           Statistik-Karten für praktisch dieselben Typen). */}
       <section className="mt-6">
-        <h2 className="text-xs font-semibold text-zinc-500 uppercase tracking-wide mb-3">
+        <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide mb-3">
           Übersicht
         </h2>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -231,7 +231,7 @@ export default function StoryPage({
               <button
                 key={view}
                 onClick={() => onNavigate(view)}
-                className="group flex items-center justify-between border border-zinc-800 hover:border-zinc-600 bg-zinc-900/50 hover:bg-zinc-800/50 rounded-lg p-3 transition-colors text-left"
+                className="group flex items-center justify-between border border-line hover:border-ink-muted bg-surface-1/50 hover:bg-surface-2/50 rounded-lg p-3 transition-colors text-left"
               >
                 <div className="flex items-center gap-3">
                   <Icon size={18} className={color} />
@@ -239,14 +239,14 @@ export default function StoryPage({
                     {count !== null ? (
                       <div className="text-lg font-semibold leading-none">{count}</div>
                     ) : (
-                      <div className="text-sm font-medium text-zinc-200 leading-none">{label}</div>
+                      <div className="text-sm font-medium text-ink leading-none">{label}</div>
                     )}
-                    <div className="text-xs text-zinc-500 mt-1">{count !== null ? label : subtitle}</div>
+                    <div className="text-xs text-ink-muted mt-1">{count !== null ? label : subtitle}</div>
                   </div>
                 </div>
                 <ArrowRight
                   size={14}
-                  className="text-zinc-600 group-hover:text-zinc-300 transition-colors"
+                  className="text-ink-faint group-hover:text-ink-secondary transition-colors"
                 />
               </button>
             );
@@ -256,10 +256,10 @@ export default function StoryPage({
 
       {/* Zuletzt bearbeitet */}
       <section className="mt-6">
-        <h2 className="text-xs font-semibold text-zinc-500 uppercase tracking-wide mb-3">
+        <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide mb-3">
           Zuletzt bearbeitet
         </h2>
-        <div className="border border-zinc-800 rounded-lg bg-zinc-900/30 divide-y divide-zinc-800">
+        <div className="border border-line rounded-lg bg-surface-1/30 divide-y divide-line">
           {entities
             .filter((e) => e.type !== "story" && modifiedAt[e.id])
             .sort((a, b) => parseInt(modifiedAt[b.id], 10) - parseInt(modifiedAt[a.id], 10))
@@ -273,15 +273,15 @@ export default function StoryPage({
               const content = (
                 <>
                   <div className="flex items-center gap-3 min-w-0">
-                    <Icon size={16} className={meta?.color ?? "text-zinc-500"} />
+                    <Icon size={16} className={meta?.color ?? "text-ink-muted"} />
                     <div className="min-w-0">
-                      <div className="text-sm font-medium text-zinc-200 truncate">
+                      <div className="text-sm font-medium text-ink truncate">
                         {e.title || e.id}
                       </div>
-                      <div className="text-xs text-zinc-500">{meta?.label ?? e.type}</div>
+                      <div className="text-xs text-ink-muted">{meta?.label ?? e.type}</div>
                     </div>
                   </div>
-                  <div className="text-xs text-zinc-500 shrink-0">
+                  <div className="text-xs text-ink-muted shrink-0">
                     {formatRelativeTime(modifiedAt[e.id])}
                   </div>
                 </>
@@ -290,7 +290,7 @@ export default function StoryPage({
                 <button
                   key={e.id}
                   onClick={() => onNavigateToEntity?.(targetView, targetId)}
-                  className="w-full flex items-center justify-between p-3 hover:bg-zinc-800/40 transition-colors text-left"
+                  className="w-full flex items-center justify-between p-3 hover:bg-surface-2/40 transition-colors text-left"
                 >
                   {content}
                 </button>
@@ -380,36 +380,36 @@ function DocSection({
 }) {
   return (
     <section>
-      <h2 className="text-xs font-semibold text-zinc-400 uppercase tracking-wide mb-2">
+      <h2 className="text-xs font-semibold text-ink-secondary uppercase tracking-wide mb-2">
         {label}
       </h2>
       {doc ? (
-        <div className="border border-zinc-800 rounded-lg p-3 bg-zinc-900/30 group">
+        <div className="border border-line rounded-lg p-3 bg-surface-1/30 group">
           <div className="flex items-center justify-between gap-2">
-            <div className="text-sm font-medium text-zinc-200 truncate">
+            <div className="text-sm font-medium text-ink truncate">
               {doc.title || doc.id}
             </div>
             <button
               onClick={() => onOpen(doc)}
               title={`${label} öffnen/bearbeiten`}
-              className="inline-flex items-center gap-1 text-xs text-zinc-500 hover:text-zinc-200 transition-colors shrink-0"
+              className="inline-flex items-center gap-1 text-xs text-ink-muted hover:text-ink transition-colors shrink-0"
             >
               <Pencil size={12} /> Öffnen
             </button>
           </div>
           {body ? (
-            <p className="text-xs text-zinc-500 mt-1 line-clamp-2">
+            <p className="text-xs text-ink-muted mt-1 line-clamp-2">
               {body.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 3).join(" ")}
             </p>
           ) : (
-            <p className="text-xs text-zinc-600 mt-1">Noch kein Inhalt.</p>
+            <p className="text-xs text-ink-faint mt-1">Noch kein Inhalt.</p>
           )}
         </div>
       ) : (
         <button
           onClick={onCreate}
           title={`Neues ${label}-Dokument anlegen`}
-          className="w-full border border-dashed border-zinc-700 hover:border-zinc-500 hover:bg-zinc-800/40 rounded-lg p-3 text-left text-xs text-zinc-400 transition-colors flex items-center gap-2"
+          className="w-full border border-dashed border-line-strong hover:border-ink-muted hover:bg-surface-2/40 rounded-lg p-3 text-left text-xs text-ink-secondary transition-colors flex items-center gap-2"
         >
           <Plus size={14} /> {label} anlegen
         </button>

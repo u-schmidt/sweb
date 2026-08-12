@@ -75,7 +75,7 @@ export default function SettingsPage() {
 
   if (!loaded) {
     return (
-      <div className="p-6 text-zinc-500 text-sm">Lade Einstellungen…</div>
+      <div className="p-6 text-ink-muted text-sm">Lade Einstellungen…</div>
     );
   }
 
@@ -86,7 +86,7 @@ export default function SettingsPage() {
         <div className="flex-1" />
         <button
           onClick={save}
-          className="text-xs border border-zinc-700 hover:border-zinc-500 px-3 py-1.5 rounded inline-flex items-center gap-1.5 text-zinc-300 hover:text-zinc-100"
+          className="text-xs border border-line-strong hover:border-ink-muted px-3 py-1.5 rounded inline-flex items-center gap-1.5 text-ink-secondary hover:text-ink"
         >
           <Save size={12} />
           Speichern
@@ -109,22 +109,22 @@ export default function SettingsPage() {
       <div className="max-w-2xl space-y-6">
         {/* ── Story ── */}
         <section>
-          <h2 className="text-xs font-medium text-zinc-400 uppercase tracking-wide mb-3 flex items-center gap-2">
+          <h2 className="text-xs font-medium text-ink-secondary uppercase tracking-wide mb-3 flex items-center gap-2">
             <FolderOpen size={13} /> Story
           </h2>
           <div className="space-y-3">
             <label className="block text-sm">
-              <span className="text-zinc-500 text-xs">Standard-Ordner (Startpunkt des Story-Dialogs)</span>
+              <span className="text-ink-muted text-xs">Standard-Ordner (Startpunkt des Story-Dialogs)</span>
               <div className="flex gap-2 mt-1">
                 <input
                   value={draft.default_story_folder ?? ""}
                   onChange={(e) => setDraft((d) => ({ ...d, default_story_folder: e.target.value || null }))}
                   placeholder="Kein Standard-Ordner"
-                  className="flex-1 bg-zinc-900 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:outline-none focus:border-zinc-500"
+                  className="flex-1 bg-surface-1 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:outline-none focus:border-ink-muted"
                 />
                 <button
                   onClick={() => pickFolder("default_story_folder")}
-                  className="text-xs border border-zinc-700 hover:border-zinc-500 px-2 py-1.5 rounded inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200 shrink-0"
+                  className="text-xs border border-line-strong hover:border-ink-muted px-2 py-1.5 rounded inline-flex items-center gap-1 text-ink-secondary hover:text-ink shrink-0"
                 >
                   <FolderSearch size={12} /> Durchsuchen…
                 </button>
@@ -132,8 +132,8 @@ export default function SettingsPage() {
             </label>
 
             <div className="text-sm">
-              <span className="text-zinc-500 text-xs">Zuletzt geöffnete Story (Auto-Open)</span>
-              <div className="mt-1 text-zinc-400 text-xs truncate">
+              <span className="text-ink-muted text-xs">Zuletzt geöffnete Story (Auto-Open)</span>
+              <div className="mt-1 text-ink-secondary text-xs truncate">
                 {draft.last_story_path || "—"}
               </div>
             </div>
@@ -142,22 +142,22 @@ export default function SettingsPage() {
 
         {/* ── Bilder ── */}
         <section>
-          <h2 className="text-xs font-medium text-zinc-400 uppercase tracking-wide mb-3 flex items-center gap-2">
+          <h2 className="text-xs font-medium text-ink-secondary uppercase tracking-wide mb-3 flex items-center gap-2">
             <Image size={13} /> Bilder
           </h2>
           <div className="space-y-3">
             <label className="block text-sm">
-              <span className="text-zinc-500 text-xs">Bild-Pool-Ordner</span>
+              <span className="text-ink-muted text-xs">Bild-Pool-Ordner</span>
               <div className="flex gap-2 mt-1">
                 <input
                   value={draft.image_pool_path ?? ""}
                   onChange={(e) => setDraft((d) => ({ ...d, image_pool_path: e.target.value || null }))}
                   placeholder="Kein Bild-Pool"
-                  className="flex-1 bg-zinc-900 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:outline-none focus:border-zinc-500"
+                  className="flex-1 bg-surface-1 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:outline-none focus:border-ink-muted"
                 />
                 <button
                   onClick={() => pickFolder("image_pool_path")}
-                  className="text-xs border border-zinc-700 hover:border-zinc-500 px-2 py-1.5 rounded inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200 shrink-0"
+                  className="text-xs border border-line-strong hover:border-ink-muted px-2 py-1.5 rounded inline-flex items-center gap-1 text-ink-secondary hover:text-ink shrink-0"
                 >
                   <FolderSearch size={12} /> Durchsuchen…
                 </button>
@@ -169,9 +169,9 @@ export default function SettingsPage() {
                 type="checkbox"
                 checked={draft.auto_copy_images}
                 onChange={(e) => setDraft((d) => ({ ...d, auto_copy_images: e.target.checked }))}
-                className="accent-zinc-400"
+                className="accent-ink-secondary"
               />
-              <span className="text-zinc-300">
+              <span className="text-ink-secondary">
                 Bilder beim Import automatisch in den Story-Ordner kopieren
               </span>
             </label>
@@ -180,11 +180,11 @@ export default function SettingsPage() {
 
         {/* ── Darstellung ── */}
         <section>
-          <h2 className="text-xs font-medium text-zinc-400 uppercase tracking-wide mb-3 flex items-center gap-2">
+          <h2 className="text-xs font-medium text-ink-secondary uppercase tracking-wide mb-3 flex items-center gap-2">
             <Palette size={13} /> Darstellung
           </h2>
           <label className="block text-sm">
-            <span className="text-zinc-500 text-xs">Theme</span>
+            <span className="text-ink-muted text-xs">Theme</span>
             <div className="mt-1">
               <Dropdown
                 value={draft.theme}
@@ -200,39 +200,36 @@ export default function SettingsPage() {
                 className="w-full"
               />
             </div>
-            <span className="text-zinc-600 text-xs">
-              Bisher nur die Kopfzeile + Seitenleiste folgen dem Theme — der Rest der App wird noch umgestellt.
-            </span>
           </label>
         </section>
 
         {/* ── Hermes-Chat ── */}
         <section>
-          <h2 className="text-xs font-medium text-zinc-400 uppercase tracking-wide mb-3 flex items-center gap-2">
+          <h2 className="text-xs font-medium text-ink-secondary uppercase tracking-wide mb-3 flex items-center gap-2">
             <Bot size={13} /> Hermes-Chat
           </h2>
           <div className="space-y-3">
             <label className="block text-sm">
-              <span className="text-zinc-500 text-xs">API-Server-URL</span>
+              <span className="text-ink-muted text-xs">API-Server-URL</span>
               <input
                 value={draft.api_base_url ?? ""}
                 onChange={(e) => setDraft((d) => ({ ...d, api_base_url: e.target.value || null }))}
                 placeholder="http://127.0.0.1:8643"
-                className="mt-1 w-full bg-zinc-900 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:outline-none focus:border-zinc-500"
+                className="mt-1 w-full bg-surface-1 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:outline-none focus:border-ink-muted"
               />
             </label>
             <label className="block text-sm">
-              <span className="text-zinc-500 text-xs">API-Key (wird nur lokal in der Settings-Datei gespeichert)</span>
+              <span className="text-ink-muted text-xs">API-Key (wird nur lokal in der Settings-Datei gespeichert)</span>
               <input
                 type="password"
                 value={draft.api_key ?? ""}
                 onChange={(e) => setDraft((d) => ({ ...d, api_key: e.target.value || null }))}
                 placeholder="API_SERVER_KEY aus der Hermes-.env"
-                className="mt-1 w-full bg-zinc-900 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:outline-none focus:border-zinc-500"
+                className="mt-1 w-full bg-surface-1 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:outline-none focus:border-ink-muted"
               />
             </label>
             <label className="block text-sm">
-              <span className="text-zinc-500 text-xs">Session-Warnung ab (Nachrichten)</span>
+              <span className="text-ink-muted text-xs">Session-Warnung ab (Nachrichten)</span>
               <input
                 type="number"
                 min={1}
@@ -243,13 +240,13 @@ export default function SettingsPage() {
                     chat_session_warning_threshold: e.target.value ? Number(e.target.value) : null,
                   }))
                 }
-                className="mt-1 w-full bg-zinc-900 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:outline-none focus:border-zinc-500"
+                className="mt-1 w-full bg-surface-1 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:outline-none focus:border-ink-muted"
               />
-              <span className="text-zinc-600 text-xs">
+              <span className="text-ink-faint text-xs">
                 Ab dieser Nachrichtenanzahl zeigt das Chat-Panel eine „Neue Session empfohlen"-Warnung.
               </span>
             </label>
-            <p className="text-xs text-zinc-600">
+            <p className="text-xs text-ink-faint">
               Verbindet das Chat-Sidepanel mit dem Hermes-API-Server (Port 8643), um gemeinsam an der Story zu arbeiten.
             </p>
           </div>

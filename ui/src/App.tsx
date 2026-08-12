@@ -206,11 +206,7 @@ function App() {
           data-tauri-drag-region macht sie ziehbar). Zeigt nur den Story-Titel
           statt des vollen Pfads (der bleibt als Tooltip erhalten), und die
           rechten Aktionen sind bewusst unauffällig (ghost-Buttons, Chat nur
-          als Icon) statt gleichwertig neben dem Markenlogo zu stehen.
-          Nutzt schon die Theme-Tokens (styles.css) statt fester zinc-*-
-          Klassen — Validierungs-Slice für den Hell/Dunkel-Umschalter, siehe
-          SettingsPage "Darstellung". Der Rest der App zieht in einem
-          separaten Schritt nach. */}
+          als Icon) statt gleichwertig neben dem Markenlogo zu stehen. */}
       <header
         data-tauri-drag-region
         className={`h-10 shrink-0 border-b border-line flex items-center gap-2 pr-4 ${
@@ -268,7 +264,7 @@ function App() {
           {error && <p className="text-red-400 text-sm p-6">Fehler: {error}</p>}
 
           {!story && !error && (
-            <div className="p-6 text-zinc-500">
+            <div className="p-6 text-ink-muted">
               Wähle einen Story-Ordner, um den Graph zu sehen.
             </div>
           )}
@@ -323,7 +319,7 @@ function App() {
           {currentView === "settings" && <SettingsPage />}
 
           {story && currentView !== "story" && currentView !== "timeline" && currentView !== "graph" && currentView !== "scenes" && currentView !== "characters" && currentView !== "locations" && currentView !== "chapters" && currentView !== "concepts" && currentView !== "storylines" && currentView !== "settings" && (
-            <div className="p-6 text-zinc-500">
+            <div className="p-6 text-ink-muted">
               Sicht "{currentView}" kommt noch.
             </div>
           )}
@@ -377,26 +373,26 @@ function NewStoryModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70">
-      <div className="w-[26rem] max-w-[90vw] border border-zinc-700 bg-zinc-900 rounded-lg shadow-xl p-5">
+      <div className="w-[26rem] max-w-[90vw] border border-line-strong bg-surface-1 rounded-lg shadow-xl p-5">
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-sm font-semibold text-zinc-100">Neue Story</h3>
-          <button onClick={onCancel} className="text-zinc-500 hover:text-zinc-200">
+          <h3 className="text-sm font-semibold text-ink">Neue Story</h3>
+          <button onClick={onCancel} className="text-ink-muted hover:text-ink">
             <X size={16} />
           </button>
         </div>
-        <label className="block text-xs text-zinc-500 mb-1">Titel</label>
+        <label className="block text-xs text-ink-muted mb-1">Titel</label>
         <input
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && submit()}
           autoFocus
           placeholder="z.B. Beispielstory"
-          className="w-full bg-zinc-950 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:border-zinc-500 outline-none"
+          className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:border-ink-muted outline-none"
         />
         <div className="flex items-center justify-end gap-2 mt-5">
           <button
             onClick={onCancel}
-            className="text-xs text-zinc-500 hover:text-zinc-300 px-3 py-1.5 rounded"
+            className="text-xs text-ink-muted hover:text-ink-secondary px-3 py-1.5 rounded"
           >
             Abbrechen
           </button>

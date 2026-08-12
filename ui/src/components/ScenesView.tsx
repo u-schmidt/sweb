@@ -357,7 +357,7 @@ export default function ScenesView({
     <div className="flex flex-1 min-h-0">
       {/* Szenen-Liste */}
       <EntityListColumn
-        icon={<BookOpen size={14} className="text-zinc-500" />}
+        icon={<BookOpen size={14} className="text-ink-muted" />}
         label="Szenen"
         items={scenes}
         selectedId={selectedId}
@@ -368,7 +368,7 @@ export default function ScenesView({
         renderSubtitle={(s) => {
           const vCount = versions.filter((v) => v.scene === s.id).length;
           return (
-            <div className="text-xs text-zinc-500 flex items-center gap-2 mt-0.5">
+            <div className="text-xs text-ink-muted flex items-center gap-2 mt-0.5">
               {s.focus && <span className="inline-flex items-center gap-1"><Star size={10} className="text-amber-400" /> {charName(s.focus)}</span>}
               <span>{vCount} Version{vCount === 1 ? "" : "en"}</span>
             </div>
@@ -379,7 +379,7 @@ export default function ScenesView({
       {/* Detail */}
       <div className="flex-1 overflow-auto p-6">
         {!selected ? (
-          <p className="text-zinc-500">Wähle oder lege eine Szene an.</p>
+          <p className="text-ink-muted">Wähle oder lege eine Szene an.</p>
         ) : (
           <div className="max-w-3xl">
             {/* Kopf: Cover/Galerie-Streifen + Titel/Aktionen/Metadaten */}
@@ -436,29 +436,29 @@ export default function ScenesView({
                 Analog zu Characters/Locations/Concepts/Storylines. */}
             <div className="mt-6">
               <div className="flex items-center gap-2 mb-2">
-                <h2 className="text-sm font-semibold text-zinc-300">Beschreibung</h2>
+                <h2 className="text-sm font-semibold text-ink-secondary">Beschreibung</h2>
                 <button
                   onClick={() => setSceneBodyEditorOpen(true)}
-                  className="text-[11px] text-zinc-500 hover:text-zinc-300 inline-flex items-center gap-1"
+                  className="text-[11px] text-ink-muted hover:text-ink-secondary inline-flex items-center gap-1"
                 >
                   <ExternalLink size={11} />
                   Im Editor öffnen
                 </button>
               </div>
-              <div className="border border-zinc-800 rounded-lg p-4 min-h-[8rem]">
+              <div className="border border-line rounded-lg p-4 min-h-[8rem]">
                 {(bodies[selected.id] ?? "").trim() ? (
                   renderMarkdown(bodies[selected.id] ?? "")
                 ) : (
-                  <p className="text-sm text-zinc-600">Keine Beschreibung.</p>
+                  <p className="text-sm text-ink-faint">Keine Beschreibung.</p>
                 )}
               </div>
             </div>
 
             {/* Versions-Tabs */}
             <div className="mt-6 flex items-center gap-2 flex-wrap">
-              <span className="text-xs text-zinc-500 uppercase tracking-wide mr-1">Versionen</span>
+              <span className="text-xs text-ink-muted uppercase tracking-wide mr-1">Versionen</span>
               {sceneVersions.length === 0 ? (
-                <span className="text-xs text-zinc-600">Keine</span>
+                <span className="text-xs text-ink-faint">Keine</span>
               ) : (
                 sceneVersions.map((v) => {
                   const isActive = effectiveVersion?.id === v.id;
@@ -471,7 +471,7 @@ export default function ScenesView({
                         className={`px-3 py-1.5 rounded text-xs font-medium border transition-colors inline-flex items-center gap-1.5 ${
                           isActive
                             ? "bg-zinc-100 text-zinc-900 border-zinc-100"
-                            : "bg-transparent text-zinc-400 border-zinc-700 hover:border-zinc-500"
+                            : "bg-transparent text-ink-secondary border-line-strong hover:border-ink-muted"
                         }`}
                       >
                         {stage.key !== "" && <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${stage.dotClass}`} />}
@@ -481,7 +481,7 @@ export default function ScenesView({
                         onClick={() => setSelectedVersion(v.id)}
                         title={isSelected ? "Als finale Version abwählen" : "Als finale Version für den Text markieren"}
                         className={`p-1 rounded transition-colors ${
-                          isSelected ? "text-amber-400" : "text-zinc-600 hover:text-amber-400"
+                          isSelected ? "text-amber-400" : "text-ink-faint hover:text-amber-400"
                         }`}
                       >
                         <Star size={13} fill={isSelected ? "currentColor" : "none"} />
@@ -493,7 +493,7 @@ export default function ScenesView({
 
               <button
                 onClick={() => setCreateVersionOpen(true)}
-                className="px-2.5 py-1.5 rounded text-xs font-medium border border-dashed border-zinc-700 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200 inline-flex items-center gap-1"
+                className="px-2.5 py-1.5 rounded text-xs font-medium border border-dashed border-line-strong text-ink-secondary hover:border-ink-muted hover:text-ink inline-flex items-center gap-1"
               >
                 <Plus size={12} /> Version
               </button>
@@ -509,7 +509,7 @@ export default function ScenesView({
                   <button
                     onClick={() => setConfirmDeleteVersion(true)}
                     title="Version löschen"
-                    className="text-zinc-600 hover:text-red-400 transition-colors"
+                    className="text-ink-faint hover:text-red-400 transition-colors"
                   >
                     <Trash2 size={14} />
                   </button>
@@ -521,7 +521,7 @@ export default function ScenesView({
             {effectiveVersion && (
               <div className="mt-6">
                 <div className="flex items-center justify-between mb-2">
-                  <h2 className="text-sm font-semibold text-zinc-400 uppercase tracking-wide">
+                  <h2 className="text-sm font-semibold text-ink-secondary uppercase tracking-wide">
                     Version {effectiveVersion.label || effectiveVersion.id}
                   </h2>
                   <div className="flex items-center gap-3">
@@ -534,7 +534,7 @@ export default function ScenesView({
                     />
                     <button
                       onClick={() => setEditingVersion(true)}
-                      className="text-xs inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200"
+                      className="text-xs inline-flex items-center gap-1 text-ink-secondary hover:text-ink"
                     >
                       <Edit3 size={12} />
                       Bearbeiten
@@ -544,14 +544,14 @@ export default function ScenesView({
 
                 {/* Beats */}
                 <div className="mb-4">
-                  <h3 className="text-xs text-zinc-500 uppercase tracking-wide mb-2">Beats</h3>
+                  <h3 className="text-xs text-ink-muted uppercase tracking-wide mb-2">Beats</h3>
                   {beats.length === 0 ? (
-                    <p className="text-sm text-zinc-600">Keine Beats.</p>
+                    <p className="text-sm text-ink-faint">Keine Beats.</p>
                   ) : (
                     <ol className="space-y-1">
                       {beats.map((beat, i) => (
-                        <li key={i} className="text-sm text-zinc-300 flex gap-3">
-                          <span className="text-zinc-600 font-mono text-xs pt-0.5">{i + 1}.</span>
+                        <li key={i} className="text-sm text-ink-secondary flex gap-3">
+                          <span className="text-ink-faint font-mono text-xs pt-0.5">{i + 1}.</span>
                           <span>{beat}</span>
                         </li>
                       ))}
@@ -562,8 +562,8 @@ export default function ScenesView({
                 {/* Ausformulierung */}
                 {prose && (
                   <div>
-                    <h3 className="text-xs text-zinc-500 uppercase tracking-wide mb-2">Ausformulierung</h3>
-                    <div className="text-sm text-zinc-300 leading-relaxed">{renderMarkdown(prose)}</div>
+                    <h3 className="text-xs text-ink-muted uppercase tracking-wide mb-2">Ausformulierung</h3>
+                    <div className="text-sm text-ink-secondary leading-relaxed">{renderMarkdown(prose)}</div>
                   </div>
                 )}
               </div>
@@ -631,7 +631,7 @@ function RelField({
 }) {
   return (
     <div className="flex items-center gap-2 text-sm">
-      <span className="text-zinc-500 w-24 shrink-0">{label}:</span>
+      <span className="text-ink-muted w-24 shrink-0">{label}:</span>
       <RelationRow icon={icon} iconClassName={iconClassName} title={title} onClick={onClick} />
     </div>
   );
@@ -683,7 +683,7 @@ function SceneRelationFields({
           <RelField
             label="Ort"
             icon={MapPin}
-            iconClassName="text-zinc-400"
+            iconClassName="text-ink-secondary"
             title={locTitle(entity.location)}
             onClick={() => onNavigateToEntity?.("locations", entity.location!)}
           />
@@ -692,7 +692,7 @@ function SceneRelationFields({
           <RelField
             label="Event"
             icon={GitBranch}
-            iconClassName="text-zinc-400"
+            iconClassName="text-ink-secondary"
             title={eventTitle(entity.event)}
             onClick={() => onNavigateToEntity?.("timeline", entity.event!)}
           />
@@ -701,20 +701,20 @@ function SceneRelationFields({
           <RelField
             label="Nach"
             icon={GitBranch}
-            iconClassName="text-zinc-400"
+            iconClassName="text-ink-secondary"
             title={eventTitle(entity["timeline-after"])}
             onClick={() => onNavigateToEntity?.("timeline", entity["timeline-after"]!)}
           />
         )}
         {entity.characters?.length ? (
           <div className="flex items-start gap-2 text-sm">
-            <span className="text-zinc-500 w-24 shrink-0 pt-1">Anwesend:</span>
+            <span className="text-ink-muted w-24 shrink-0 pt-1">Anwesend:</span>
             <div className="flex flex-wrap gap-1.5">
               {entity.characters.map((cid) => (
                 <RelationRow
                   key={cid}
                   icon={Users}
-                  iconClassName="text-zinc-400"
+                  iconClassName="text-ink-secondary"
                   title={charTitle(cid)}
                   onClick={() => onNavigateToEntity?.("characters", cid)}
                 />
@@ -724,7 +724,7 @@ function SceneRelationFields({
         ) : null}
         {entity.storylines?.length ? (
           <div className="flex items-start gap-2 text-sm">
-            <span className="text-zinc-500 w-24 shrink-0 pt-1">Storylines:</span>
+            <span className="text-ink-muted w-24 shrink-0 pt-1">Storylines:</span>
             <div className="flex flex-wrap gap-1.5">
               {entity.storylines.map((sid) => (
                 <RelationRow
@@ -805,7 +805,7 @@ function SceneRelationFields({
         />
       </div>
       {eventId && (
-        <p className="text-xs text-zinc-500 pl-[6.5rem]">
+        <p className="text-xs text-ink-muted pl-[6.5rem]">
           <GitBranch size={10} className="inline mr-1" />
           Timeline-Position kommt vom gekoppelten Event.
         </p>
@@ -820,8 +820,8 @@ function SceneRelationFields({
 
       {storylines.length === 0 ? (
         <div className="flex items-center gap-2 text-sm">
-          <span className="text-zinc-500 w-24 shrink-0">Storylines:</span>
-          <p className="text-xs text-zinc-600">Noch keine Storylines angelegt.</p>
+          <span className="text-ink-muted w-24 shrink-0">Storylines:</span>
+          <p className="text-xs text-ink-faint">Noch keine Storylines angelegt.</p>
         </div>
       ) : (
         <MultiEntityPickerField
@@ -868,36 +868,36 @@ function CreateSceneModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70" onClick={onCancel}>
       <div
-        className="w-[26rem] max-w-[90vw] border border-zinc-700 bg-zinc-900 rounded-lg shadow-xl p-5"
+        className="w-[26rem] max-w-[90vw] border border-line-strong bg-surface-1 rounded-lg shadow-xl p-5"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-sm font-semibold text-zinc-100">Neue Szene</h3>
-          <button onClick={onCancel} className="text-zinc-500 hover:text-zinc-200">
+          <h3 className="text-sm font-semibold text-ink">Neue Szene</h3>
+          <button onClick={onCancel} className="text-ink-muted hover:text-ink">
             <X size={16} />
           </button>
         </div>
 
-        <label className="block text-xs text-zinc-400 mb-1">ID (z.B. 105)</label>
+        <label className="block text-xs text-ink-secondary mb-1">ID (z.B. 105)</label>
         <input
           value={sceneId}
           onChange={(e) => setSceneId(e.target.value)}
           placeholder="105"
-          className="w-full bg-zinc-800 border border-zinc-700 rounded px-3 py-1.5 text-sm text-zinc-100 mb-3 focus:outline-none focus:border-zinc-500"
+          className="w-full bg-surface-2 border border-line-strong rounded px-3 py-1.5 text-sm text-ink mb-3 focus:outline-none focus:border-ink-muted"
         />
-        {finalId && <p className="text-xs text-zinc-500 mb-2">Wird zu: {finalId}</p>}
+        {finalId && <p className="text-xs text-ink-muted mb-2">Wird zu: {finalId}</p>}
         {duplicate && <p className="text-xs text-red-400 mb-2">ID existiert bereits.</p>}
 
-        <label className="block text-xs text-zinc-400 mb-1">Titel</label>
+        <label className="block text-xs text-ink-secondary mb-1">Titel</label>
         <input
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           placeholder="Titel der Szene"
-          className="w-full bg-zinc-800 border border-zinc-700 rounded px-3 py-1.5 text-sm text-zinc-100 mb-4 focus:outline-none focus:border-zinc-500"
+          className="w-full bg-surface-2 border border-line-strong rounded px-3 py-1.5 text-sm text-ink mb-4 focus:outline-none focus:border-ink-muted"
         />
 
         <div className="flex items-center justify-end gap-2">
-          <button onClick={onCancel} className="text-xs text-zinc-400 hover:text-zinc-200 px-3 py-1.5 rounded">
+          <button onClick={onCancel} className="text-xs text-ink-secondary hover:text-ink px-3 py-1.5 rounded">
             Abbrechen
           </button>
           <button
@@ -941,35 +941,35 @@ function CreateVersionModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70" onClick={onCancel}>
       <div
-        className="w-[26rem] max-w-[90vw] border border-zinc-700 bg-zinc-900 rounded-lg shadow-xl p-5"
+        className="w-[26rem] max-w-[90vw] border border-line-strong bg-surface-1 rounded-lg shadow-xl p-5"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-sm font-semibold text-zinc-100">Neue Version</h3>
-          <button onClick={onCancel} className="text-zinc-500 hover:text-zinc-200">
+          <h3 className="text-sm font-semibold text-ink">Neue Version</h3>
+          <button onClick={onCancel} className="text-ink-muted hover:text-ink">
             <X size={16} />
           </button>
         </div>
-        <p className="text-xs text-zinc-500 mb-3">Szene: {sceneTitle}</p>
+        <p className="text-xs text-ink-muted mb-3">Szene: {sceneTitle}</p>
 
-        <label className="block text-xs text-zinc-400 mb-1">Versions-ID</label>
+        <label className="block text-xs text-ink-secondary mb-1">Versions-ID</label>
         <input
           value={versionId}
           onChange={(e) => setVersionId(e.target.value)}
           placeholder="z.B. v2"
-          className="w-full bg-zinc-800 border border-zinc-700 rounded px-3 py-1.5 text-sm text-zinc-100 mb-3 focus:outline-none focus:border-zinc-500"
+          className="w-full bg-surface-2 border border-line-strong rounded px-3 py-1.5 text-sm text-ink mb-3 focus:outline-none focus:border-ink-muted"
         />
 
-        <label className="block text-xs text-zinc-400 mb-1">Label (optional)</label>
+        <label className="block text-xs text-ink-secondary mb-1">Label (optional)</label>
         <input
           value={label}
           onChange={(e) => setLabel(e.target.value)}
           placeholder="z.B. Zweiter Entwurf"
-          className="w-full bg-zinc-800 border border-zinc-700 rounded px-3 py-1.5 text-sm text-zinc-100 mb-4 focus:outline-none focus:border-zinc-500"
+          className="w-full bg-surface-2 border border-line-strong rounded px-3 py-1.5 text-sm text-ink mb-4 focus:outline-none focus:border-ink-muted"
         />
 
         <div className="flex items-center justify-end gap-2">
-          <button onClick={onCancel} className="text-xs text-zinc-400 hover:text-zinc-200 px-3 py-1.5 rounded">
+          <button onClick={onCancel} className="text-xs text-ink-secondary hover:text-ink px-3 py-1.5 rounded">
             Abbrechen
           </button>
           <button

@@ -136,7 +136,7 @@ export default function LocationsPage({ entities, bodies, storyPath, storySlug, 
   return (
     <div className="flex h-full">
       <EntityListColumn
-        icon={<MapPin size={14} className="text-zinc-500" />}
+        icon={<MapPin size={14} className="text-ink-muted" />}
         label="Orte"
         items={locations}
         selectedId={selectedId}
@@ -148,7 +148,7 @@ export default function LocationsPage({ entities, bodies, storyPath, storySlug, 
           const chain = ancestorChain(locations, l);
           if (chain.length === 0) return null;
           return (
-            <div className="text-xs text-zinc-500 truncate">
+            <div className="text-xs text-ink-muted truncate">
               in {chain.map((a) => a.title).join(" → ")}
             </div>
           );
@@ -158,20 +158,20 @@ export default function LocationsPage({ entities, bodies, storyPath, storySlug, 
       {/* Rechte Spalte: Detail + Beziehungen */}
       <div className="flex-1 overflow-auto p-6">
         {!selected ? (
-          <p className="text-zinc-500 text-sm">Wähle einen Ort.</p>
+          <p className="text-ink-muted text-sm">Wähle einen Ort.</p>
         ) : (
           <>
             {ancestors.length > 0 && (
-              <div className="flex items-center flex-wrap gap-1 text-xs text-zinc-500 mb-1.5">
+              <div className="flex items-center flex-wrap gap-1 text-xs text-ink-muted mb-1.5">
                 {ancestors.map((a) => (
                   <span key={a.id} className="flex items-center gap-1">
                     <button
                       onClick={() => select(a.id)}
-                      className="hover:text-zinc-300 hover:underline"
+                      className="hover:text-ink-secondary hover:underline"
                     >
                       {a.title}
                     </button>
-                    <ChevronRight size={11} className="text-zinc-700" />
+                    <ChevronRight size={11} className="text-ink-faint" />
                   </span>
                 ))}
               </div>
@@ -225,32 +225,32 @@ export default function LocationsPage({ entities, bodies, storyPath, storySlug, 
                 Chat-Panel ist links/rechts ohnehin wenig Platz übrig. */}
             <div className="mt-6">
               <div className="flex items-center gap-2 mb-2">
-                <h2 className="text-sm font-semibold text-zinc-300">Beschreibung</h2>
+                <h2 className="text-sm font-semibold text-ink-secondary">Beschreibung</h2>
                 <button
                   onClick={() => setEditorOpen(true)}
-                  className="text-[11px] text-zinc-500 hover:text-zinc-300 inline-flex items-center gap-1"
+                  className="text-[11px] text-ink-muted hover:text-ink-secondary inline-flex items-center gap-1"
                 >
                   <ExternalLink size={11} />
                   Im Editor öffnen
                 </button>
               </div>
-              <div className="border border-zinc-800 rounded-lg p-4 min-h-[8rem]">
+              <div className="border border-line rounded-lg p-4 min-h-[8rem]">
                 {body.trim() ? (
                   renderMarkdown(body)
                 ) : (
-                  <p className="text-sm text-zinc-600">Keine Beschreibung.</p>
+                  <p className="text-sm text-ink-faint">Keine Beschreibung.</p>
                 )}
               </div>
             </div>
 
             {/* Beziehungen */}
             {childLocations.length === 0 && scenes.length === 0 ? (
-              <p className="mt-4 text-xs text-zinc-600">Keine Verknüpfungen.</p>
+              <p className="mt-4 text-xs text-ink-faint">Keine Verknüpfungen.</p>
             ) : (
               <div className="mt-4 space-y-1.5">
                 {childLocations.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-xs text-zinc-500 shrink-0">Untergeordnete Orte:</span>
+                    <span className="text-xs text-ink-muted shrink-0">Untergeordnete Orte:</span>
                     {childLocations.map((cl) => (
                       <RelationRow
                         key={cl.id}
@@ -264,7 +264,7 @@ export default function LocationsPage({ entities, bodies, storyPath, storySlug, 
                 )}
                 {scenes.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-xs text-zinc-500 shrink-0">Szenen:</span>
+                    <span className="text-xs text-ink-muted shrink-0">Szenen:</span>
                     {scenes.map((s) => (
                       <RelationRow
                         key={s.id}

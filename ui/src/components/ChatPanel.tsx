@@ -489,22 +489,22 @@ export default function ChatPanel({
   if (collapsed) {
     return (
       <aside
-        className="shrink-0 border-l border-zinc-800 bg-zinc-950 flex flex-col items-center py-3 gap-3"
+        className="shrink-0 border-l border-line bg-surface-0 flex flex-col items-center py-3 gap-3"
         style={{ width: COLLAPSED_WIDTH }}
       >
         <button
           onClick={() => setCollapsed(false)}
           title="Chat einblenden"
-          className="text-zinc-500 hover:text-zinc-200 p-1.5 rounded hover:bg-zinc-900"
+          className="text-ink-muted hover:text-ink p-1.5 rounded hover:bg-surface-1"
         >
           <ChevronLeft size={16} />
         </button>
-        <Bot size={15} className="text-zinc-600" />
+        <Bot size={15} className="text-ink-faint" />
         <div className="flex-1" />
         <button
           onClick={onClose}
           title="Panel schließen"
-          className="text-zinc-600 hover:text-zinc-300 p-1.5 rounded hover:bg-zinc-900"
+          className="text-ink-faint hover:text-ink-secondary p-1.5 rounded hover:bg-surface-1"
         >
           <X size={14} />
         </button>
@@ -514,7 +514,7 @@ export default function ChatPanel({
 
   return (
     <aside
-      className="relative shrink-0 border-l border-zinc-800 flex flex-col min-h-0 bg-zinc-950"
+      className="relative shrink-0 border-l border-line flex flex-col min-h-0 bg-surface-0"
       style={{ width }}
     >
       {/* Resize-Griff am linken Rand. Doppelklick setzt die Breite zurück. */}
@@ -526,35 +526,35 @@ export default function ChatPanel({
       >
         <div
           className={`w-px h-full mx-auto transition-colors ${
-            resizing ? "bg-zinc-400" : "bg-transparent group-hover:bg-zinc-600"
+            resizing ? "bg-ink-secondary" : "bg-transparent group-hover:bg-ink-faint"
           }`}
         />
       </div>
 
       {/* Kopf — Session-Umschalter statt statischem Titel */}
-      <div className="px-4 py-3 border-b border-zinc-800 flex items-center gap-2 shrink-0">
-        <Bot size={15} className="text-zinc-400 shrink-0" />
+      <div className="px-4 py-3 border-b border-line flex items-center gap-2 shrink-0">
+        <Bot size={15} className="text-ink-secondary shrink-0" />
         <div className="relative min-w-0 flex-1" ref={switcherRef}>
           <button
             onClick={() => setSwitcherOpen((o) => !o)}
             title="Sessions"
-            className="w-full text-left text-sm font-semibold truncate inline-flex items-center gap-1 hover:text-zinc-300"
+            className="w-full text-left text-sm font-semibold truncate inline-flex items-center gap-1 hover:text-ink-secondary"
           >
             <span className="truncate">{activeSession?.title || "Neue Unterhaltung"}</span>
-            <ChevronDown size={12} className="shrink-0 text-zinc-500" />
+            <ChevronDown size={12} className="shrink-0 text-ink-muted" />
           </button>
 
           {switcherOpen && (
-            <div className="absolute z-30 mt-1 left-0 w-72 bg-zinc-900 border border-zinc-700 rounded shadow-xl overflow-hidden">
+            <div className="absolute z-30 mt-1 left-0 w-72 bg-surface-1 border border-line-strong rounded shadow-xl overflow-hidden">
               <div className="max-h-64 overflow-auto py-1">
                 {sortedSessions.length === 0 ? (
-                  <p className="px-3 py-2 text-xs text-zinc-600">Noch keine Sessions.</p>
+                  <p className="px-3 py-2 text-xs text-ink-faint">Noch keine Sessions.</p>
                 ) : (
                   sortedSessions.map((s) => (
                     <div
                       key={s.id}
                       className={`group flex items-center gap-1 px-2 py-1.5 ${
-                        s.id === activeSessionId ? "bg-zinc-800" : "hover:bg-zinc-800/60"
+                        s.id === activeSessionId ? "bg-surface-2" : "hover:bg-surface-2/60"
                       }`}
                     >
                       {confirmDeleteId === s.id ? (
@@ -568,16 +568,16 @@ export default function ChatPanel({
                       ) : (
                         <>
                           <button onClick={() => switchSession(s.id)} className="flex-1 min-w-0 text-left" disabled={busy}>
-                            <div className={`text-xs truncate ${s.id === activeSessionId ? "text-zinc-100" : "text-zinc-300"}`}>
+                            <div className={`text-xs truncate ${s.id === activeSessionId ? "text-ink" : "text-ink-secondary"}`}>
                               {s.title}
                             </div>
-                            <div className="text-[10px] text-zinc-600">{s.messages.length} Nachrichten</div>
+                            <div className="text-[10px] text-ink-faint">{s.messages.length} Nachrichten</div>
                           </button>
                           <button
                             onClick={() => requestDeleteSession(s.id)}
                             title="Session löschen"
                             disabled={busy}
-                            className="opacity-0 group-hover:opacity-100 text-zinc-600 hover:text-red-400 p-1 rounded shrink-0 disabled:opacity-0"
+                            className="opacity-0 group-hover:opacity-100 text-ink-faint hover:text-red-400 p-1 rounded shrink-0 disabled:opacity-0"
                           >
                             <Trash2 size={11} />
                           </button>
@@ -590,7 +590,7 @@ export default function ChatPanel({
               <button
                 onClick={startNewSession}
                 disabled={busy}
-                className="w-full text-left px-2 py-1.5 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 border-t border-zinc-800 inline-flex items-center gap-1 disabled:opacity-40"
+                className="w-full text-left px-2 py-1.5 text-xs text-ink-secondary hover:bg-surface-2 hover:text-ink border-t border-line inline-flex items-center gap-1 disabled:opacity-40"
               >
                 <Plus size={11} /> Neue Unterhaltung
               </button>
@@ -600,19 +600,19 @@ export default function ChatPanel({
         <button
           onClick={() => setCollapsed(true)}
           title="Chat einklappen"
-          className="text-zinc-500 hover:text-zinc-200 shrink-0"
+          className="text-ink-muted hover:text-ink shrink-0"
         >
           <ChevronRight size={15} />
         </button>
-        <button onClick={onClose} className="text-zinc-500 hover:text-zinc-200 shrink-0" title="Panel schließen">
+        <button onClick={onClose} className="text-ink-muted hover:text-ink shrink-0" title="Panel schließen">
           <X size={15} />
         </button>
       </div>
 
       {/* Kontext-Anzeige: was der Agent gerade "sieht" */}
       {context && (
-        <div className="px-4 py-1.5 border-b border-zinc-800 bg-zinc-900/50 text-[11px] text-zinc-500 truncate" title={context}>
-          <span className="text-zinc-600">Kontext: </span>
+        <div className="px-4 py-1.5 border-b border-line bg-surface-1/50 text-[11px] text-ink-muted truncate" title={context}>
+          <span className="text-ink-faint">Kontext: </span>
           {context}
         </div>
       )}
@@ -626,7 +626,7 @@ export default function ChatPanel({
           </div>
         )}
         {messages.length === 0 && !busy && (
-          <p className="text-xs text-zinc-600">
+          <p className="text-xs text-ink-faint">
             Sprich mit dem Hermes-Agenten, um gemeinsam an der Story zu arbeiten.
           </p>
         )}
@@ -635,8 +635,8 @@ export default function ChatPanel({
             key={i}
             className={`text-sm ${
               m.role === "user"
-                ? "text-zinc-100 bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 whitespace-pre-wrap"
-                : "text-zinc-300"
+                ? "text-ink bg-surface-1 border border-line rounded-lg px-3 py-2 whitespace-pre-wrap"
+                : "text-ink-secondary"
             }`}
           >
             {m.role === "assistant" ? renderMarkdown(m.content) : m.content}
@@ -645,42 +645,42 @@ export default function ChatPanel({
 
         {/* Live-Stream der aktuellen Antwort */}
         {busy && streamText && (
-          <div className="text-sm text-zinc-300">
+          <div className="text-sm text-ink-secondary">
             {renderMarkdown(streamText)}
-            <span className="inline-block w-1.5 h-4 bg-zinc-400 animate-pulse align-middle ml-0.5" />
+            <span className="inline-block w-1.5 h-4 bg-ink-secondary animate-pulse align-middle ml-0.5" />
           </div>
         )}
 
         {/* Warte-Indikator + Stoppuhr + Abbrechen */}
         {busy && (
-          <div className="text-sm text-zinc-500 inline-flex items-center gap-2">
+          <div className="text-sm text-ink-muted inline-flex items-center gap-2">
             <Loader2 size={12} className="animate-spin" />
             Agent denkt… ({elapsed}s)
-            <button onClick={cancel} className="text-zinc-500 hover:text-red-400 inline-flex items-center gap-1 text-xs" title="Antwort abbrechen">
+            <button onClick={cancel} className="text-ink-muted hover:text-red-400 inline-flex items-center gap-1 text-xs" title="Antwort abbrechen">
               <Square size={11} /> Abbrechen
             </button>
           </div>
         )}
         {error && (
-          <div className={`text-xs space-y-1 ${errorKind === "cancelled" ? "text-zinc-500" : "text-red-400"}`}>
+          <div className={`text-xs space-y-1 ${errorKind === "cancelled" ? "text-ink-muted" : "text-red-400"}`}>
             <p>{error}</p>
             {errorKind === "auth" && (
-              <p className="text-zinc-500">
+              <p className="text-ink-muted">
                 Prüfe den API-Key in den Einstellungen (Settings → Hermes-Chat).
               </p>
             )}
             {errorKind === "network" && (
-              <p className="text-zinc-500">
+              <p className="text-ink-muted">
                 Der Hermes-API-Server ist nicht erreichbar. Läuft er? (Port 8643)
               </p>
             )}
             {errorKind === "timeout" && (
-              <p className="text-zinc-500">Der Server hat nicht rechtzeitig geantwortet.</p>
+              <p className="text-ink-muted">Der Server hat nicht rechtzeitig geantwortet.</p>
             )}
             {(errorKind === "network" || errorKind === "timeout" || errorKind === "http") && (
               <button
                 onClick={retry}
-                className="text-zinc-300 hover:text-white underline underline-offset-2"
+                className="text-ink-secondary hover:text-ink underline underline-offset-2"
               >
                 Erneut versuchen
               </button>
@@ -690,7 +690,7 @@ export default function ChatPanel({
       </div>
 
       {/* Eingabe */}
-      <div className="px-4 py-3 border-t border-zinc-800 shrink-0">
+      <div className="px-4 py-3 border-t border-line shrink-0">
         <div className="flex gap-2">
           <textarea
             value={input}
@@ -703,13 +703,13 @@ export default function ChatPanel({
             }}
             placeholder="Nachricht an den Agenten… (Enter = senden, Shift+Enter = Zeilenumbruch)"
             rows={2}
-            className="flex-1 bg-zinc-900 border border-zinc-700 rounded px-2 py-1.5 text-sm text-zinc-100 focus:outline-none focus:border-zinc-500 resize-none"
+            className="flex-1 bg-surface-1 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:outline-none focus:border-ink-muted resize-none"
           />
           <button
             onClick={() => send()}
             disabled={!input.trim() || busy}
             title="Senden"
-            className="text-xs border border-zinc-700 hover:border-zinc-500 text-zinc-400 hover:text-zinc-200 px-2.5 py-1.5 rounded disabled:opacity-40 disabled:hover:border-zinc-700 disabled:hover:text-zinc-400"
+            className="text-xs border border-line-strong hover:border-ink-muted text-ink-secondary hover:text-ink px-2.5 py-1.5 rounded disabled:opacity-40 disabled:hover:border-line-strong disabled:hover:text-ink-secondary"
           >
             <Send size={13} />
           </button>

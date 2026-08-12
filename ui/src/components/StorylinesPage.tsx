@@ -138,7 +138,7 @@ export default function StorylinesPage({ entities, bodies, storyPath, storySlug,
   return (
     <div className="flex h-full">
       <EntityListColumn
-        icon={<GitBranch size={14} className="text-zinc-500" />}
+        icon={<GitBranch size={14} className="text-ink-muted" />}
         label="Storylines"
         items={storylines}
         selectedId={selectedId}
@@ -146,13 +146,13 @@ export default function StorylinesPage({ entities, bodies, storyPath, storySlug,
         onCreate={() => setCreateOpen(true)}
         createTitle="Neue Storyline"
         emptyText="Noch keine Storylines."
-        renderSubtitle={(sl) => (sl.scenes?.length ?? 0) > 0 ? <div className="text-xs text-zinc-500 truncate">{sl.scenes!.length} Szenen</div> : null}
+        renderSubtitle={(sl) => (sl.scenes?.length ?? 0) > 0 ? <div className="text-xs text-ink-muted truncate">{sl.scenes!.length} Szenen</div> : null}
       />
 
       {/* Rechte Spalte: Detail */}
       <div className="flex-1 overflow-auto p-6">
         {!selected ? (
-          <p className="text-zinc-500 text-sm">Wähle eine Storyline.</p>
+          <p className="text-ink-muted text-sm">Wähle eine Storyline.</p>
         ) : (
           <>
             {/* Kopf: Cover/Galerie-Streifen + Titel/Aktionen/Metadaten */}
@@ -194,20 +194,20 @@ export default function StorylinesPage({ entities, bodies, storyPath, storySlug,
                 Fließtext. */}
             <div className="mt-6">
               <div className="flex items-center gap-2 mb-2">
-                <h2 className="text-sm font-semibold text-zinc-300">Beschreibung</h2>
+                <h2 className="text-sm font-semibold text-ink-secondary">Beschreibung</h2>
                 <button
                   onClick={() => setEditorOpen(true)}
-                  className="text-[11px] text-zinc-500 hover:text-zinc-300 inline-flex items-center gap-1"
+                  className="text-[11px] text-ink-muted hover:text-ink-secondary inline-flex items-center gap-1"
                 >
                   <ExternalLink size={11} />
                   Im Editor öffnen
                 </button>
               </div>
-              <div className="border border-zinc-800 rounded-lg p-4 min-h-[8rem]">
+              <div className="border border-line rounded-lg p-4 min-h-[8rem]">
                 {body.trim() ? (
                   renderMarkdown(body)
                 ) : (
-                  <p className="text-sm text-zinc-600">Keine Beschreibung.</p>
+                  <p className="text-sm text-ink-faint">Keine Beschreibung.</p>
                 )}
               </div>
             </div>

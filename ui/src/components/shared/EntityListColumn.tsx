@@ -45,34 +45,34 @@ export default function EntityListColumn({
   }, [items, query]);
 
   return (
-    <div className="w-64 shrink-0 border-r border-zinc-800 flex flex-col min-h-0">
-      <div className="px-4 py-3 border-b border-zinc-800 flex items-center gap-2 shrink-0">
+    <div className="w-64 shrink-0 border-r border-line flex flex-col min-h-0">
+      <div className="px-4 py-3 border-b border-line flex items-center gap-2 shrink-0">
         {icon}
-        <span className="text-sm font-semibold text-zinc-200">{label}</span>
-        <span className="text-xs text-zinc-600 ml-auto">{items.length}</span>
+        <span className="text-sm font-semibold text-ink">{label}</span>
+        <span className="text-xs text-ink-faint ml-auto">{items.length}</span>
         <button
           onClick={onCreate}
           title={createTitle}
-          className="text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 p-1 rounded transition-colors"
+          className="text-ink-muted hover:text-ink hover:bg-surface-2 p-1 rounded transition-colors"
         >
           <Plus size={14} />
         </button>
       </div>
 
       {items.length > 0 && (
-        <div className="px-3 py-2 border-b border-zinc-800/70 shrink-0 relative">
-          <Search size={12} className="absolute left-5 top-1/2 -translate-y-1/2 text-zinc-600 pointer-events-none" />
+        <div className="px-3 py-2 border-b border-line/70 shrink-0 relative">
+          <Search size={12} className="absolute left-5 top-1/2 -translate-y-1/2 text-ink-faint pointer-events-none" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Suchen…"
-            className="w-full bg-zinc-950 border border-zinc-800 rounded pl-7 pr-6 py-1 text-xs text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-zinc-600"
+            className="w-full bg-surface-0 border border-line rounded pl-7 pr-6 py-1 text-xs text-ink placeholder:text-ink-faint focus:outline-none focus:border-ink-muted"
           />
           {query && (
             <button
               onClick={() => setQuery("")}
               title="Suche leeren"
-              className="absolute right-4 top-1/2 -translate-y-1/2 text-zinc-600 hover:text-zinc-300"
+              className="absolute right-4 top-1/2 -translate-y-1/2 text-ink-faint hover:text-ink-secondary"
             >
               <X size={12} />
             </button>
@@ -81,9 +81,9 @@ export default function EntityListColumn({
       )}
 
       <div className="flex-1 overflow-auto">
-        {items.length === 0 && <p className="p-4 text-sm text-zinc-500">{emptyText}</p>}
+        {items.length === 0 && <p className="p-4 text-sm text-ink-muted">{emptyText}</p>}
         {items.length > 0 && filtered.length === 0 && (
-          <p className="p-4 text-sm text-zinc-600">Keine Treffer für "{query}".</p>
+          <p className="p-4 text-sm text-ink-faint">Keine Treffer für "{query}".</p>
         )}
         {filtered.map((item) => {
           const active = item.id === selectedId;
@@ -91,10 +91,10 @@ export default function EntityListColumn({
             <button
               key={item.id}
               onClick={() => onSelect(item.id)}
-              className={`w-full text-left px-4 py-2.5 border-b border-zinc-800/50 transition-colors ${
+              className={`w-full text-left px-4 py-2.5 border-b border-line/50 transition-colors ${
                 active
-                  ? "bg-zinc-900 text-zinc-100"
-                  : "text-zinc-400 hover:bg-zinc-900/50 hover:text-zinc-200"
+                  ? "bg-surface-1 text-ink"
+                  : "text-ink-secondary hover:bg-surface-1/50 hover:text-ink"
               }`}
             >
               <div className="text-sm font-medium">{item.title}</div>

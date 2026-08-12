@@ -183,23 +183,23 @@ export default function ImagesSection({
       onClick={() => setPickerOpen(false)}
     >
       <div
-        className="w-[40rem] max-w-[90vw] border border-zinc-700 bg-zinc-900 rounded-lg shadow-xl p-5"
+        className="w-[40rem] max-w-[90vw] border border-line-strong bg-surface-1 rounded-lg shadow-xl p-5"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-sm font-semibold text-zinc-100">Bild aus Pool wählen</h3>
+          <h3 className="text-sm font-semibold text-ink">Bild aus Pool wählen</h3>
           <button
             onClick={() => setPickerOpen(false)}
-            className="text-zinc-500 hover:text-zinc-200"
+            className="text-ink-muted hover:text-ink"
           >
             <X size={16} />
           </button>
         </div>
 
         {!loaded ? (
-          <p className="text-sm text-zinc-500">Lade Pool…</p>
+          <p className="text-sm text-ink-muted">Lade Pool…</p>
         ) : pool.length === 0 ? (
-          <p className="text-sm text-zinc-500">
+          <p className="text-sm text-ink-muted">
             Keine Bilder im Pool. Lege Bilder in den gewählten Ordner und öffne das Modal neu.
           </p>
         ) : (
@@ -213,8 +213,8 @@ export default function ImagesSection({
                   onClick={() => toggle(img.hash)}
                   className={`relative rounded-lg overflow-hidden border-2 transition-colors ${
                     selected
-                      ? "border-zinc-200"
-                      : "border-zinc-800 hover:border-zinc-500"
+                      ? "border-ink"
+                      : "border-line hover:border-ink-muted"
                   }`}
                   title={img.filename}
                 >
@@ -224,7 +224,7 @@ export default function ImagesSection({
                     className="h-24 w-full object-cover"
                   />
                   {selected && (
-                    <span className="absolute inset-0 bg-zinc-900/40 flex items-center justify-center">
+                    <span className="absolute inset-0 bg-surface-1/40 flex items-center justify-center">
                       <span className="text-[10px] uppercase bg-zinc-100 text-zinc-900 px-1.5 py-0.5 rounded font-medium">
                         Ausgewählt
                       </span>
@@ -239,7 +239,7 @@ export default function ImagesSection({
         <div className="flex items-center justify-end gap-2 mt-4">
           <button
             onClick={() => setPickerOpen(false)}
-            className="text-xs text-zinc-400 hover:text-zinc-200 px-3 py-1.5 rounded"
+            className="text-xs text-ink-secondary hover:text-ink px-3 py-1.5 rounded"
           >
             Fertig
           </button>
@@ -260,7 +260,12 @@ export default function ImagesSection({
 
   if (hero) {
     return (
-      <div className="relative w-full h-48 sm:h-64 rounded-xl overflow-hidden border border-zinc-800 group">
+      <div className="relative w-full h-48 sm:h-64 rounded-xl overflow-hidden border border-line group bg-zinc-900">
+        {/* Fester dunkler Hintergrund (nicht theme-abhängig) — der Titel von
+            StoryPage wird als text-white über dieses Banner gelegt, egal ob
+            gerade ein Cover-Foto, der "Bild fehlt"-Fallback oder (hier) noch
+            gar kein Cover gewählt ist. Ohne festen Hintergrund würde der
+            weiße Titel im Hell-Theme auf der leeren Fläche unsichtbar. */}
         {coverHash ? (
           (() => {
             const img = resolve(coverHash);
@@ -274,7 +279,7 @@ export default function ImagesSection({
             ) : (
               <div
                 onClick={() => setGalleryIndex(0)}
-                className="w-full h-full flex items-center justify-center bg-zinc-900 text-zinc-600 cursor-pointer"
+                className="w-full h-full flex items-center justify-center text-zinc-600 cursor-pointer"
               >
                 <ImageIcon size={32} />
               </div>
@@ -347,13 +352,13 @@ export default function ImagesSection({
                     alt={img.filename}
                     onClick={() => setGalleryIndex(0)}
                     style={coverStyle}
-                    className="w-48 object-cover rounded-lg border border-zinc-800 group-hover:border-zinc-600 transition-colors cursor-pointer"
+                    className="w-48 object-cover rounded-lg border border-line group-hover:border-ink-muted transition-colors cursor-pointer"
                   />
                 ) : (
                   <div
                     onClick={() => setGalleryIndex(0)}
                     style={coverStyle}
-                    className="w-48 flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-600 cursor-pointer"
+                    className="w-48 flex items-center justify-center rounded-lg border border-line bg-surface-1 text-ink-faint cursor-pointer"
                   >
                     <ImageIcon size={28} />
                   </div>
@@ -386,7 +391,7 @@ export default function ImagesSection({
               onClick={() => (imagePoolPath ? setPickerOpen(true) : onPickPool())}
               title={imagePoolPath ? "Bild hinzufügen" : "Bild-Pool wählen"}
               style={coverStyle}
-              className="w-48 shrink-0 flex flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-zinc-700 hover:border-zinc-500 text-zinc-600 hover:text-zinc-400 transition-colors"
+              className="w-48 shrink-0 flex flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-line-strong hover:border-ink-muted text-ink-faint hover:text-ink-secondary transition-colors"
             >
               {imagePoolPath ? <Plus size={22} /> : <FolderOpen size={22} />}
               <span className="text-xs">Cover wählen</span>
@@ -404,12 +409,12 @@ export default function ImagesSection({
                         src={convertFileSrc(img.thumb_path)}
                         alt={img.filename}
                         onClick={() => setGalleryIndex(1 + i)}
-                        className="h-16 w-16 object-cover rounded-lg border border-zinc-800 group-hover:border-zinc-600 transition-colors cursor-pointer"
+                        className="h-16 w-16 object-cover rounded-lg border border-line group-hover:border-ink-muted transition-colors cursor-pointer"
                       />
                     ) : (
                       <div
                         onClick={() => setGalleryIndex(1 + i)}
-                        className="h-16 w-16 flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-600 cursor-pointer"
+                        className="h-16 w-16 flex items-center justify-center rounded-lg border border-line bg-surface-1 text-ink-faint cursor-pointer"
                       >
                         <ImageIcon size={13} />
                       </div>
@@ -437,7 +442,7 @@ export default function ImagesSection({
                   type="button"
                   onClick={() => setGalleryIndex(1 + realCount)}
                   title={`${overflowCount} weitere ansehen`}
-                  className="h-16 w-16 flex items-center justify-center rounded-lg border border-zinc-800 hover:border-zinc-600 text-zinc-500 hover:text-zinc-300 text-xs transition-colors"
+                  className="h-16 w-16 flex items-center justify-center rounded-lg border border-line hover:border-ink-muted text-ink-muted hover:text-ink-secondary text-xs transition-colors"
                 >
                   +{overflowCount}
                 </button>
@@ -455,13 +460,13 @@ export default function ImagesSection({
   return (
     <div className="mt-6 relative z-10">
       <div className="flex items-center gap-2 mb-2">
-        <h2 className="text-sm font-semibold text-zinc-400 uppercase tracking-wide">
+        <h2 className="text-sm font-semibold text-ink-secondary uppercase tracking-wide">
           Bilder ({images.length})
         </h2>
         {!imagePoolPath ? (
           <button
             onClick={onPickPool}
-            className="text-[11px] text-zinc-500 hover:text-zinc-300 inline-flex items-center gap-1"
+            className="text-[11px] text-ink-muted hover:text-ink-secondary inline-flex items-center gap-1"
           >
             <FolderOpen size={11} />
             Bild-Pool wählen
@@ -469,7 +474,7 @@ export default function ImagesSection({
         ) : (
           <button
             onClick={() => setPickerOpen(true)}
-            className="text-[11px] text-zinc-500 hover:text-zinc-300 inline-flex items-center gap-1"
+            className="text-[11px] text-ink-muted hover:text-ink-secondary inline-flex items-center gap-1"
           >
             <Plus size={11} />
             Hinzufügen
@@ -480,7 +485,7 @@ export default function ImagesSection({
       {error && <p className="text-red-400 text-xs mb-2">{error}</p>}
 
       {images.length === 0 ? (
-        <p className="text-sm text-zinc-600">Keine Bilder verknüpft.</p>
+        <p className="text-sm text-ink-faint">Keine Bilder verknüpft.</p>
       ) : (
         <div className="space-y-3">
           {coverHash && (
@@ -492,12 +497,12 @@ export default function ImagesSection({
                     src={convertFileSrc(img.path)}
                     alt={img.filename}
                     onClick={() => setGalleryIndex(0)}
-                    className="w-full max-h-72 object-cover rounded-lg border border-zinc-800 group-hover:border-zinc-600 transition-colors cursor-pointer"
+                    className="w-full max-h-72 object-cover rounded-lg border border-line group-hover:border-ink-muted transition-colors cursor-pointer"
                   />
                 ) : (
                   <div
                     onClick={() => setGalleryIndex(0)}
-                    className="w-full h-48 flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-600 cursor-pointer"
+                    className="w-full h-48 flex items-center justify-center rounded-lg border border-line bg-surface-1 text-ink-faint cursor-pointer"
                   >
                     <ImageIcon size={20} />
                   </div>
@@ -529,12 +534,12 @@ export default function ImagesSection({
                         src={convertFileSrc(img.thumb_path)}
                         alt={img.filename}
                         onClick={() => setGalleryIndex(1 + i)}
-                        className="h-20 w-20 object-cover rounded-lg border border-zinc-800 group-hover:border-zinc-600 transition-colors cursor-pointer"
+                        className="h-20 w-20 object-cover rounded-lg border border-line group-hover:border-ink-muted transition-colors cursor-pointer"
                       />
                     ) : (
                       <div
                         onClick={() => setGalleryIndex(1 + i)}
-                        className="h-20 w-20 flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-600 cursor-pointer"
+                        className="h-20 w-20 flex items-center justify-center rounded-lg border border-line bg-surface-1 text-ink-faint cursor-pointer"
                       >
                         <ImageIcon size={16} />
                       </div>
