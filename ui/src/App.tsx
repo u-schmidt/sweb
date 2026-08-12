@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { invoke, listen } from "./runtime/tauri";
+import { invoke, listen, isMacTauriWindow } from "./runtime/tauri";
 import { FolderOpen, Plus, Loader2, X, MessageSquare } from "lucide-react";
 import Sidebar from "./components/Sidebar";
 import ChatPanel, { type Message as ChatMessage } from "./components/ChatPanel";
@@ -23,6 +23,11 @@ const DEFAULT_CHAT_SESSION_ID = "sweb-story-chat";
 function freshChatSessionId(): string {
   return `sweb-story-${Date.now()}`;
 }
+
+// Einmal beim Modul-Laden ermittelt (ändert sich nicht zur Laufzeit): reserviert
+// in der Kopfzeile Platz für die nativen macOS-Traffic-Lights, die dank
+// titleBarStyle "Overlay" (tauri.conf.json) über dem Inhalt schweben.
+const RESERVE_TRAFFIC_LIGHTS = isMacTauriWindow();
 
 function App() {
   const [story, setStory] = useState<StoryData | null>(null);
@@ -220,8 +225,17 @@ function App() {
 
   return (
     <div className="h-screen flex flex-col bg-zinc-950 text-zinc-100">
+      {/* Schmaler Streifen NUR für die nativen Traffic-Lights (macOS, Overlay-
+          Titlebar in tauri.conf.json): kein eigener Inhalt, nur die App-
+          Hintergrundfarbe statt der hellen System-Titelleiste, plus
+          data-tauri-drag-region zum Verschieben des Fensters. Die eigentliche
+          Kopfzeile bleibt darunter unverändert wie vorher. */}
+      {RESERVE_TRAFFIC_LIGHTS && (
+        <div data-tauri-drag-region className="h-9 shrink-0 bg-zinc-950" />
+      )}
+
       {/* Header */}
-      <header className="border-b border-zinc-800 px-6 py-3 flex items-center gap-3 shrink-0">
+      <header className="border-b border-zinc-800 pl-4 pr-6 py-3 flex items-center gap-3 shrink-0">
         <span className="text-xl font-bold tracking-tight">Sweb</span>
         <span className="text-zinc-600 text-xs">Story-Web</span>
         <div className="flex-1" />

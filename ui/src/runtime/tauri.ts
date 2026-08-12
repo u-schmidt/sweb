@@ -21,6 +21,14 @@ function inTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
+// Nur im echten macOS-Tauri-Fenster stehen native Traffic-Light-Buttons über
+// dem Inhalt (siehe trafficLightPosition in tauri.conf.json) — die Kopfzeile
+// muss dafür Platz lassen. Im Browser-Dev-Modus oder auf anderen Plattformen
+// gibt es keine, dort braucht es auch keinen Abstand.
+export function isMacTauriWindow(): boolean {
+  return inTauri() && typeof navigator !== "undefined" && navigator.platform.startsWith("Mac");
+}
+
 export function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   if (inTauri()) return realCore.invoke<T>(cmd, args);
   return mockInvoke(cmd, args ?? {}) as Promise<T>;
