@@ -143,6 +143,18 @@ export default function ChatPanel({
 
   const runIdRef = useRef<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  // Flag, die beim Senden / Session-Wechsel / initialen Laden gesetzt wird:
+  // erzwingt beim nächsten Scroll-Effect einen Sprung ans Ende — auch wenn
+  // der Nutzer gerade NICHT am unteren Rand ist. Der sanfte nearBottom-Scroll
+  // fürs Streaming bleibt davon unberührt (nutzerfreundlich beim Lesen
+  // älterer Antworten); explizite Aktionen sollen dagegen immer nach unten.
+  const forceScrollRef = useRef(false);
+  // scrollt die Nachrichtenliste immer ans Ende, egal wo der Nutzer steht.
+  function scrollToBottom() {
+    forceScrollRef.current = true;
+    const el = scrollRef.current;
+    if (el) el.scrollTo({ top: el.scrollHeight });
+  }
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   // Hält den aktuell akkumulierten Stream-Text, damit die Event-Callbacks
   // (chat-done) ihn als finale Antwort in den Verlauf schreiben können.
@@ -228,13 +240,30 @@ export default function ChatPanel({
 
   // Bei neuen Nachrichten / Stream nach unten scrollen — aber NUR wenn der
   // Nutzer bereits unten ist (oder kurz davor). Sonst wird er beim Lesen einer
-  // älteren Antwort durch jedes Stream-Delta nach unten gerissen.
+  // älteren Antwort durch jedes Stream-Delta nach unten gerissen. Ein explizit
+  // gesetztes forceScrollRef (Senden, Session-Wechsel, initiales Laden) überspringt
+  // diese Bedingung und springt immer ans Ende.
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
+    if (forceScrollRef.current) {
+      forceScrollRef.current = false;
+      el.scrollTo({ top: el.scrollHeight });
+      return;
+    }
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
     if (nearBottom) el.scrollTo({ top: el.scrollHeight });
   }, [messages, busy, streamText]);
+
+  // Beim Wechsel der aktiven Session (Initial-Load, Wechsel, Neue
+  // Unterhaltung) immer ans Ende springen. Wenn die messages noch leer sind
+  // (effect feuert bevor die Sessions geladen sind), ist der Sprung ein
+  // No-op — der zweite Lauf nach dem Laden erledigt den Rest.
+  useEffect(() => {
+    if (!activeSessionId) return;
+    scrollToBottom();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSessionId]);
 
   // Session-Warnungs-Schwelle aus den Settings laden (Default 20).
   useEffect(() => {
@@ -463,6 +492,9 @@ export default function ChatPanel({
     }
 
     applyMessages(targetId, (m) => [...m, { role: "user", content: text }]);
+    // User-Nachricht sichtbar machen, auch wenn der Chat vorher weit oben war
+    // — explizite Senden-Aktion soll immer ans Ende springen.
+    scrollToBottom();
     setBusy(true);
     setElapsed(0);
     timerRef.current = setInterval(() => setElapsed((s) => s + 1), 1000);
@@ -716,14 +748,14 @@ export default function ChatPanel({
           </div>
         )}
 
-        {/* Warte-Indikator + Stoppuhr + Abbrechen */}
+        {/* Warte-Indikator + Stoppuhr. Der Abbrechen-Button ist in den
+            Eingabe-Bereich gewandert (Senden↔Stop-Toggle) — von dort ist
+            er auch bei Tool-Spam erreichbar, weil er außerhalb des
+            scrollbaren Bereichs liegt. */}
         {busy && (
           <div className="text-sm text-ink-muted inline-flex items-center gap-2">
             <Loader2 size={12} className="animate-spin" />
             Agent denkt… ({elapsed}s)
-            <button onClick={cancel} className="text-ink-muted hover:text-red-400 inline-flex items-center gap-1 text-xs" title="Antwort abbrechen">
-              <Square size={11} /> Abbrechen
-            </button>
           </div>
         )}
         {error && (
@@ -770,13 +802,26 @@ export default function ChatPanel({
             rows={2}
             className="flex-1 bg-surface-1 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:outline-none focus:border-ink-muted resize-none"
           />
+          {/* Eingabe-Button: Senden im Idle-Zustand, Stop während eines
+              laufenden Streams. Stop sitzt IMMER an derselben Stelle wie
+              Senden (gleiches Padding, gleiche Border) — Tool-Spam kann den
+              Button nicht mehr aus dem Sichtbereich schieben, weil er unter
+              dem Textfeld fixiert ist (sticky-by-position, nicht im
+              scrollbaren Bereich). Während Stop ist der Text-Wert
+              uninteressant, daher `disabled={false}` nur per busy. */}
           <button
-            onClick={() => send()}
-            disabled={!input.trim() || busy}
-            title="Senden"
-            className="text-xs border border-line-strong hover:border-ink-muted text-ink-secondary hover:text-ink px-2.5 py-1.5 rounded disabled:opacity-40 disabled:hover:border-line-strong disabled:hover:text-ink-secondary"
+            onClick={() => (busy ? cancel() : send())}
+            disabled={!busy && !input.trim()}
+            title={busy ? "Antwort abbrechen" : "Senden"}
+            aria-label={busy ? "Antwort abbrechen" : "Senden"}
+            className={
+              busy
+                ? "text-xs border border-red-500/60 hover:border-red-400 text-red-300 hover:text-red-200 bg-red-500/10 hover:bg-red-500/20 px-2.5 py-1.5 rounded inline-flex items-center gap-1"
+                : "text-xs border border-line-strong hover:border-ink-muted text-ink-secondary hover:text-ink px-2.5 py-1.5 rounded disabled:opacity-40 disabled:hover:border-line-strong disabled:hover:text-ink-secondary inline-flex items-center gap-1"
+            }
           >
-            <Send size={13} />
+            {busy ? <Square size={12} fill="currentColor" /> : <Send size={13} />}
+            {busy ? "Stop" : null}
           </button>
         </div>
       </div>
