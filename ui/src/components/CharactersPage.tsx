@@ -102,6 +102,9 @@ export default function CharactersPage({ entities, bodies, storyPath, storySlug,
         createTitle="Neuer Charakter"
         emptyText="Noch keine Charaktere."
         renderSubtitle={(c) => c.role ? <div className="text-xs text-ink-muted truncate">{c.role}</div> : null}
+        showSort
+        showStatusFilter
+        showStatusDot
       />
 
       {/* Rechte Spalte: Detail + Szenen */}

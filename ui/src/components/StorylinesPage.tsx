@@ -147,6 +147,9 @@ export default function StorylinesPage({ entities, bodies, storyPath, storySlug,
         createTitle="Neue Storyline"
         emptyText="Noch keine Storylines."
         renderSubtitle={(sl) => (sl.scenes?.length ?? 0) > 0 ? <div className="text-xs text-ink-muted truncate">{sl.scenes!.length} Szenen</div> : null}
+        showSort
+        showStatusFilter
+        showStatusDot
       />
 
       {/* Rechte Spalte: Detail */}

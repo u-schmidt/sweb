@@ -153,6 +153,9 @@ export default function LocationsPage({ entities, bodies, storyPath, storySlug, 
             </div>
           );
         }}
+        showSort
+        showStatusFilter
+        showStatusDot
       />
 
       {/* Rechte Spalte: Detail + Beziehungen */}

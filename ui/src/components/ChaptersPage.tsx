@@ -200,6 +200,9 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
         createTitle="Neues Kapitel"
         emptyText="Noch keine Kapitel."
         renderSubtitle={(c) => (c.order?.length ?? 0) > 0 ? <div className="text-xs text-ink-muted truncate">{c.order!.length} Szenen</div> : null}
+        showSort
+        showStatusFilter
+        showStatusDot
       />
 
       {/* Rechte Spalte: Detail + Szenen */}

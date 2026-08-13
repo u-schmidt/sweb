@@ -160,6 +160,9 @@ export default function ConceptsPage({ entities, bodies, storyPath, storySlug, i
         createTitle="Neues Konzept"
         emptyText="Noch keine Konzepte."
         renderSubtitle={(c) => c.kind ? <div className="text-xs text-amber-400/80 truncate">{c.kind}</div> : null}
+        showSort
+        showStatusFilter
+        showStatusDot
       />
 
       {/* Rechte Spalte: Detail */}

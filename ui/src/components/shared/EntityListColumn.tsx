@@ -1,17 +1,34 @@
 /** EntityListColumn — linke Spalte der Master-Detail-Sichten: Kopfzeile
- *  (Icon, Label, Anzahl, "Neu"-Button), Suche + Liste. War identisch in
- *  CharactersPage/LocationsPage/ChaptersPage/ConceptsPage/StorylinesPage
- *  dupliziert; jetzt eine gemeinsame Komponente (auch ScenesView nutzt sie).
- *  Der Zeilen-Untertitel (Rolle/Parent/Szenenzahl/...) bleibt pro Seite
- *  verschieden -> `renderSubtitle`.
+ *  (Icon, Label, Anzahl, "Neu"-Button + optional Sort-Icon), Suche + Liste.
+ *  War identisch in CharactersPage/LocationsPage/ChaptersPage/ConceptsPage/
+ *  StorylinesPage dupliziert; jetzt eine gemeinsame Komponente (auch ScenesView
+ *  nutzt sie). Der Zeilen-Untertitel (Rolle/Parent/Szenenzahl/...) bleibt pro
+ *  Seite verschieden -> `renderSubtitle`.
  *
  *  Die Suche filtert lokal nach Titel — ohne sie werden Listen ab einer
- *  Handvoll Einträgen schnell unhandlich (kein Scroll-Ersatz, aber ein Anfang). */
+ *  Handvoll Einträgen schnell unhandlich (kein Scroll-Ersatz, aber ein Anfang).
+ *
+ *  Optional zuschaltbar (alle default false → altes Verhalten für ScenesView
+ *  & Co.):
+ *   - `showSort`              Sortier-Icon in der Kopfzeile (kompaktes
+ *                             Popover mit den zwei Optionen, kein Dropdown-
+ *                             Container-Block in der Liste)
+ *   - `showStatusFilter`      4 Punkte zum Klicken unter der Suche (Punkt
+ *                             statt Chip → gleiche Sprache wie der Status-
+ *                             Punkt in jeder Zeile; Hover-Tooltip zeigt Label)
+ *   - `showStatusDot`         Farbiger Status-Punkt links vom Titel in jeder
+ *                             Zeile
+ *
+ *  Status-Filter- und Punkt-Farben kommen aus `lib/statusMeta` — denselben
+ *  Klassen wie die Header-Pills, damit alles konsistent ist. */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Plus, Search, X } from "lucide-react";
+import { ArrowUpDown, Plus, Search, X } from "lucide-react";
 import type { Entity } from "../../types";
+import { STATUS_STAGES, statusStage } from "../../lib/statusMeta";
+
+type SortKey = "title" | "created";
 
 interface Props {
   icon: ReactNode;
@@ -23,6 +40,12 @@ interface Props {
   createTitle: string; // z.B. "Neuer Charakter"
   emptyText: string; // z.B. "Noch keine Charaktere."
   renderSubtitle?: (item: Entity) => ReactNode;
+
+  // Phase-A-Features (siehe Kommentar oben). Default off — bestehende Aufrufer
+  // (ScenesView, andere Pages) verhalten sich exakt wie vorher.
+  showSort?: boolean;
+  showStatusFilter?: boolean;
+  showStatusDot?: boolean;
 }
 
 export default function EntityListColumn({
@@ -35,14 +58,64 @@ export default function EntityListColumn({
   createTitle,
   emptyText,
   renderSubtitle,
+  showSort = false,
+  showStatusFilter = false,
+  showStatusDot = false,
 }: Props) {
   const [query, setQuery] = useState("");
+  const [sortKey, setSortKey] = useState<SortKey>("title");
+  // Status-Filter: leeres Set = "Alle" (kein Filter aktiv). Multi-Select.
+  const [statusFilter, setStatusFilter] = useState<Set<string>>(new Set());
 
+  // Sort-Popover. Eigener Mini-State statt Dropdown-Komponente, weil das Set
+  // genau 2 Optionen hat und der Container-Klick-Bereich viel kleiner ist als
+  // der volle Dropdown — Popover rechts unten vom Icon, schließt bei Klick
+  // außerhalb oder erneuter Wahl.
+  const [sortOpen, setSortOpen] = useState(false);
+  const sortPopoverRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!sortOpen) return;
+    function onDocClick(e: MouseEvent) {
+      if (sortPopoverRef.current && !sortPopoverRef.current.contains(e.target as Node)) {
+        setSortOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [sortOpen]);
+
+  // Suchquery zuerst (Text-Filter), dann Status (nur wenn aktiv), dann Sort.
+  // Suchquery bleibt für ALLE Aufrufer erhalten (auch ohne showStatusFilter).
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return items;
-    return items.filter((item) => (item.title || item.id).toLowerCase().includes(q));
-  }, [items, query]);
+    let out = items;
+    if (q) out = out.filter((item) => (item.title || item.id).toLowerCase().includes(q));
+    if (showStatusFilter && statusFilter.size > 0) {
+      out = out.filter((item) => statusFilter.has(item.status ?? ""));
+    }
+    if (showSort) {
+      out = [...out].sort((a, b) => {
+        if (sortKey === "created") {
+          return (b.created ?? "").localeCompare(a.created ?? "");
+        }
+        // title
+        return (a.title || a.id).localeCompare(b.title || b.id, undefined, { sensitivity: "base" });
+      });
+    }
+    return out;
+  }, [items, query, sortKey, statusFilter, showSort, showStatusFilter]);
+
+  // Chip-Toggle: Klick auf aktiven Punkt = raus aus dem Filter, Klick auf
+  // anderen = dazu. Reihenfolge ist die aus STATUS_STAGES (== Reihenfolge
+  // der Header-Pills: Neu/Entwurf/Geprüft/Fertig).
+  function toggleStage(key: string) {
+    setStatusFilter((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
 
   return (
     <div className="w-64 shrink-0 border-r border-line flex flex-col min-h-0">
@@ -50,6 +123,48 @@ export default function EntityListColumn({
         {icon}
         <span className="text-sm font-semibold text-ink">{label}</span>
         <span className="text-xs text-ink-faint ml-auto">{items.length}</span>
+        {/* Sortierung als Icon-Button in der Kopfzeile (kein eigener Block).
+            Spart die ~36px Container-Höhe gegenüber dem vorigen Dropdown. */}
+        {showSort && items.length > 0 && (
+          <div className="relative" ref={sortPopoverRef}>
+            <button
+              onClick={() => setSortOpen((o) => !o)}
+              title={`Sortieren: ${sortKey === "title" ? "Titel (A–Z)" : "Erstellt (neueste zuerst)"}`}
+              aria-label="Sortierung"
+              className={`p-1 rounded transition-colors ${
+                sortOpen
+                  ? "text-ink bg-surface-2"
+                  : "text-ink-muted hover:text-ink hover:bg-surface-2"
+              }`}
+            >
+              <ArrowUpDown size={13} />
+            </button>
+            {sortOpen && (
+              <div className="absolute right-0 top-full mt-1 z-20 bg-surface-1 border border-line-strong rounded shadow-xl overflow-hidden min-w-[10rem]">
+                <button
+                  onClick={() => { setSortKey("title"); setSortOpen(false); }}
+                  className={`block w-full text-left px-3 py-1.5 text-xs ${
+                    sortKey === "title"
+                      ? "bg-surface-2 text-ink"
+                      : "text-ink-secondary hover:bg-surface-2 hover:text-ink"
+                  }`}
+                >
+                  Titel (A–Z)
+                </button>
+                <button
+                  onClick={() => { setSortKey("created"); setSortOpen(false); }}
+                  className={`block w-full text-left px-3 py-1.5 text-xs ${
+                    sortKey === "created"
+                      ? "bg-surface-2 text-ink"
+                      : "text-ink-secondary hover:bg-surface-2 hover:text-ink"
+                  }`}
+                >
+                  Erstellt (neueste zuerst)
+                </button>
+              </div>
+            )}
+          </div>
+        )}
         <button
           onClick={onCreate}
           title={createTitle}
@@ -60,7 +175,7 @@ export default function EntityListColumn({
       </div>
 
       {items.length > 0 && (
-        <div className="px-3 py-2 border-b border-line/70 shrink-0 relative">
+        <div className="px-3 py-1.5 border-b border-line/70 shrink-0 relative">
           <Search size={12} className="absolute left-5 top-1/2 -translate-y-1/2 text-ink-faint pointer-events-none" />
           <input
             value={query}
@@ -80,6 +195,31 @@ export default function EntityListColumn({
         </div>
       )}
 
+      {/* Status-Filter als kompakte Punkte-Reihe. Punkt = einzige Anzeige,
+          Hover-Tooltip zeigt Label. Aktive Punkte bekommen einen Ring statt
+          eine Hintergrundfarbe — selbe Dot-Sprache wie in jeder Zeile,
+          vergrößerter Sichtbarkeits-Hint bei Aktivierung. Spart Platz UND
+          bleibt konsistent mit dem Status-Punkt in den Zeilen. */}
+      {showStatusFilter && items.length > 0 && (
+        <div className="px-3 py-1 border-b border-line/70 shrink-0 flex items-center gap-2">
+          <span className="text-[10px] uppercase tracking-wide text-ink-faint shrink-0">Filter</span>
+          {STATUS_STAGES.map((stage) => {
+            const active = statusFilter.has(stage.key);
+            return (
+              <button
+                key={stage.key || "_empty"}
+                onClick={() => toggleStage(stage.key)}
+                title={`Filter: ${stage.label}`}
+                aria-label={`Filter ${stage.label}`}
+                className={`w-2.5 h-2.5 rounded-full shrink-0 transition-all ${stage.dotClass} ${
+                  active ? "ring-2 ring-ink-secondary ring-offset-1 ring-offset-surface-0 scale-125" : "opacity-50 hover:opacity-100"
+                }`}
+              />
+            );
+          })}
+        </div>
+      )}
+
       <div className="flex-1 overflow-auto">
         {items.length === 0 && <p className="p-4 text-sm text-ink-muted">{emptyText}</p>}
         {items.length > 0 && filtered.length === 0 && (
@@ -87,6 +227,7 @@ export default function EntityListColumn({
         )}
         {filtered.map((item) => {
           const active = item.id === selectedId;
+          const stage = showStatusDot ? statusStage(item.status ?? "") : null;
           return (
             <button
               key={item.id}
@@ -97,7 +238,15 @@ export default function EntityListColumn({
                   : "text-ink-secondary hover:bg-surface-1/50 hover:text-ink"
               }`}
             >
-              <div className="text-sm font-medium">{item.title}</div>
+              <div className="flex items-center gap-2">
+                {showStatusDot && stage && (
+                  <span
+                    title={`Status: ${stage.label}`}
+                    className={`w-2 h-2 rounded-full shrink-0 ${stage.dotClass}`}
+                  />
+                )}
+                <span className="text-sm font-medium truncate">{item.title}</span>
+              </div>
               {renderSubtitle?.(item)}
             </button>
           );
