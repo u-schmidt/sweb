@@ -31,7 +31,16 @@ const AUTOSAVE_DELAY_MS = 800;
 type SaveStatus = "saved" | "saving" | "error";
 
 export default function EditorView({ entities, bodies, storyPath, entityId, onReload, onBack, onToRoot }: Props) {
-  const entity = entities.find((e) => e.id === entityId) ?? null;
+  // Scene-Versionen werden über den zusammengesetzten Key `${scene}::${id}`
+  // identifiziert (die reine Versions-ID kollidiert über Szenen hinweg, z.B.
+  // "V1" bei mehreren Szenen). Parse ihn in scene + id.
+  const isSceneVersionKey = entityId.includes("::");
+  const sceneVersionScene = isSceneVersionKey ? entityId.split("::")[0] : null;
+  const sceneVersionId = isSceneVersionKey ? entityId.split("::")[1] : null;
+
+  const entity = isSceneVersionKey
+    ? entities.find((e) => e.type === "scene-version" && e.scene === sceneVersionScene && e.id === sceneVersionId) ?? null
+    : entities.find((e) => e.id === entityId) ?? null;
   // Body-Key: Scene-Versionen liegen unter `${scene}::${id}` (nicht unter
   // entity.id), alle anderen Entitäten unter entity.id.
   const bodyKey = entity && entity.type === "scene-version" && entity.scene

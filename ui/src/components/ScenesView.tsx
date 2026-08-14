@@ -40,7 +40,7 @@ import ConfirmDeleteInline from "./shared/ConfirmDeleteInline";
 import Dropdown from "./Dropdown";
 import { renderMarkdown } from "../lib/markdown";
 import { STATUS_DROPDOWN_OPTIONS, statusStage } from "../lib/statusMeta";
-import { extractBeats, extractProse } from "../lib/sceneVersion";
+import { extractBeats, extractProse, extractNotes } from "../lib/sceneVersion";
 import { useEscapeKey } from "../hooks/useEscapeKey";
 
 interface Props {
@@ -140,6 +140,7 @@ export default function ScenesView({
 
   const beats = extractBeats(versionBody);
   const prose = extractProse(versionBody);
+  const notes = extractNotes(versionBody);
 
   // ───────────────────────── Speichern
 
@@ -535,7 +536,7 @@ export default function ScenesView({
                       className="w-36 shrink-0"
                     />
                     <button
-                      onClick={() => effectiveVersion && onOpenEditor?.(effectiveVersion.id)}
+                      onClick={() => selected && effectiveVersion && onOpenEditor?.(`${selected.id}::${effectiveVersion.id}`)}
                       className="text-xs inline-flex items-center gap-1 text-ink-secondary hover:text-ink"
                     >
                       <Edit3 size={12} />
@@ -566,6 +567,16 @@ export default function ScenesView({
                   <div>
                     <h3 className="text-xs text-ink-muted uppercase tracking-wide mb-2">Ausformulierung</h3>
                     <div className="text-sm text-ink-secondary leading-relaxed">{renderMarkdown(prose)}</div>
+                  </div>
+                )}
+
+                {/* Notizen — Arbeitsmaterial aus der AI-Zusammenarbeit (Details,
+                    Formulierungen, Hintergrundinfos), das KEINE Beats sind und
+                    nicht in die Kapitel-Ausformulierung einfließt. */}
+                {notes && (
+                  <div className="mt-4 border-t border-line pt-3">
+                    <h3 className="text-xs text-ink-muted uppercase tracking-wide mb-2">Notizen</h3>
+                    <div className="text-sm text-ink-muted leading-relaxed">{renderMarkdown(notes)}</div>
                   </div>
                 )}
               </div>

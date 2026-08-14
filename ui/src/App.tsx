@@ -240,8 +240,15 @@ function App() {
   const editorEntityId = currentView === "editor" && editorStack.length > 0
     ? editorStack[editorStack.length - 1].entityId
     : null;
+  // Scene-Versionen kommen als `${scene}::${id}` (reine Versions-ID kollidiert
+  // über Szenen hinweg) — für den Chat-Kontext in scene + id auflösen.
   const editorEntity = editorEntityId && story
-    ? story.entities.find((e) => e.id === editorEntityId)
+    ? editorEntityId.includes("::")
+      ? story.entities.find((e) => {
+          const [scene, id] = editorEntityId.split("::");
+          return e.type === "scene-version" && e.scene === scene && e.id === id;
+        })
+      : story.entities.find((e) => e.id === editorEntityId)
     : null;
   const chatContext = [
     `Ansicht: ${VIEW_LABELS[currentView] ?? currentView}`,
