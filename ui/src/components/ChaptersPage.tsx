@@ -8,7 +8,7 @@
 
 import { useState } from "react";
 import { invoke } from "../runtime/tauri";
-import { BookOpen, ExternalLink, ChevronUp, ChevronDown, ChevronRight, X, AlertTriangle } from "lucide-react";
+import { BookOpen, ExternalLink, ChevronUp, ChevronDown, ChevronsUp, ChevronsDown, ChevronRight, X, Star, AlertTriangle } from "lucide-react";
 import type { Entity } from "../types";
 import MarkdownEditor from "./MarkdownEditor";
 import EntityModal from "./EntityModal";
@@ -89,6 +89,11 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
 
   // Alle Szenen der Story (für das Hinzufügen-Dropdown).
   const allScenes = entities.filter((e) => e.type === "scene");
+  // Charaktere der Story — für die Auflösung des Fokus (Slug → Titel).
+  const allCharacters = entities.filter((e) => e.type === "character");
+  // Löst einen Character-Slug in dessen Titel auf (Fallback: der Slug selbst).
+  const charName = (slug?: string) =>
+    slug ? (allCharacters.find((c) => c.id === slug)?.title ?? slug) : "";
 
   // Die Szenen dieses Kapitels in der Reihenfolge aus `order` (Wahrheit).
   // Szenen, die per scene.chapter zugeordnet sind, aber nicht in order stehen,
@@ -257,6 +262,31 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
                   Manuskript ({scenes.length} Szene{scenes.length === 1 ? "" : "n"}
                   {totalWords > 0 ? `, ${totalWords} Wörter` : ""})
                 </h2>
+                {/* Alle Szenen des Manuskripts ein-/ausklappen — nur sichtbar,
+                    wenn es überhaupt Szenen gibt. Die Einzel-Collapse-Buttons
+                    pro Szene bleiben daneben bestehen. */}
+                {scenes.length > 0 && (
+                  <div className="flex items-center gap-0.5">
+                    <button
+                      onClick={() => setCollapsedScenes(new Set(scenes.map((s) => s.id)))}
+                      disabled={saving}
+                      title="Alle Szenen einklappen"
+                      aria-label="Alle Szenen einklappen"
+                      className="text-ink-muted hover:text-ink disabled:opacity-30 p-1 rounded hover:bg-surface-2"
+                    >
+                      <ChevronsUp size={14} />
+                    </button>
+                    <button
+                      onClick={() => setCollapsedScenes(new Set())}
+                      disabled={saving}
+                      title="Alle Szenen ausklappen"
+                      aria-label="Alle Szenen ausklappen"
+                      className="text-ink-muted hover:text-ink disabled:opacity-30 p-1 rounded hover:bg-surface-2"
+                    >
+                      <ChevronsDown size={14} />
+                    </button>
+                  </div>
+                )}
                 <div className="ml-auto w-48">
                   <Dropdown
                     value=""
@@ -304,6 +334,21 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
                             {index + 1}
                           </span>
                           <BookOpen size={13} className="text-sky-400 shrink-0" />
+                          {/* Fokus: aus wessen Perspektive wird die Szene erzählt.
+                              Fix an fester Position links (zwischen Icon und Titel),
+                              damit er in allen Zeilen an derselben Stelle steht und
+                              nicht durch unterschiedlich lange Titel flattern kann.
+                              Klick → Charakter. */}
+                          {s.focus && (
+                            <button
+                              onClick={() => onNavigateToEntity?.("characters", s.focus!)}
+                              title={`Fokus: ${charName(s.focus)}`}
+                              className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-full border border-line-strong bg-surface-1/60 text-ink-secondary hover:text-ink hover:border-ink-muted shrink-0"
+                            >
+                              <Star size={10} className="text-amber-400" />
+                              {charName(s.focus)}
+                            </button>
+                          )}
                           <button
                             onClick={() => onNavigateToEntity?.("scenes", s.id)}
                             className="text-sm font-medium text-ink hover:underline truncate"
@@ -315,11 +360,6 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
                               <span className="text-xs text-ink-muted truncate">
                                 {effectiveVersion.label || effectiveVersion.id}
                               </span>
-                              {stage.key !== "" && (
-                                <span className={`text-[10px] px-1.5 py-0.5 rounded-full border shrink-0 ${stage.badgeClass}`}>
-                                  {stage.label}
-                                </span>
-                              )}
                               {!selectedVersion && (
                                 <span
                                   className="text-[10px] text-amber-400 shrink-0"
@@ -341,6 +381,14 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
                             </span>
                           )}
                           <div className="flex items-center gap-0.5 shrink-0 ml-auto">
+                            {/* Status-Chip rechtsbündig — auffällig (amber-Pill),
+                                daher in der rechten Gruppe, wo er untereinander
+                                sauber ausgerichtet steht statt links zu flattern. */}
+                            {stage.key !== "" && (
+                              <span className={`text-[10px] px-1.5 py-0.5 rounded-full border shrink-0 ${stage.badgeClass}`}>
+                                {stage.label}
+                              </span>
+                            )}
                             <button
                               onClick={() => moveScene(index, -1)}
                               disabled={index === 0 || saving}
