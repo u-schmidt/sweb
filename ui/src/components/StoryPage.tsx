@@ -30,6 +30,7 @@ interface Props {
   onReload: () => Promise<void>;
   onNavigate: (view: string) => void;
   onNavigateToEntity?: (view: string, id: string) => void;
+  onOpenEditor?: (id: string) => void;
 }
 
 const TYPE_META = ENTITY_TYPE_META;
@@ -85,6 +86,7 @@ export default function StoryPage({
   onReload,
   onNavigate,
   onNavigateToEntity,
+  onOpenEditor,
 }: Props) {
   const story = entities.find((e) => e.type === "story");
   const overview = entityOverview(entities);
@@ -201,7 +203,7 @@ export default function StoryPage({
         <div className="flex items-center gap-2 mb-2">
           <h2 className="text-sm font-semibold text-ink-secondary">Beschreibung</h2>
           <button
-            onClick={() => setStoryBodyEditorOpen(true)}
+            onClick={() => story && onOpenEditor?.(story.id)}
             className="text-[11px] text-ink-muted hover:text-ink-secondary inline-flex items-center gap-1"
           >
             <ExternalLink size={11} />

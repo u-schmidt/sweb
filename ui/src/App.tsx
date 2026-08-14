@@ -14,6 +14,7 @@ import ConceptsPage from "./components/ConceptsPage";
 import StorylinesPage from "./components/StorylinesPage";
 import SettingsPage from "./components/SettingsPage";
 import GraphView from "./components/graph/GraphView";
+import EditorView from "./components/EditorView";
 import type { StoryData } from "./types";
 
 // Menschenlesbare Labels für den Chat-Kontext ("Ansicht: …") — die internen
@@ -70,6 +71,49 @@ function App() {
   function goToEntity(view: string, id: string) {
     setFocusRequest({ view, id });
     setCurrentView(view);
+  }
+
+  // Editor-Stack: Kette von { view, entityId }-Einträgen, die der Nutzer im
+  // Editor durchlaufen hat (z.B. Szene -> Fokus-Charakter -> Location). Der
+  // letzte Eintrag ist die Herkunft des aktuell offenen Editors. "Zurück" poppt
+  // den letzten Eintrag; "Zurück zur Übersicht" springt zum Stack-Boden.
+  // `editorOrigin` ist die View, aus der der Editor ursprünglich geöffnet wurde
+  // (der Stack-Boden) — beim Zurück-zur-Übersicht wird dorthin gewechselt.
+  const [editorStack, setEditorStack] = useState<{ view: string; entityId: string }[]>([]);
+  const [editorOrigin, setEditorOrigin] = useState<string | null>(null);
+
+  // Öffnet den Editor für eine Entität. Beim ersten Öffnen (leerer Stack) wird
+  // die aktuelle View als Herkunft gemerkt; danach wird der aktuelle Editor-Stand
+  // gepusht und der neue geöffnet.
+  function openEditor(entityId: string) {
+    setEditorStack((prev) => {
+      if (prev.length === 0) {
+        setEditorOrigin(currentView);
+        return [{ view: currentView, entityId }];
+      }
+      return [...prev, { view: currentView, entityId }];
+    });
+    setCurrentView("editor");
+  }
+
+  // Zurück: poppt den letzten Stack-Eintrag. Ist der Stack danach leer, zurück
+  // zur Herkunfts-View (editorOrigin). Sonst den vorherigen Editor-Stand öffnen.
+  function editorBack() {
+    setEditorStack((prev) => {
+      if (prev.length <= 1) {
+        setCurrentView(editorOrigin ?? "story");
+        return [];
+      }
+      const next = prev.slice(0, -1);
+      setCurrentView("editor");
+      return next;
+    });
+  }
+
+  // Zurück zur Übersicht: springt zum Stack-Boden (editorOrigin).
+  function editorToRoot() {
+    setEditorStack([]);
+    setCurrentView(editorOrigin ?? "story");
   }
 
   // Auf das "story-changed"-Event hören: Wenn der Watcher eine .md-Änderung
@@ -179,6 +223,7 @@ function App() {
           if (id) setLastSelectedByView((prev) => ({ ...prev, [currentView]: id }));
         },
         onNavigateToEntity: goToEntity,
+        onOpenEditor: openEditor,
         focusRequestId: focusRequest && focusRequest.view === currentView ? focusRequest.id : undefined,
         onConsumeFocusRequest: () => setFocusRequest(null),
         initialSelectedId: lastSelectedByView[currentView] ?? null,
@@ -187,14 +232,25 @@ function App() {
 
   // Der Kontext, den der Agent im Chat-Panel erhält: welche Sicht gerade aktiv
   // ist + welche Entität der Nutzer fokussiert hat. So weiß der Agent, woran
-  // der Nutzer gerade arbeitet.
+  // der Nutzer gerade arbeitet. Im Editor-View ist das die offene Editor-Datei
+  // (letzter Stack-Eintrag), nicht die in der Hauptansicht fokussierte Entität.
   const focused = focusedEntity && story
     ? story.entities.find((e) => e.id === focusedEntity)
+    : null;
+  const editorEntityId = currentView === "editor" && editorStack.length > 0
+    ? editorStack[editorStack.length - 1].entityId
+    : null;
+  const editorEntity = editorEntityId && story
+    ? story.entities.find((e) => e.id === editorEntityId)
     : null;
   const chatContext = [
     `Ansicht: ${VIEW_LABELS[currentView] ?? currentView}`,
     storyEntity ? `Story: ${storyEntity.title}` : null,
-    focused ? `Fokussierte Entität: ${focused.type} "${focused.title}" (${focused.id})` : null,
+    editorEntity
+      ? `Offene Datei: ${editorEntity.type} "${editorEntity.title}" (${editorEntity.id})`
+      : focused
+        ? `Fokussierte Entität: ${focused.type} "${focused.title}" (${focused.id})`
+        : null,
   ]
     .filter(Boolean)
     .join(" | ");
@@ -281,6 +337,7 @@ function App() {
               onReload={() => loadStory(storyPath ?? "")}
               onNavigate={setCurrentView}
               onNavigateToEntity={goToEntity}
+              onOpenEditor={openEditor}
             />
           )}
 
@@ -316,9 +373,21 @@ function App() {
             <StorylinesPage {...entityViewProps} storySlug={storySlug} />
           )}
 
+          {story && currentView === "editor" && editorStack.length > 0 && (
+            <EditorView
+              entities={story.entities}
+              bodies={story.bodies}
+              storyPath={storyPath ?? ""}
+              entityId={editorStack[editorStack.length - 1].entityId}
+              onReload={() => loadStory(storyPath ?? "")}
+              onBack={editorBack}
+              onToRoot={editorToRoot}
+            />
+          )}
+
           {currentView === "settings" && <SettingsPage />}
 
-          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "graph" && currentView !== "scenes" && currentView !== "characters" && currentView !== "locations" && currentView !== "chapters" && currentView !== "concepts" && currentView !== "storylines" && currentView !== "settings" && (
+          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "graph" && currentView !== "scenes" && currentView !== "characters" && currentView !== "locations" && currentView !== "chapters" && currentView !== "concepts" && currentView !== "storylines" && currentView !== "settings" && currentView !== "editor" && (
             <div className="p-6 text-ink-muted">
               Sicht "{currentView}" kommt noch.
             </div>

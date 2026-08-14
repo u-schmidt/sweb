@@ -67,12 +67,13 @@ interface Props {
   onReload: () => Promise<void>;
   onFocusChange?: (id: string | null) => void;
   onNavigateToEntity?: (view: string, id: string) => void;
+  onOpenEditor?: (id: string) => void;
   focusRequestId?: string | null;
   onConsumeFocusRequest?: () => void;
   initialSelectedId?: string | null;
 }
 
-export default function LocationsPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, onNavigateToEntity, focusRequestId, onConsumeFocusRequest, initialSelectedId }: Props) {
+export default function LocationsPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, onNavigateToEntity, onOpenEditor, focusRequestId, onConsumeFocusRequest, initialSelectedId }: Props) {
   const {
     items: locations,
     selected,
@@ -230,7 +231,7 @@ export default function LocationsPage({ entities, bodies, storyPath, storySlug, 
               <div className="flex items-center gap-2 mb-2">
                 <h2 className="text-sm font-semibold text-ink-secondary">Beschreibung</h2>
                 <button
-                  onClick={() => setEditorOpen(true)}
+                  onClick={() => onOpenEditor?.(selected.id)}
                   className="text-[11px] text-ink-muted hover:text-ink-secondary inline-flex items-center gap-1"
                 >
                   <ExternalLink size={11} />

@@ -54,6 +54,7 @@ interface Props {
   onReload: () => Promise<void>;
   onFocusChange?: (id: string | null) => void;
   onNavigateToEntity?: (view: string, id: string) => void;
+  onOpenEditor?: (id: string) => void;
   // Cross-View-Deep-Link: von einer anderen Sicht verlinkte Szene, die beim
   // Wechsel hierher sofort ausgewählt werden soll (z.B. von der Orte-Detailseite).
   focusRequestId?: string | null;
@@ -74,6 +75,7 @@ export default function ScenesView({
   onReload,
   onFocusChange,
   onNavigateToEntity,
+  onOpenEditor,
   focusRequestId,
   onConsumeFocusRequest,
   initialSelectedId,
@@ -438,7 +440,7 @@ export default function ScenesView({
               <div className="flex items-center gap-2 mb-2">
                 <h2 className="text-sm font-semibold text-ink-secondary">Beschreibung</h2>
                 <button
-                  onClick={() => setSceneBodyEditorOpen(true)}
+                  onClick={() => onOpenEditor?.(selected.id)}
                   className="text-[11px] text-ink-muted hover:text-ink-secondary inline-flex items-center gap-1"
                 >
                   <ExternalLink size={11} />
@@ -533,7 +535,7 @@ export default function ScenesView({
                       className="w-36 shrink-0"
                     />
                     <button
-                      onClick={() => setEditingVersion(true)}
+                      onClick={() => effectiveVersion && onOpenEditor?.(effectiveVersion.id)}
                       className="text-xs inline-flex items-center gap-1 text-ink-secondary hover:text-ink"
                     >
                       <Edit3 size={12} />

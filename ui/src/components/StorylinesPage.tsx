@@ -33,10 +33,11 @@ interface Props {
   onImagePoolLoading: (msg: string | null) => void;
   onReload: () => Promise<void>;
   onFocusChange?: (id: string | null) => void;
+  onOpenEditor?: (id: string) => void;
   initialSelectedId?: string | null;
 }
 
-export default function StorylinesPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, initialSelectedId }: Props) {
+export default function StorylinesPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, onOpenEditor, initialSelectedId }: Props) {
   const {
     items: storylines,
     selected,
@@ -199,7 +200,7 @@ export default function StorylinesPage({ entities, bodies, storyPath, storySlug,
               <div className="flex items-center gap-2 mb-2">
                 <h2 className="text-sm font-semibold text-ink-secondary">Beschreibung</h2>
                 <button
-                  onClick={() => setEditorOpen(true)}
+                  onClick={() => onOpenEditor?.(selected.id)}
                   className="text-[11px] text-ink-muted hover:text-ink-secondary inline-flex items-center gap-1"
                 >
                   <ExternalLink size={11} />
