@@ -155,6 +155,16 @@ export default function ChatPanel({
     const el = scrollRef.current;
     if (el) el.scrollTo({ top: el.scrollHeight });
   }
+  // Ob der Nutzer NICHT am unteren Rand ist → dann den "Nach unten"-Button
+  // einblenden. Wird über onScroll aktualisiert (manuelle Scrolls) und im
+  // Scroll-Effekt (automatische Sprünge ans Ende setzen ihn zurück).
+  const [showScrollDown, setShowScrollDown] = useState(false);
+  function handleScroll() {
+    const el = scrollRef.current;
+    if (!el) return;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    setShowScrollDown(!nearBottom);
+  }
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   // Hält den aktuell akkumulierten Stream-Text, damit die Event-Callbacks
   // (chat-done) ihn als finale Antwort in den Verlauf schreiben können.
@@ -249,10 +259,12 @@ export default function ChatPanel({
     if (forceScrollRef.current) {
       forceScrollRef.current = false;
       el.scrollTo({ top: el.scrollHeight });
+      setShowScrollDown(false);
       return;
     }
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
     if (nearBottom) el.scrollTo({ top: el.scrollHeight });
+    setShowScrollDown(!nearBottom);
   }, [messages, busy, streamText]);
 
   // Beim Wechsel der aktiven Session (Initial-Load, Wechsel, Neue
@@ -715,7 +727,7 @@ export default function ChatPanel({
       )}
 
       {/* Nachrichten */}
-      <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto px-4 py-3 space-y-3">
+      <div ref={scrollRef} onScroll={handleScroll} className="flex-1 min-h-0 overflow-auto px-4 py-3 space-y-3">
         {messages.length >= warningThreshold && (
           <div className="text-xs text-amber-400 bg-amber-950/40 border border-amber-800 rounded-lg px-3 py-2">
             Diese Session hat {messages.length} Nachrichten. Eine neue Session wird empfohlen
@@ -785,6 +797,19 @@ export default function ChatPanel({
           </div>
         )}
       </div>
+
+      {/* "Nach unten"-Button: nur sichtbar, wenn der Nutzer nicht am unteren
+          Rand ist. Schwebend über dem Eingabe-Bereich, springt ans Ende. */}
+      {showScrollDown && (
+        <button
+          onClick={scrollToBottom}
+          title="Nach unten scrollen"
+          aria-label="Nach unten scrollen"
+          className="absolute bottom-16 left-1/2 -translate-x-1/2 z-20 p-2 rounded-full bg-surface-1 border border-line-strong text-ink-secondary hover:text-ink hover:border-ink-muted shadow-lg"
+        >
+          <ChevronDown size={16} />
+        </button>
+      )}
 
       {/* Eingabe */}
       <div className="px-4 py-3 border-t border-line shrink-0">
