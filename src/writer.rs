@@ -28,17 +28,22 @@ pub fn write_entity(root: &Path, entity: &Entity, body: &str) -> Result<PathBuf,
     Ok(path)
 }
 
-// Schreibt eine Scene-Version. Der Pfad wird aus `scene:` + `id:` gebildet
-// (z.B. `scene-104_v1.md`), weil die reine Versions-ID nicht eindeutig ist.
+// Schreibt eine Scene-Version. Der Pfad wird über den Parser-Lookup gefunden
+// (rekursiver Scan), weil die reine Versions-ID nicht eindeutig ist und die
+// Datei in einem Unterordner (z.B. `Scenes/`) liegen kann — `root.join(...)`
+// würde den Pfad falsch raten. Match auf `scene:` + `id:`.
 pub fn write_scene_version(root: &Path, entity: &Entity, body: &str) -> Result<PathBuf, String> {
     let (scene_id, version_id) = match entity {
         Entity::SceneVersion(v) => (&v.scene, &v.common.id),
         _ => return Err("write_scene_version erwartet eine SceneVersion-Entity".into()),
     };
-    let path = root.join(format!("{scene_id}_{version_id}.md"));
-    if !path.exists() {
-        return Err(format!("Scene-Version '{version_id}' von '{scene_id}' nicht gefunden"));
-    }
+    let path = parser::load_entities(root)
+        .into_iter()
+        .find(|le| {
+            matches!(&le.entity, Entity::SceneVersion(v) if &v.scene == scene_id && &v.common.id == version_id)
+        })
+        .map(|le| le.path)
+        .ok_or_else(|| format!("Scene-Version '{version_id}' von '{scene_id}' nicht gefunden"))?;
     write_entity_to(&path, entity, body)?;
     Ok(path)
 }
@@ -815,12 +820,17 @@ pub fn create_scene_version(
     Ok(path)
 }
 
-// Löscht eine Scene-Version-Datei über Scene-ID + Versions-ID.
+// Löscht eine Scene-Version-Datei über Scene-ID + Versions-ID. Der Pfad wird
+// über den Parser-Lookup gefunden (rekursiver Scan), weil die Datei in einem
+// Unterordner (z.B. `Scenes/`) liegen kann — `root.join(...)` würde ihn falsch raten.
 pub fn delete_scene_version(root: &Path, scene_id: &str, version_id: &str) -> Result<(), String> {
-    let path = root.join(format!("{scene_id}_{version_id}.md"));
-    if !path.exists() {
-        return Err(format!("Version '{version_id}' von '{scene_id}' nicht gefunden"));
-    }
+    let path = parser::load_entities(root)
+        .into_iter()
+        .find(|le| {
+            matches!(&le.entity, Entity::SceneVersion(v) if &v.scene == scene_id && &v.common.id == version_id)
+        })
+        .map(|le| le.path)
+        .ok_or_else(|| format!("Version '{version_id}' von '{scene_id}' nicht gefunden"))?;
     std::fs::remove_file(&path)
         .map_err(|e| format!("Fehler beim Löschen von {}: {e}", path.display()))?;
     Ok(())
