@@ -46,6 +46,11 @@ interface Props {
   showSort?: boolean;
   showStatusFilter?: boolean;
   showStatusDot?: boolean;
+
+  // Optionaler Slot in der Kopfzeile (vor dem "+"-Button) für seiten-spezifische
+  // Steuerelemente, die die Liste betreffen (z.B. ScenesView-Filter-Popover).
+  // Default undefined → keine Änderung für bestehende Aufrufer.
+  headerActions?: ReactNode;
 }
 
 export default function EntityListColumn({
@@ -61,6 +66,7 @@ export default function EntityListColumn({
   showSort = false,
   showStatusFilter = false,
   showStatusDot = false,
+  headerActions,
 }: Props) {
   const [query, setQuery] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("title");
@@ -165,6 +171,10 @@ export default function EntityListColumn({
             )}
           </div>
         )}
+        {/* Seiten-spezifische Aktionen (z.B. ScenesView-Filter). Bewusst direkt
+            vor dem "+"-Button — teilt dessen kompakten Icon-Look in der
+            Kopfzeile, bläht die Liste nicht auf. */}
+        {headerActions}
         <button
           onClick={onCreate}
           title={createTitle}

@@ -12,7 +12,7 @@
  *  als gerenderte Markdown-Karte, Verknüpfungen als klickbare Chips.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { invoke } from "../runtime/tauri";
 import {
   BookOpen,
@@ -31,6 +31,7 @@ import type { Entity } from "../types";
 import ImagesSection from "./ImagesSection";
 import MarkdownEditor from "./MarkdownEditor";
 import EntityListColumn from "./shared/EntityListColumn";
+import SceneFilter, { EMPTY_SCENE_FILTER, type SceneFilterState } from "./SceneFilter";
 import EntityDetailHeader from "./shared/EntityDetailHeader";
 import InlineField from "./shared/InlineField";
 import EntityPickerField from "./shared/EntityPickerField";
@@ -86,6 +87,7 @@ export default function ScenesView({
   const locations = entities.filter((e) => e.type === "location");
   const events = entities.filter((e) => e.type === "event");
   const storylines = entities.filter((e) => e.type === "storyline");
+  const chapters = entities.filter((e) => e.type === "chapter");
 
   const [selectedId, setSelectedId] = useState<string | null>(() => {
     if (focusRequestId && scenes.some((s) => s.id === focusRequestId)) return focusRequestId;
@@ -123,6 +125,10 @@ export default function ScenesView({
   const [confirmDeleteScene, setConfirmDeleteScene] = useState(false);
   const [confirmDeleteVersion, setConfirmDeleteVersion] = useState(false);
 
+  // Szenen-Listen-Filter (Status/Kapitel/Storyline/POV). Leere Sets = kein
+  // Filter. Sortierung bleibt bewusst die Timeline-Kette — kein Titel-Sort.
+  const [sceneFilter, setSceneFilter] = useState<SceneFilterState>(EMPTY_SCENE_FILTER);
+
   const selected = scenes.find((s) => s.id === selectedId) ?? null;
 
   const sceneVersions = selected
@@ -137,6 +143,33 @@ export default function ScenesView({
     : "";
 
   const charName = (id: string) => characters.find((c) => c.id === id)?.title ?? id;
+
+  // Optionen für die Filter-Dropdowns: nur Dimensionen, die in mindestens
+  // einer Szene vorkommen. Fokus-POV = Charaktere, die irgendeine Szene
+  // erzählen (Dual-Perspektive). Kapitel/Storylines aus den Entities.
+  const filterChapters = chapters
+    .filter((c) => scenes.some((s) => s.chapter === c.id))
+    .map((c) => ({ id: c.id, title: c.title }));
+  const filterStorylines = storylines
+    .filter((sl) => scenes.some((s) => s.storylines?.includes(sl.id)))
+    .map((sl) => ({ id: sl.id, title: sl.title }));
+  const filterPovs = characters
+    .filter((c) => scenes.some((s) => s.focus === c.id))
+    .map((c) => ({ id: c.id, title: c.title }));
+
+  // Gefilterte Szenen — Reihenfolge bleibt die `scenes`-Reihenfolge
+  // (Timeline-Kette), nur eingeschränkt.
+  const filteredScenes = useMemo(() => {
+    return scenes.filter((s) => {
+      if (sceneFilter.statuses.size > 0 && !sceneFilter.statuses.has(s.status ?? "")) return false;
+      if (sceneFilter.chapters.size > 0 && (!s.chapter || !sceneFilter.chapters.has(s.chapter))) return false;
+      if (sceneFilter.storylines.size > 0) {
+        if (!s.storylines || !s.storylines.some((id) => sceneFilter.storylines.has(id))) return false;
+      }
+      if (sceneFilter.povs.size > 0 && (!s.focus || !sceneFilter.povs.has(s.focus))) return false;
+      return true;
+    });
+  }, [scenes, sceneFilter]);
 
   const beats = extractBeats(versionBody);
   const prose = extractProse(versionBody);
@@ -362,12 +395,25 @@ export default function ScenesView({
       <EntityListColumn
         icon={<BookOpen size={14} className="text-ink-muted" />}
         label="Szenen"
-        items={scenes}
+        items={filteredScenes}
         selectedId={selectedId}
         onSelect={selectScene}
         onCreate={() => setCreateSceneOpen(true)}
         createTitle="Szene anlegen"
-        emptyText="Keine Szenen."
+        emptyText={
+          sceneFilter.statuses.size + sceneFilter.chapters.size + sceneFilter.storylines.size + sceneFilter.povs.size > 0
+            ? "Keine Szenen für diesen Filter."
+            : "Keine Szenen."
+        }
+        headerActions={
+          <SceneFilter
+            filter={sceneFilter}
+            onChange={setSceneFilter}
+            chapters={filterChapters}
+            storylines={filterStorylines}
+            povs={filterPovs}
+          />
+        }
         renderSubtitle={(s) => {
           const vCount = versions.filter((v) => v.scene === s.id).length;
           return (
