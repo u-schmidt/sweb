@@ -6,5 +6,6 @@
   "theme": "dark",
   "api_key": "",
   "api_base_url": "http://127.0.0.1:8643",
+  "model": "",
   "chat_session_warning_threshold": 20
 }

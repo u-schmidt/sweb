@@ -108,5 +108,6 @@ export interface Settings {
   theme: string;
   api_key: string | null;
   api_base_url: string | null;
+  model: string | null;
   chat_session_warning_threshold: number | null;
 }

@@ -62,6 +62,11 @@ struct Settings {
     // Basis-URL des Hermes-API-Servers (Standard: http://127.0.0.1:8643).
     #[serde(default)]
     api_base_url: Option<String>,
+    // Modell, das der Hermes-API-Server für den Chat nutzen soll. Leer/null =
+    // Server-Standardmodell (config.yaml → model.default). Konfigurierbar, damit
+    // der Sweb-Chat nicht an ein hartkodiertes Modell gebunden ist.
+    #[serde(default)]
+    model: Option<String>,
     // Ab wie vielen Nachrichten das Chat-Panel eine "Neue Session empfohlen"-
     // Warnung zeigt (gegen das Token-Window). Default: 20.
     #[serde(default)]
@@ -322,13 +327,19 @@ fn start_chat(
     // hatte, den wir vorher hier hatten (Header wurde gesetzt, aber vom
     // /v1/runs-Handler nie gelesen).
     let url = format!("{base}/v1/runs");
-    let body = serde_json::json!({
-        "model": "deepseek-v4-flash:0731-cloud",
+    // Modell aus den Settings; leer/null = Server-Standardmodell (config.yaml →
+    // model.default). Nur mitschicken, wenn explizit gesetzt — sonst entscheidet
+    // der Hermes-API-Server selbst.
+    let model = settings.model.filter(|s| !s.is_empty());
+    let mut body = serde_json::json!({
         "input": user_message,
         "instructions": instructions,
         "conversation_history": history,
         "session_id": session_id,
     });
+    if let Some(m) = model {
+        body["model"] = serde_json::Value::String(m);
+    }
 
     let resp = ureq::post(&url)
         .header("Content-Type", "application/json")

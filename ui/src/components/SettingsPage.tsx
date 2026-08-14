@@ -28,6 +28,7 @@ const EMPTY: Settings = {
   theme: "dark",
   api_key: null,
   api_base_url: null,
+  model: null,
   chat_session_warning_threshold: null,
 };
 
@@ -227,6 +228,18 @@ export default function SettingsPage() {
                 placeholder="API_SERVER_KEY aus der Hermes-.env"
                 className="mt-1 w-full bg-surface-1 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:outline-none focus:border-ink-muted"
               />
+            </label>
+            <label className="block text-sm">
+              <span className="text-ink-muted text-xs">Modell (leer = Server-Standard)</span>
+              <input
+                value={draft.model ?? ""}
+                onChange={(e) => setDraft((d) => ({ ...d, model: e.target.value || null }))}
+                placeholder="z.B. deepseek-v4-flash:0731-cloud"
+                className="mt-1 w-full bg-surface-1 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:outline-none focus:border-ink-muted"
+              />
+              <span className="text-ink-faint text-xs">
+                Leer lassen, damit der Hermes-API-Server sein Standardmodell (config.yaml → model.default) nutzt.
+              </span>
             </label>
             <label className="block text-sm">
               <span className="text-ink-muted text-xs">Session-Warnung ab (Nachrichten)</span>
