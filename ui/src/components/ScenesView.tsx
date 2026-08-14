@@ -357,7 +357,7 @@ export default function ScenesView({
   // ───────────────────────── Render
 
   return (
-    <div className="flex flex-1 min-h-0">
+    <div className="flex h-full">
       {/* Szenen-Liste */}
       <EntityListColumn
         icon={<BookOpen size={14} className="text-ink-muted" />}
