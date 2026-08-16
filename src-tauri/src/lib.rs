@@ -807,6 +807,7 @@ fn create_scene(
     focus: String,
     location: String,
     characters: Vec<String>,
+    after: String,
 ) -> Result<String, String> {
     let root = PathBuf::from(&path);
     let p = sweb::writer::create_scene(
@@ -817,6 +818,7 @@ fn create_scene(
         &focus,
         &location,
         &characters,
+        &after,
     )?;
     Ok(p.display().to_string())
 }
@@ -991,11 +993,36 @@ fn thumbnail_dir_path(app: &tauri::AppHandle) -> Option<PathBuf> {
 }
 
 // Generisches Schreiben einer Entität (Frontmatter + Body).
-// Für Scene-Versionen muss der Frontend `type: "scene-version"` im Entity setzen;
+// Für Scene-Versionen muss das Frontend `type: "scene-version"` im Entity setzen;
 // das Backend wählt automatisch `write_scene_version`, da die reine ID kollidiert.
+// Für Szenen mit geändertem `timeline-after` wird vor dem Schreiben ein
+// Auto-Repoint der Scene-Kette durchgeführt (analog zu `update_event`).
 #[tauri::command]
 fn update_entity(path: String, entity: Entity, body: String) -> Result<(), String> {
     let root = PathBuf::from(&path);
+
+    // Auto-Repoint für Scene-Kette: alten timeline-after lesen, mit neuem
+    // vergleichen, bei Änderung repointen — bevor die neue Entity geschrieben wird.
+    if let Entity::Scene(ref scene) = entity {
+        let scene_id = &scene.common.id;
+        let new_after = scene.timeline_after.as_deref().unwrap_or("");
+        // Alten timeline-after aus der Datei lesen.
+        let old_after = {
+            if let Some(le) = sweb::parser::load_entities(&root)
+                .into_iter()
+                .find(|le| le.entity.id() == scene_id)
+            {
+                match le.entity {
+                    Entity::Scene(s) => s.timeline_after.as_deref().unwrap_or("").to_string(),
+                    _ => String::new(),
+                }
+            } else {
+                String::new()
+            }
+        };
+        sweb::writer::repoint_scene_timeline(&root, scene_id, &old_after, new_after)?;
+    }
+
     match &entity {
         Entity::SceneVersion(_) => sweb::writer::write_scene_version(&root, &entity, &body)?,
         _ => sweb::writer::write_entity(&root, &entity, &body)?,

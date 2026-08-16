@@ -81,6 +81,14 @@ export type TimelineItem =
       status: string; // Fortschritts-Status, siehe lib/statusMeta.ts
       scenes: TimelineSceneStub[];
     }
+  | {
+      type: "standalone_scene";
+      id: string;
+      title: string;
+      date: string;
+      after: string;
+      status: string;
+    }
   | { type: "unassigned_bucket"; scenes: TimelineSceneStub[] };
 
 export interface TimelineSceneStub {

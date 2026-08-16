@@ -670,8 +670,12 @@ pub fn delete_entity(root: &Path, id: &str) -> Result<(), String> {
 
 // ============ Szenen ============
 // Eine Szene ist eine Entity mit `type: scene` in einer Datei `scene-<id>.md`.
-
+//
 // Legt eine neue Scene-Datei an. `scene_id` ist die vollständige ID (z.B. "scene-105").
+// Wenn `after` gesetzt ist, wird `timeline-after` geschrieben und der bisherige
+// Nachfolger von `after` (eine andere Szene mit `timeline-after == after`) wird
+// automatisch auf die neue Szene umgehängt (Auto-Repoint, verkettete Liste —
+// analog zu `create_event`). `after` kann ein Event oder eine andere Szene sein.
 pub fn create_scene(
     root: &Path,
     scene_id: &str,
@@ -680,11 +684,21 @@ pub fn create_scene(
     focus: &str,
     location: &str,
     characters: &[String],
+    after: &str,
 ) -> Result<PathBuf, String> {
     let path = root.join(format!("{scene_id}.md"));
     if path.exists() {
         return Err(format!("Szene existiert bereits: {}", path.display()));
     }
+
+    // Auto-Repoint: den bisherigen Scene-Nachfolger von `after` finden, bevor
+    // die neue Datei geschrieben wird. (Nur Szenen, keine Events — die Scene-
+    // Kette ist getrennt von der Event-Kette.)
+    let successor = if after.is_empty() {
+        None
+    } else {
+        find_scene_successor(root, after)
+    };
 
     let mut fm = String::from("---\n");
     fm.push_str("type: scene\n");
@@ -705,6 +719,9 @@ pub fn create_scene(
             fm.push_str(&format!("  - {c}\n"));
         }
     }
+    if !after.is_empty() {
+        fm.push_str(&format!("timeline-after: {after}\n"));
+    }
     fm.push_str("images: []\n");
     fm.push_str("---\n");
 
@@ -712,7 +729,103 @@ pub fn create_scene(
     let content = format!("{fm}{body}");
     std::fs::write(&path, content)
         .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
+
+    // Den bisherigen Nachfolger auf die neue Szene umhängen.
+    if let Some((succ_path, _succ_id)) = successor {
+        set_scene_timeline_after(&succ_path, scene_id)?;
+    }
     Ok(path)
+}
+
+// Findet den direkten Scene-Nachfolger von `after_id` auf der Timeline (die
+// Szene, deren `timeline-after` auf `after_id` zeigt). Gibt den Dateipfad + die
+// ID des Nachfolgers zurück. None, wenn `after_id` keinen Scene-Nachfolger hat.
+// (Analog zu `find_successor` für Events, aber filtert auf Scene statt Event.)
+fn find_scene_successor(root: &Path, after_id: &str) -> Option<(PathBuf, String)> {
+    parser::load_entities(root)
+        .into_iter()
+        .find(|le| match &le.entity {
+            Entity::Scene(s) => s.timeline_after.as_deref() == Some(after_id),
+            _ => false,
+        })
+        .map(|le| (le.path, le.entity.id().to_string()))
+}
+
+// Ändert das `timeline-after`-Feld einer Scene-Datei auf einen neuen Wert.
+// (Analog zu `set_timeline_after` für Events — die Funktion ist generisch genug,
+// aber wir halten eine Scene-spezifische Kopie, um klar zu machen, dass die
+// Scene-Kette eine eigene Kette ist.)
+fn set_scene_timeline_after(path: &Path, new_after: &str) -> Result<(), String> {
+    let content = std::fs::read_to_string(path)
+        .map_err(|e| format!("Fehler beim Lesen von {}: {e}", path.display()))?;
+
+    let mut lines: Vec<String> = content.lines().map(|l| l.to_string()).collect();
+    let mut replaced = false;
+
+    for line in lines.iter_mut() {
+        if line.trim_start().starts_with("timeline-after:") {
+            if new_after.is_empty() {
+                *line = String::new();
+            } else {
+                *line = format!("timeline-after: {new_after}");
+            }
+            replaced = true;
+            break;
+        }
+    }
+
+    if !replaced && !new_after.is_empty() {
+        if let Some(idx) = lines.iter().position(|l| l.trim() == "---") {
+            lines.insert(idx, format!("timeline-after: {new_after}"));
+        }
+    }
+
+    let new_content = lines.join("\n");
+    std::fs::write(path, new_content)
+        .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
+    Ok(())
+}
+
+// Repointet die Scene-Kette, wenn eine Szene ihr `timeline-after` ändert.
+// Analog zu `update_event`'s Zweischritt-Verfahren:
+//   1. Herausnehmen: der alte Nachfolger zeigt auf den alten Vorgänger.
+//   2. Einfügen: der neue Nachfolger (von `new_after`) zeigt auf diese Szene.
+// Wird vor dem Schreiben der neuen Entity-Daten aufgerufen, damit die Kante
+// im Frontmatter nicht schon auf den neuen Wert zeigt, während die Nachfolger
+// noch auf den alten Vorgänger zeigen.
+// `scene_id` = die Szene, die umgehängt wird.
+// `old_after` = der bisherige `timeline-after`-Wert (leer = war Ketten-Anfang).
+// `new_after` = der neue `timeline-after`-Wert (leer = wird Ketten-Anfang).
+pub fn repoint_scene_timeline(
+    root: &Path,
+    scene_id: &str,
+    old_after: &str,
+    new_after: &str,
+) -> Result<(), String> {
+    // Nur repointen, wenn sich after tatsächlich geändert hat.
+    if old_after == new_after {
+        return Ok(());
+    }
+
+    // Schritt 1: alten Nachfolger auf alten Vorgänger umhängen.
+    if let Some((succ_path, succ_id)) = find_scene_successor(root, scene_id) {
+        // Nicht auf sich selbst umhängen (falls der Nachfolger die Szene selbst ist).
+        if succ_id != scene_id {
+            set_scene_timeline_after(&succ_path, old_after)?;
+        }
+    }
+
+    // Schritt 2: neuen Nachfolger auf diese Szene umhängen.
+    if !new_after.is_empty() {
+        if let Some((succ_path, succ_id)) = find_scene_successor(root, new_after) {
+            // Nicht auf sich selbst umhängen.
+            if succ_id != scene_id {
+                set_scene_timeline_after(&succ_path, scene_id)?;
+            }
+        }
+    }
+
+    Ok(())
 }
 
 // Löscht eine Szene und ALLE ihre Versionen. Bereinigt dabei — analog zu
@@ -1548,7 +1661,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_dels_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        create_scene(&dir, "scene-104", "beispielstory", "Treffen", "", "", &[]).unwrap();
+        create_scene(&dir, "scene-104", "beispielstory", "Treffen", "", "", &[], "").unwrap();
         create_scene_version(&dir, "scene-104", "v1", "Erster Entwurf", "draft").unwrap();
 
         delete_scene(&dir, "scene-104").unwrap();
@@ -1564,8 +1677,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_delscene_chap_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        create_scene(&dir, "scene-1", "beispielstory", "Szene 1", "", "", &[]).unwrap();
-        create_scene(&dir, "scene-2", "beispielstory", "Szene 2", "", "", &[]).unwrap();
+        create_scene(&dir, "scene-1", "beispielstory", "Szene 1", "", "", &[], "").unwrap();
+        create_scene(&dir, "scene-2", "beispielstory", "Szene 2", "", "", &[], "").unwrap();
         create_entity(&dir, "chap", "chapter", "kap-1", "beispielstory", "Kapitel 1").unwrap();
         write_entity_to(
             &dir.join("chap-kap-1.md"),
@@ -1592,7 +1705,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_delscene_arc_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        create_scene(&dir, "scene-1", "beispielstory", "Szene 1", "", "", &[]).unwrap();
+        create_scene(&dir, "scene-1", "beispielstory", "Szene 1", "", "", &[], "").unwrap();
         write_entity_to(
             &dir.join("arc-tom-arc.md"),
             &Entity::Storyline(Storyline {
@@ -1770,5 +1883,99 @@ mod tests {
         assert_eq!(slugify("  Neue  Geschichte (Dual)  "), "neue-geschichte-dual");
         assert_eq!(slugify("Tom & Felix — Konflikt"), "tom-felix-konflikt");
         assert_eq!(slugify(""), "");
+    }
+
+    // #2: create_scene mit after-Parameter schreibt timeline-after und repointet
+    // den bisherigen Scene-Nachfolger automatisch (analog zu create_event).
+    #[test]
+    fn create_scene_mit_after_repointet_nachfolger() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_scenerepoint_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // Event A anlegen.
+        create_event(&dir, "event-a", "beispielstory", "A", "", "", "", None, "", "").unwrap();
+        // Szene 1 nach Event A.
+        create_scene(&dir, "scene-1", "beispielstory", "S1", "", "", &[], "event-a").unwrap();
+        // Szene 2 nach Szene 1.
+        create_scene(&dir, "scene-2", "beispielstory", "S2", "", "", &[], "scene-1").unwrap();
+
+        // Szene 1 zeigt auf event-a.
+        let s1 = std::fs::read_to_string(dir.join("scene-1.md")).unwrap();
+        assert!(s1.contains("timeline-after: event-a"), "Szene 1 muss auf event-a zeigen");
+
+        // Szene 2 zeigt auf scene-1.
+        let s2 = std::fs::read_to_string(dir.join("scene-2.md")).unwrap();
+        assert!(s2.contains("timeline-after: scene-1"), "Szene 2 muss auf scene-1 zeigen");
+
+        // Jetzt Szene 3 nach Event A einschieben — Szene 1 muss auf scene-3
+        // umgehängt werden, Szene 3 auf event-a.
+        create_scene(&dir, "scene-3", "beispielstory", "S3", "", "", &[], "event-a").unwrap();
+
+        let s3 = std::fs::read_to_string(dir.join("scene-3.md")).unwrap();
+        assert!(s3.contains("timeline-after: event-a"), "Szene 3 muss auf event-a zeigen");
+
+        let s1_new = std::fs::read_to_string(dir.join("scene-1.md")).unwrap();
+        assert!(s1_new.contains("timeline-after: scene-3"), "Szene 1 muss nach Auto-Repoint auf scene-3 zeigen (nicht mehr auf event-a)");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // repoint_scene_timeline beim Umhängen einer bestehenden Szene:
+    // Kette event-a → scene-1 → scene-2; Szene 1 wird auf "Anfang" umgehängt
+    // (timeline-after leer). Szene 2 muss dann auf event-a zeigen.
+    #[test]
+    fn repoint_scene_beim_umhaengen_auf_anfang() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_repointhome_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        create_event(&dir, "event-a", "beispielstory", "A", "", "", "", None, "", "").unwrap();
+        create_scene(&dir, "scene-1", "beispielstory", "S1", "", "", &[], "event-a").unwrap();
+        create_scene(&dir, "scene-2", "beispielstory", "S2", "", "", &[], "scene-1").unwrap();
+
+        // Szene 1 auf Anfang umhängen (timeline-after wird geleert).
+        repoint_scene_timeline(&dir, "scene-1", "event-a", "").unwrap();
+
+        // Szene 2 muss jetzt auf event-a zeigen (alter Vorgänger von Szene 1).
+        let s2 = std::fs::read_to_string(dir.join("scene-2.md")).unwrap();
+        assert!(s2.contains("timeline-after: event-a"), "Szene 2 muss nach Repoint auf event-a zeigen");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // repoint_scene_timeline beim Umhängen auf eine andere Position:
+    // Kette event-a → scene-1 → scene-2 → scene-3; Szene 2 wird nach event-a
+    // umgehängt. Szene 1 muss auf event-a zeigen, Szene 3 auf scene-1.
+    #[test]
+    fn repoint_scene_beim_umhaengen_mitten_in_kette() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_repointmid_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        create_event(&dir, "event-a", "beispielstory", "A", "", "", "", None, "", "").unwrap();
+        create_scene(&dir, "scene-1", "beispielstory", "S1", "", "", &[], "event-a").unwrap();
+        create_scene(&dir, "scene-2", "beispielstory", "S2", "", "", &[], "scene-1").unwrap();
+        create_scene(&dir, "scene-3", "beispielstory", "S3", "", "", &[], "scene-2").unwrap();
+
+        // Szene 2 nach event-a umhängen (war nach scene-1, jetzt nach event-a).
+        // Kette war: event-a → scene-1 → scene-2 → scene-3
+        // Wird:     event-a → scene-2 → scene-1 → scene-3
+        //           (scene-3 zeigt weiterhin auf scene-2? Nein — Szene 2 wird
+        //            herausgenommen: scene-3 zeigt auf scene-1. Dann scene-2
+        //            nach event-a eingefügt: scene-1 zeigt auf scene-2.)
+        // Warte — der Nachfolger von scene-1 war scene-2. Wenn scene-2 heraus-
+        // genommen wird, zeigt scene-3 (Nachfolger von scene-2) auf scene-1
+        // (alter Vorgänger von scene-2). Dann wird scene-2 nach event-a ein-
+        // gefügt: der Nachfolger von event-a war scene-1, der jetzt auf scene-2
+        // zeigt. Endergebnis: event-a → scene-2 → scene-1 → scene-3.
+        repoint_scene_timeline(&dir, "scene-2", "scene-1", "event-a").unwrap();
+
+        // scene-1 muss auf scene-2 zeigen (neuer Nachfolger von event-a).
+        let s1 = std::fs::read_to_string(dir.join("scene-1.md")).unwrap();
+        assert!(s1.contains("timeline-after: scene-2"), "Szene 1 muss auf scene-2 zeigen");
+
+        // scene-3 muss auf scene-1 zeigen (alter Vorgänger von scene-2).
+        let s3 = std::fs::read_to_string(dir.join("scene-3.md")).unwrap();
+        assert!(s3.contains("timeline-after: scene-1"), "Szene 3 muss auf scene-1 zeigen");
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

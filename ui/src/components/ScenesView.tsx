@@ -25,6 +25,7 @@ import {
   X,
   Edit3,
   ExternalLink,
+  CalendarClock,
   type LucideIcon,
 } from "lucide-react";
 import type { Entity } from "../types";
@@ -271,7 +272,7 @@ export default function ScenesView({
 
   // ───────────────────────── Szene CRUD
 
-  async function createScene(sceneId: string, title: string) {
+  async function createScene(sceneId: string, title: string, after: string) {
     setError(null);
     try {
       await invoke("create_scene", {
@@ -282,6 +283,7 @@ export default function ScenesView({
         focus: "",
         location: "",
         characters: [],
+        after,
       });
       setCreateSceneOpen(false);
       setSelectedId(sceneId);
@@ -472,6 +474,7 @@ export default function ScenesView({
                     characters={characters}
                     locations={locations}
                     events={events}
+                    scenes={scenes}
                     storylines={storylines}
                     onChange={setSceneDrafts}
                     onNavigateToEntity={onNavigateToEntity}
@@ -636,6 +639,8 @@ export default function ScenesView({
           onCancel={() => setCreateSceneOpen(false)}
           onCreate={createScene}
           existingIds={scenes.map((s) => s.id)}
+          events={events}
+          scenes={scenes}
         />
       )}
 
@@ -707,6 +712,7 @@ function SceneRelationFields({
   characters,
   locations,
   events,
+  scenes,
   storylines,
   onChange,
   onNavigateToEntity,
@@ -717,6 +723,7 @@ function SceneRelationFields({
   characters: Entity[];
   locations: Entity[];
   events: Entity[];
+  scenes: Entity[];
   storylines: Entity[];
   onChange: (d: Partial<Entity>) => void;
   onNavigateToEntity?: (view: string, id: string) => void;
@@ -857,7 +864,14 @@ function SceneRelationFields({
         <EntityPickerField
           label="Nach"
           value={afterId}
-          options={events.map((e) => ({ id: e.id, title: e.title }))}
+          options={[
+            // Events mit Icon/Marker zur Unterscheidung
+            ...events.map((e) => ({ id: e.id, title: e.title })),
+            // Andere Szenen (außer der aktuellen) als Optionen
+            ...scenes
+              .filter((s) => s.id !== entity.id)
+              .map((s) => ({ id: s.id, title: s.title || s.id })),
+          ]}
           editing
           placeholder="Kein Vorgänger"
           onChange={(id) => onChange({ ...draft, "timeline-after": id || undefined })}
@@ -899,13 +913,18 @@ function CreateSceneModal({
   onCancel,
   onCreate,
   existingIds,
+  events,
+  scenes,
 }: {
   onCancel: () => void;
-  onCreate: (sceneId: string, title: string) => Promise<void>;
+  onCreate: (sceneId: string, title: string, after: string) => Promise<void>;
   existingIds: string[];
+  events: Entity[];
+  scenes: Entity[];
 }) {
   const [sceneId, setSceneId] = useState("");
   const [title, setTitle] = useState("");
+  const [after, setAfter] = useState("");
   const [busy, setBusy] = useState(false);
 
   useEscapeKey(onCancel);
@@ -918,7 +937,7 @@ function CreateSceneModal({
     if (!finalId || !title.trim() || duplicate) return;
     setBusy(true);
     try {
-      await onCreate(finalId, title.trim());
+      await onCreate(finalId, title.trim(), after.trim());
     } finally {
       setBusy(false);
     }
@@ -952,7 +971,29 @@ function CreateSceneModal({
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           placeholder="Titel der Szene"
-          className="w-full bg-surface-2 border border-line-strong rounded px-3 py-1.5 text-sm text-ink mb-4 focus:outline-none focus:border-ink-muted"
+          className="w-full bg-surface-2 border border-line-strong rounded px-3 py-1.5 text-sm text-ink mb-3 focus:outline-none focus:border-ink-muted"
+        />
+
+        <label className="block text-xs text-ink-secondary mb-1">Nach (optional)</label>
+        <Dropdown
+          value={after}
+          options={[
+            ...events.map((e) => ({
+              value: e.id,
+              label: e.title || e.id,
+              icon: <CalendarClock size={12} className="text-amber-400 shrink-0" />,
+              colorClass: "text-amber-300",
+            })),
+            ...scenes.map((s) => ({
+              value: s.id,
+              label: s.title || s.id,
+              icon: <BookOpen size={12} className="text-sky-400 shrink-0" />,
+              colorClass: "text-sky-300",
+            })),
+          ]}
+          onChange={setAfter}
+          placeholder="— Anfang (vor allem) —"
+          className="w-full mb-4"
         />
 
         <div className="flex items-center justify-end gap-2">

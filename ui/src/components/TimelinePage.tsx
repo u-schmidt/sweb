@@ -8,14 +8,13 @@
  *  - Keine großen, gestreckten Listbox-Karten mehr.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "../runtime/tauri";
 import {
   BookOpen,
   Plus,
   Pencil,
   ChevronDown,
-  ChevronUp,
   AlertCircle,
   CalendarClock,
   X,
@@ -42,7 +41,29 @@ const NODE_SIZE: Record<number, string> = {
 };
 const ICON_SIZE: Record<number, number> = { 1: 10, 2: 12, 3: 14, 4: 16, 5: 19 };
 
-// Feste Farbpalette für Kategorie-Tags. Jede Kategorie bekommt per Hash immer
+// Hash-basierte Farbpalette für Charakter-POV-Chips. Jeder Charakter bekommt
+// per Hash immer dieselbe Farbe — egal wie viele Charaktere existieren oder
+// in welcher Reihenfolge sie laden. Bewusst andere Farben als CATEGORY_COLORS,
+// damit "Tom ist orange" nicht mit "Kategorie Politik ist orange" kollidiert.
+const CHARACTER_COLORS = [
+  "bg-orange-500/15 text-orange-300",
+  "bg-sky-500/15 text-sky-300",
+  "bg-lime-500/15 text-lime-300",
+  "bg-fuchsia-500/15 text-fuchsia-300",
+  "bg-teal-500/15 text-teal-300",
+  "bg-rose-500/15 text-rose-300",
+  "bg-indigo-500/15 text-indigo-300",
+  "bg-amber-500/15 text-amber-300",
+  "bg-cyan-500/15 text-cyan-300",
+  "bg-violet-500/15 text-violet-300",
+];
+function characterColor(name: string): string {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+  return CHARACTER_COLORS[hash % CHARACTER_COLORS.length];
+}
+
+// Hash-basierte Farbpalette für Kategorie-Tags. Jede Kategorie bekommt per Hash immer
 // dieselbe Farbe zugewiesen (deterministisch, ohne separate Zuordnungs-Tabelle
 // pflegen zu müssen). Als fertige Klassen-Strings, damit Tailwind sie findet.
 const CATEGORY_COLORS = [
@@ -100,22 +121,31 @@ interface Props {
 
 export default function TimelinePage({ storyPath, storySlug, entities, bodies, onReload, onNavigateToEntity, onFocusChange, initialSelectedId }: Props) {
   const [items, setItems] = useState<TimelineItem[]>([]);
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId ?? null);
   const [minImportance, setMinImportance] = useState(1);
   const [activeCategories, setActiveCategories] = useState<Set<string>>(new Set());
   const [activeLocations, setActiveLocations] = useState<Set<string>>(new Set());
   const [activeCharacters, setActiveCharacters] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
-  // `modal` = die volle Bearbeiten-Oberfläche (EventModal), nur für "Neues
-  // Event" oder explizit über den "Bearbeiten"-Button in der Event-Vorschau.
-  // `eventPreview`/`scenePreview` = leichte, nicht-sticky Vorschauen für den
-  // schnellen Blick per Klick auf einen Timeline-Knoten bzw. Szenen-Chip.
+  // `modal` = die volle Bearbeiten-Oberfläche (EventModal). "new" kann einen
+  // `after`-Wert mitbringen (wird gesetzt, wenn man auf das "+" zwischen zwei
+  // Knoten klickt — das neue Event soll nach dem oberen Knoten eingefügt werden).
   const [modal, setModal] = useState<
-    "new" | Extract<TimelineItem, { type: "event" }> | null
+    | { kind: "new"; after?: string }
+    | { kind: "edit"; item: Extract<TimelineItem, { type: "event" }> }
+    | null
   >(null);
   const [eventPreview, setEventPreview] = useState<Extract<TimelineItem, { type: "event" }> | null>(null);
   const [scenePreview, setScenePreview] = useState<{ id: string; title: string; date: string } | null>(null);
+
+  // O(n²)-Vermeidung: ein ID→Entity-Index, der einmal pro Render aufgebaut
+  // wird. Alle Nachschlagen (sceneContext, sceneDetails, scenesOfEvent, etc.)
+  // nutzen diesen Index statt entities.find() linear zu durchsuchen.
+  const entityById = useMemo(() => {
+    const map = new Map<string, Entity>();
+    for (const e of entities) map.set(e.id, e);
+    return map;
+  }, [entities]);
 
   // `full_timeline` liefert eine eigene, abgeleitete Struktur (Events als
   // primäre Zeit-Knoten, Szenen darunter gruppiert) — die gibt es so nicht in
@@ -140,6 +170,9 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
   const eventItems: Extract<TimelineItem, { type: "event" }>[] = items.filter(
     (i): i is Extract<TimelineItem, { type: "event" }> => i.type === "event"
   );
+  const standaloneItems: Extract<TimelineItem, { type: "standalone_scene" }>[] = items.filter(
+    (i): i is Extract<TimelineItem, { type: "standalone_scene" }> => i.type === "standalone_scene"
+  );
 
   // Alle vergebenen Kategorien (für die Filter-Chips), dedupliziert + sortiert.
   const allCategories = Array.from(
@@ -151,12 +184,19 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
   // characters müssen aus der vollen Entitätenliste nachgeschlagen werden).
   function scenesOfEvent(item: Extract<TimelineItem, { type: "event" }>): Entity[] {
     return item.scenes
-      .map((s) => entities.find((e) => e.id === s.id && e.type === "scene"))
-      .filter((e): e is Entity => !!e);
+      .map((s) => entityById.get(s.id))
+      .filter((e): e is Entity => !!e && e.type === "scene");
   }
 
-  // Alle Orte/Charaktere, die über eine Szene an einem Event hängen (für die
-  // Filter-Chips), dedupliziert + alphabetisch sortiert.
+  // Für eine standalone-Szene: die eine Scene-Entität nachschlagen, damit
+  // der Ort-/Charakter-Filter auch standalone-Szenen trifft.
+  function scenesOfStandalone(item: Extract<TimelineItem, { type: "standalone_scene" }>): Entity[] {
+    const e = entityById.get(item.id);
+    return e && e.type === "scene" ? [e] : [];
+  }
+
+  // Alle Orte/Charaktere, die über eine Szene an einem Event ODER einer
+  // standalone-Szene hängen (für die Filter-Chips).
   const locationIds = new Set<string>();
   const characterIds = new Set<string>();
   for (const item of eventItems) {
@@ -165,36 +205,67 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
       for (const c of scene.characters ?? []) characterIds.add(c);
     }
   }
+  for (const item of standaloneItems) {
+    for (const scene of scenesOfStandalone(item)) {
+      if (scene.location) locationIds.add(scene.location);
+      for (const c of scene.characters ?? []) characterIds.add(c);
+    }
+  }
   const allLocations = Array.from(locationIds)
-    .map((id) => entities.find((e) => e.id === id))
+    .map((id) => entityById.get(id))
     .filter((e): e is Entity => !!e)
     .sort((a, b) => a.title.localeCompare(b.title));
   const allCharacters = Array.from(characterIds)
-    .map((id) => entities.find((e) => e.id === id))
+    .map((id) => entityById.get(id))
     .filter((e): e is Entity => !!e)
     .sort((a, b) => a.title.localeCompare(b.title));
 
-  // Nur Events ab der gewählten Mindestwichtigkeit UND (falls Kategorien/
-  // Orte/Charaktere ausgewählt sind) mit passender Kategorie bzw. mindestens
-  // einer passenden Szene anzeigen (Zoom-/Lane-Filter). `afterOptions` (im
-  // EventModal) bleibt bewusst auf der vollen `eventItems`-Liste, damit man
-  // ein Event auch nach einem aktuell ausgeblendeten Event einsortieren kann.
-  const visibleEvents = eventItems.filter((i) => {
-    if (i.importance < minImportance) return false;
-    if (activeCategories.size > 0 && !activeCategories.has(i.category)) return false;
-    if (activeLocations.size === 0 && activeCharacters.size === 0) return true;
-    const scenes = scenesOfEvent(i);
+  // Vereinheitlichte Knoten-Liste für die Achse: Events + standalone-Szenen.
+  // Beide werden als Knoten auf der Timeline gerendert — Events als große
+  // Knoten, standalone-Szenen als kleine. Die Filterung greift für beide.
+  type AxisNode =
+    | { kind: "event"; item: Extract<TimelineItem, { type: "event" }> }
+    | { kind: "standalone"; item: Extract<TimelineItem, { type: "standalone_scene" }> };
+
+  const visibleNodes: AxisNode[] = [];
+
+  for (const item of eventItems) {
+    if (item.importance < minImportance) continue;
+    if (activeCategories.size > 0 && !activeCategories.has(item.category)) continue;
+    if (activeLocations.size === 0 && activeCharacters.size === 0) {
+      visibleNodes.push({ kind: "event", item });
+      continue;
+    }
+    const scenes = scenesOfEvent(item);
     if (activeLocations.size > 0 && !scenes.some((s) => s.location && activeLocations.has(s.location))) {
-      return false;
+      continue;
     }
     if (
       activeCharacters.size > 0 &&
       !scenes.some((s) => (s.characters ?? []).some((c) => activeCharacters.has(c)))
     ) {
-      return false;
+      continue;
     }
-    return true;
-  });
+    visibleNodes.push({ kind: "event", item });
+  }
+
+  for (const item of standaloneItems) {
+    if (activeLocations.size === 0 && activeCharacters.size === 0) {
+      visibleNodes.push({ kind: "standalone", item });
+      continue;
+    }
+    const scenes = scenesOfStandalone(item);
+    if (activeLocations.size > 0 && !scenes.some((s) => s.location && activeLocations.has(s.location))) {
+      continue;
+    }
+    if (
+      activeCharacters.size > 0 &&
+      !scenes.some((s) => (s.characters ?? []).some((c) => activeCharacters.has(c)))
+    ) {
+      continue;
+    }
+    visibleNodes.push({ kind: "standalone", item });
+  }
 
   const unassigned =
     items.find(
@@ -202,18 +273,9 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
         i.type === "unassigned_bucket"
     ) ?? null;
 
-  function toggleExpanded(id: string) {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
-
   async function assignSceneToEvent(sceneId: string, eventId: string | null) {
-    const scene = entities.find((e) => e.id === sceneId && e.type === "scene");
-    if (!scene) return;
+    const scene = entityById.get(sceneId);
+    if (!scene || scene.type !== "scene") return;
     const updated: Entity = {
       ...scene,
       event: eventId ?? undefined,
@@ -231,31 +293,15 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
     }
   }
 
-  // Kontext-Zeile für einen Szenen-Chip: Ort + Charaktere (wichtiger für den
-  // Überblick als das Datum). Fällt auf das Datum zurück, wenn die Szene
-  // weder Ort noch Charaktere hat.
-  function sceneContext(sceneId: string, date: string): string {
-    const scene = entities.find((e) => e.id === sceneId && e.type === "scene");
-    if (!scene) return date;
-    const locationTitle = scene.location
-      ? entities.find((e) => e.id === scene.location)?.title
-      : null;
-    const characterNames = (scene.characters ?? [])
-      .map((id) => entities.find((e) => e.id === id)?.title)
-      .filter((t): t is string => !!t);
-    const parts = [locationTitle, characterNames.join(", ") || null].filter(Boolean);
-    return parts.length > 0 ? parts.join(" · ") : date;
-  }
-
   // Aufgelöste Detailfelder für die Szenen-Vorschau (Fokus/Ort/Anwesend als
   // Namen statt IDs).
   function sceneDetails(sceneId: string) {
-    const scene = entities.find((e) => e.id === sceneId && e.type === "scene");
+    const scene = entityById.get(sceneId);
     return {
-      focusName: scene?.focus ? entities.find((e) => e.id === scene.focus)?.title ?? null : null,
-      locationName: scene?.location ? entities.find((e) => e.id === scene.location)?.title ?? null : null,
+      focusName: scene?.focus ? entityById.get(scene.focus)?.title ?? null : null,
+      locationName: scene?.location ? entityById.get(scene.location)?.title ?? null : null,
       characterNames: (scene?.characters ?? [])
-        .map((id) => entities.find((e) => e.id === id)?.title)
+        .map((id) => entityById.get(id)?.title)
         .filter((t): t is string => !!t),
     };
   }
@@ -267,7 +313,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
         <h1 className="text-xl font-bold tracking-tight">Timeline</h1>
         <div className="flex-1" />
         <button
-          onClick={() => setModal("new")}
+          onClick={() => setModal({ kind: "new" })}
           className="text-xs border border-line-strong hover:border-ink-muted px-2 py-1 rounded inline-flex items-center gap-1 text-ink-secondary hover:text-ink"
         >
           <Plus size={12} />
@@ -343,47 +389,137 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
       )}
 
       {/* Vertikale Timeline */}
-      {eventItems.length > 0 && visibleEvents.length === 0 && (
+      {eventItems.length > 0 && visibleNodes.length === 0 && (
         <p className="text-ink-muted text-sm">
           Kein Event entspricht den gewählten Filtern.
         </p>
       )}
-      {visibleEvents.length > 0 && (
+      {visibleNodes.length > 0 && (
         <div className="flex-1 overflow-auto min-h-0">
           <div className="relative max-w-3xl mx-auto py-4">
             {/* Vertikale Achsenlinie */}
             <div className="absolute left-1/2 top-0 bottom-0 w-0.5 bg-line-strong -translate-x-1/2" />
 
-            {visibleEvents.map((item, index) => {
-              const isSelected = item.id === selectedId;
-              const isExpanded =
-                expanded.has(item.id) || item.scenes.length <= 3;
+            {visibleNodes.map((node, index) => {
               const isFirst = index === 0;
-              const isLast = index === visibleEvents.length - 1;
-              const scenesLeft = item.scenes.filter((_, i) => i % 2 === 0);
-              const scenesRight = item.scenes.filter((_, i) => i % 2 === 1);
+              const isLast = index === visibleNodes.length - 1;
+              // ID des Knotens über der Verbindungslinie (für "+"-Insert).
+              const aboveId = visibleNodes[index].item.id;
+
+              // --- Standalone-Szene: Szenen-Info links, rechte Spur leer ---
+              if (node.kind === "standalone") {
+                const item = node.item;
+                const isSelected = item.id === selectedId;
+                const stage = statusStage(item.status);
+                const scene = entityById.get(item.id);
+                const focusName = scene?.focus ? entityById.get(scene.focus)?.title ?? null : null;
+                return (
+                  <div key={item.id} className="relative flex items-stretch min-h-[60px]">
+                    {/* Linke Spur: Szenen-Info */}
+                    <div className="flex-1 pr-6 flex flex-col justify-center items-end gap-1.5">
+                      <SceneRow
+                        title={item.title || item.id}
+                        focusName={focusName}
+                        statusKey={stage.key}
+                        statusLabel={stage.label}
+                        statusBadgeClass={stage.badgeClass}
+                        isSelected={isSelected}
+                        onClick={() => {
+                          setSelectedId(item.id);
+                          onFocusChange?.(item.id);
+                          setScenePreview({ id: item.id, title: item.title, date: item.date });
+                        }}
+                      />
+                    </div>
+
+                    {/* Mittelachse — kleiner Szenen-Knoten */}
+                    <div className="relative w-24 shrink-0 flex flex-col items-center">
+                      {!isFirst && (
+                        <div className="flex-1 w-0.5 bg-line-strong" />
+                      )}
+                      {/* Datum-Label über dem Knoten (#5) */}
+                      {item.date && (
+                        <span className="text-[10px] text-ink-secondary font-medium tabular-nums mb-0.5 whitespace-nowrap">
+                          {item.date}
+                        </span>
+                      )}
+                      <button
+                        onClick={() => {
+                          setSelectedId(item.id);
+                          onFocusChange?.(item.id);
+                          setScenePreview({ id: item.id, title: item.title, date: item.date });
+                        }}
+                        className={`relative z-10 w-6 h-6 rounded-full border-2 flex items-center justify-center transition-colors ${
+                          isSelected
+                            ? "border-sky-400 bg-sky-500 text-zinc-900"
+                            : "border-sky-500/60 bg-surface-1 text-sky-400 hover:bg-surface-2"
+                        }`}
+                        title={item.title}
+                      >
+                        <BookOpen size={10} />
+                      </button>
+                      {!isLast && (
+                        <div className="flex-1 w-0.5 bg-line-strong group/line relative cursor-pointer hover:bg-amber-500/30 transition-colors"
+                             onClick={() => setModal({ kind: "new", after: aboveId })}
+                             title={`Neues Event nach „${visibleNodes[index].item.title}“ einfügen`}
+                        >
+                          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 opacity-0 group-hover/line:opacity-100 transition-opacity">
+                            <div className="w-5 h-5 rounded-full border border-amber-500 bg-surface-1 flex items-center justify-center">
+                              <Plus size={10} className="text-amber-400" />
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Rechte Spur: leer (kein Event) */}
+                    <div className="flex-1 pl-6" />
+                  </div>
+                );
+              }
+
+              // --- Event: Szenen links, Event-Info rechts ---
+              const item = node.item;
+              const isSelected = item.id === selectedId;
               const nodeSize = NODE_SIZE[item.importance] ?? NODE_SIZE[3];
               const iconSize = ICON_SIZE[item.importance] ?? ICON_SIZE[3];
 
               return (
                 <div key={item.id} className="relative flex items-stretch min-h-[80px]">
-                  {/* Linke Spur: Szenen */}
+                  {/* Linke Spur: ALLE Szenen unter diesem Event, gestapelt */}
                   <div className="flex-1 pr-6 flex flex-col justify-center items-end gap-1.5">
-                    {isExpanded &&
-                      scenesLeft.map((scene) => (
-                        <SceneChip
-                          key={scene.id}
-                          scene={scene}
-                          context={sceneContext(scene.id, scene.date)}
-                          onClick={() => setScenePreview(scene)}
-                        />
-                      ))}
+                    {item.scenes.map((scene) => {
+                        const fullScene = entityById.get(scene.id);
+                        const focusName = fullScene?.focus
+                          ? entityById.get(fullScene.focus)?.title ?? null
+                          : null;
+                        const stage = statusStage(fullScene?.status ?? "");
+                        return (
+                          <SceneRow
+                            key={scene.id}
+                            title={scene.title || scene.id}
+                            focusName={focusName}
+                            statusKey={stage.key}
+                            statusLabel={stage.label}
+                            statusBadgeClass={stage.badgeClass}
+                            isSelected={false}
+                            onClick={() => setScenePreview(scene)}
+                          />
+                        );
+                      })}
                   </div>
 
                   {/* Mittelachse mit Event-Knoten */}
-                  <div className="relative w-10 shrink-0 flex flex-col items-center">
+                  <div className="relative w-24 shrink-0 flex flex-col items-center">
                     {!isFirst && (
                       <div className="flex-1 w-0.5 bg-line-strong" />
+                    )}
+
+                    {/* Datum-Label über dem Knoten (#5) */}
+                    {item.date && (
+                      <span className="text-[10px] text-ink-secondary font-medium tabular-nums mb-0.5 whitespace-nowrap">
+                        {item.date}
+                      </span>
                     )}
 
                     {/* Event-Punkt auf der Achse */}
@@ -404,20 +540,28 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                     </button>
 
                     {!isLast && (
-                      <div className="flex-1 w-0.5 bg-line-strong" />
+                      <div className="flex-1 w-0.5 bg-line-strong group/line relative cursor-pointer hover:bg-amber-500/30 transition-colors"
+                           onClick={() => setModal({ kind: "new", after: aboveId })}
+                           title={`Neues Event nach „${item.title}“ einfügen`}
+                      >
+                        <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 opacity-0 group-hover/line:opacity-100 transition-opacity">
+                          <div className="w-5 h-5 rounded-full border border-amber-500 bg-surface-1 flex items-center justify-center">
+                            <Plus size={10} className="text-amber-400" />
+                          </div>
+                        </div>
+                      </div>
                     )}
                   </div>
 
-                  {/* Rechte Spur: Event-Info + Szenen */}
+                  {/* Rechte Spur: Event-Info (keine Szenen mehr) */}
                   <div className="flex-1 pl-6 flex flex-col justify-center gap-1.5">
-                    {/* Event-Info */}
                     <button
                       onClick={() => {
                         setSelectedId(item.id);
                         onFocusChange?.(item.id);
                         setEventPreview(item);
                       }}
-                      className={`text-left inline-flex flex-col border rounded-md px-3 py-2 transition-colors group ${
+                      className={`text-left inline-flex flex-col border rounded-md px-3 py-2 transition-colors group relative ${
                         isSelected
                           ? "border-amber-500/60 bg-surface-1"
                           : "border-line bg-surface-0 hover:border-ink-muted"
@@ -429,11 +573,6 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                       <span className="text-sm font-medium text-ink">
                         {item.title}
                       </span>
-                      {item.date && (
-                        <span className="text-[10px] text-ink-muted mt-0.5">
-                          {item.date}
-                        </span>
-                      )}
                       {item.category && (
                         <span
                           className={`self-start text-[10px] border rounded px-1.5 py-0.5 mt-1 ${categoryColor(item.category)}`}
@@ -446,40 +585,15 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                           {item.description}
                         </span>
                       )}
+                      {item.scenes.length === 0 && (
+                        <span className="text-[10px] text-ink-faint mt-1 italic">
+                          Keine Szenen
+                        </span>
+                      )}
                       <span className="absolute top-2 right-2 text-ink-faint opacity-0 group-hover:opacity-100">
                         <Pencil size={10} />
                       </span>
                     </button>
-
-                    {/* Rechte Szenen-Spur */}
-                    {isExpanded &&
-                      scenesRight.map((scene) => (
-                        <SceneChip
-                          key={scene.id}
-                          scene={scene}
-                          context={sceneContext(scene.id, scene.date)}
-                          onClick={() => setScenePreview(scene)}
-                        />
-                      ))}
-
-                    {/* Toggle, wenn es sehr viele Szenen gibt */}
-                    {item.scenes.length > 6 && (
-                      <button
-                        onClick={() => toggleExpanded(item.id)}
-                        className="text-[10px] text-ink-muted hover:text-ink-secondary inline-flex items-center gap-0.5 mt-1"
-                      >
-                        {isExpanded ? (
-                          <>
-                            <ChevronUp size={10} /> Weniger
-                          </>
-                        ) : (
-                          <>
-                            <ChevronDown size={10} /> Alle{" "}
-                            {item.scenes.length} Szenen
-                          </>
-                        )}
-                      </button>
-                    )}
                   </div>
                 </div>
               );
@@ -527,7 +641,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
 
       {/* Nur unzugeordnete Szenen, kein sichtbares Event (keine Events angelegt
           ODER alle durch den Wichtigkeits-Filter ausgeblendet) */}
-      {visibleEvents.length === 0 && unassigned && unassigned.scenes.length > 0 && (
+      {visibleNodes.length === 0 && unassigned && unassigned.scenes.length > 0 && (
         <div className="flex-1 overflow-auto">
           <div className="flex items-center gap-2 mb-3">
             <AlertCircle size={14} className="text-ink-muted" />
@@ -561,7 +675,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
           item={eventPreview}
           onClose={() => setEventPreview(null)}
           onEdit={() => {
-            setModal(eventPreview);
+            setModal({ kind: "edit", item: eventPreview });
             setEventPreview(null);
           }}
         />
@@ -586,7 +700,8 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
           items={eventItems}
           scenes={entities.filter((e) => e.type === "scene")}
           bodies={bodies}
-          editing={modal === "new" ? null : modal}
+          editing={modal.kind === "edit" ? modal.item : null}
+          initialAfter={modal.kind === "new" ? modal.after : undefined}
           onClose={() => setModal(null)}
           onSaved={() => {
             setModal(null);
@@ -720,33 +835,57 @@ function FilterDropdown({
   );
 }
 
-// Reiner Anzeige-Chip: öffnet eine leichte Szenen-Vorschau statt das Event
-// hier inline umzuhängen — das ist eine seltene, größere Änderung und gehört
-// ins Szenen-Detail (dort gibt es dafür ein echtes Feld), nicht in diesen
-// Überblick. Zeigt stattdessen Ort/Charaktere, die für den Überblick auf der
-// Timeline relevanter sind.
-function SceneChip({
-  scene,
-  context,
+// Eine Szenen-Zeile auf der linken Spur: POV-Chip (Fokus-Charakter) + Titel +
+// Status-Dot. Klick öffnet die leichte Szenen-Vorschau. Der POV-Chip macht
+// sofort sichtbar, welche Perspektive die Szene hat — das ist der Haupt-
+// unterschied zum alten SceneChip, der nur Titel + Context zeigte.
+function SceneRow({
+  title,
+  focusName,
+  statusKey,
+  statusLabel,
+  statusBadgeClass,
+  isSelected,
   onClick,
 }: {
-  scene: { id: string; title: string; date: string };
-  context: string;
+  title: string;
+  focusName: string | null;
+  statusKey: string;
+  statusLabel: string;
+  statusBadgeClass: string;
+  isSelected: boolean;
   onClick: () => void;
 }) {
   return (
     <button
       onClick={onClick}
-      title={[scene.title || scene.id, context].filter(Boolean).join(" — ")}
-      className="flex items-center gap-1.5 border border-line-strong bg-surface-1/80 hover:border-ink-muted rounded px-2 py-1 max-w-[220px] text-left transition-colors"
+      title={title}
+      className={`flex items-center gap-1.5 border rounded px-2 py-1 max-w-[280px] text-left transition-colors ${
+        isSelected
+          ? "border-sky-500/60 bg-surface-1"
+          : "border-line-strong bg-surface-1/80 hover:border-ink-muted"
+      }`}
     >
-      <BookOpen size={10} className="text-sky-400 shrink-0" />
-      <div className="min-w-0">
-        <div className="text-[11px] text-ink-secondary truncate">
-          {scene.title || scene.id}
-        </div>
-        {context && <div className="text-[9px] text-ink-faint truncate">{context}</div>}
+      {/* POV-Chip: Fokus-Charakter als kompakter farbiger Chip */}
+      {focusName ? (
+        <span className={`shrink-0 text-[9px] font-medium uppercase tracking-wide rounded px-1.5 py-0.5 ${characterColor(focusName)}`}>
+          {focusName}
+        </span>
+      ) : (
+        <span className="shrink-0 text-[9px] text-ink-faint uppercase tracking-wide">
+          —
+        </span>
+      )}
+      <div className="min-w-0 flex-1">
+        <div className="text-[11px] text-ink-secondary truncate">{title}</div>
       </div>
+      {/* Status-Dot */}
+      {statusKey !== "" && (
+        <span
+          className={`shrink-0 w-2 h-2 rounded-full border ${statusBadgeClass}`}
+          title={statusLabel}
+        />
+      )}
     </button>
   );
 }

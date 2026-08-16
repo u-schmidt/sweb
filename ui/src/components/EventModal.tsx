@@ -17,6 +17,7 @@ interface Props {
   scenes: Entity[];           // alle Szenen der Story (für die Szenen-Zuordnung)
   bodies: Record<string, string>; // id -> Body, zum Erhalt beim Umhängen einer Szene
   editing: Extract<TimelineItem, { type: "event" }> | null; // null = neues Event, sonst Bearbeiten-Modus
+  initialAfter?: string;      // Vorausgewählter "Nach"-Wert bei neuem Event (von "+"-Klick auf der Achse)
   onClose: () => void;
   onSaved: () => void;        // nach dem Speichern neu laden
   onDeleted: () => void;      // nach dem Löschen neu laden
@@ -83,14 +84,14 @@ function CategoryField({
   );
 }
 
-export default function EventModal({ storyPath, storySlug, items, scenes, bodies, editing, onClose, onSaved, onDeleted, onScenesChanged }: Props) {
+export default function EventModal({ storyPath, storySlug, items, scenes, bodies, editing, initialAfter, onClose, onSaved, onDeleted, onScenesChanged }: Props) {
   const isEdit = editing !== null;
   const [id, setId] = useState(editing ? editing.id : "");
   const [title, setTitle] = useState(editing ? editing.title : "");
   const [description, setDescription] = useState(
     editing && editing.type === "event" ? editing.description : ""
   );
-  const [after, setAfter] = useState(editing ? editing.after : "");
+  const [after, setAfter] = useState(editing ? editing.after : (initialAfter ?? ""));
   const [date, setDate] = useState(editing ? editing.date : "");
   const [importance, setImportance] = useState(editing ? editing.importance : 3);
   const [category, setCategory] = useState(editing ? editing.category : "");
