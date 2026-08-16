@@ -41,6 +41,20 @@ const RESERVE_TRAFFIC_LIGHTS = isMacTauriWindow();
 function App() {
   const [story, setStory] = useState<StoryData | null>(null);
   const [storyPath, setStoryPath] = useState<string | null>(null);
+  // Der Story-Pfad in der Sicht des Agenten (Container-Pfad, über die
+  // konfigurierten agent_path_mappings umgerechnet). Wird bei jeder
+  // storyPath-Änderung neu geladen; ohne Mappings = identisch zu storyPath.
+  const [agentStoryPath, setAgentStoryPath] = useState<string | null>(null);
+  // Rechnet den Story-Pfad in den Agenten-Pfad um (Docker-Mount-Mapping).
+  useEffect(() => {
+    if (!storyPath) {
+      setAgentStoryPath(null);
+      return;
+    }
+    invoke<string>("resolve_agent_story_path", { path: storyPath })
+      .then(setAgentStoryPath)
+      .catch(() => setAgentStoryPath(storyPath));
+  }, [storyPath]);
   const [imagePoolPath, setImagePoolPath] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   const [currentView, setCurrentView] = useState("story");
@@ -253,6 +267,10 @@ function App() {
   const chatContext = [
     `Ansicht: ${VIEW_LABELS[currentView] ?? currentView}`,
     storyEntity ? `Story: ${storyEntity.title}` : null,
+    // Der Story-Pfad, den der Agent sehen kann (Container-Pfad, über die
+    // konfigurierten agent_path_mappings umgerechnet). So muss der Agent
+    // nicht mehr raten, wo die Story liegt.
+    storyPath ? `Story-Pfad: ${agentStoryPath}` : null,
     editorEntity
       ? `Offene Datei: ${editorEntity.type} "${editorEntity.title}" (${editorEntity.id})`
       : focused

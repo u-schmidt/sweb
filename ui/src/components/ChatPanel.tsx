@@ -68,10 +68,9 @@ function deriveTitle(messages: Message[]): string {
 // Server mitgeschickt werden — ein Sliding Window statt der kompletten
 // Session. Ohne das wächst die pro Anfrage gesendete (und vom Modell
 // verarbeitete) Textmenge mit jeder Nachricht weiter, selbst wenn der Agent
-// den Kontext bereits über `session_id` behält. Der Wert liegt bewusst unter
-// dem Standard-Schwellwert für die "Neue Session empfohlen"-Warnung (20) —
-// bis dahin bekommt der Agent ohnehin die volle bisherige Session.
-const MAX_HISTORY_MESSAGES = 20;
+// den Kontext bereits über `session_id` behält. Der Wert ist konfigurierbar
+// über die Settings (`chat_history_window`, Default 20) und wird in
+// ChatPanel geladen — siehe historyWindow-State.
 
 // Inaktivitäts-Timeout (siehe armStallTimeout/handleStall) — wird bei jedem
 // chat-delta neu gestartet, ist also KEINE feste Obergrenze pro Turn, sondern
@@ -277,12 +276,22 @@ export default function ChatPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSessionId]);
 
-  // Session-Warnungs-Schwelle aus den Settings laden (Default 20).
+  // Session-Warnungs-Schwelle + Sliding-Window + Extra-Instructions aus den
+  // Settings laden (Defaults: 20 / 20 / leer).
+  const [historyWindow, setHistoryWindow] = useState<number>(20);
+  const [instructionsExtra, setInstructionsExtra] = useState<string>("");
   useEffect(() => {
-    invoke<{ chat_session_warning_threshold?: number | null }>("load_settings")
+    invoke<{
+      chat_session_warning_threshold?: number | null;
+      chat_history_window?: number | null;
+      agent_instructions_extra?: string | null;
+    }>("load_settings")
       .then((s) => {
         const t = s?.chat_session_warning_threshold;
         if (typeof t === "number" && t > 0) setWarningThreshold(t);
+        const w = s?.chat_history_window;
+        if (typeof w === "number" && w > 0) setHistoryWindow(w);
+        setInstructionsExtra(s?.agent_instructions_extra ?? "");
       })
       .catch(() => {});
   }, []);
@@ -514,8 +523,8 @@ export default function ChatPanel({
 
     try {
       const runId = await invoke<string>("start_chat", {
-        instructions: systemPrompt,
-        history: messages.slice(-MAX_HISTORY_MESSAGES),
+        instructions: systemPromptWithExtra,
+        history: messages.slice(-historyWindow),
         userMessage: text,
         sessionId: targetId,
       });
@@ -589,6 +598,11 @@ export default function ChatPanel({
   const systemPrompt = context
     ? `Du bist der Sweb-Begleiter und arbeitest gemeinsam mit dem Nutzer an seiner Story. Aktueller Kontext in Sweb:\n${context}\n\nNutze diesen Kontext, um zu verstehen, woran der Nutzer gerade arbeitet, und hilf ihm gezielt dabei.`
     : `Du bist der Sweb-Begleiter und arbeitest gemeinsam mit dem Nutzer an seiner Story.`;
+  // Zusätzliche, konfigurierbare Anweisungen (z.B. "Lade zuerst den Skill
+  // `sweb-story-authoring`") an den System-Prompt anhängen.
+  const systemPromptWithExtra = instructionsExtra.trim()
+    ? `${systemPrompt}\n\n${instructionsExtra.trim()}`
+    : systemPrompt;
 
   const sortedSessions = [...sessions].sort((a, b) => b.updated_at - a.updated_at);
 

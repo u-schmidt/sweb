@@ -110,4 +110,16 @@ export interface Settings {
   api_base_url: string | null;
   model: string | null;
   chat_session_warning_threshold: number | null;
+  // Sliding-Window: wie viele vorherige Nachrichten an den Agenten gehen.
+  chat_history_window: number | null;
+  // host→container-Pfad-Mappings für den Agenten-Kontext (Docker-Mounts).
+  agent_path_mappings: PathMapping[] | null;
+  // Zusätzlicher Freitext, an den System-Prompt des Chat-Agenten angehängt.
+  agent_instructions_extra: string | null;
+}
+
+// Ein host→container-Pfad-Mapping (siehe Settings.agent_path_mappings).
+export interface PathMapping {
+  host: string;
+  container: string;
 }

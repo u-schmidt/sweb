@@ -73,13 +73,21 @@ export default function EditorView({ entities, bodies, storyPath, entityId, onRe
   const generationRef = useRef(0);
 
   // Bei Wechsel der offenen Entität (Stack-Push/Pop) den Editor neu seeden.
+  // Hängt NUR von entityId ab, NICHT von initialBody: nach einem Autosave
+  // ruft flushSave onReload() auf, das die Story neu lädt und bodies neu
+  // aufbaut — initialBody ist dann ein neuer String (gleicher Inhalt, neue
+  // Referenz). Würde der Effect darauf reagieren, setzte er body zurück und
+  // die Textarea verlöre die Cursor-Position (Sprung ans Dateiende). Der
+  // lokale Draft bleibt beim Reload unangetastet; nur ein echter
+  // Entitätswechsel (neue entityId) reseedet.
   useEffect(() => {
     setBody(initialBody);
     lastSavedRef.current = initialBody;
     bodyRef.current = initialBody;
     setStatus("saved");
     setError(null);
-  }, [entityId, initialBody]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entityId]);
 
   useEffect(() => {
     bodyRef.current = body;

@@ -7,5 +7,11 @@
   "api_key": "",
   "api_base_url": "http://127.0.0.1:8643",
   "model": "",
-  "chat_session_warning_threshold": 20
+  "chat_session_warning_threshold": 20,
+  "chat_history_window": 20,
+  "agent_path_mappings": [
+    { "host": "/Users/me/Documents/Obsidian", "container": "/workspace/obsidian" },
+    { "host": "/Users/me/Documents/Programming", "container": "/workspace/programming" }
+  ],
+  "agent_instructions_extra": "Lade zuerst den Skill `sweb-story-authoring`, bevor du Story-Dateien liest oder schreibst."
 }

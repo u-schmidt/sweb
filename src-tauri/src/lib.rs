@@ -71,6 +71,35 @@ struct Settings {
     // Warnung zeigt (gegen das Token-Window). Default: 20.
     #[serde(default)]
     chat_session_warning_threshold: Option<usize>,
+    // Wie viele vorherige Nachrichten als `conversation_history` an den
+    // Hermes-API-Server mitgeschickt werden (Sliding-Window). Default: 20.
+    // Getrennt von chat_session_warning_threshold — das steuert nur die
+    // Warnung, dieses Feld die tatsächlich gesendete Historie.
+    #[serde(default)]
+    chat_history_window: Option<usize>,
+    // Pfad-Mappings host → container für den Agenten-Kontext. Der Hermes-Agent
+    // läuft in einem Docker-Container und sieht nur dessen Mounts; Mac-Pfade
+    // (z.B. /Users/me/Documents/Obsidian) sind dort nicht direkt sichtbar.
+    // Sweb rechnet den Story-Pfad über diese Liste in den Container-Pfad um,
+    // bevor er ihn dem Agenten mitgibt. Leer = keine Umrechnung (Agent läuft
+    // nativ / kein Mount nötig).
+    #[serde(default)]
+    agent_path_mappings: Option<Vec<PathMapping>>,
+    // Zusätzlicher Freitext, der an den System-Prompt des Chat-Agenten
+    // angehängt wird (z.B. "Lade zuerst den Skill `sweb-story-authoring`").
+    // Generisch, damit jeder Nutzer seinen eigenen Skill-/Kontext-Hinweis
+    // eintragen kann. Leer = nichts anhängen.
+    #[serde(default)]
+    agent_instructions_extra: Option<String>,
+}
+
+// Ein host→container-Pfad-Mapping für den Agenten-Kontext (siehe
+// Settings.agent_path_mappings). `host` ist der Präfix auf dem Host-Rechner,
+// `container` der äquivalente Präfix im Docker-Container.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+struct PathMapping {
+    host: String,
+    container: String,
 }
 
 // Der Pfad zur Settings-Datei im App-Config-Verzeichnis. Erstellt das
@@ -107,6 +136,33 @@ fn save_settings(app: tauri::AppHandle, settings: Settings) -> Result<(), String
     std::fs::write(&path, raw)
         .map_err(|e| format!("Settings konnten nicht geschrieben werden: {e}"))?;
     Ok(())
+}
+
+// Rechnet einen Mac-Pfad über die konfigurierten agent_path_mappings in den
+// Container-Pfad um, den der Hermes-Agent sieht. Der Agent läuft in einem
+// Docker-Container und kann mit /Users/me/...-Pfaden nichts anfangen — er
+// braucht den /workspace/...-Pfad. Ohne Mappings (leer) wird der Pfad
+// unverändert zurückgegeben (Agent läuft nativ / kein Mount nötig).
+#[tauri::command]
+fn resolve_agent_story_path(app: tauri::AppHandle, path: String) -> Result<String, String> {
+    let settings = load_settings(app)?;
+    let mappings = settings.agent_path_mappings.unwrap_or_default();
+    for m in &mappings {
+        if m.host.is_empty() {
+            continue;
+        }
+        // Präfix-Match: nur wenn der Pfad mit dem host-Präfix beginnt.
+        if path == m.host || path.starts_with(&format!("{}/", m.host.trim_end_matches('/'))) {
+            let rest = path[m.host.len()..].trim_start_matches('/');
+            let container_base = m.container.trim_end_matches('/');
+            return Ok(if rest.is_empty() {
+                container_base.to_string()
+            } else {
+                format!("{container_base}/{rest}")
+            });
+        }
+    }
+    Ok(path)
 }
 
 // ─── Chat-Session-Persistenz ───
@@ -1008,6 +1064,7 @@ pub fn run() {
             pick_folder,
             load_settings,
             save_settings,
+            resolve_agent_story_path,
             list_chat_sessions,
             save_chat_session,
             delete_chat_session,
