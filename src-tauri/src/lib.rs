@@ -162,6 +162,19 @@ fn resolve_agent_story_path(app: tauri::AppHandle, path: String) -> Result<Strin
             });
         }
     }
+    // Mappings sind konfiguriert, aber keins hat gegriffen — der Agent
+    // bekommt gleich den unveränderten Mac-Pfad, mit dem er im Container
+    // nichts anfangen kann (kein Fehler, nur eine stille Fehlkonfiguration,
+    // z.B. Tippfehler oder Groß/Kleinschreibung — siehe SettingsPage-Warnung
+    // fürs GUI-Pendant dieser Prüfung). Landet nur im Terminal-Log der Dev-
+    // Session; ein gepacktes .app-Bundle hat kein sichtbares stderr, daher
+    // ist die GUI-Warnung die eigentliche Sicherung.
+    if !mappings.is_empty() {
+        let hosts: Vec<&str> = mappings.iter().map(|m| m.host.as_str()).collect();
+        eprintln!(
+            "[sweb] Kein agent_path_mappings-Eintrag passt auf Story-Pfad {path:?} (konfigurierte host-Präfixe: {hosts:?})"
+        );
+    }
     Ok(path)
 }
 

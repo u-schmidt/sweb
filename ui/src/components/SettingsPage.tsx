@@ -22,6 +22,15 @@ import {
 import type { Settings } from "../types";
 import Dropdown from "./Dropdown";
 
+// Spiegelt resolve_agent_story_path (src-tauri/src/lib.rs) exakt: nur ein
+// Mapping, dessen host-Präfix exakt (case-sensitiv) auf den Pfad passt, wird
+// vom Agenten je angewendet. Dient hier nur der Live-Warnung im Formular —
+// die eigentliche Umrechnung bleibt in Rust.
+function pathMappingMatches(path: string, host: string): boolean {
+  if (!host) return false;
+  return path === host || path.startsWith(`${host.replace(/\/+$/, "")}/`);
+}
+
 const EMPTY: Settings = {
   last_story_path: null,
   image_pool_path: null,
@@ -349,6 +358,21 @@ export default function SettingsPage() {
               <span className="text-ink-faint text-xs">
                 Rechnet den Story-Pfad in den Container-Pfad um, den der Agent sieht (Docker-Mounts). Leer = kein Mapping.
               </span>
+              {/* Live-Warnung: Mappings sind konfiguriert, aber keins passt auf
+                  den aktuellen Story-Pfad — dann bekäme der Agent den rohen
+                  Mac-Pfad, mit dem er im Container nichts anfangen kann (siehe
+                  resolve_agent_story_path). Case-sensitiver Präfix-Vergleich,
+                  wie in Rust — ein Tippfehler oder Groß/Kleinschreibungs-
+                  Unterschied fällt so sofort auf, statt erst beim nächsten
+                  Chat still zu verpuffen. */}
+              {draft.last_story_path &&
+                (draft.agent_path_mappings ?? []).length > 0 &&
+                !(draft.agent_path_mappings ?? []).some((m) => pathMappingMatches(draft.last_story_path!, m.host)) && (
+                  <p className="mt-1.5 text-xs text-amber-400 bg-amber-950/40 border border-amber-800 rounded px-2 py-1.5">
+                    Kein Mapping passt auf den aktuellen Story-Pfad ({draft.last_story_path}). Der Agent bekäme diesen
+                    Pfad unverändert — prüfe Groß-/Kleinschreibung und Präfix.
+                  </p>
+                )}
             </div>
             <p className="text-xs text-ink-faint">
               Verbindet das Chat-Sidepanel mit dem Hermes-API-Server (Port 8643), um gemeinsam an der Story zu arbeiten.
