@@ -27,6 +27,8 @@ export interface Entity {
   event?: string;
   storylines?: string[];
   images?: string[];
+  // Chapter-spezifisch: relativer Vorgänger in der Kapitel-Kette (Lese-Reihenfolge)
+  after?: string;
   // Welche scene-version (per ID) für den finalen Text ausgewählt ist.
   "selected-version"?: string;
   // Scene-Version-spezifisch

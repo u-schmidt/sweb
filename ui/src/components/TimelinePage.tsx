@@ -12,6 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "../runtime/tauri";
 import {
   BookOpen,
+  BookPlus,
   Plus,
   Pencil,
   ChevronDown,
@@ -25,6 +26,7 @@ import {
 } from "lucide-react";
 import type { Entity, TimelineItem } from "../types";
 import EventModal from "./EventModal";
+import { CreateSceneModal } from "./ScenesView";
 import Dropdown from "./Dropdown";
 import { statusStage } from "../lib/statusMeta";
 import { useEscapeKey } from "../hooks/useEscapeKey";
@@ -137,6 +139,9 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
   >(null);
   const [eventPreview, setEventPreview] = useState<Extract<TimelineItem, { type: "event" }> | null>(null);
   const [scenePreview, setScenePreview] = useState<{ id: string; title: string; date: string } | null>(null);
+  // "Szene anlegen" auf einer Event-Card: öffnet das CreateSceneModal mit
+  // dem Event vorausgewählt (event: wird gesetzt, Szene hängt unter dem Event).
+  const [createSceneForEvent, setCreateSceneForEvent] = useState<string | null>(null);
 
   // O(n²)-Vermeidung: ein ID→Entity-Index, der einmal pro Render aufgebaut
   // wird. Alle Nachschlagen (sceneContext, sceneDetails, scenesOfEvent, etc.)
@@ -286,6 +291,30 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
         entity: updated,
         body: bodies[sceneId] ?? "",
       });
+      load();
+      await onReload();
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  // Legt eine neue Szene an, die direkt einem Event zugeordnet wird (event:).
+  // Wird vom "Szene anlegen"-Button auf einer Event-Card aufgerufen.
+  async function createScene(sceneId: string, title: string, after: string, event: string) {
+    setError(null);
+    try {
+      await invoke("create_scene", {
+        path: storyPath,
+        sceneId,
+        story: storySlug,
+        title,
+        focus: "",
+        location: "",
+        characters: [],
+        after,
+        event,
+      });
+      setCreateSceneForEvent(null);
       load();
       await onReload();
     } catch (e) {
@@ -588,8 +617,27 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                           Keine Szenen
                         </span>
                       )}
-                      <span className="absolute top-2 right-2 text-ink-faint opacity-0 group-hover:opacity-100">
-                        <Pencil size={10} />
+                      <span className="absolute top-2 right-2 flex items-center gap-1 text-ink-faint opacity-0 group-hover:opacity-100">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setCreateSceneForEvent(item.id);
+                          }}
+                          className="p-0.5 hover:text-sky-300"
+                          title={`Szene zu „${item.title}“ anlegen`}
+                        >
+                          <BookPlus size={12} />
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEventPreview(item);
+                          }}
+                          className="p-0.5 hover:text-ink"
+                          title="Event bearbeiten"
+                        >
+                          <Pencil size={10} />
+                        </button>
                       </span>
                     </button>
                   </div>
@@ -727,6 +775,17 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
             load();
             onReload();
           }}
+        />
+      )}
+
+      {createSceneForEvent && (
+        <CreateSceneModal
+          onCancel={() => setCreateSceneForEvent(null)}
+          onCreate={createScene}
+          existingIds={entities.filter((e) => e.type === "scene").map((s) => s.id)}
+          events={entities.filter((e) => e.type === "event")}
+          scenes={entities.filter((e) => e.type === "scene")}
+          initialEvent={createSceneForEvent}
         />
       )}
     </div>

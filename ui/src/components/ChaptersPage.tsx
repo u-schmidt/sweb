@@ -11,7 +11,6 @@ import { invoke } from "../runtime/tauri";
 import { BookOpen, ExternalLink, ChevronUp, ChevronDown, ChevronsUp, ChevronsDown, ChevronRight, X, Star, AlertTriangle } from "lucide-react";
 import type { Entity } from "../types";
 import MarkdownEditor from "./MarkdownEditor";
-import EntityModal from "./EntityModal";
 import ImagesSection from "./ImagesSection";
 import Dropdown from "./Dropdown";
 import InlineField from "./shared/InlineField";
@@ -21,6 +20,7 @@ import { useEntityCrud } from "../hooks/useEntityCrud";
 import { renderMarkdown } from "../lib/markdown";
 import { statusStage } from "../lib/statusMeta";
 import { extractProse, wordCount } from "../lib/sceneVersion";
+import { useEscapeKey } from "../hooks/useEscapeKey";
 
 interface Props {
   entities: Entity[];
@@ -70,8 +70,8 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
     onReload,
     onFocusChange,
     initialSelectedId,
-    buildDrafts: (e) => ({ title: e.title, status: e.status ?? "" }),
-    applyDrafts: (e, d) => ({ ...e, title: d.title ?? e.title, status: d.status ?? e.status ?? "" }),
+    buildDrafts: (e) => ({ title: e.title, status: e.status ?? "", after: e.after ?? "" }),
+    applyDrafts: (e, d) => ({ ...e, title: d.title ?? e.title, status: d.status ?? e.status ?? "", after: d.after ?? e.after ?? "" }),
   });
 
   // Welche Szenen im Manuskript eingeklappt sind (nur die Ausformulierung
@@ -206,9 +206,18 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
         createTitle="Neues Kapitel"
         emptyText="Noch keine Kapitel."
         renderSubtitle={(c) => (c.order?.length ?? 0) > 0 ? <div className="text-xs text-ink-muted truncate">{c.order!.length} Szenen</div> : null}
+        renderPrefix={(c) => {
+          const idx = chapters.findIndex((ch) => ch.id === c.id);
+          return idx >= 0 ? (
+            <span className="text-[10px] text-ink-faint font-medium tabular-nums shrink-0 w-4 text-right">
+              {idx + 1}
+            </span>
+          ) : null;
+        }}
         showSort
         showStatusFilter
         showStatusDot
+        defaultSortKey="chain"
       />
 
       {/* Rechte Spalte: Detail + Szenen */}
@@ -246,6 +255,31 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
                 {/* Metadaten (inline editierbar) */}
                 <div className="mt-3 space-y-1.5">
                   <InlineField label="Titel" value={editing ? (drafts.title ?? selected.title) : selected.title} editing={editing} onChange={(v) => setDrafts((d) => ({ ...d, title: v }))} />
+                  {editing ? (
+                    <div>
+                      <label className="block text-xs text-ink-muted mb-1">Nach (Lese-Reihenfolge)</label>
+                      <Dropdown
+                        value={drafts.after ?? ""}
+                        options={chapters
+                          .filter((c) => c.id !== selected.id)
+                          .map((c) => ({
+                            value: c.id,
+                            label: c.title || c.id,
+                            icon: <BookOpen size={12} className="text-ink-muted shrink-0" />,
+                            colorClass: "text-ink-secondary",
+                          }))}
+                        onChange={(v) => setDrafts((d) => ({ ...d, after: v }))}
+                        placeholder="— Anfang (vor allem) —"
+                        className="w-full"
+                      />
+                    </div>
+                  ) : (
+                    <div className="text-xs text-ink-muted">
+                      {selected.after
+                        ? <>Nach: <span className="text-ink-secondary">{chapters.find((c) => c.id === selected.after)?.title ?? selected.after}</span></>
+                        : "Anfang (vor allem)"}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -476,12 +510,10 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
 
       {/* Neues-Kapitel-Modal */}
       {createOpen && (
-        <EntityModal
-          title="Neues Kapitel"
-          prefix="chap"
-          type="chapter"
-          storySlug={storySlug}
+        <CreateChapterModal
           storyPath={storyPath}
+          storySlug={storySlug}
+          chapters={chapters}
           onSaved={async () => {
             setCreateOpen(false);
             await onReload();
@@ -489,6 +521,133 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
           onClose={() => setCreateOpen(false)}
         />
       )}
+    </div>
+  );
+}
+
+// Macht aus einem Titel einen menschenlesbaren Slug (nur [a-z0-9-]).
+function slugify(s: string): string {
+  return s
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+// Modal zum Anlegen eines neuen Kapitels mit `after`-Kette (Lese-Reihenfolge).
+// Ruft `create_chapter` auf (nicht das generische `create_entity`), damit der
+// `after`-Vorgänger gesetzt und die Kette automatisch repointet wird.
+function CreateChapterModal({
+  storyPath,
+  storySlug,
+  chapters,
+  onSaved,
+  onClose,
+}: {
+  storyPath: string;
+  storySlug: string;
+  chapters: Entity[];
+  onSaved: () => Promise<void>;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState("");
+  const [id, setId] = useState("");
+  const [after, setAfter] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEscapeKey(onClose);
+
+  function onNameChange(v: string) {
+    setName(v);
+    setId(slugify(v));
+  }
+
+  async function save() {
+    if (!name.trim() || !id.trim()) {
+      setError("Titel und ID dürfen nicht leer sein.");
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await invoke("create_chapter", {
+        path: storyPath,
+        chapterId: id,
+        story: storySlug,
+        title: name,
+        after,
+      });
+      await onSaved();
+    } catch (e) {
+      setError(String(e));
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70" onClick={onClose}>
+      <div
+        className="w-[30rem] max-w-[90vw] border border-line-strong bg-surface-1 rounded-lg shadow-xl p-5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-sm font-semibold text-ink">Neues Kapitel</h2>
+          <button onClick={onClose} className="text-ink-muted hover:text-ink">
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="space-y-3">
+          <div>
+            <label className="block text-xs text-ink-muted mb-1">Titel</label>
+            <input
+              value={name}
+              onChange={(e) => onNameChange(e.target.value)}
+              autoFocus
+              className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:border-ink-muted outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-xs text-ink-muted mb-1">ID (Slug)</label>
+            <input
+              value={id}
+              onChange={(e) => setId(slugify(e.target.value))}
+              className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:border-ink-muted outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-xs text-ink-muted mb-1">Nach (optional)</label>
+            <Dropdown
+              value={after}
+              options={chapters.map((c) => ({
+                value: c.id,
+                label: c.title || c.id,
+                icon: <BookOpen size={12} className="text-ink-muted shrink-0" />,
+                colorClass: "text-ink-secondary",
+              }))}
+              onChange={setAfter}
+              placeholder="— Anfang (vor allem) —"
+              className="w-full"
+            />
+          </div>
+        </div>
+
+        {error && <p className="text-red-400 text-xs mt-2">{error}</p>}
+
+        <div className="flex items-center justify-end gap-2 mt-5">
+          <button onClick={onClose} className="text-xs text-ink-secondary hover:text-ink px-3 py-1.5 rounded">
+            Abbrechen
+          </button>
+          <button
+            onClick={save}
+            disabled={saving || !name.trim() || !id.trim()}
+            className="text-xs bg-ink text-surface-0 px-3 py-1.5 rounded hover:opacity-90 disabled:opacity-40"
+          >
+            {saving ? "Anlegen…" : "Anlegen"}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

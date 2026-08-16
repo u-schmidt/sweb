@@ -133,6 +133,8 @@ pub struct Chapter {
     pub common: Common,
     #[serde(default)]
     pub order: Vec<String>,             // Erzähl-Reihenfolge der Szenen
+    #[serde(rename = "after", default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,          // relativer Vorgänger in der Kapitel-Kette (Lese-Reihenfolge)
     #[serde(default)]
     pub images: Vec<String>,
 }
@@ -246,6 +248,22 @@ impl Entity {
             Entity::Storyline(e) => &e.common.entity_type,
             Entity::Concept(e) => &e.common.entity_type,
             Entity::Document(e) => &e.common.entity_type,
+        }
+    }
+
+    // Der Titel der Entität (aus dem gemeinsamen Common-Feld).
+    pub fn title(&self) -> &str {
+        match self {
+            Entity::Scene(e) => &e.common.title,
+            Entity::Character(e) => &e.common.title,
+            Entity::Location(e) => &e.common.title,
+            Entity::SceneVersion(e) => &e.common.title,
+            Entity::Story(e) => &e.common.title,
+            Entity::Chapter(e) => &e.common.title,
+            Entity::Event(e) => &e.common.title,
+            Entity::Storyline(e) => &e.common.title,
+            Entity::Concept(e) => &e.common.title,
+            Entity::Document(e) => &e.common.title,
         }
     }
 }

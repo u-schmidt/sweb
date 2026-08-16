@@ -1,4 +1,4 @@
-use crate::model::{Character, Entity, Scene};
+use crate::model::{Chapter, Character, Common, Entity, Scene};
 use serde::Serialize;
 use std::collections::HashMap;
 
@@ -37,7 +37,7 @@ pub enum EdgeKind {
 }
 
 // Der fertige Graph: alle Knoten (Entitäten) + alle Kanten.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Graph {
     pub entities: Vec<Entity>,
     pub edges: Vec<Edge>,
@@ -411,6 +411,97 @@ impl Graph {
         }
 
         result
+    }
+
+    // Sortiert die Kapitel nach ihrer `after:`-Kette (Lese-Reihenfolge).
+    // Kahn-Algorithmus analog zu `full_timeline()`: Kapitel ohne Vorgänger
+    // (indegree 0) zuerst, dann die Kette entlang. Kapitel ohne `after` und
+    // ohne Vorgänger → Fallback nach `created`/Titel ans Ende. Zyklus-Rest
+    // wird ebenfalls ans Ende gehängt, damit die Liste nie leer wird.
+    // Rückgabe: geordnete Chapter-IDs. Der Index = Anzeige-Nummer (1, 2, 3...).
+    pub fn chapters_sorted(&self) -> Vec<String> {
+        let chapter_ids: Vec<String> = self
+            .entities
+            .iter()
+            .filter_map(|e| match e {
+                Entity::Chapter(c) => Some(c.common.id.clone()),
+                _ => None,
+            })
+            .collect();
+        if chapter_ids.len() <= 1 {
+            return chapter_ids;
+        }
+
+        let id_set: std::collections::HashSet<&str> =
+            chapter_ids.iter().map(|s| s.as_str()).collect();
+        let mut indegree: HashMap<&str, usize> =
+            chapter_ids.iter().map(|s| (s.as_str(), 0)).collect();
+        let mut adj: HashMap<&str, Vec<&str>> = HashMap::new();
+
+        for e in &self.entities {
+            if let Entity::Chapter(c) = e {
+                if let Some(after) = c.after.as_deref() {
+                    if id_set.contains(after) {
+                        adj.entry(after).or_default().push(c.common.id.as_str());
+                        *indegree.get_mut(c.common.id.as_str()).unwrap() += 1;
+                    }
+                }
+            }
+        }
+
+        let mut queue: Vec<&str> = indegree
+            .iter()
+            .filter(|(_, &d)| d == 0)
+            .map(|(&id, _)| id)
+            .collect();
+        // Deterministisch: nach Titel sortieren (absteigend, damit pop() vom
+        // Ende die aufsteigende Reihenfolge liefert — analog zu full_timeline).
+        queue.sort_by(|a, b| {
+            let ta = self
+                .entity_by_id(a)
+                .map(|e| e.title().to_string())
+                .unwrap_or_default();
+            let tb = self
+                .entity_by_id(b)
+                .map(|e| e.title().to_string())
+                .unwrap_or_default();
+            tb.cmp(&ta)
+        });
+
+        let mut order: Vec<&str> = Vec::new();
+        while let Some(id) = queue.pop() {
+            order.push(id);
+            if let Some(nexts) = adj.get(id) {
+                for &n in nexts {
+                    let d = indegree.get_mut(n).unwrap();
+                    *d -= 1;
+                    if *d == 0 {
+                        queue.push(n);
+                    }
+                }
+            }
+        }
+
+        // Zyklus-Rest ans Ende hängen (deterministisch nach Titel).
+        let mut remaining: Vec<&str> = indegree
+            .iter()
+            .filter(|(_, &d)| d > 0)
+            .map(|(&id, _)| id)
+            .collect();
+        remaining.sort_by(|a, b| {
+            let ta = self
+                .entity_by_id(a)
+                .map(|e| e.title().to_string())
+                .unwrap_or_default();
+            let tb = self
+                .entity_by_id(b)
+                .map(|e| e.title().to_string())
+                .unwrap_or_default();
+            ta.cmp(&tb)
+        });
+        order.append(&mut remaining);
+
+        order.into_iter().map(|s| s.to_string()).collect()
     }
 }
 
@@ -952,5 +1043,47 @@ mod tests {
             }
             _ => panic!("erwartet UnassignedBucket"),
         }
+    }
+
+    #[test]
+    fn chapters_sorted_folgt_after_kette() {
+        // Kapitel: chap-1 (Anfang), chap-2 nach chap-1, chap-3 nach chap-2.
+        let mut graph = Graph::default();
+        graph.entities = vec![
+            Entity::Chapter(Chapter {
+                common: Common { id: "chap-2".into(), entity_type: "chapter".into(), title: "Kapitel 2".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
+                order: vec![], after: Some("chap-1".into()), images: vec![],
+            }),
+            Entity::Chapter(Chapter {
+                common: Common { id: "chap-1".into(), entity_type: "chapter".into(), title: "Kapitel 1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
+                order: vec![], after: None, images: vec![],
+            }),
+            Entity::Chapter(Chapter {
+                common: Common { id: "chap-3".into(), entity_type: "chapter".into(), title: "Kapitel 3".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
+                order: vec![], after: Some("chap-2".into()), images: vec![],
+            }),
+        ];
+
+        let sorted = graph.chapters_sorted();
+        assert_eq!(sorted, vec!["chap-1", "chap-2", "chap-3"]);
+    }
+
+    #[test]
+    fn chapters_sorted_ohne_kette_faellt_auf_titel_zurueck() {
+        // Keine after-Kette → alle indegree 0 → nach Titel sortiert.
+        let mut graph = Graph::default();
+        graph.entities = vec![
+            Entity::Chapter(Chapter {
+                common: Common { id: "chap-b".into(), entity_type: "chapter".into(), title: "Beta".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
+                order: vec![], after: None, images: vec![],
+            }),
+            Entity::Chapter(Chapter {
+                common: Common { id: "chap-a".into(), entity_type: "chapter".into(), title: "Alpha".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
+                order: vec![], after: None, images: vec![],
+            }),
+        ];
+
+        let sorted = graph.chapters_sorted();
+        assert_eq!(sorted, vec!["chap-a", "chap-b"]);
     }
 }

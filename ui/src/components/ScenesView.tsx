@@ -272,7 +272,7 @@ export default function ScenesView({
 
   // ───────────────────────── Szene CRUD
 
-  async function createScene(sceneId: string, title: string, after: string) {
+  async function createScene(sceneId: string, title: string, after: string, event: string) {
     setError(null);
     try {
       await invoke("create_scene", {
@@ -284,6 +284,7 @@ export default function ScenesView({
         location: "",
         characters: [],
         after,
+        event,
       });
       setCreateSceneOpen(false);
       setSelectedId(sceneId);
@@ -909,22 +910,25 @@ function SceneRelationFields({
   );
 }
 
-function CreateSceneModal({
+export function CreateSceneModal({
   onCancel,
   onCreate,
   existingIds,
   events,
   scenes,
+  initialEvent,
 }: {
   onCancel: () => void;
-  onCreate: (sceneId: string, title: string, after: string) => Promise<void>;
+  onCreate: (sceneId: string, title: string, after: string, event: string) => Promise<void>;
   existingIds: string[];
   events: Entity[];
   scenes: Entity[];
+  initialEvent?: string;
 }) {
   const [sceneId, setSceneId] = useState("");
   const [title, setTitle] = useState("");
   const [after, setAfter] = useState("");
+  const [event] = useState(initialEvent ?? "");
   const [busy, setBusy] = useState(false);
 
   useEscapeKey(onCancel);
@@ -937,7 +941,7 @@ function CreateSceneModal({
     if (!finalId || !title.trim() || duplicate) return;
     setBusy(true);
     try {
-      await onCreate(finalId, title.trim(), after.trim());
+      await onCreate(finalId, title.trim(), after.trim(), event.trim());
     } finally {
       setBusy(false);
     }
@@ -995,6 +999,15 @@ function CreateSceneModal({
           placeholder="— Anfang (vor allem) —"
           className="w-full mb-4"
         />
+
+        {event && (
+          <div className="flex items-center gap-2 mb-4 text-xs text-ink-secondary">
+            <CalendarClock size={12} className="text-amber-400 shrink-0" />
+            <span>
+              Wird dem Event <span className="text-ink font-medium">{event}</span> zugeordnet
+            </span>
+          </div>
+        )}
 
         <div className="flex items-center justify-end gap-2">
           <button onClick={onCancel} className="text-xs text-ink-secondary hover:text-ink px-3 py-1.5 rounded">

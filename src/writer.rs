@@ -523,6 +523,58 @@ pub fn create_entity(
     Ok(path)
 }
 
+// Legt ein neues Kapitel an. `after` ist der relative Vorgänger in der
+// Kapitel-Kette (Lese-Reihenfolge). Wenn gesetzt, wird `after:` geschrieben
+// und der bisherige Nachfolger von `after` (ein anderes Kapitel mit
+// `after == after`) wird automatisch auf das neue Kapitel umgehängt
+// (Auto-Repoint, verkettete Liste — analog zu `create_scene`).
+pub fn create_chapter(
+    root: &Path,
+    chapter_id: &str,
+    story: &str,
+    title: &str,
+    after: &str,
+) -> Result<PathBuf, String> {
+    let path = target_dir(root, "chapter")?.join(format!("{chapter_id}.md"));
+    if path.exists() {
+        return Err(format!("Kapitel existiert bereits: {}", path.display()));
+    }
+
+    // Auto-Repoint: den bisherigen Chapter-Nachfolger von `after` finden,
+    // bevor die neue Datei geschrieben wird.
+    let successor = if after.is_empty() {
+        None
+    } else {
+        find_chapter_successor(root, after)
+    };
+
+    let mut fm = String::from("---\n");
+    fm.push_str("type: chapter\n");
+    fm.push_str(&format!("id: {chapter_id}\n"));
+    if !story.is_empty() {
+        fm.push_str(&format!("story: {story}\n"));
+    }
+    fm.push_str(&format!("title: {title}\n"));
+    if !after.is_empty() {
+        fm.push_str(&format!("after: {after}\n"));
+    }
+    fm.push_str("order: []\n");
+    fm.push_str("images: []\n");
+    fm.push_str("---\n");
+
+    let body = format!("\n# {title}\n");
+    let content = format!("{fm}{body}");
+    std::fs::write(&path, content)
+        .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
+
+    // Den bisherigen Nachfolger auf das neue Kapitel umhängen.
+    if let Some((succ_path, _succ_id)) = successor {
+        set_chapter_after(&succ_path, chapter_id)?;
+    }
+
+    Ok(path)
+}
+
 // Legt ein neues Verweisdokument an (type: document) und verknüpft es an der
 // Story. `role` bestimmt, an welche Story-Referenz die Dokument-ID gehängt wird:
 //   "world-lore"  -> story.world_lore
@@ -723,6 +775,7 @@ pub fn create_scene(
     location: &str,
     characters: &[String],
     after: &str,
+    event: &str,
 ) -> Result<PathBuf, String> {
     let path = target_dir(root, "scene")?.join(format!("{scene_id}.md"));
     if path.exists() {
@@ -759,6 +812,9 @@ pub fn create_scene(
     }
     if !after.is_empty() {
         fm.push_str(&format!("timeline-after: {after}\n"));
+    }
+    if !event.is_empty() {
+        fm.push_str(&format!("event: {event}\n"));
     }
     fm.push_str("images: []\n");
     fm.push_str("---\n");
@@ -859,6 +915,86 @@ pub fn repoint_scene_timeline(
             // Nicht auf sich selbst umhängen.
             if succ_id != scene_id {
                 set_scene_timeline_after(&succ_path, scene_id)?;
+            }
+        }
+    }
+
+    Ok(())
+}
+
+// ============ Kapitel-Kette (Lese-Reihenfolge) ============
+// Kapitel haben eine eigene `after:`-Kette (relativer Vorgänger), analog zu
+// `timeline-after` bei Events/Szenen, aber für die Lese-/Erzähl-Reihenfolge
+// der Kapitel — nicht die In-Welt-Zeitachse. Feldname ist `after:` (ohne
+// `timeline-`-Präfix), um die "drei Achsen getrennt"-Regel zu respektieren.
+
+// ID des Nachfolgers zurück. None, wenn `after_id` keinen Chapter-Nachfolger hat.
+fn find_chapter_successor(root: &Path, after_id: &str) -> Option<(PathBuf, String)> {
+    parser::load_entities(root)
+        .into_iter()
+        .find(|le| match &le.entity {
+            Entity::Chapter(c) => c.after.as_deref() == Some(after_id),
+            _ => false,
+        })
+        .map(|le| (le.path, le.entity.id().to_string()))
+}
+
+// Ändert das `after`-Feld einer Chapter-Datei auf einen neuen Wert.
+fn set_chapter_after(path: &Path, new_after: &str) -> Result<(), String> {
+    let content = std::fs::read_to_string(path)
+        .map_err(|e| format!("Fehler beim Lesen von {}: {e}", path.display()))?;
+
+    let mut lines: Vec<String> = content.lines().map(|l| l.to_string()).collect();
+    let mut replaced = false;
+
+    for line in lines.iter_mut() {
+        if line.trim_start().starts_with("after:") {
+            if new_after.is_empty() {
+                *line = String::new();
+            } else {
+                *line = format!("after: {new_after}");
+            }
+            replaced = true;
+            break;
+        }
+    }
+
+    if !replaced && !new_after.is_empty() {
+        if let Some(idx) = lines.iter().position(|l| l.trim() == "---") {
+            lines.insert(idx, format!("after: {new_after}"));
+        }
+    }
+
+    let new_content = lines.join("\n");
+    std::fs::write(path, new_content)
+        .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
+    Ok(())
+}
+
+// Repointet die Kapitel-Kette, wenn ein Kapitel sein `after` ändert.
+// Analog zu `repoint_scene_timeline` (Zweischritt: herausnehmen + einfügen).
+pub fn repoint_chapter_timeline(
+    root: &Path,
+    chapter_id: &str,
+    old_after: &str,
+    new_after: &str,
+) -> Result<(), String> {
+    if old_after == new_after {
+        return Ok(());
+    }
+
+    // Schritt 1: alten Nachfolger auf alten Vorgänger umhängen.
+    if let Some((succ_path, succ_id)) = find_chapter_successor(root, chapter_id) {
+        if succ_id != chapter_id {
+            set_chapter_after(&succ_path, old_after)?;
+        }
+    }
+
+    // Schritt 2: neuen Nachfolger auf dieses Kapitel umhängen.
+    if !new_after.is_empty() {
+        if let Some((succ_path, succ_id)) = find_chapter_successor(root, new_after) {
+            if succ_id != chapter_id {
+                set_chapter_after(&succ_path, chapter_id)?;
             }
         }
     }
@@ -1475,6 +1611,7 @@ mod tests {
                 Entity::Chapter(crate::model::Chapter {
                     common: Common { id: "kap-1".into(), entity_type: "chapter".into(), title: "Kapitel 1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
                     order: vec!["scene-1".into(), "scene-2".into()],
+                    after: None,
                     images: vec![],
                 }),
                 String::new(),
@@ -1644,7 +1781,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_subfolders_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        let scene = create_scene(&dir, "scene-1", "beispielstory", "S1", "", "", &[], "").unwrap();
+        let scene = create_scene(&dir, "scene-1", "beispielstory", "S1", "", "", &[], "", "").unwrap();
         assert_eq!(scene.parent().unwrap().file_name().unwrap(), "Scenes");
 
         let character = create_entity(&dir, "char", "character", "felix", "beispielstory", "Felix").unwrap();
@@ -1690,7 +1827,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         assert!(!dir.join("Scenes").exists(), "Vorbedingung: Scenes/ existiert noch nicht");
 
-        create_scene(&dir, "scene-1", "beispielstory", "S1", "", "", &[], "").unwrap();
+        create_scene(&dir, "scene-1", "beispielstory", "S1", "", "", &[], "", "").unwrap();
         assert!(dir.join("Scenes").is_dir());
 
         std::fs::remove_dir_all(&dir).unwrap();
@@ -1712,7 +1849,7 @@ mod tests {
         std::fs::write(&loose_path, "---\ntype: scene\nid: scene-old\n---\n").unwrap();
 
         // Eine neue Szene anlegen — darf die alte Datei nicht anfassen oder verschieben.
-        create_scene(&dir, "scene-new", "beispielstory", "Neu", "", "", &[], "").unwrap();
+        create_scene(&dir, "scene-new", "beispielstory", "Neu", "", "", &[], "", "").unwrap();
 
         assert!(loose_path.exists(), "lose Alt-Datei darf nicht verschoben/gelöscht werden");
         assert!(dir.join("Scenes").join("scene-new.md").exists());
@@ -1789,7 +1926,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_dels_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        let scene_path = create_scene(&dir, "scene-104", "beispielstory", "Treffen", "", "", &[], "").unwrap();
+        let scene_path = create_scene(&dir, "scene-104", "beispielstory", "Treffen", "", "", &[], "", "").unwrap();
         let version_path = create_scene_version(&dir, "scene-104", "v1", "Erster Entwurf", "draft").unwrap();
 
         delete_scene(&dir, "scene-104").unwrap();
@@ -1805,14 +1942,15 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_delscene_chap_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        create_scene(&dir, "scene-1", "beispielstory", "Szene 1", "", "", &[], "").unwrap();
-        create_scene(&dir, "scene-2", "beispielstory", "Szene 2", "", "", &[], "").unwrap();
+        create_scene(&dir, "scene-1", "beispielstory", "Szene 1", "", "", &[], "", "").unwrap();
+        create_scene(&dir, "scene-2", "beispielstory", "Szene 2", "", "", &[], "", "").unwrap();
         create_entity(&dir, "chap", "chapter", "kap-1", "beispielstory", "Kapitel 1").unwrap();
         write_entity_to(
             &dir.join("chap-kap-1.md"),
             &Entity::Chapter(crate::model::Chapter {
                 common: Common { id: "kap-1".into(), entity_type: "chapter".into(), title: "Kapitel 1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
                 order: vec!["scene-1".into(), "scene-2".into()],
+                after: None,
                 images: vec![],
             }),
             "",
@@ -1833,7 +1971,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_delscene_arc_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        create_scene(&dir, "scene-1", "beispielstory", "Szene 1", "", "", &[], "").unwrap();
+        create_scene(&dir, "scene-1", "beispielstory", "Szene 1", "", "", &[], "", "").unwrap();
         write_entity_to(
             &dir.join("arc-tom-arc.md"),
             &Entity::Storyline(Storyline {
@@ -2023,9 +2161,9 @@ mod tests {
         // Event A anlegen.
         create_event(&dir, "event-a", "beispielstory", "A", "", "", "", None, "", "").unwrap();
         // Szene 1 nach Event A.
-        create_scene(&dir, "scene-1", "beispielstory", "S1", "", "", &[], "event-a").unwrap();
+        create_scene(&dir, "scene-1", "beispielstory", "S1", "", "", &[], "event-a", "").unwrap();
         // Szene 2 nach Szene 1.
-        create_scene(&dir, "scene-2", "beispielstory", "S2", "", "", &[], "scene-1").unwrap();
+        create_scene(&dir, "scene-2", "beispielstory", "S2", "", "", &[], "scene-1", "").unwrap();
 
         // Szene 1 zeigt auf event-a.
         let s1 = std::fs::read_to_string(dir.join("Scenes").join("scene-1.md")).unwrap();
@@ -2037,7 +2175,7 @@ mod tests {
 
         // Jetzt Szene 3 nach Event A einschieben — Szene 1 muss auf scene-3
         // umgehängt werden, Szene 3 auf event-a.
-        create_scene(&dir, "scene-3", "beispielstory", "S3", "", "", &[], "event-a").unwrap();
+        create_scene(&dir, "scene-3", "beispielstory", "S3", "", "", &[], "event-a", "").unwrap();
 
         let s3 = std::fs::read_to_string(dir.join("Scenes").join("scene-3.md")).unwrap();
         assert!(s3.contains("timeline-after: event-a"), "Szene 3 muss auf event-a zeigen");
@@ -2057,8 +2195,8 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
 
         create_event(&dir, "event-a", "beispielstory", "A", "", "", "", None, "", "").unwrap();
-        create_scene(&dir, "scene-1", "beispielstory", "S1", "", "", &[], "event-a").unwrap();
-        create_scene(&dir, "scene-2", "beispielstory", "S2", "", "", &[], "scene-1").unwrap();
+        create_scene(&dir, "scene-1", "beispielstory", "S1", "", "", &[], "event-a", "").unwrap();
+        create_scene(&dir, "scene-2", "beispielstory", "S2", "", "", &[], "scene-1", "").unwrap();
 
         // Szene 1 auf Anfang umhängen (timeline-after wird geleert).
         repoint_scene_timeline(&dir, "scene-1", "event-a", "").unwrap();
@@ -2079,9 +2217,9 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
 
         create_event(&dir, "event-a", "beispielstory", "A", "", "", "", None, "", "").unwrap();
-        create_scene(&dir, "scene-1", "beispielstory", "S1", "", "", &[], "event-a").unwrap();
-        create_scene(&dir, "scene-2", "beispielstory", "S2", "", "", &[], "scene-1").unwrap();
-        create_scene(&dir, "scene-3", "beispielstory", "S3", "", "", &[], "scene-2").unwrap();
+        create_scene(&dir, "scene-1", "beispielstory", "S1", "", "", &[], "event-a", "").unwrap();
+        create_scene(&dir, "scene-2", "beispielstory", "S2", "", "", &[], "scene-1", "").unwrap();
+        create_scene(&dir, "scene-3", "beispielstory", "S3", "", "", &[], "scene-2", "").unwrap();
 
         // Szene 2 nach event-a umhängen (war nach scene-1, jetzt nach event-a).
         // Kette war: event-a → scene-1 → scene-2 → scene-3
@@ -2103,6 +2241,52 @@ mod tests {
         // scene-3 muss auf scene-1 zeigen (alter Vorgänger von scene-2).
         let s3 = std::fs::read_to_string(dir.join("Scenes").join("scene-3.md")).unwrap();
         assert!(s3.contains("timeline-after: scene-1"), "Szene 3 muss auf scene-1 zeigen");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn create_chapter_mit_after_repointet_nachfolger() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_chapchain_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // Kapitel 1 (Ketten-Anfang), Kapitel 2 nach Kapitel 1.
+        create_chapter(&dir, "chap-1", "beispielstory", "Kapitel 1", "").unwrap();
+        create_chapter(&dir, "chap-2", "beispielstory", "Kapitel 2", "chap-1").unwrap();
+
+        // Jetzt Kapitel 3 nach Kapitel 1 einschieben — Kapitel 2 muss auf
+        // chap-3 umgehängt werden, Kapitel 3 auf chap-1.
+        create_chapter(&dir, "chap-3", "beispielstory", "Kapitel 3", "chap-1").unwrap();
+
+        let c2 = std::fs::read_to_string(dir.join("Chapters").join("chap-2.md")).unwrap();
+        assert!(c2.contains("after: chap-3"), "Kapitel 2 muss auf chap-3 zeigen");
+        let c3 = std::fs::read_to_string(dir.join("Chapters").join("chap-3.md")).unwrap();
+        assert!(c3.contains("after: chap-1"), "Kapitel 3 muss auf chap-1 zeigen");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn repoint_chapter_beim_umhaengen() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_chaprepoint_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        create_chapter(&dir, "chap-1", "beispielstory", "Kapitel 1", "").unwrap();
+        create_chapter(&dir, "chap-2", "beispielstory", "Kapitel 2", "chap-1").unwrap();
+        create_chapter(&dir, "chap-3", "beispielstory", "Kapitel 3", "chap-2").unwrap();
+
+        // chap-2 nach chap-1 umhängen (war nach chap-1, bleibt) — kein Effekt.
+        repoint_chapter_timeline(&dir, "chap-2", "chap-1", "chap-1").unwrap();
+        let c2 = std::fs::read_to_string(dir.join("Chapters").join("chap-2.md")).unwrap();
+        assert!(c2.contains("after: chap-1"));
+
+        // chap-2 auf Anfang umhängen (after wird geleert). repoint_chapter_timeline
+        // ändert nur die Nachbarn; das Leeren von chap-2's eigenem after macht
+        // update_entity danach. Hier prüfen wir die Nachbar-Umhängung:
+        // chap-3 muss auf chap-1 zeigen (alter Vorgänger von chap-2).
+        repoint_chapter_timeline(&dir, "chap-2", "chap-1", "").unwrap();
+        let c3 = std::fs::read_to_string(dir.join("Chapters").join("chap-3.md")).unwrap();
+        assert!(c3.contains("after: chap-1"), "Kapitel 3 muss auf chap-1 zeigen");
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

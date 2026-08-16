@@ -706,7 +706,23 @@ fn load_story(state: State<'_, AppState>, path: String) -> Result<StoryData, Str
         modified_at.insert(key, le.modified_at.clone());
     }
     let entities: Vec<Entity> = loaded.into_iter().map(|le| le.entity).collect();
-    let graph = sweb::graph::build_graph(entities);
+    let mut graph = sweb::graph::build_graph(entities);
+    // Kapitel nach ihrer `after:`-Kette (Lese-Reihenfolge) sortieren, damit
+    // die Kapitel-Liste im Frontend geordnet ankommt (Nummer = Index).
+    let chapter_order = graph.chapters_sorted();
+    if chapter_order.len() > 1 {
+        let mut chapter_pos: HashMap<&str, usize> = HashMap::new();
+        for (i, id) in chapter_order.iter().enumerate() {
+            chapter_pos.insert(id.as_str(), i);
+        }
+        graph.entities.sort_by_key(|e| {
+            if let Entity::Chapter(c) = e {
+                chapter_pos.get(c.common.id.as_str()).copied().unwrap_or(usize::MAX)
+            } else {
+                usize::MAX
+            }
+        });
+    }
     Ok(StoryData {
         entities: graph.entities,
         edges: graph.edges,
@@ -779,6 +795,14 @@ fn create_entity(path: String, prefix: String, entity_type: String, id: String, 
     Ok(p.display().to_string())
 }
 
+// Legt ein neues Kapitel an (mit `after`-Kette für die Lese-Reihenfolge).
+#[tauri::command]
+fn create_chapter(path: String, chapter_id: String, story: String, title: String, after: String) -> Result<String, String> {
+    let root = PathBuf::from(&path);
+    let p = sweb::writer::create_chapter(&root, &chapter_id, &story, &title, &after)?;
+    Ok(p.display().to_string())
+}
+
 // Legt ein neues Verweisdokument an (type: document) und verknüpft es an der
 // Story. `role` = "world-lore" | "guidelines".
 #[tauri::command]
@@ -821,6 +845,7 @@ fn create_scene(
     location: String,
     characters: Vec<String>,
     after: String,
+    event: String,
 ) -> Result<String, String> {
     let root = PathBuf::from(&path);
     let p = sweb::writer::create_scene(
@@ -832,6 +857,7 @@ fn create_scene(
         &location,
         &characters,
         &after,
+        &event,
     )?;
     Ok(p.display().to_string())
 }
@@ -1034,6 +1060,27 @@ fn update_entity(path: String, entity: Entity, body: String) -> Result<(), Strin
             }
         };
         sweb::writer::repoint_scene_timeline(&root, scene_id, &old_after, new_after)?;
+    }
+
+    // Auto-Repoint für Kapitel-Kette: alten `after` lesen, mit neuem vergleichen,
+    // bei Änderung repointen — bevor die neue Entity geschrieben wird.
+    if let Entity::Chapter(ref chapter) = entity {
+        let chapter_id = &chapter.common.id;
+        let new_after = chapter.after.as_deref().unwrap_or("");
+        let old_after = {
+            if let Some(le) = sweb::parser::load_entities(&root)
+                .into_iter()
+                .find(|le| le.entity.id() == chapter_id)
+            {
+                match le.entity {
+                    Entity::Chapter(c) => c.after.as_deref().unwrap_or("").to_string(),
+                    _ => String::new(),
+                }
+            } else {
+                String::new()
+            }
+        };
+        sweb::writer::repoint_chapter_timeline(&root, chapter_id, &old_after, new_after)?;
     }
 
     match &entity {
