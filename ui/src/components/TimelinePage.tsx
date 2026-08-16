@@ -400,11 +400,11 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
             {/* Vertikale Achsenlinie */}
             <div className="absolute left-1/2 top-0 bottom-0 w-0.5 bg-line-strong -translate-x-1/2" />
 
-            {visibleNodes.map((node, index) => {
+            {visibleNodes.flatMap((node, index) => {
               const isFirst = index === 0;
               const isLast = index === visibleNodes.length - 1;
-              // ID des Knotens über der Verbindungslinie (für "+"-Insert).
-              const aboveId = visibleNodes[index].item.id;
+              const aboveId = node.item.id;
+              const aboveTitle = node.item.title;
 
               // --- Standalone-Szene: Szenen-Info links, rechte Spur leer ---
               if (node.kind === "standalone") {
@@ -413,7 +413,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                 const stage = statusStage(item.status);
                 const scene = entityById.get(item.id);
                 const focusName = scene?.focus ? entityById.get(scene.focus)?.title ?? null : null;
-                return (
+                return [
                   <div key={item.id} className="relative flex items-stretch min-h-[60px]">
                     {/* Linke Spur: Szenen-Info */}
                     <div className="flex-1 pr-6 flex flex-col justify-center items-end gap-1.5">
@@ -432,50 +432,57 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                       />
                     </div>
 
-                    {/* Mittelachse — kleiner Szenen-Knoten */}
-                    <div className="relative w-24 shrink-0 flex flex-col items-center">
-                      {!isFirst && (
-                        <div className="flex-1 w-0.5 bg-line-strong" />
+                    {/* Mittelachse — durchgehende Linie, Knoten fest in der Mitte */}
+                    <div className="relative w-24 shrink-0 flex items-center justify-center">
+                      {!isFirst && !isLast && (
+                        <div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-0.5 bg-line-strong" />
                       )}
-                      {/* Datum-Label über dem Knoten (#5) */}
-                      {item.date && (
-                        <span className="text-[10px] text-ink-secondary font-medium tabular-nums mb-0.5 whitespace-nowrap">
-                          {item.date}
-                        </span>
+                      {isFirst && !isLast && (
+                        <div className="absolute top-1/2 bottom-0 left-1/2 -translate-x-1/2 w-0.5 bg-line-strong" />
                       )}
-                      <button
-                        onClick={() => {
-                          setSelectedId(item.id);
-                          onFocusChange?.(item.id);
-                          setScenePreview({ id: item.id, title: item.title, date: item.date });
-                        }}
-                        className={`relative z-10 w-6 h-6 rounded-full border-2 flex items-center justify-center transition-colors ${
-                          isSelected
-                            ? "border-sky-400 bg-sky-500 text-zinc-900"
-                            : "border-sky-500/60 bg-surface-1 text-sky-400 hover:bg-surface-2"
-                        }`}
-                        title={item.title}
-                      >
-                        <BookOpen size={10} />
-                      </button>
-                      {!isLast && (
-                        <div className="flex-1 w-0.5 bg-line-strong group/line relative cursor-pointer hover:bg-amber-500/30 transition-colors"
-                             onClick={() => setModal({ kind: "new", after: aboveId })}
-                             title={`Neues Event nach „${visibleNodes[index].item.title}“ einfügen`}
+                      {!isFirst && isLast && (
+                        <div className="absolute top-0 bottom-1/2 left-1/2 -translate-x-1/2 w-0.5 bg-line-strong" />
+                      )}
+                      <div className="relative z-10 flex items-center justify-center">
+                        <button
+                          onClick={() => {
+                            setSelectedId(item.id);
+                            onFocusChange?.(item.id);
+                            setScenePreview({ id: item.id, title: item.title, date: item.date });
+                          }}
+                          className={`relative w-6 h-6 rounded-full border-2 flex items-center justify-center transition-colors ${
+                            isSelected
+                              ? "border-sky-400 bg-sky-500 text-zinc-900"
+                              : "border-sky-500/60 bg-surface-1 text-sky-400 hover:bg-surface-2"
+                          }`}
+                          title={item.title}
                         >
-                          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 opacity-0 group-hover/line:opacity-100 transition-opacity">
-                            <div className="w-5 h-5 rounded-full border border-amber-500 bg-surface-1 flex items-center justify-center">
-                              <Plus size={10} className="text-amber-400" />
-                            </div>
-                          </div>
-                        </div>
-                      )}
+                          <BookOpen size={10} />
+                        </button>
+                        {item.date && (
+                          <span className="absolute bottom-full mb-1 text-[10px] text-ink-secondary font-medium tabular-nums whitespace-nowrap bg-surface-0 px-1 rounded">
+                            {item.date}
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     {/* Rechte Spur: leer (kein Event) */}
                     <div className="flex-1 pl-6" />
-                  </div>
-                );
+                  </div>,
+                  !isLast && (
+                    <div key={`insert-${index}`} className="relative flex justify-center min-h-[28px] group">
+                      <div className="w-24 shrink-0 flex justify-center items-center cursor-pointer py-1"
+                           onClick={() => setModal({ kind: "new", after: aboveId })}
+                           title={`Neues Event nach „${aboveTitle}“ einfügen`}
+                      >
+                        <div className="w-5 h-5 rounded-full border border-amber-500/60 bg-surface-1 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                          <Plus size={10} className="text-amber-400" />
+                        </div>
+                      </div>
+                    </div>
+                  ),
+                ];
               }
 
               // --- Event: Szenen links, Event-Info rechts ---
@@ -484,7 +491,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
               const nodeSize = NODE_SIZE[item.importance] ?? NODE_SIZE[3];
               const iconSize = ICON_SIZE[item.importance] ?? ICON_SIZE[3];
 
-              return (
+              return [
                 <div key={item.id} className="relative flex items-stretch min-h-[80px]">
                   {/* Linke Spur: ALLE Szenen unter diesem Event, gestapelt */}
                   <div className="flex-1 pr-6 flex flex-col justify-center items-end gap-1.5">
@@ -509,48 +516,39 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                       })}
                   </div>
 
-                  {/* Mittelachse mit Event-Knoten */}
-                  <div className="relative w-24 shrink-0 flex flex-col items-center">
-                    {!isFirst && (
-                      <div className="flex-1 w-0.5 bg-line-strong" />
+                  {/* Mittelachse — durchgehende Linie, Knoten fest in der Mitte */}
+                  <div className="relative w-24 shrink-0 flex items-center justify-center">
+                    {!isFirst && !isLast && (
+                      <div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-0.5 bg-line-strong" />
                     )}
-
-                    {/* Datum-Label über dem Knoten (#5) */}
-                    {item.date && (
-                      <span className="text-[10px] text-ink-secondary font-medium tabular-nums mb-0.5 whitespace-nowrap">
-                        {item.date}
-                      </span>
+                    {isFirst && !isLast && (
+                      <div className="absolute top-1/2 bottom-0 left-1/2 -translate-x-1/2 w-0.5 bg-line-strong" />
                     )}
-
-                    {/* Event-Punkt auf der Achse */}
-                    <button
-                      onClick={() => {
-                        setSelectedId(item.id);
-                        onFocusChange?.(item.id);
-                        setEventPreview(item);
-                      }}
-                      className={`relative z-10 ${nodeSize} rounded-full border-2 flex items-center justify-center transition-colors ${
-                        isSelected
-                          ? "border-amber-400 bg-amber-500 text-zinc-900"
-                          : "border-amber-500 bg-surface-1 text-amber-500 hover:bg-surface-2"
-                      }`}
-                      title={`${item.title} (Wichtigkeit ${item.importance})`}
-                    >
-                      <CalendarClock size={iconSize} />
-                    </button>
-
-                    {!isLast && (
-                      <div className="flex-1 w-0.5 bg-line-strong group/line relative cursor-pointer hover:bg-amber-500/30 transition-colors"
-                           onClick={() => setModal({ kind: "new", after: aboveId })}
-                           title={`Neues Event nach „${item.title}“ einfügen`}
+                    {!isFirst && isLast && (
+                      <div className="absolute top-0 bottom-1/2 left-1/2 -translate-x-1/2 w-0.5 bg-line-strong" />
+                    )}
+                    <div className="relative z-10 flex items-center justify-center">
+                      <button
+                        onClick={() => {
+                          setSelectedId(item.id);
+                          onFocusChange?.(item.id);
+                          setEventPreview(item);
+                        }}
+                        className={`relative ${nodeSize} rounded-full border-2 flex items-center justify-center transition-colors ${
+                          isSelected
+                            ? "border-amber-400 bg-amber-500 text-zinc-900"
+                            : "border-amber-500 bg-surface-1 text-amber-500 hover:bg-surface-2"
+                        }`}
+                        title={`${item.title} (Wichtigkeit ${item.importance})`}
                       >
-                        <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 opacity-0 group-hover/line:opacity-100 transition-opacity">
-                          <div className="w-5 h-5 rounded-full border border-amber-500 bg-surface-1 flex items-center justify-center">
-                            <Plus size={10} className="text-amber-400" />
-                          </div>
-                        </div>
-                      </div>
-                    )}
+                        <CalendarClock size={iconSize} />
+                      </button>
+                      {item.date && (
+                        <span className="absolute bottom-full mb-1 text-[10px] text-ink-secondary font-medium tabular-nums whitespace-nowrap bg-surface-0 px-1 rounded">
+                          {item.date}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   {/* Rechte Spur: Event-Info (keine Szenen mehr) */}
@@ -595,8 +593,20 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                       </span>
                     </button>
                   </div>
-                </div>
-              );
+                </div>,
+                !isLast && (
+                  <div key={`insert-${index}`} className="relative flex justify-center min-h-[28px] group">
+                    <div className="w-24 shrink-0 flex justify-center items-center cursor-pointer py-1"
+                         onClick={() => setModal({ kind: "new", after: aboveId })}
+                         title={`Neues Event nach „${aboveTitle}“ einfügen`}
+                    >
+                      <div className="w-5 h-5 rounded-full border border-amber-500/60 bg-surface-1 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                        <Plus size={10} className="text-amber-400" />
+                      </div>
+                    </div>
+                  </div>
+                ),
+              ];
             })}
           </div>
 
