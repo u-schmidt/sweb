@@ -417,16 +417,30 @@ pub fn update_event(
     let story = extract_field(&content, "story:");
     let id = extract_field(&content, "id:");
     let old_after = extract_field(&content, "timeline-after:");
+    let repositioned = after != old_after;
+
+    // Nur repointen, wenn sich die Position tatsächlich ändert — sonst würde
+    // Schritt 1 den alten Nachfolger schon umhängen, während dieses Event
+    // selbst (noch nicht neu geschrieben) weiterhin auf denselben Vorgänger
+    // zeigt. Schritt 2 kann dann beim Suchen "wer zeigt jetzt auf `after`"
+    // nicht mehr zuverlässig zwischen dem echten Nachfolger und diesem Event
+    // selbst unterscheiden — ein Treffer auf sich selbst wird zwar erkannt
+    // und übersprungen, aber dann bleibt der echte Nachfolger fälschlich an
+    // der alten Stelle hängen (Bug: eine reine Titel-Umbenennung riss das
+    // Event aus der Kette). Analog zu repoint_scene_timeline/
+    // repoint_chapter_timeline, die exakt diesen Guard schon haben.
 
     // Schritt 1: Event aus der alten Position herausnehmen.
     // Der alte Nachfolger (S) zeigt jetzt auf den alten Vorgänger (old_after).
-    if let Some((succ_path, _)) = find_successor(root, &id) {
-        set_timeline_after(&succ_path, &old_after)?;
+    if repositioned {
+        if let Some((succ_path, _)) = find_successor(root, &id) {
+            set_timeline_after(&succ_path, &old_after)?;
+        }
     }
 
     // Schritt 2: Event an neuer Position einfügen.
     // Der neue Nachfolger (T) von `after` wird auf dieses Event umgebogen.
-    let new_successor = if after.is_empty() {
+    let new_successor = if !repositioned || after.is_empty() {
         None
     } else {
         find_successor(root, after)
@@ -1357,6 +1371,38 @@ mod tests {
         // B selbst zeigt "nach event-c".
         let b = std::fs::read_to_string(&b_path).unwrap();
         assert!(b.contains("timeline-after: event-c"));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn update_event_ohne_positionswechsel_laesst_nachfolger_unangetastet() {
+        // Regressionstest für den Bug aus dem Live-Report: A -> B -> C
+        // (B nach A, C nach B). B umbenennen, OHNE `after` zu ändern (reines
+        // Titel-Update) — C muss weiterhin auf B zeigen, nicht auf A
+        // zurückfallen.
+        let dir = std::env::temp_dir().join(format!("sweb_writer_upd_rename_only_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        create_event(&dir, "event-a", "beispielstory", "A", "", "", "", None, "", "").unwrap();
+        create_event(&dir, "event-b", "beispielstory", "B", "", "", "", None, "", "").unwrap(); // haengt ans Ende -> nach A
+        create_event(&dir, "event-c", "beispielstory", "C", "", "", "", None, "", "").unwrap(); // haengt ans Ende -> nach B
+
+        // B umbenennen, `after` bleibt "event-a" (unverändert).
+        let b_path = dir.join("Events").join("event-event-b.md");
+        update_event(&dir, &b_path, "B umbenannt", "", "event-a", "", None, "", "").unwrap();
+
+        // B selbst muss weiterhin auf event-a zeigen.
+        let b = std::fs::read_to_string(&b_path).unwrap();
+        assert!(b.contains("timeline-after: event-a"), "B muss weiter auf event-a zeigen, war: {b}");
+        assert!(b.contains("title: B umbenannt"));
+
+        // C darf NICHT auf event-a zurückfallen — muss weiter auf event-b zeigen.
+        let c = std::fs::read_to_string(dir.join("Events").join("event-event-c.md")).unwrap();
+        assert!(
+            c.contains("timeline-after: event-b"),
+            "C muss weiter auf event-b zeigen (nicht auf event-a zurückfallen), war: {c}"
+        );
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
