@@ -12,6 +12,11 @@ interface Props {
   onCancel: () => void;
   saving?: boolean;
   variant?: "buttons" | "text";
+  // Für andere destruktive Aktionen als Löschen wiederverwendbar (z.B.
+  // Git-Wiederherstellung) — Defaults entsprechen dem bisherigen Löschtext,
+  // bestehende Aufrufer sind also unverändert.
+  prompt?: string;
+  confirmLabel?: string;
 }
 
 export default function ConfirmDeleteInline({
@@ -19,17 +24,19 @@ export default function ConfirmDeleteInline({
   onCancel,
   saving = false,
   variant = "buttons",
+  prompt = "Wirklich löschen?",
+  confirmLabel = "Ja, löschen",
 }: Props) {
   if (variant === "text") {
     return (
       <span className="inline-flex items-center gap-1.5 text-xs">
-        <span className="text-ink-secondary">Wirklich löschen?</span>
+        <span className="text-ink-secondary">{prompt}</span>
         <button
           onClick={onConfirm}
           disabled={saving}
           className="text-red-400 hover:text-red-300 font-medium disabled:opacity-50"
         >
-          Ja, löschen
+          {confirmLabel}
         </button>
         <button onClick={onCancel} className="text-ink-muted hover:text-ink-secondary">
           Abbrechen
@@ -40,13 +47,13 @@ export default function ConfirmDeleteInline({
 
   return (
     <div className="flex items-center gap-2">
-      <span className="text-xs text-red-400">Wirklich löschen?</span>
+      <span className="text-xs text-red-400">{prompt}</span>
       <button
         onClick={onConfirm}
         disabled={saving}
         className="text-xs bg-red-600 hover:bg-red-500 text-white px-2 py-1 rounded disabled:opacity-50"
       >
-        Ja, löschen
+        {confirmLabel}
       </button>
       <button onClick={onCancel} className="text-xs text-ink-secondary hover:text-ink px-2 py-1">
         Abbrechen

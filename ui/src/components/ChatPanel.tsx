@@ -14,14 +14,25 @@
 
 import { useEffect, useRef, useState } from "react";
 import { invoke, listen } from "../runtime/tauri";
-import { Bot, Send, Loader2, Plus, X, Square, ChevronLeft, ChevronRight, ChevronDown, Trash2 } from "lucide-react";
+import { Bot, Send, Loader2, Plus, X, Square, ChevronLeft, ChevronRight, ChevronDown, Trash2, RotateCcw } from "lucide-react";
 import { renderMarkdown } from "../lib/markdown";
 import ConfirmDeleteInline from "./shared/ConfirmDeleteInline";
 
 export type Message = {
   role: "user" | "assistant";
   content: string;
+  // Volle Commit-ID des Checkpoints unmittelbar VOR diesem Turn (siehe
+  // checkpoint() weiter unten). Nur auf User-Nachrichten gesetzt, und nur,
+  // sobald der zugehörige git_checkpoint-Aufruf zurückkam — steuert, ob der
+  // Wiederherstellen-Button neben dieser Nachricht erscheint.
+  checkpoint_before?: string;
 };
+
+interface CommitSummary {
+  id: string;
+  short_id: string;
+  timestamp: number;
+}
 
 interface ChatSession {
   id: string;
@@ -105,6 +116,10 @@ export default function ChatPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorKind, setErrorKind] = useState<string | null>(null);
+  // Nachrichten-Index, für den gerade die Wiederherstellen-Bestätigung
+  // eingeblendet ist bzw. ein git_restore läuft.
+  const [confirmRestoreIndex, setConfirmRestoreIndex] = useState<number | null>(null);
+  const [restoringIndex, setRestoringIndex] = useState<number | null>(null);
   // Ab wie vielen Nachrichten die "Neue Session empfohlen"-Warnung erscheint
   // (aus den Settings, Default 20).
   const [warningThreshold, setWarningThreshold] = useState<number>(20);
@@ -456,12 +471,33 @@ export default function ChatPanel({
 
   // Git-Checkpoint auslösen (Sicherheitsnetz gegen ungewollte Agenten-
   // Änderungen, siehe App.tsx' git_init_story-Effect + src/versioning.rs).
-  // Fire-and-forget: darf den Chat-Fluss nie blockieren oder unterbrechen —
-  // kein await im Aufrufer, Fehler landen nur als console.warn.
-  function checkpoint(message: string) {
+  // Blockiert den Chat-Fluss nie — Aufrufer awaiten das nicht vor start_chat,
+  // sondern hängen höchstens ein .then() dran (siehe send()). Gibt bei Erfolg
+  // die CommitSummary zurück, sonst null (Fehler landen nur als console.warn).
+  function checkpoint(message: string): Promise<CommitSummary | null> {
     const path = storyPathRef.current;
-    if (!path) return;
-    invoke("git_checkpoint", { path, message }).catch((e) => console.warn("git_checkpoint fehlgeschlagen:", e));
+    if (!path) return Promise.resolve(null);
+    return invoke<CommitSummary | null>("git_checkpoint", { path, message }).catch((e) => {
+      console.warn("git_checkpoint fehlgeschlagen:", e);
+      return null;
+    });
+  }
+
+  // Trägt die Checkpoint-ID einer bereits gesendeten Nachricht nach (per
+  // Index statt einer eigenen Nachrichten-ID — die Nachrichtenliste ist in
+  // dieser Datei append-only, ein Index ist deshalb stabil genug). Kommt
+  // typischerweise etwas nach dem eigentlichen Senden an, da checkpoint()
+  // nicht awaited wird.
+  function patchMessageCheckpoint(sessionId: string, index: number, commitId: string) {
+    const prev = sessionsRef.current;
+    const current = prev.find((s) => s.id === sessionId);
+    if (!current || !current.messages[index]) return;
+    const nextMessages = current.messages.map((m, i) => (i === index ? { ...m, checkpoint_before: commitId } : m));
+    const result: ChatSession = { ...current, messages: nextMessages };
+    const nextSessions = prev.map((s) => (s.id === sessionId ? result : s));
+    sessionsRef.current = nextSessions;
+    setSessions(nextSessions);
+    persistSession(result);
   }
 
   function persistSession(session: ChatSession) {
@@ -525,6 +561,9 @@ export default function ChatPanel({
       setActiveSessionId(targetId);
     }
 
+    // Index, den die neue User-Nachricht gleich bekommt — wird gebraucht, um
+    // sie nachträglich mit der Checkpoint-ID zu markieren (siehe unten).
+    const messageIndex = messages.length;
     applyMessages(targetId, (m) => [...m, { role: "user", content: text }]);
     // User-Nachricht sichtbar machen, auch wenn der Chat vorher weit oben war
     // — explizite Senden-Aktion soll immer ans Ende springen.
@@ -533,7 +572,12 @@ export default function ChatPanel({
     setElapsed(0);
     timerRef.current = setInterval(() => setElapsed((s) => s + 1), 1000);
     armStallTimeout();
-    checkpoint(`Vor Agent-Anfrage: ${text.length > 60 ? `${text.slice(0, 60)}…` : text}`);
+    // Nicht awaited (blockiert start_chat nicht) — der Wiederherstellen-Button
+    // erscheint einfach ein bisschen später neben der Nachricht, sobald der
+    // Checkpoint zurückkommt.
+    checkpoint(`Vor Agent-Anfrage: ${text.length > 60 ? `${text.slice(0, 60)}…` : text}`).then((summary) => {
+      if (summary) patchMessageCheckpoint(targetId, messageIndex, summary.id);
+    });
 
     try {
       const runId = await invoke<string>("start_chat", {
@@ -560,6 +604,26 @@ export default function ChatPanel({
       setError(message);
       setBusy(false);
       stopTimer();
+    }
+  }
+
+  // Setzt den GESAMTEN Story-Ordner auf den Checkpoint vor `index`s Turn
+  // zurück — nicht nur diese Unterhaltung (Checkpoints sind eine einzige
+  // lineare Historie pro Story, siehe git_restore in src-tauri/src/lib.rs).
+  // Die restaurierten Dateien werden über den bestehenden Datei-Watcher
+  // sichtbar, kein eigenes Reload hier nötig.
+  async function restore(index: number, commitId: string) {
+    const path = storyPathRef.current;
+    if (!path) return;
+    setRestoringIndex(index);
+    try {
+      await invoke("git_restore", { path, commitId });
+      setConfirmRestoreIndex(null);
+    } catch (e) {
+      setError(typeof e === "string" ? e : String(e));
+      setErrorKind("restore");
+    } finally {
+      setRestoringIndex(null);
     }
   }
 
@@ -768,15 +832,39 @@ export default function ChatPanel({
           </p>
         )}
         {messages.map((m, i) => (
-          <div
-            key={i}
-            className={`text-sm ${
-              m.role === "user"
-                ? "text-ink bg-surface-1 border border-line rounded-lg px-3 py-2 whitespace-pre-wrap"
-                : "text-ink-secondary"
-            }`}
-          >
-            {m.role === "assistant" ? renderMarkdown(m.content) : m.content}
+          <div key={i}>
+            <div
+              className={`text-sm ${
+                m.role === "user"
+                  ? "text-ink bg-surface-1 border border-line rounded-lg px-3 py-2 whitespace-pre-wrap"
+                  : "text-ink-secondary"
+              }`}
+            >
+              {m.role === "assistant" ? renderMarkdown(m.content) : m.content}
+            </div>
+            {m.role === "user" && m.checkpoint_before && (
+              <div className="mt-1 flex justify-end">
+                {confirmRestoreIndex === i ? (
+                  <ConfirmDeleteInline
+                    variant="text"
+                    prompt="Story-Ordner auf den Stand vor dieser Anfrage zurücksetzen? Änderungen danach — auch aus anderen Unterhaltungen — werden verworfen (bleiben aber im Git-Verlauf wiederherstellbar)."
+                    confirmLabel="Ja, zurücksetzen"
+                    saving={restoringIndex === i}
+                    onConfirm={() => restore(i, m.checkpoint_before!)}
+                    onCancel={() => setConfirmRestoreIndex(null)}
+                  />
+                ) : (
+                  <button
+                    onClick={() => setConfirmRestoreIndex(i)}
+                    disabled={busy}
+                    title="Story-Ordner auf den Stand vor dieser Anfrage zurücksetzen"
+                    className="text-ink-faint hover:text-ink-secondary disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <RotateCcw size={12} />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         ))}
 

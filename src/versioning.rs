@@ -29,6 +29,10 @@ const IGNORED_FILENAMES: &[&str] = &[".DS_Store", "Thumbs.db", "desktop.ini"];
 
 #[derive(serde::Serialize)]
 pub struct CommitSummary {
+    // Volle Hex-ID -- wird für restore_snapshot als eindeutige Referenz
+    // gebraucht (short_id ist nur für die Anzeige gedacht und könnte
+    // theoretisch mehrdeutig werden).
+    pub id: String,
     pub short_id: String,
     pub timestamp: i64,
 }
@@ -125,9 +129,82 @@ pub fn commit_snapshot(root: &Path, message: &str) -> Result<Option<CommitSummar
         .map_err(|e| format!("Commit fehlgeschlagen: {e}"))?;
 
     Ok(Some(CommitSummary {
+        id: commit_id.to_string(),
         short_id: commit_id.to_hex_with_len(10).to_string(),
         timestamp: now_ts(),
     }))
+}
+
+// Setzt `root` auf den Stand von `target_commit_id` zurück (kompletter
+// Story-Ordner, nicht nur einzelne Dateien). Zwei Sicherheitsmaßnahmen:
+// 1. Bevor irgendetwas überschrieben wird, wird der AKTUELLE Stand selbst
+//    als Checkpoint festgehalten -- das fängt auch nie eingecheckte manuelle
+//    Änderungen ab (siehe Modul-Kommentar: git_checkpoint läuft bisher nur um
+//    Chat-Turns herum), damit eine Wiederherstellung nie etwas unwiderruflich
+//    verwirft.
+// 2. Das Ergebnis wird selbst wieder über commit_snapshot committet (statt
+//    Index/HEAD hier separat anzufassen) -- damit gilt die Index-Sync-Fixup
+//    aus commit_snapshot automatisch auch hier, ohne sie zu duplizieren.
+pub fn restore_snapshot(root: &Path, target_commit_id: &str) -> Result<Option<CommitSummary>, String> {
+    if let Some(safety) = commit_snapshot(root, "Vor Wiederherstellung")? {
+        eprintln!("Sicherheits-Checkpoint vor Wiederherstellung: {}", safety.short_id);
+    }
+
+    let repo = gix::open(root).map_err(|e| format!("Git-Repo konnte nicht geöffnet werden: {e}"))?;
+
+    let target_id = gix::ObjectId::from_hex(target_commit_id.as_bytes())
+        .map_err(|e| format!("Ungültige Commit-ID: {e}"))?;
+    let target_tree = repo
+        .find_commit(target_id)
+        .map_err(|e| format!("Ziel-Commit konnte nicht gelesen werden: {e}"))?
+        .tree()
+        .map_err(|e| format!("Ziel-Tree konnte nicht gelesen werden: {e}"))?;
+    let current_tree = repo
+        .head_commit()
+        .map_err(|e| format!("HEAD-Commit konnte nicht gelesen werden: {e}"))?
+        .tree()
+        .map_err(|e| format!("HEAD-Tree konnte nicht gelesen werden: {e}"))?;
+
+    // `Some(Options::default())` explizit statt `None`: `None` würde
+    // `diff.renames` aus der (hier sonst nie angefassten) Git-Konfiguration
+    // des Nutzers lesen und Rename-Tracking je nach deren Einstellung
+    // einschalten -- mit `Options::default()` bleibt es aus, und es gibt nur
+    // Addition/Modification/Deletion (echtes Checkout-Verhalten).
+    let changes = repo
+        .diff_tree_to_tree(Some(&current_tree), Some(&target_tree), Some(gix::diff::Options::default()))
+        .map_err(|e| format!("Diff konnte nicht berechnet werden: {e}"))?;
+
+    for change in changes {
+        use gix::bstr::ByteSlice;
+        use gix::object::tree::diff::ChangeDetached;
+        match change {
+            ChangeDetached::Addition { location, id, .. } | ChangeDetached::Modification { location, id, .. } => {
+                let blob = repo
+                    .find_blob(id)
+                    .map_err(|e| format!("Blob konnte nicht gelesen werden: {e}"))?;
+                let dest = root.join(location.to_path_lossy());
+                if let Some(parent) = dest.parent() {
+                    std::fs::create_dir_all(parent)
+                        .map_err(|e| format!("Verzeichnis {} konnte nicht angelegt werden: {e}", parent.display()))?;
+                }
+                std::fs::write(&dest, &blob.data)
+                    .map_err(|e| format!("Datei {} konnte nicht geschrieben werden: {e}", dest.display()))?;
+            }
+            ChangeDetached::Deletion { location, .. } => {
+                let dest = root.join(location.to_path_lossy());
+                if dest.exists() {
+                    std::fs::remove_file(&dest)
+                        .map_err(|e| format!("Datei {} konnte nicht gelöscht werden: {e}", dest.display()))?;
+                }
+            }
+            ChangeDetached::Rewrite { .. } => {
+                unreachable!("Rewrite-Tracking ist mit Options::default() deaktiviert")
+            }
+        }
+    }
+
+    let short_target = &target_commit_id[..target_commit_id.len().min(10)];
+    commit_snapshot(root, &format!("Wiederhergestellt auf {short_target}"))
 }
 
 // Unix-Sekunden seit Epoch — gleiches Muster wie now_ts() in src-tauri/src/lib.rs.
@@ -334,6 +411,93 @@ mod tests {
         let tree = repo.head_commit().unwrap().tree().unwrap();
         assert!(tree.find_entry(".DS_Store").is_none(), ".DS_Store darf nicht im Tree landen");
         assert!(tree.find_entry("story.md").is_some());
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn restore_snapshot_stellt_geaenderte_datei_wieder_her() {
+        let dir = temp_dir("restore_change");
+        std::fs::write(dir.join("story.md"), "v1").unwrap();
+        ensure_repo(&dir).unwrap();
+        let before = gix::open(&dir).unwrap().head_id().unwrap().to_string();
+
+        std::fs::write(dir.join("story.md"), "v2").unwrap();
+        commit_snapshot(&dir, "Zweiter Stand").unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("story.md")).unwrap(), "v2");
+
+        restore_snapshot(&dir, &before).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("story.md")).unwrap(), "v1");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn restore_snapshot_entfernt_dateien_die_im_ziel_fehlen() {
+        let dir = temp_dir("restore_delete");
+        std::fs::write(dir.join("story.md"), "content").unwrap();
+        ensure_repo(&dir).unwrap();
+        let before = gix::open(&dir).unwrap().head_id().unwrap().to_string();
+
+        std::fs::write(dir.join("neu.md"), "neu").unwrap();
+        commit_snapshot(&dir, "Neue Datei").unwrap();
+        assert!(dir.join("neu.md").exists());
+
+        restore_snapshot(&dir, &before).unwrap();
+        assert!(!dir.join("neu.md").exists(), "im Ziel-Tree fehlende Datei muss gelöscht werden");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn restore_snapshot_sichert_nie_eingecheckte_manuelle_aenderung_vorher_ab() {
+        let dir = temp_dir("restore_safety");
+        std::fs::write(dir.join("story.md"), "v1").unwrap();
+        ensure_repo(&dir).unwrap();
+        let before = gix::open(&dir).unwrap().head_id().unwrap().to_string();
+
+        std::fs::write(dir.join("story.md"), "v2").unwrap();
+        commit_snapshot(&dir, "Zweiter Stand").unwrap();
+
+        // Manuelle Änderung NACH dem letzten Checkpoint, nie selbst committet.
+        std::fs::write(dir.join("story.md"), "manuell, nie eingecheckt").unwrap();
+
+        restore_snapshot(&dir, &before).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("story.md")).unwrap(), "v1");
+
+        // Die manuelle Änderung darf trotzdem nicht spurlos verschwunden sein
+        // -- sie muss als Sicherheits-Checkpoint im Verlauf auffindbar sein.
+        let repo = gix::open(&dir).unwrap();
+        let mut found = false;
+        let mut commit = repo.head_commit().unwrap();
+        loop {
+            let tree = commit.tree().unwrap();
+            if let Some(entry) = tree.find_entry("story.md") {
+                if entry.object().unwrap().data == b"manuell, nie eingecheckt" {
+                    found = true;
+                    break;
+                }
+            }
+            let next_parent = commit.parent_ids().next().map(|id| id.detach());
+            match next_parent {
+                Some(parent_id) => commit = repo.find_commit(parent_id).unwrap(),
+                None => break,
+            }
+        }
+        assert!(found, "nie eingecheckte manuelle Änderung muss im Sicherheits-Checkpoint auffindbar bleiben");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn restore_snapshot_auf_aktuellen_head_ist_no_op() {
+        let dir = temp_dir("restore_noop");
+        std::fs::write(dir.join("story.md"), "content").unwrap();
+        ensure_repo(&dir).unwrap();
+        let head = gix::open(&dir).unwrap().head_id().unwrap().to_string();
+
+        let result = restore_snapshot(&dir, &head).unwrap();
+        assert!(result.is_none(), "Wiederherstellung auf den aktuellen Stand darf keinen neuen Commit erzeugen");
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

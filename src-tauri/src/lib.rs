@@ -40,6 +40,12 @@ struct AppState {
     // Historie) — genau die Art von leisem Datenverlust, die dieses
     // Sicherheitsnetz verhindern soll.
     git_lock: Mutex<()>,
+    // Ob gerade ein Chat-Turn streamt (siehe start_chat) — git_restore lehnt
+    // ab, solange das gesetzt ist, weil eine Wiederherstellung mitten in
+    // einem laufenden Turn mit dessen Dateischreibungen kollidieren und der
+    // nachfolgende "Nach Agent-Antwort"-Checkpoint die Wiederherstellung
+    // wieder stillschweigend überschreiben würde.
+    chat_running: AtomicBool,
 }
 
 // ============ Settings ============
@@ -346,6 +352,11 @@ fn delete_chat_session(
 struct ChatMessage {
     role: String,
     content: String,
+    // Volle Commit-ID des Checkpoints unmittelbar vor diesem Turn (siehe
+    // ChatPanel.tsx' Message-Typ) — steuert dort den Wiederherstellen-Button.
+    // `default` hält alte, persistierte Sessions ohne dieses Feld lesbar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    checkpoint_before: Option<String>,
 }
 
 // ─── Stufe B: Asynchrones Streaming über /v1/runs ───
@@ -392,6 +403,7 @@ fn map_ureq_error(e: ureq::Error) -> ChatError {
 #[tauri::command]
 fn start_chat(
     app: tauri::AppHandle,
+    state: State<'_, AppState>,
     instructions: String,
     history: Vec<ChatMessage>,
     user_message: String,
@@ -478,7 +490,20 @@ fn start_chat(
     // spät eintreffendes `run.completed` eines längst aufgegebenen Runs
     // überschreibt die echte Antwort mit veraltetem Text.
     let run_id_owned = run_id.to_string();
+    state.chat_running.store(true, Ordering::Relaxed);
+    let app_for_thread = app.clone();
     std::thread::spawn(move || {
+        // RAII statt manuellem Zurücksetzen an jedem Exit-Punkt (früher
+        // Verbindungsfehler, EOF, Read-Fehler) — läuft garantiert, egal wie
+        // der Thread endet.
+        struct ChatRunningGuard(tauri::AppHandle);
+        impl Drop for ChatRunningGuard {
+            fn drop(&mut self) {
+                self.0.state::<AppState>().chat_running.store(false, Ordering::Relaxed);
+            }
+        }
+        let _running_guard = ChatRunningGuard(app_for_thread);
+
         eprintln!("[sweb-chat] SSE-Thread gestartet für {stream_url}");
         let resp = match ureq::get(&stream_url)
             .header("Authorization", &format!("Bearer {api_key2}"))
@@ -1169,6 +1194,34 @@ fn git_checkpoint(
     sweb::versioning::commit_snapshot(&root, &message)
 }
 
+// Setzt den Story-Ordner auf einen früheren Checkpoint zurück (siehe
+// sweb::versioning::restore_snapshot) — vom "Wiederherstellen"-Button neben
+// einer Chat-Nachricht ausgelöst. Anders als git_init_story/git_checkpoint
+// meldet dies einen Fehler statt still no-opzugehen, wenn Versionierung
+// deaktiviert ist: das ist eine bewusste Nutzeraktion, kein Hintergrund-Job,
+// ein stilles Nichtstun sähe für den Nutzer nach einem Bug aus.
+#[tauri::command]
+fn git_restore(
+    path: String,
+    commit_id: String,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<sweb::versioning::CommitSummary>, String> {
+    let _guard = state.git_lock.lock().unwrap();
+    if !load_settings(app)?.git_versioning_enabled {
+        return Err("Git-Versionierung ist deaktiviert.".to_string());
+    }
+    if state.chat_running.load(Ordering::Relaxed) {
+        return Err(
+            "Ein Chat-Turn läuft gerade — bitte warten oder abbrechen, bevor wiederhergestellt wird."
+                .to_string(),
+        );
+    }
+    let root = PathBuf::from(&path);
+    sweb::versioning::ensure_repo(&root)?;
+    sweb::versioning::restore_snapshot(&root, &commit_id)
+}
+
 // Baut die Tauri-App. `run()` ist der Einstiegspunkt, den main.rs aufruft.
 pub fn run() {
     tauri::Builder::default()
@@ -1183,6 +1236,7 @@ pub fn run() {
             image_watcher: Mutex::new(None),
             running: AtomicBool::new(true),
             git_lock: Mutex::new(()),
+            chat_running: AtomicBool::new(false),
         })
         // Die Commands registrieren, damit die Web-UI sie aufrufen kann.
         .invoke_handler(tauri::generate_handler![
@@ -1218,7 +1272,8 @@ pub fn run() {
             start_chat,
             stop_chat,
             git_init_story,
-            git_checkpoint
+            git_checkpoint,
+            git_restore
         ])
         // Beim Schließen wird der Prozess im `.run()`-Callback hart beendet.
         // Dort ist der AppHandle verfügbar, um das running-Flag zu setzen und

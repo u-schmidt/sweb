@@ -101,6 +101,29 @@ function getChatStore(storyPath: string): MockChatStore {
   if (!chatStores[storyPath]) chatStores[storyPath] = { active_session_id: "", sessions: [] };
   return chatStores[storyPath];
 }
+// Git-Checkpoints (Mock): kein echtes Dateisystem/Git hier — bildet nur genug
+// nach, damit der Wiederherstellen-Button in ChatPanel.tsx im Browser-Dev-
+// Modus testbar ist. Jeder Checkpoint klont den aktuellen Mock-Story-Zustand;
+// git_restore tauscht ihn zurück und feuert "story-changed" — dasselbe
+// Event, das im echten Backend der Datei-Watcher auslöst —, damit App.tsx
+// ganz normal per loadStory() neu lädt, ohne eigene Mock-spezifische Pfade.
+let checkpointCounter = 0;
+const checkpoints = new Map<
+  string,
+  { entities: AnyEntity[]; bodies: Record<string, string>; modifiedAt: Record<string, string> }
+>();
+
+function mockCheckpoint() {
+  checkpointCounter += 1;
+  const id = `mock-checkpoint-${checkpointCounter}`;
+  checkpoints.set(id, {
+    entities: entities.map((e) => ({ ...e })),
+    bodies: { ...bodies },
+    modifiedAt: { ...modifiedAt },
+  });
+  return { id, short_id: id, timestamp: Math.floor(Date.now() / 1000) };
+}
+
 // Hashes, die per "copy_image_to_story" story-lokal "kopiert" wurden (Mock
 // simuliert nur die Verknüpfung, kein echtes Dateisystem).
 let storyImageHashes: string[] = [];
@@ -307,6 +330,21 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
         bodies: { ...bodies },
         modified_at: { ...modifiedAt },
       };
+
+    case "git_init_story":
+      return null;
+    case "git_checkpoint":
+      return mockCheckpoint();
+    case "git_restore": {
+      const snapshot = checkpoints.get(args.commitId);
+      if (!snapshot) throw `Unbekannte Checkpoint-ID (Mock): ${args.commitId}`;
+      entities = snapshot.entities.map((e) => ({ ...e }));
+      bodies = { ...snapshot.bodies };
+      modifiedAt = { ...snapshot.modifiedAt };
+      const result = mockCheckpoint();
+      emit("story-changed", {});
+      return result;
+    }
 
     case "update_entity": {
       const entity = args.entity as AnyEntity;
