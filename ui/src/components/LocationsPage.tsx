@@ -164,7 +164,7 @@ export default function LocationsPage({ entities, bodies, storyPath, storySlug, 
         {!selected ? (
           <p className="text-ink-muted text-sm">Wähle einen Ort.</p>
         ) : (
-          <>
+          <div className="max-w-3xl">
             {ancestors.length > 0 && (
               <div className="flex items-center flex-wrap gap-1 text-xs text-ink-muted mb-1.5">
                 {ancestors.map((a) => (
@@ -287,7 +287,7 @@ export default function LocationsPage({ entities, bodies, storyPath, storySlug, 
                 )}
               </div>
             )}
-          </>
+          </div>
         )}
       </div>
 

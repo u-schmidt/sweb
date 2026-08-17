@@ -113,7 +113,7 @@ export default function CharactersPage({ entities, bodies, storyPath, storySlug,
         {!selected ? (
           <p className="text-ink-muted text-sm">Wähle einen Charakter.</p>
         ) : (
-          <>
+          <div className="max-w-3xl">
             {/* Kopf: Cover/Galerie-Streifen + Titel/Aktionen/Metadaten */}
             <div className="flex items-start gap-4">
               <ImagesSection
@@ -204,7 +204,7 @@ export default function CharactersPage({ entities, bodies, storyPath, storySlug,
                 })}
               </div>
             )}
-          </>
+          </div>
         )}
       </div>
 

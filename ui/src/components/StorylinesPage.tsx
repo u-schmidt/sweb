@@ -158,7 +158,7 @@ export default function StorylinesPage({ entities, bodies, storyPath, storySlug,
         {!selected ? (
           <p className="text-ink-muted text-sm">Wähle eine Storyline.</p>
         ) : (
-          <>
+          <div className="max-w-3xl">
             {/* Kopf: Cover/Galerie-Streifen + Titel/Aktionen/Metadaten */}
             <div className="flex items-start gap-4">
               <ImagesSection
@@ -234,7 +234,7 @@ export default function StorylinesPage({ entities, bodies, storyPath, storySlug,
                 chipClassName="bg-sky-200 text-zinc-900 border-sky-200"
               />
             </div>
-          </>
+          </div>
         )}
       </div>
 

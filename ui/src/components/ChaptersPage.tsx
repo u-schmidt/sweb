@@ -225,7 +225,7 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
         {!selected ? (
           <p className="text-ink-muted text-sm">Wähle ein Kapitel.</p>
         ) : (
-          <>
+          <div className="max-w-3xl">
             {/* Kopf: Cover/Galerie-Streifen + Titel/Aktionen/Metadaten */}
             <div className="flex items-start gap-4">
               <ImagesSection
@@ -494,7 +494,7 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
                 )}
               </div>
             </div>
-          </>
+          </div>
         )}
       </div>
 
