@@ -357,6 +357,16 @@ struct ChatMessage {
     // `default` hält alte, persistierte Sessions ohne dieses Feld lesbar.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     checkpoint_before: Option<String>,
+    // Volle Commit-ID des Checkpoints unmittelbar NACH diesem Turn — zusammen
+    // mit checkpoint_before die Grenzen für den "Was hat sich geändert"-Diff
+    // (git_diff_turn).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    checkpoint_after: Option<String>,
+    // Cached Ergebnis von git_diff_turn(checkpoint_before, checkpoint_after) —
+    // einmal berechnet und persistiert, damit ein erneutes Öffnen der Session
+    // nicht neu diffen muss.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    entity_changes: Option<Vec<sweb::diff::EntityDiff>>,
 }
 
 // ─── Stufe B: Asynchrones Streaming über /v1/runs ───
@@ -1222,6 +1232,26 @@ fn git_restore(
     sweb::versioning::restore_snapshot(&root, &commit_id)
 }
 
+// Zeigt, was sich zwischen zwei Checkpoints geändert hat (siehe
+// sweb::diff::diff_commits) — vom "N Entitäten geändert"-Aufklapper neben
+// einer Chat-Nachricht ausgelöst, sobald deren Vorher/Nachher-Checkpoints
+// beide feststehen. Anders als git_checkpoint/git_restore KEINE git_lock:
+// beide Commit-IDs sind zu diesem Zeitpunkt bereits vollständig geschriebene,
+// abgeschlossene Checkpoints (reines Lesen, HEAD/Index werden nie berührt),
+// kann also nicht mit deren Schreibzugriffen kollidieren.
+#[tauri::command]
+fn git_diff_turn(
+    path: String,
+    before: String,
+    after: String,
+    app: tauri::AppHandle,
+) -> Result<Vec<sweb::diff::EntityDiff>, String> {
+    if !load_settings(app)?.git_versioning_enabled {
+        return Err("Git-Versionierung ist deaktiviert.".to_string());
+    }
+    sweb::diff::diff_commits(&PathBuf::from(&path), &before, &after)
+}
+
 // Baut die Tauri-App. `run()` ist der Einstiegspunkt, den main.rs aufruft.
 pub fn run() {
     tauri::Builder::default()
@@ -1273,7 +1303,8 @@ pub fn run() {
             stop_chat,
             git_init_story,
             git_checkpoint,
-            git_restore
+            git_restore,
+            git_diff_turn
         ])
         // Beim Schließen wird der Prozess im `.run()`-Callback hart beendet.
         // Dort ist der AppHandle verfügbar, um das running-Flag zu setzen und

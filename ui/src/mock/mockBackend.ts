@@ -132,6 +132,98 @@ function bodyKey(e: AnyEntity): string {
   return e.type === "scene-version" ? `${e.scene}::${e.id}` : e.id;
 }
 
+// git_diff_turn (Mock): vergleicht zwei Checkpoint-Snapshots direkt (statt
+// echtem git-Tree-Diff) — reicht, um EntityDiffView im Browser mit
+// realistischen Daten zu testen; kein Anspruch auf Feld-für-Feld-Parität mit
+// sweb::diff::diff_commits (siehe src/diff.rs für die echte Logik).
+const MOCK_DIFF_FIELDS: Record<string, { label: string; key: string; list?: boolean }[]> = {
+  character: [
+    { label: "Rolle", key: "role" },
+    { label: "Art", key: "kind" },
+    { label: "Aliase", key: "aliases", list: true },
+  ],
+  scene: [
+    { label: "Fokus", key: "focus" },
+    { label: "Charaktere", key: "characters", list: true },
+    { label: "Ort", key: "location" },
+    { label: "Kapitel", key: "chapter" },
+    { label: "Storylines", key: "storylines", list: true },
+  ],
+  location: [{ label: "Übergeordneter Ort", key: "parent" }],
+  chapter: [{ label: "Reihenfolge", key: "order", list: true }],
+  event: [
+    { label: "Beschreibung", key: "description" },
+    { label: "Kategorie", key: "category" },
+  ],
+  storyline: [
+    { label: "Charaktere", key: "characters", list: true },
+    { label: "Szenen", key: "scenes", list: true },
+  ],
+  concept: [{ label: "Art", key: "kind" }],
+};
+
+// Leerstring zählt wie null/undefined ("kein Wert") — sonst würde z.B. ein
+// Status, der beim Speichern von undefined auf "" normalisiert wird (ohne
+// inhaltliche Änderung), fälschlich als Diff auftauchen. Spiegelt Rusts
+// non_empty()-Helfer in src/diff.rs.
+function mockNorm(v: any): any {
+  return v === undefined || v === null || v === "" ? null : v;
+}
+
+function mockDiffScalar(field: string, before: any, after: any) {
+  const b = mockNorm(before);
+  const a = mockNorm(after);
+  if (b === a) return null;
+  return { kind: "scalar", field, before: b != null ? String(b) : null, after: a != null ? String(a) : null };
+}
+
+function mockDiffList(field: string, before: string[] = [], after: string[] = []) {
+  const added = after.filter((x) => !before.includes(x));
+  const removed = before.filter((x) => !after.includes(x));
+  if (added.length === 0 && removed.length === 0) return null;
+  return { kind: "list", field, added, removed };
+}
+
+function diffMockEntities(
+  beforeEntities: AnyEntity[],
+  afterEntities: AnyEntity[],
+  beforeBodies: Record<string, string>,
+  afterBodies: Record<string, string>,
+) {
+  const beforeById = new Map(beforeEntities.map((e) => [e.id, e]));
+  const afterById = new Map(afterEntities.map((e) => [e.id, e]));
+  const allIds = new Set([...beforeById.keys(), ...afterById.keys()]);
+  const result: any[] = [];
+
+  for (const id of allIds) {
+    const b = beforeById.get(id);
+    const a = afterById.get(id);
+    if (!b && a) {
+      result.push({ entity_id: id, entity_type: a.type, title: a.title, kind: "added", fields: [], body_changed: true });
+      continue;
+    }
+    if (b && !a) {
+      result.push({ entity_id: id, entity_type: b.type, title: b.title, kind: "removed", fields: [], body_changed: false });
+      continue;
+    }
+    if (!b || !a) continue;
+
+    const fields: (ReturnType<typeof mockDiffScalar> | ReturnType<typeof mockDiffList>)[] = [
+      mockDiffScalar("Titel", b.title, a.title),
+      mockDiffScalar("Status", b.status, a.status),
+    ];
+    for (const spec of MOCK_DIFF_FIELDS[a.type] ?? []) {
+      fields.push(spec.list ? mockDiffList(spec.label, b[spec.key], a[spec.key]) : mockDiffScalar(spec.label, b[spec.key], a[spec.key]));
+    }
+    const filteredFields = fields.filter((f): f is NonNullable<typeof f> => f !== null);
+    const key = bodyKey(a);
+    const bodyChanged = (beforeBodies[key] ?? "") !== (afterBodies[key] ?? "");
+    if (filteredFields.length === 0 && !bodyChanged) continue;
+    result.push({ entity_id: id, entity_type: a.type, title: a.title, kind: "modified", fields: filteredFields, body_changed: bodyChanged });
+  }
+  return result;
+}
+
 function findIndex(target: AnyEntity): number {
   return entities.findIndex(
     (e) =>
@@ -344,6 +436,12 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       const result = mockCheckpoint();
       emit("story-changed", {});
       return result;
+    }
+    case "git_diff_turn": {
+      const before = checkpoints.get(args.before);
+      const after = checkpoints.get(args.after);
+      if (!before || !after) return [];
+      return diffMockEntities(before.entities, after.entities, before.bodies, after.bodies);
     }
 
     case "update_entity": {

@@ -43,7 +43,7 @@ pub fn load_entities(root: &Path) -> Vec<LoadedEntity> {
 
 // Extrahiert den Body: alles nach dem schließenden --- des Frontmatters.
 // Liefert einen String (leer, wenn kein Frontmatter/kein Body).
-fn extract_body(content: &str) -> String {
+pub fn extract_body(content: &str) -> String {
     let lines: Vec<&str> = content.lines().collect();
     if lines.first().map(|l| l.trim() != "---").unwrap_or(true) {
         return String::new();
@@ -77,7 +77,7 @@ fn collect_md_files(dir: &Path) -> Vec<PathBuf> {
 
 // Extrahiert den YAML-Block zwischen den --- Markern.
 // Gibt None zurück, wenn die Datei nicht mit einem --- Frontmatter beginnt.
-fn extract_frontmatter(content: &str) -> Option<String> {
+pub fn extract_frontmatter(content: &str) -> Option<String> {
     let mut lines = content.lines();
     // Die erste Zeile MUSS "---" sein, sonst ist es kein Frontmatter.
     if lines.next()?.trim() != "---" {

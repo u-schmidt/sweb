@@ -17,6 +17,7 @@ import { invoke, listen } from "../runtime/tauri";
 import { Bot, Send, Loader2, Plus, X, Square, ChevronLeft, ChevronRight, ChevronDown, Trash2, RotateCcw } from "lucide-react";
 import { renderMarkdown } from "../lib/markdown";
 import ConfirmDeleteInline from "./shared/ConfirmDeleteInline";
+import EntityDiffView, { type EntityDiff } from "./chat/EntityDiffView";
 
 export type Message = {
   role: "user" | "assistant";
@@ -26,6 +27,11 @@ export type Message = {
   // sobald der zugehörige git_checkpoint-Aufruf zurückkam — steuert, ob der
   // Wiederherstellen-Button neben dieser Nachricht erscheint.
   checkpoint_before?: string;
+  // Volle Commit-ID des Checkpoints unmittelbar NACH diesem Turn — zusammen
+  // mit checkpoint_before die Grenzen für den "Was hat sich geändert"-Diff.
+  checkpoint_after?: string;
+  // Cached Ergebnis von git_diff_turn, sobald beide Checkpoint-IDs feststehen.
+  entity_changes?: EntityDiff[];
 };
 
 interface CommitSummary {
@@ -156,6 +162,11 @@ export default function ChatPanel({
   }, [sessions]);
 
   const runIdRef = useRef<string | null>(null);
+  // Index der User-Nachricht des aktuell laufenden Turns (siehe send()) —
+  // gebraucht, damit die drei Turn-Ende-Pfade (chat-done/chat-cancelled/
+  // handleStall) wissen, welche Nachricht sie mit checkpoint_after markieren
+  // sollen.
+  const turnMessageIndexRef = useRef<number | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   // Flag, die beim Senden / Session-Wechsel / initialen Laden gesetzt wird:
   // erzwingt beim nächsten Scroll-Effect einen Sprung ans Ende — auch wenn
@@ -338,17 +349,26 @@ export default function ChatPanel({
         }),
         listen<{ runId: string }>("chat-done", (e) => {
           if (e.payload.runId !== runIdRef.current) return;
+          const sessionId = activeSessionIdRef.current;
+          const turnIdx = turnMessageIndexRef.current;
           const final = streamTextRef.current.trim();
           streamTextRef.current = "";
           setStreamText(null);
           setBusy(false);
           runIdRef.current = null;
           stopTimer();
-          if (final) applyMessages(activeSessionIdRef.current, (m) => [...m, { role: "assistant", content: final }]);
-          checkpoint("Nach Agent-Antwort");
+          if (final) applyMessages(sessionId, (m) => [...m, { role: "assistant", content: final }]);
+          checkpoint("Nach Agent-Antwort").then((summary) => {
+            if (summary && turnIdx !== null) {
+              patchMessage(sessionId, turnIdx, { checkpoint_after: summary.id });
+              maybeComputeDiff(sessionId, turnIdx);
+            }
+          });
         }),
         listen<{ runId: string }>("chat-cancelled", (e) => {
           if (e.payload.runId !== runIdRef.current) return;
+          const sessionId = activeSessionIdRef.current;
+          const turnIdx = turnMessageIndexRef.current;
           streamTextRef.current = "";
           setStreamText(null);
           setBusy(false);
@@ -356,7 +376,12 @@ export default function ChatPanel({
           stopTimer();
           setError("Antwort abgebrochen.");
           setErrorKind("cancelled");
-          checkpoint("Nach Abbruch");
+          checkpoint("Nach Abbruch").then((summary) => {
+            if (summary && turnIdx !== null) {
+              patchMessage(sessionId, turnIdx, { checkpoint_after: summary.id });
+              maybeComputeDiff(sessionId, turnIdx);
+            }
+          });
         }),
       ]);
       if (!active) {
@@ -412,6 +437,8 @@ export default function ChatPanel({
   // stattdessen landet er als Nachricht im Verlauf, markiert als abgebrochen.
   function handleStall() {
     console.warn(`[chat] Keine Aktivität seit ${SEND_TIMEOUT_MS / 1000}s — busy wird zurückgesetzt`);
+    const sessionId = activeSessionIdRef.current;
+    const turnIdx = turnMessageIndexRef.current;
     const staleRunId = runIdRef.current;
     runIdRef.current = null;
     if (staleRunId) {
@@ -425,7 +452,7 @@ export default function ChatPanel({
     setBusy(false);
     stopTimer();
     if (partial) {
-      applyMessages(activeSessionIdRef.current, (m) => [
+      applyMessages(sessionId, (m) => [
         ...m,
         { role: "assistant", content: partial + "\n\n*(Antwort abgebrochen — der Agent hat zu lange nicht mehr reagiert.)*" },
       ]);
@@ -434,7 +461,12 @@ export default function ChatPanel({
       setError("Zeitüberschreitung — keine Antwort vom Agenten.");
     }
     setErrorKind("timeout");
-    checkpoint("Nach Timeout");
+    checkpoint("Nach Timeout").then((summary) => {
+      if (summary && turnIdx !== null) {
+        patchMessage(sessionId, turnIdx, { checkpoint_after: summary.id });
+        maybeComputeDiff(sessionId, turnIdx);
+      }
+    });
   }
 
   // Fügt einer Session (per id) Nachrichten hinzu und persistiert sie. Legt
@@ -483,21 +515,34 @@ export default function ChatPanel({
     });
   }
 
-  // Trägt die Checkpoint-ID einer bereits gesendeten Nachricht nach (per
-  // Index statt einer eigenen Nachrichten-ID — die Nachrichtenliste ist in
-  // dieser Datei append-only, ein Index ist deshalb stabil genug). Kommt
-  // typischerweise etwas nach dem eigentlichen Senden an, da checkpoint()
-  // nicht awaited wird.
-  function patchMessageCheckpoint(sessionId: string, index: number, commitId: string) {
+  // Trägt Felder auf einer bereits gesendeten Nachricht nach (per Index statt
+  // einer eigenen Nachrichten-ID — die Nachrichtenliste ist in dieser Datei
+  // append-only, ein Index ist deshalb stabil genug). Kommt typischerweise
+  // etwas später an, da checkpoint() nicht awaited wird.
+  function patchMessage(sessionId: string, index: number, patch: Partial<Message>) {
     const prev = sessionsRef.current;
     const current = prev.find((s) => s.id === sessionId);
     if (!current || !current.messages[index]) return;
-    const nextMessages = current.messages.map((m, i) => (i === index ? { ...m, checkpoint_before: commitId } : m));
+    const nextMessages = current.messages.map((m, i) => (i === index ? { ...m, ...patch } : m));
     const result: ChatSession = { ...current, messages: nextMessages };
     const nextSessions = prev.map((s) => (s.id === sessionId ? result : s));
     sessionsRef.current = nextSessions;
     setSessions(nextSessions);
     persistSession(result);
+  }
+
+  // Sobald eine Nachricht sowohl checkpoint_before als auch checkpoint_after
+  // hat (Turn vollständig eingerahmt) und noch kein entity_changes trägt,
+  // wird der Diff einmalig berechnet und mit persistiert — ein erneutes
+  // Öffnen der Session zeigt ihn dann ohne erneuten Aufruf.
+  function maybeComputeDiff(sessionId: string, index: number) {
+    const msg = sessionsRef.current.find((s) => s.id === sessionId)?.messages[index];
+    if (!msg || !msg.checkpoint_before || !msg.checkpoint_after || msg.entity_changes) return;
+    const path = storyPathRef.current;
+    if (!path) return;
+    invoke<EntityDiff[]>("git_diff_turn", { path, before: msg.checkpoint_before, after: msg.checkpoint_after })
+      .then((changes) => patchMessage(sessionId, index, { entity_changes: changes }))
+      .catch((e) => console.warn("git_diff_turn fehlgeschlagen:", e));
   }
 
   function persistSession(session: ChatSession) {
@@ -562,8 +607,11 @@ export default function ChatPanel({
     }
 
     // Index, den die neue User-Nachricht gleich bekommt — wird gebraucht, um
-    // sie nachträglich mit der Checkpoint-ID zu markieren (siehe unten).
+    // sie nachträglich mit der Checkpoint-ID zu markieren (siehe unten), und
+    // von den Turn-Ende-Pfaden gebraucht, um checkpoint_after auf dieselbe
+    // Nachricht zu schreiben.
     const messageIndex = messages.length;
+    turnMessageIndexRef.current = messageIndex;
     applyMessages(targetId, (m) => [...m, { role: "user", content: text }]);
     // User-Nachricht sichtbar machen, auch wenn der Chat vorher weit oben war
     // — explizite Senden-Aktion soll immer ans Ende springen.
@@ -576,13 +624,17 @@ export default function ChatPanel({
     // erscheint einfach ein bisschen später neben der Nachricht, sobald der
     // Checkpoint zurückkommt.
     checkpoint(`Vor Agent-Anfrage: ${text.length > 60 ? `${text.slice(0, 60)}…` : text}`).then((summary) => {
-      if (summary) patchMessageCheckpoint(targetId, messageIndex, summary.id);
+      if (summary) patchMessage(targetId, messageIndex, { checkpoint_before: summary.id });
     });
 
     try {
       const runId = await invoke<string>("start_chat", {
         instructions: systemPromptWithExtra,
-        history: messages.slice(-historyWindow),
+        // Nur role/content an den Agenten — checkpoint_before/_after und
+        // entity_changes sind reines UI-Plumbing und würden sonst unnötig
+        // (und bei entity_changes nicht ganz klein) mit jedem Turn erneut an
+        // Hermes mitgeschickt.
+        history: messages.slice(-historyWindow).map(({ role, content }) => ({ role, content })),
         userMessage: text,
         sessionId: targetId,
       });
@@ -865,6 +917,7 @@ export default function ChatPanel({
                 )}
               </div>
             )}
+            {m.role === "user" && m.entity_changes && <EntityDiffView changes={m.entity_changes} />}
           </div>
         ))}
 
