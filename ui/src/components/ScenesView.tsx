@@ -497,6 +497,13 @@ export default function ScenesView({
                   <ExternalLink size={11} />
                   Im Editor öffnen
                 </button>
+                <button
+                  onClick={() => onNavigateToEntity?.("timeline", selected.id)}
+                  className="text-[11px] text-ink-muted hover:text-ink-secondary inline-flex items-center gap-1"
+                >
+                  <CalendarClock size={11} />
+                  In Timeline anzeigen
+                </button>
               </div>
               <div className="border border-line rounded-lg p-4 min-h-[8rem]">
                 {(bodies[selected.id] ?? "").trim() ? (
@@ -523,7 +530,7 @@ export default function ScenesView({
                         onClick={() => setActiveVersion(v.id)}
                         className={`px-3 py-1.5 rounded text-xs font-medium border transition-colors inline-flex items-center gap-1.5 ${
                           isActive
-                            ? "bg-zinc-100 text-zinc-900 border-zinc-100"
+                            ? "bg-surface-1 text-ink border-ink-secondary"
                             : "bg-transparent text-ink-secondary border-line-strong hover:border-ink-muted"
                         }`}
                       >

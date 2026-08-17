@@ -119,9 +119,15 @@ interface Props {
   // Auswahl (Ring-Highlight) beim Zurückwechseln zur Timeline erhalten
   // bleibt. Ungültige/veraltete IDs sind harmlos (kein Match -> kein Ring).
   initialSelectedId?: string | null;
+  // Cross-View-Deep-Link IN diese Sicht hinein (z.B. "In Timeline öffnen" von
+  // einer Szene aus) — kann eine Event-ID, eine standalone-Szenen-ID ODER die
+  // ID einer unter einem Event hängenden Szene sein. Wird konsumiert, sobald
+  // `items` geladen sind (siehe Fokus-Request-Effect weiter unten).
+  focusRequestId?: string | null;
+  onConsumeFocusRequest?: () => void;
 }
 
-export default function TimelinePage({ storyPath, storySlug, entities, bodies, onReload, onNavigateToEntity, onFocusChange, initialSelectedId }: Props) {
+export default function TimelinePage({ storyPath, storySlug, entities, bodies, onReload, onNavigateToEntity, onFocusChange, initialSelectedId, focusRequestId, onConsumeFocusRequest }: Props) {
   const [items, setItems] = useState<TimelineItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId ?? null);
   const [minImportance, setMinImportance] = useState(1);
@@ -142,6 +148,12 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
   // "Szene anlegen" auf einer Event-Card: öffnet das CreateSceneModal mit
   // dem Event vorausgewählt (event: wird gesetzt, Szene hängt unter dem Event).
   const [createSceneForEvent, setCreateSceneForEvent] = useState<string | null>(null);
+
+  // DOM-Knoten der Achsen-Elemente (Event- und standalone-Szenen-Karten) +
+  // der Unzugeordnete-Szenen-Chips, indiziert nach ihrer ID — für den
+  // Scroll-zu-Knoten-Sprung eines Fokus-Requests (siehe unten).
+  const nodeRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const [pendingScrollId, setPendingScrollId] = useState<string | null>(null);
 
   // O(n²)-Vermeidung: ein ID→Entity-Index, der einmal pro Render aufgebaut
   // wird. Alle Nachschlagen (sceneContext, sceneDetails, scenesOfEvent, etc.)
@@ -171,6 +183,79 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
     if (selectedId) onFocusChange?.(selectedId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Fokus-Request von außen konsumieren (z.B. "In Timeline anzeigen" von einer
+  // Szene aus, siehe ScenesView). Wartet auf geladene `items`, weil erst dann
+  // klar ist, ob die Ziel-ID ein Event, eine standalone-Szene oder eine unter
+  // einem Event hängende Szene ist. Wählt nur aus (Ring-Highlight + Scroll-Ziel)
+  // — öffnet bewusst KEINE Vorschau/Modal automatisch, das wäre beim reinen
+  // Ansehen ungefragt aufdringlich (anders als ein expliziter Klick auf den
+  // Szenen-Chip, der die Vorschau weiterhin öffnet, siehe SceneRow-onClick).
+  useEffect(() => {
+    if (!focusRequestId || items.length === 0) return;
+
+    const standalone = items.find(
+      (i): i is Extract<TimelineItem, { type: "standalone_scene" }> =>
+        i.type === "standalone_scene" && i.id === focusRequestId
+    );
+    if (standalone) {
+      setSelectedId(standalone.id);
+      onFocusChange?.(standalone.id);
+      setPendingScrollId(standalone.id);
+      onConsumeFocusRequest?.();
+      return;
+    }
+
+    const event = items.find(
+      (i): i is Extract<TimelineItem, { type: "event" }> => i.type === "event" && i.id === focusRequestId
+    );
+    if (event) {
+      setSelectedId(event.id);
+      onFocusChange?.(event.id);
+      setPendingScrollId(event.id);
+      onConsumeFocusRequest?.();
+      return;
+    }
+
+    const parentEvent = items.find(
+      (i): i is Extract<TimelineItem, { type: "event" }> =>
+        i.type === "event" && i.scenes.some((s) => s.id === focusRequestId)
+    );
+    const nestedScene = parentEvent?.scenes.find((s) => s.id === focusRequestId);
+    if (parentEvent && nestedScene) {
+      setSelectedId(parentEvent.id);
+      onFocusChange?.(nestedScene.id);
+      setPendingScrollId(parentEvent.id);
+      onConsumeFocusRequest?.();
+      return;
+    }
+
+    const bucket = items.find(
+      (i): i is Extract<TimelineItem, { type: "unassigned_bucket" }> => i.type === "unassigned_bucket"
+    );
+    const bucketScene = bucket?.scenes.find((s) => s.id === focusRequestId);
+    if (bucketScene) {
+      setSelectedId(bucketScene.id);
+      onFocusChange?.(bucketScene.id);
+      setPendingScrollId(bucketScene.id);
+      onConsumeFocusRequest?.();
+      return;
+    }
+
+    // Keine passende Szene/kein passendes Event gefunden — Request trotzdem
+    // konsumieren, damit er nicht als "hängender" Fokus-Request stehen bleibt.
+    onConsumeFocusRequest?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusRequestId, items]);
+
+  // Scrollt den Zielknoten eines Fokus-Requests in den sichtbaren Bereich,
+  // sobald er (nach obigem Effect) im DOM steht.
+  useEffect(() => {
+    if (!pendingScrollId) return;
+    const el = nodeRefs.current.get(pendingScrollId);
+    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    setPendingScrollId(null);
+  }, [pendingScrollId, items]);
 
   const eventItems: Extract<TimelineItem, { type: "event" }>[] = items.filter(
     (i): i is Extract<TimelineItem, { type: "event" }> => i.type === "event"
@@ -443,7 +528,14 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                 const scene = entityById.get(item.id);
                 const focusName = scene?.focus ? entityById.get(scene.focus)?.title ?? null : null;
                 return [
-                  <div key={item.id} className="relative flex items-stretch min-h-[60px]">
+                  <div
+                    key={item.id}
+                    ref={(el) => {
+                      if (el) nodeRefs.current.set(item.id, el);
+                      else nodeRefs.current.delete(item.id);
+                    }}
+                    className="relative flex items-stretch min-h-[60px]"
+                  >
                     {/* Linke Spur: Szenen-Info */}
                     <div className="flex-1 pr-6 flex flex-col justify-center items-end gap-1.5">
                       <SceneRow
@@ -521,7 +613,14 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
               const iconSize = ICON_SIZE[item.importance] ?? ICON_SIZE[3];
 
               return [
-                <div key={item.id} className="relative flex items-stretch min-h-[80px]">
+                <div
+                  key={item.id}
+                  ref={(el) => {
+                    if (el) nodeRefs.current.set(item.id, el);
+                    else nodeRefs.current.delete(item.id);
+                  }}
+                  className="relative flex items-stretch min-h-[80px]"
+                >
                   {/* Linke Spur: ALLE Szenen unter diesem Event, gestapelt */}
                   <div className="flex-1 pr-6 flex flex-col justify-center items-end gap-1.5">
                     {item.scenes.map((scene) => {
@@ -671,7 +770,13 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                 {unassigned.scenes.map((scene) => (
                   <div
                     key={scene.id}
-                    className="flex items-center gap-2 border border-dashed border-line-strong rounded px-2 py-1.5 bg-surface-0"
+                    ref={(el) => {
+                      if (el) nodeRefs.current.set(scene.id, el);
+                      else nodeRefs.current.delete(scene.id);
+                    }}
+                    className={`flex items-center gap-2 border rounded px-2 py-1.5 bg-surface-0 ${
+                      scene.id === selectedId ? "border-sky-500/60 bg-surface-1" : "border-dashed border-line-strong"
+                    }`}
                   >
                     <BookOpen size={12} className="text-sky-400" />
                     <span className="text-xs text-ink-secondary">
@@ -716,7 +821,13 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
             {unassigned.scenes.map((scene) => (
               <div
                 key={scene.id}
-                className="flex items-center gap-2 border border-dashed border-line-strong rounded px-2 py-1.5 bg-surface-0"
+                ref={(el) => {
+                  if (el) nodeRefs.current.set(scene.id, el);
+                  else nodeRefs.current.delete(scene.id);
+                }}
+                className={`flex items-center gap-2 border rounded px-2 py-1.5 bg-surface-0 ${
+                  scene.id === selectedId ? "border-sky-500/60 bg-surface-1" : "border-dashed border-line-strong"
+                }`}
               >
                 <BookOpen size={12} className="text-sky-400" />
                 <span className="text-xs text-ink-secondary">
