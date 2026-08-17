@@ -20,6 +20,11 @@ pub struct Edge {
     // in der UI (siehe EDGE_LABELS in GraphView.tsx) und brauchen das nicht.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    // Beschriftung aus Sicht von `to` statt `from` (nur `Relationship`,
+    // optional — siehe Relationship::reverse_label in model.rs). Die UI
+    // wählt je nach Blickrichtung `label` oder `reverse_label`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reverse_label: Option<String>,
 }
 
 // Die Art der Beziehung. Benannt nach dem Referenz-Feld, das sie erzeugt hat.
@@ -581,7 +586,7 @@ fn collect_edges<'a>(
         }
         Entity::Character(c) => {
             for rel in &c.relationships {
-                add_labeled(&from, &rel.target, EdgeKind::Relationship, &rel.label, index, edges);
+                add_relationship(&from, &rel.target, &rel.label, rel.reverse_label.as_deref(), index, edges);
             }
         }
         // Story, Concept, Document haben aktuell keine Graph-Referenz-Felder.
@@ -598,19 +603,21 @@ fn add(
     edges: &mut Vec<Edge>,
 ) {
     if index.contains_key(to) {
-        edges.push(Edge { from: from.to_string(), to: to.to_string(), kind, label: None });
+        edges.push(Edge { from: from.to_string(), to: to.to_string(), kind, label: None, reverse_label: None });
     } else {
         eprintln!("Dangling reference: {from} -> {to} ({kind:?})");
     }
 }
 
-// Wie `add`, aber mit einer Freitext-Beschriftung (z.B. für benannte
-// Charakter-Beziehungen, wo `kind` allein nicht aussagekräftig genug ist).
-fn add_labeled(
+// Wie `add`, aber für eine benannte Charakter-Beziehung: `label` gilt aus
+// Sicht von `from`, `reverse_label` (optional) aus Sicht von `to` — die UI
+// wählt je nach Blickrichtung. Immer EdgeKind::Relationship, deshalb kein
+// `kind`-Parameter wie bei `add`/`add_labeled`.
+fn add_relationship(
     from: &str,
     to: &str,
-    kind: EdgeKind,
     label: &str,
+    reverse_label: Option<&str>,
     index: &HashMap<&str, &Entity>,
     edges: &mut Vec<Edge>,
 ) {
@@ -618,11 +625,12 @@ fn add_labeled(
         edges.push(Edge {
             from: from.to_string(),
             to: to.to_string(),
-            kind,
+            kind: EdgeKind::Relationship,
             label: Some(label.to_string()),
+            reverse_label: reverse_label.map(|s| s.to_string()),
         });
     } else {
-        eprintln!("Dangling reference: {from} -> {to} ({kind:?})");
+        eprintln!("Dangling reference: {from} -> {to} (Relationship)");
     }
 }
 

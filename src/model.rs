@@ -94,7 +94,13 @@ pub struct Scene {
 pub struct Relationship {
     pub target: String, // Referenz auf einen anderen Character
     #[serde(default)]
-    pub label: String,  // Freitext, z.B. "Mentor von", "Geschwister"
+    pub label: String,  // Freitext aus Sicht des Besitzers, z.B. "Mentor von"
+    // Freitext aus Sicht des Ziels (z.B. "Schüler von"). Optional, weil
+    // symmetrische Beziehungen (Geschwister, Rivalen) dasselbe Wort in beide
+    // Richtungen brauchen — dann bleibt das Feld leer und die UI fällt auf
+    // `label` zurück, statt denselben Text zweimal einzutragen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reverse_label: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone)]

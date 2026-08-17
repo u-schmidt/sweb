@@ -102,10 +102,12 @@ export default function CharactersPage({ entities, bodies, storyPath, storySlug,
   const [addingRelationship, setAddingRelationship] = useState(false);
   const [newRelationTarget, setNewRelationTarget] = useState("");
   const [newRelationLabel, setNewRelationLabel] = useState("");
+  const [newRelationReverseLabel, setNewRelationReverseLabel] = useState("");
   useEffect(() => {
     setAddingRelationship(false);
     setNewRelationTarget("");
     setNewRelationLabel("");
+    setNewRelationReverseLabel("");
   }, [selectedId]);
 
   // Beziehungen werden nur auf EINER Seite gespeichert (auf der Entität, an
@@ -127,7 +129,12 @@ export default function CharactersPage({ entities, bodies, storyPath, storySlug,
             // r.target zeigt auf `selected` selbst.
             const otherId = c.id === selected.id ? r.target : c.id;
             const otherTitle = characters.find((x) => x.id === otherId)?.title ?? otherId;
-            return { ownerId: c.id, relationshipTarget: r.target, otherId, otherTitle, label: r.label };
+            // Auf der eigenen Seite (c === selected, ich bin Besitzer) gilt
+            // `label` (meine Rolle in der Beziehung); beim Backlink gilt
+            // `reverse_label` — fällt auf `label` zurück, wenn die Beziehung
+            // symmetrisch ist (z.B. "Geschwister") und kein Gegenlabel gesetzt wurde.
+            const label = c.id === selected.id ? r.label : r.reverse_label || r.label;
+            return { ownerId: c.id, relationshipTarget: r.target, otherId, otherTitle, label };
           })
       )
     : [];
@@ -165,13 +172,21 @@ export default function CharactersPage({ entities, bodies, storyPath, storySlug,
         path: storyPath,
         entity: {
           ...selected,
-          relationships: [...(selected.relationships ?? []), { target: newRelationTarget, label: newRelationLabel.trim() }],
+          relationships: [
+            ...(selected.relationships ?? []),
+            {
+              target: newRelationTarget,
+              label: newRelationLabel.trim(),
+              reverse_label: newRelationReverseLabel.trim() || undefined,
+            },
+          ],
         },
         body: bodies[selected.id] ?? "",
       });
       setAddingRelationship(false);
       setNewRelationTarget("");
       setNewRelationLabel("");
+      setNewRelationReverseLabel("");
       await onReload();
     } catch (e) {
       setError(String(e));
@@ -336,22 +351,34 @@ export default function CharactersPage({ entities, bodies, storyPath, storySlug,
                     options={characters.filter((c) => c.id !== selected.id).map((c) => ({ id: c.id, title: c.title }))}
                     onChange={setNewRelationTarget}
                   />
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 text-sm">
+                    <span className="text-ink-muted w-24 shrink-0">Label:</span>
                     <input
                       value={newRelationLabel}
                       onChange={(e) => setNewRelationLabel(e.target.value)}
                       placeholder="z.B. Mentor von"
                       className="flex-1 bg-surface-0 border border-line-strong rounded px-2 py-1 text-sm text-ink placeholder:text-ink-faint outline-none focus:border-ink-muted"
                     />
+                  </div>
+                  <div className="flex items-center gap-2 text-sm">
+                    <span className="text-ink-muted w-24 shrink-0">Rückrichtung:</span>
+                    <input
+                      value={newRelationReverseLabel}
+                      onChange={(e) => setNewRelationReverseLabel(e.target.value)}
+                      placeholder="optional, z.B. Schüler von"
+                      className="flex-1 bg-surface-0 border border-line-strong rounded px-2 py-1 text-sm text-ink placeholder:text-ink-faint outline-none focus:border-ink-muted"
+                    />
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    <button onClick={() => setAddingRelationship(false)} className="text-xs text-ink-muted hover:text-ink px-2 py-1.5">
+                      Abbrechen
+                    </button>
                     <button
                       onClick={addRelationship}
                       disabled={!newRelationTarget || !newRelationLabel.trim()}
                       className="text-xs bg-zinc-200 hover:bg-white text-zinc-900 px-3 py-1.5 rounded font-medium disabled:opacity-50 shrink-0"
                     >
                       Hinzufügen
-                    </button>
-                    <button onClick={() => setAddingRelationship(false)} className="text-ink-muted hover:text-ink shrink-0">
-                      <X size={14} />
                     </button>
                   </div>
                 </div>

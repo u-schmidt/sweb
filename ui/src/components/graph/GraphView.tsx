@@ -162,7 +162,13 @@ export default function GraphView({ entities, edges, onNavigate, onNavigateToEnt
       n.degree = degreeById.get(e.id) ?? 0;
     }
     nodesRef.current = visibleEntities.map((e) => cache.get(e.id)!);
-    edgesRef.current = visibleEdges.map((e) => ({ from: e.from, to: e.to, kind: e.kind, label: e.label }));
+    edgesRef.current = visibleEdges.map((e) => ({
+      from: e.from,
+      to: e.to,
+      kind: e.kind,
+      label: e.label,
+      reverse_label: e.reverse_label,
+    }));
     alphaRef.current = Math.max(alphaRef.current, 0.7);
     wake();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -479,7 +485,11 @@ function InfoPanel({
     .map((e) => {
       const otherId = e.from === node.id ? e.to : e.from;
       const other = entityById.get(otherId);
-      return other ? { other, kind: e.kind, label: e.label } : null;
+      // Aus Sicht von `node`: ist `node` die Quelle (from), gilt `label`;
+      // ist `node` das Ziel (to), gilt `reverse_label` (fällt auf `label`
+      // zurück, wenn die Beziehung symmetrisch ist, siehe model.rs).
+      const label = e.from === node.id ? e.label : e.reverse_label ?? e.label;
+      return other ? { other, kind: e.kind, label } : null;
     })
     .filter((x): x is { other: Entity; kind: string; label: string | undefined } => !!x);
 
@@ -523,7 +533,12 @@ function InfoPanel({
                 >
                   {OtherIcon && <OtherIcon size={11} style={{ color: otherMeta.hex }} className="shrink-0" />}
                   <span className="truncate flex-1 text-ink-secondary">{other.title}</span>
-                  <span className="text-[10px] text-ink-faint shrink-0">{label || EDGE_LABELS[kind] || kind}</span>
+                  <span
+                    className="text-[10px] text-ink-faint shrink-0 max-w-[5.5rem] truncate"
+                    title={label || undefined}
+                  >
+                    {label || EDGE_LABELS[kind] || kind}
+                  </span>
                 </button>
               );
             })}

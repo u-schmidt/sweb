@@ -28,6 +28,7 @@ export interface SimEdge {
   to: string;
   kind: string;
   label?: string;
+  reverse_label?: string;
 }
 
 // Abklingende "Temperatur" der Simulation: startet heiß (viel Bewegung),
