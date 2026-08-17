@@ -38,6 +38,10 @@ export interface Entity {
   role?: string;
   kind?: string;
   aliases?: string[];
+  // Benannte Beziehungen zu anderen Charakteren (z.B. "Mentor von"). Wird nur
+  // auf EINER Seite gespeichert — die UI zeigt sie auf beiden Charakterseiten
+  // identisch an (siehe CharactersPage.tsx), egal wer den Eintrag besitzt.
+  relationships?: { target: string; label: string }[];
   // Location-spezifisch
   parent?: string;
   // Chapter-spezifisch
@@ -58,6 +62,9 @@ export interface Edge {
   from: string;
   to: string;
   kind: string;
+  // Freitext-Beschriftung — nur bei "relationship"-Kanten gesetzt (der Wert
+  // aus Character.relationships[].label, z.B. "Mentor von").
+  label?: string;
 }
 
 export interface StoryData {

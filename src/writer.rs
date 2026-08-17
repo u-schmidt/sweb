@@ -1454,6 +1454,7 @@ mod tests {
             kind: Some("species".into()),
             aliases: vec![],
             images: vec![],
+            relationships: vec![],
         });
         std::fs::write(&path, "vorläufig").unwrap();
 
@@ -1491,6 +1492,7 @@ mod tests {
             kind: Some("species".into()),
             aliases: vec![],
             images: vec![],
+            relationships: vec![],
         });
         std::fs::write(&path, "vorläufig").unwrap();
         write_entity_to(&path, &entity, "## Body\ninhalt").unwrap();

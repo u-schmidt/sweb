@@ -35,6 +35,7 @@ const EDGE_LABELS: Record<string, string> = {
   orders: "Enthält Szene",
   has_character: "Charakter",
   has_scene: "Szene",
+  relationship: "Beziehung",
 };
 
 const MIN_ZOOM = 0.25;
@@ -161,7 +162,7 @@ export default function GraphView({ entities, edges, onNavigate, onNavigateToEnt
       n.degree = degreeById.get(e.id) ?? 0;
     }
     nodesRef.current = visibleEntities.map((e) => cache.get(e.id)!);
-    edgesRef.current = visibleEdges.map((e) => ({ from: e.from, to: e.to, kind: e.kind }));
+    edgesRef.current = visibleEdges.map((e) => ({ from: e.from, to: e.to, kind: e.kind, label: e.label }));
     alphaRef.current = Math.max(alphaRef.current, 0.7);
     wake();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -478,9 +479,9 @@ function InfoPanel({
     .map((e) => {
       const otherId = e.from === node.id ? e.to : e.from;
       const other = entityById.get(otherId);
-      return other ? { other, kind: e.kind } : null;
+      return other ? { other, kind: e.kind, label: e.label } : null;
     })
-    .filter((x): x is { other: Entity; kind: string } => !!x);
+    .filter((x): x is { other: Entity; kind: string; label: string | undefined } => !!x);
 
   return (
     <div className="absolute top-3 right-3 w-64 max-h-[calc(100%-1.5rem)] overflow-auto bg-surface-1 border border-line-strong rounded-lg shadow-xl p-3 z-20">
@@ -511,7 +512,7 @@ function InfoPanel({
             Verbindungen ({connections.length})
           </div>
           <div className="space-y-0.5">
-            {connections.map(({ other, kind }, i) => {
+            {connections.map(({ other, kind, label }, i) => {
               const otherMeta = ENTITY_TYPE_META[other.type];
               const OtherIcon = otherMeta?.icon;
               return (
@@ -522,7 +523,7 @@ function InfoPanel({
                 >
                   {OtherIcon && <OtherIcon size={11} style={{ color: otherMeta.hex }} className="shrink-0" />}
                   <span className="truncate flex-1 text-ink-secondary">{other.title}</span>
-                  <span className="text-[10px] text-ink-faint shrink-0">{EDGE_LABELS[kind] ?? kind}</span>
+                  <span className="text-[10px] text-ink-faint shrink-0">{label || EDGE_LABELS[kind] || kind}</span>
                 </button>
               );
             })}

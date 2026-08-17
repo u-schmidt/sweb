@@ -87,6 +87,16 @@ pub struct Scene {
     pub selected_version: Option<String>,
 }
 
+// Eine benannte Beziehung zu einem anderen Character (z.B. "Mentor von").
+// Wird nur auf EINER Seite gespeichert (analog zu Szenen-Backlinks); die UI
+// zeigt sie auf beiden Charakterseiten identisch an, egal wer sie besitzt.
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct Relationship {
+    pub target: String, // Referenz auf einen anderen Character
+    #[serde(default)]
+    pub label: String,  // Freitext, z.B. "Mentor von", "Geschwister"
+}
+
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct Character {
     #[serde(flatten)]
@@ -99,6 +109,8 @@ pub struct Character {
     pub aliases: Vec<String>,
     #[serde(default)]
     pub images: Vec<String>,
+    #[serde(default)]
+    pub relationships: Vec<Relationship>,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone)]

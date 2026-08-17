@@ -120,14 +120,17 @@ function findIndex(target: AnyEntity): number {
 
 // ───────────────────────── Kanten (Port von graph.rs::collect_edges)
 
-function buildGraphEdges(entityList: AnyEntity[]): { from: string; to: string; kind: string }[] {
+function buildGraphEdges(entityList: AnyEntity[]): { from: string; to: string; kind: string; label?: string }[] {
   const ids = new Set(entityList.map((e) => e.id));
-  const result: { from: string; to: string; kind: string }[] = [];
+  const result: { from: string; to: string; kind: string; label?: string }[] = [];
   function add(from: string, to: string | undefined, kind: string) {
     if (to && ids.has(to)) result.push({ from, to, kind });
   }
   function addMany(from: string, tos: string[] | undefined, kind: string) {
     for (const to of tos ?? []) add(from, to, kind);
+  }
+  function addLabeled(from: string, to: string | undefined, kind: string, label: string) {
+    if (to && ids.has(to)) result.push({ from, to, kind, label });
   }
   for (const e of entityList) {
     const from = e.id;
@@ -156,6 +159,11 @@ function buildGraphEdges(entityList: AnyEntity[]): { from: string; to: string; k
       case "storyline":
         addMany(from, e.characters, "has_character");
         addMany(from, e.scenes, "has_scene");
+        break;
+      case "character":
+        for (const rel of e.relationships ?? []) {
+          addLabeled(from, rel.target, "relationship", rel.label);
+        }
         break;
       default:
         break;

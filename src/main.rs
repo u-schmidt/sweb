@@ -62,5 +62,6 @@ fn edge_kind_label(kind: EdgeKind) -> &'static str {
         EdgeKind::Orders => "orders",
         EdgeKind::HasCharacter => "has_character",
         EdgeKind::HasScene => "has_scene",
+        EdgeKind::Relationship => "relationship",
     }
 }

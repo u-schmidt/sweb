@@ -15,6 +15,11 @@ pub struct Edge {
     pub from: String,
     pub to: String,
     pub kind: EdgeKind,
+    // Freitext-Beschriftung — bisher nur für `Relationship` gesetzt (z.B.
+    // "Mentor von"); alle anderen Kantentypen haben feste, generische Labels
+    // in der UI (siehe EDGE_LABELS in GraphView.tsx) und brauchen das nicht.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 // Die Art der Beziehung. Benannt nach dem Referenz-Feld, das sie erzeugt hat.
@@ -34,6 +39,7 @@ pub enum EdgeKind {
     Orders,       // Chapter.order -> Scene
     HasCharacter, // Storyline.characters -> Character
     HasScene,     // Storyline.scenes -> Scene
+    Relationship, // Character.relationships -> Character (benannte Beziehung)
 }
 
 // Der fertige Graph: alle Knoten (Entitäten) + alle Kanten.
@@ -573,8 +579,13 @@ fn collect_edges<'a>(
             add_many(&from, &sl.characters, EdgeKind::HasCharacter, index, edges);
             add_many(&from, &sl.scenes, EdgeKind::HasScene, index, edges);
         }
-        // Story, Character, Concept, Document haben aktuell keine Graph-Referenz-Felder.
-        Entity::Story(_) | Entity::Character(_) | Entity::Concept(_) | Entity::Document(_) => {}
+        Entity::Character(c) => {
+            for rel in &c.relationships {
+                add_labeled(&from, &rel.target, EdgeKind::Relationship, &rel.label, index, edges);
+            }
+        }
+        // Story, Concept, Document haben aktuell keine Graph-Referenz-Felder.
+        Entity::Story(_) | Entity::Concept(_) | Entity::Document(_) => {}
     }
 }
 
@@ -587,7 +598,29 @@ fn add(
     edges: &mut Vec<Edge>,
 ) {
     if index.contains_key(to) {
-        edges.push(Edge { from: from.to_string(), to: to.to_string(), kind });
+        edges.push(Edge { from: from.to_string(), to: to.to_string(), kind, label: None });
+    } else {
+        eprintln!("Dangling reference: {from} -> {to} ({kind:?})");
+    }
+}
+
+// Wie `add`, aber mit einer Freitext-Beschriftung (z.B. für benannte
+// Charakter-Beziehungen, wo `kind` allein nicht aussagekräftig genug ist).
+fn add_labeled(
+    from: &str,
+    to: &str,
+    kind: EdgeKind,
+    label: &str,
+    index: &HashMap<&str, &Entity>,
+    edges: &mut Vec<Edge>,
+) {
+    if index.contains_key(to) {
+        edges.push(Edge {
+            from: from.to_string(),
+            to: to.to_string(),
+            kind,
+            label: Some(label.to_string()),
+        });
     } else {
         eprintln!("Dangling reference: {from} -> {to} ({kind:?})");
     }
