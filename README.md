@@ -7,12 +7,15 @@ Beziehungs-/Graph-Workbench über Markdown für Story-Organisation. Rust/Tauri-L
 ```
 sweb/
 ├── Cargo.toml          # Rust-Backend (Root-Ebene — Tauri erwartet das hier)
-├── src/                # Rust-Code (Backend-Logik: Parser, Graph, Watcher)
+├── src/                # Rust-Code (Backend-Logik: Parser, Graph, Watcher, ...)
 │   ├── lib.rs          #   Exportiert die Logik als Bibliothek (für Tauri)
 │   ├── main.rs         #   CLI-Einstiegspunkt (cargo run)
 │   ├── model.rs        #   Alle Structs + Entity-Enum
 │   ├── parser.rs       #   Markdown-Frontmatter-Parser
+│   ├── writer.rs       #   Schreibt Entities zurück auf Disk (Frontmatter + Body)
 │   ├── graph.rs        #   Typisierter Graph + Abfragen
+│   ├── images.rs       #   Bild-Pool (content-hash-benannt) + Thumbnails
+│   ├── versioning.rs   #   Unsichtbares Git-Sicherheitsnetz (Checkpoint-Commits, siehe unten)
 │   └── watcher.rs      #   Datei-Watcher (live auf Änderungen)
 ├── src-tauri/          # Tauri-Hülle (Fenster + IPC zur UI)
 │   ├── Cargo.toml      #   Tauri-Abhängigkeiten + Pfad-Dependency auf ../ (sweb)
@@ -27,7 +30,9 @@ sweb/
 │   ├── vite.config.ts
 │   └── src/
 │       ├── main.tsx
-│       └── App.tsx     #   Ruft Rust-Commands über IPC auf
+│       ├── App.tsx          #   Navigation (Stack), lädt Story, ruft Rust-Commands über IPC auf
+│       ├── mock/             #   Mock-Backend für Browser-Dev ohne Tauri-Shell
+│       └── components/       #   Eine Seite/View pro Entitätstyp + Chat, Graph, Timeline, Editor
 └── README.md
 ```
 
@@ -54,13 +59,18 @@ cd .. && cargo tauri dev
 
 ## Aktueller Stand
 
-- [x] Rust-Projekt angelegt (Cargo.toml + src/main.rs)
 - [x] Parser: liest Markdown-Frontmatter, parst in `Entity`-Enum (9 Entitäten)
-- [x] Graph: typisierter Graph + Abfragen (Szenen, Chapters, Storylines, Timeline)
-- [x] Tests: 31 Unit-Tests (Parser + Graph)
+- [x] Writer: schreibt Entities zurück auf Disk (Frontmatter + Body, kanonische Unterordner)
+- [x] Graph: typisierter Graph + Abfragen (Szenen, Chapters, Storylines, Timeline, benannte Beziehungen)
+- [x] Bild-Pool: content-hash-benannte Bilder + Thumbnails
 - [x] Datei-Watcher: live auf .md-Änderungen reagierend
-- [x] Tauri-Gerüst: `src-tauri/` + `ui/` aufgesetzt, IPC-Command `greet` funktioniert
-- [ ] UI: echte Sichten (Graph, Timeline, Filter) statt nur `greet`-Test
+- [x] Tests: 119 Unit-Tests (Parser, Writer, Graph, Images, Versioning)
+- [x] Desktop-UI (Tauri + React): Sichten für alle Entitäten, Graph-View, Timeline, Markdown-Editor
+- [x] Vereinheitlichter Navigations-Stack (ein "Zurück" über alle Sichten hinweg, nicht nur im Editor)
+- [x] Chat-Panel: Anbindung an einen entfernten Coding-Agenten ("Hermes") zum Bearbeiten der Story per Chat
+- [x] Git-Sicherheitsnetz: unsichtbares, eingebettetes Git-Repo pro Story (via `gix`, kein System-Git nötig),
+      automatische Checkpoint-Commits vor/nach jedem Chat-Turn — Wiederherstellung aktuell nur extern per
+      Git-CLI/GUI-Client, keine In-App-History-UI
 
 ## Datenmodell
 
