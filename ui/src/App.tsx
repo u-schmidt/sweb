@@ -55,6 +55,15 @@ function App() {
       .then(setAgentStoryPath)
       .catch(() => setAgentStoryPath(storyPath));
   }, [storyPath]);
+  // Git-Sicherheitsnetz: einmal pro Story-Öffnen sicherstellen, dass ein
+  // lokales Git-Repo existiert (idempotent, siehe versioning::ensure_repo).
+  // Fire-and-forget — blockiert das Öffnen der Story nicht; ob die Funktion
+  // überhaupt aktiv ist (git_versioning_enabled), entscheidet das Backend
+  // selbst, damit hier keine zusätzliche Settings-Ladelogik nötig ist.
+  useEffect(() => {
+    if (!storyPath) return;
+    invoke("git_init_story", { path: storyPath }).catch((e) => console.warn("git_init_story fehlgeschlagen:", e));
+  }, [storyPath]);
   const [imagePoolPath, setImagePoolPath] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   const [currentView, setCurrentView] = useState("story");

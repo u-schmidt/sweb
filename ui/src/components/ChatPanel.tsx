@@ -330,6 +330,7 @@ export default function ChatPanel({
           runIdRef.current = null;
           stopTimer();
           if (final) applyMessages(activeSessionIdRef.current, (m) => [...m, { role: "assistant", content: final }]);
+          checkpoint("Nach Agent-Antwort");
         }),
         listen<{ runId: string }>("chat-cancelled", (e) => {
           if (e.payload.runId !== runIdRef.current) return;
@@ -340,6 +341,7 @@ export default function ChatPanel({
           stopTimer();
           setError("Antwort abgebrochen.");
           setErrorKind("cancelled");
+          checkpoint("Nach Abbruch");
         }),
       ]);
       if (!active) {
@@ -417,6 +419,7 @@ export default function ChatPanel({
       setError("Zeitüberschreitung — keine Antwort vom Agenten.");
     }
     setErrorKind("timeout");
+    checkpoint("Nach Timeout");
   }
 
   // Fügt einer Session (per id) Nachrichten hinzu und persistiert sie. Legt
@@ -449,6 +452,16 @@ export default function ChatPanel({
     sessionsRef.current = nextSessions;
     setSessions(nextSessions);
     persistSession(result);
+  }
+
+  // Git-Checkpoint auslösen (Sicherheitsnetz gegen ungewollte Agenten-
+  // Änderungen, siehe App.tsx' git_init_story-Effect + src/versioning.rs).
+  // Fire-and-forget: darf den Chat-Fluss nie blockieren oder unterbrechen —
+  // kein await im Aufrufer, Fehler landen nur als console.warn.
+  function checkpoint(message: string) {
+    const path = storyPathRef.current;
+    if (!path) return;
+    invoke("git_checkpoint", { path, message }).catch((e) => console.warn("git_checkpoint fehlgeschlagen:", e));
   }
 
   function persistSession(session: ChatSession) {
@@ -520,6 +533,7 @@ export default function ChatPanel({
     setElapsed(0);
     timerRef.current = setInterval(() => setElapsed((s) => s + 1), 1000);
     armStallTimeout();
+    checkpoint(`Vor Agent-Anfrage: ${text.length > 60 ? `${text.slice(0, 60)}…` : text}`);
 
     try {
       const runId = await invoke<string>("start_chat", {

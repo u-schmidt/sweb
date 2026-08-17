@@ -32,6 +32,14 @@ struct AppState {
     // Shutdown-Flag: wird beim Beenden auf false gesetzt, damit die
     // watcher_loop ihren letzten Watcher fallenlassen und sauber enden kann.
     running: AtomicBool,
+    // Serialisiert git_init_story/git_checkpoint gegen dasselbe Repo: ein
+    // Checkpoint feuert vor UND nach jedem Chat-Turn, und ein verspätetes
+    // chat-done kann mit einem Stall-Timeout überlappen. Ohne Sperre könnte
+    // ein verschränktes HEAD-lesen/Ref-schreiben einen Commit stillschweigend
+    // verwaisen lassen (Objekt bleibt in .git/objects, fällt aber aus der
+    // Historie) — genau die Art von leisem Datenverlust, die dieses
+    // Sicherheitsnetz verhindern soll.
+    git_lock: Mutex<()>,
 }
 
 // ============ Settings ============
@@ -91,6 +99,18 @@ struct Settings {
     // eintragen kann. Leer = nichts anhängen.
     #[serde(default)]
     agent_instructions_extra: Option<String>,
+    // Unsichtbares Git-Sicherheitsnetz (siehe src/versioning.rs): legt pro
+    // Story ein lokales Git-Repo an und committet Checkpoints vor/nach jedem
+    // Chat-Turn, als Fallback gegen ungewollte Agenten-Änderungen. Default
+    // true (anders als die übrigen bool-Felder hier, die alle auf false
+    // defaulten) — die Funktion soll ohne Zutun aktiv sein, deshalb der
+    // explizite `default_true`-Helfer statt des sonst üblichen `#[serde(default)]`.
+    #[serde(default = "default_true")]
+    git_versioning_enabled: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 // Ein host→container-Pfad-Mapping für den Agenten-Kontext (siehe
@@ -120,7 +140,14 @@ fn settings_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 fn load_settings(app: tauri::AppHandle) -> Result<Settings, String> {
     let path = settings_path(&app)?;
     if !path.exists() {
-        return Ok(Settings::default());
+        // `#[derive(Default)]` gibt für git_versioning_enabled `false` — der
+        // serde-`default = "default_true"`-Helfer greift nur beim
+        // Deserialisieren einer bestehenden (aber unvollständigen) Datei,
+        // nicht hier. Deshalb hier explizit überschreiben.
+        return Ok(Settings {
+            git_versioning_enabled: true,
+            ..Settings::default()
+        });
     }
     let raw = std::fs::read_to_string(&path)
         .map_err(|e| format!("Settings konnten nicht gelesen werden: {e}"))?;
@@ -1110,6 +1137,38 @@ fn update_entities_batch(path: String, updates: Vec<BatchEntityUpdate>) -> Resul
     sweb::writer::write_entities_batch(&root, &pairs)
 }
 
+// Sorgt dafür, dass `path` ein Git-Repo ist (idempotent, siehe
+// sweb::versioning::ensure_repo) — Aufruf einmal pro Story-Öffnen, im
+// Hintergrund (nicht await-et, blockiert das Öffnen der Story nicht).
+#[tauri::command]
+fn git_init_story(path: String, app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let _guard = state.git_lock.lock().unwrap();
+    if !load_settings(app)?.git_versioning_enabled {
+        return Ok(());
+    }
+    sweb::versioning::ensure_repo(&PathBuf::from(&path))
+}
+
+// Legt einen Checkpoint-Commit an (siehe sweb::versioning::commit_snapshot),
+// aufgerufen vor/nach jedem Chat-Turn (siehe ChatPanel.tsx). Ruft ensure_repo
+// selbst mit auf, damit der Aufruf auch dann noch funktioniert, wenn
+// git_init_story nie lief oder `.git` zwischenzeitlich verschwunden ist.
+#[tauri::command]
+fn git_checkpoint(
+    path: String,
+    message: String,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<sweb::versioning::CommitSummary>, String> {
+    let _guard = state.git_lock.lock().unwrap();
+    if !load_settings(app)?.git_versioning_enabled {
+        return Ok(None);
+    }
+    let root = PathBuf::from(&path);
+    sweb::versioning::ensure_repo(&root)?;
+    sweb::versioning::commit_snapshot(&root, &message)
+}
+
 // Baut die Tauri-App. `run()` ist der Einstiegspunkt, den main.rs aufruft.
 pub fn run() {
     tauri::Builder::default()
@@ -1123,6 +1182,7 @@ pub fn run() {
             image_pool_path: Mutex::new(None),
             image_watcher: Mutex::new(None),
             running: AtomicBool::new(true),
+            git_lock: Mutex::new(()),
         })
         // Die Commands registrieren, damit die Web-UI sie aufrufen kann.
         .invoke_handler(tauri::generate_handler![
@@ -1156,7 +1216,9 @@ pub fn run() {
             save_chat_session,
             delete_chat_session,
             start_chat,
-            stop_chat
+            stop_chat,
+            git_init_story,
+            git_checkpoint
         ])
         // Beim Schließen wird der Prozess im `.run()`-Callback hart beendet.
         // Dort ist der AppHandle verfügbar, um das running-Flag zu setzen und

@@ -10,5 +10,6 @@ pub mod graph;
 pub mod images;
 pub mod model;
 pub mod parser;
+pub mod versioning;
 pub mod watcher;
 pub mod writer;

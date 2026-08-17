@@ -137,6 +137,9 @@ export interface Settings {
   agent_path_mappings: PathMapping[] | null;
   // Zusätzlicher Freitext, an den System-Prompt des Chat-Agenten angehängt.
   agent_instructions_extra: string | null;
+  // Unsichtbares Git-Sicherheitsnetz: Checkpoint-Commits vor/nach jedem
+  // Chat-Turn (siehe src/versioning.rs). Default true.
+  git_versioning_enabled: boolean;
 }
 
 // Ein host→container-Pfad-Mapping (siehe Settings.agent_path_mappings).

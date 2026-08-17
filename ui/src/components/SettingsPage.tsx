@@ -16,6 +16,7 @@ import {
   AlertCircle,
   FolderSearch,
   Bot,
+  History,
   X,
   Plus,
 } from "lucide-react";
@@ -44,6 +45,7 @@ const EMPTY: Settings = {
   chat_history_window: null,
   agent_path_mappings: null,
   agent_instructions_extra: null,
+  git_versioning_enabled: true,
 };
 
 export default function SettingsPage() {
@@ -376,6 +378,30 @@ export default function SettingsPage() {
             </div>
             <p className="text-xs text-ink-faint">
               Verbindet das Chat-Sidepanel mit dem Hermes-API-Server (Port 8643), um gemeinsam an der Story zu arbeiten.
+            </p>
+          </div>
+        </section>
+
+        {/* ── Sicherheitsnetz ── */}
+        <section>
+          <h2 className="text-xs font-medium text-ink-secondary uppercase tracking-wide mb-3 flex items-center gap-2">
+            <History size={13} /> Sicherheitsnetz
+          </h2>
+          <div className="space-y-3">
+            <label className="flex items-center gap-3 text-sm cursor-pointer">
+              <input
+                type="checkbox"
+                checked={draft.git_versioning_enabled}
+                onChange={(e) => setDraft((d) => ({ ...d, git_versioning_enabled: e.target.checked }))}
+                className="accent-ink-secondary"
+              />
+              <span className="text-ink-secondary">Git-Verlauf für Storys aktivieren</span>
+            </label>
+            <p className="text-xs text-ink-faint">
+              Legt pro Story unsichtbar ein lokales Git-Repo an und macht vor/nach jeder Chat-Anfrage einen
+              Checkpoint-Commit — ein Fallback, falls der Agent etwas Ungewolltes ändert. Wiederherstellen geht aktuell
+              nur extern über die Git-CLI oder einen GUI-Client im Story-Ordner, es gibt noch keine Verlaufs-Ansicht in
+              Sweb.
             </p>
           </div>
         </section>
