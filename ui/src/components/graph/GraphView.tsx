@@ -44,9 +44,13 @@ interface Props {
   entities: Entity[];
   edges: Edge[];
   onNavigate: (view: string) => void;
+  // Springt direkt zu einer Entität in ihrer Sicht (statt nur die Sicht zu
+  // wechseln) — damit "Öffnen" im InfoPanel den passenden Knoten dort auch
+  // auswählt, und der Zurück-Button wieder zu diesem Graph-Zustand führt.
+  onNavigateToEntity?: (view: string, id: string) => void;
 }
 
-export default function GraphView({ entities, edges, onNavigate }: Props) {
+export default function GraphView({ entities, edges, onNavigate, onNavigateToEntity }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 800, height: 600 });
   const sizeRef = useRef(size);
@@ -439,6 +443,7 @@ export default function GraphView({ entities, edges, onNavigate }: Props) {
             entityById={entityById}
             onSelect={setSelectedId}
             onNavigate={onNavigate}
+            onNavigateToEntity={onNavigateToEntity}
             onClose={() => setSelectedId(null)}
           />
         )}
@@ -453,6 +458,7 @@ function InfoPanel({
   entityById,
   onSelect,
   onNavigate,
+  onNavigateToEntity,
   onClose,
 }: {
   node: SimNode;
@@ -461,6 +467,7 @@ function InfoPanel({
   entityById: Map<string, Entity>;
   onSelect: (id: string) => void;
   onNavigate: (view: string) => void;
+  onNavigateToEntity?: (view: string, id: string) => void;
   onClose: () => void;
 }) {
   const meta = ENTITY_TYPE_META[node.type];
@@ -490,7 +497,7 @@ function InfoPanel({
 
       {meta && (
         <button
-          onClick={() => onNavigate(meta.view)}
+          onClick={() => (onNavigateToEntity ? onNavigateToEntity(meta.view, node.id) : onNavigate(meta.view))}
           className="mt-2.5 w-full text-xs border border-line-strong hover:border-ink-muted rounded px-2 py-1.5 inline-flex items-center justify-center gap-1.5 text-ink-secondary hover:text-ink"
         >
           <ExternalLink size={11} />

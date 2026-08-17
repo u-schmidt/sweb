@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke, listen, isMacTauriWindow } from "./runtime/tauri";
 import { applyTheme } from "./lib/theme";
-import { FolderOpen, Plus, Loader2, X, MessageSquare } from "lucide-react";
+import { ArrowLeft, FolderOpen, Plus, Loader2, X, MessageSquare } from "lucide-react";
 import Sidebar from "./components/Sidebar";
 import ChatPanel from "./components/ChatPanel";
 import StoryPage from "./components/StoryPage";
@@ -82,52 +82,78 @@ function App() {
   // (useEntityCrud/focusRequestId) und ruft onConsumeFocusRequest, um sie
   // wieder zu löschen.
   const [focusRequest, setFocusRequest] = useState<{ view: string; id: string } | null>(null);
+
+  // Navigations-Stack: EINE gemeinsame Historie für jeden "Drilldown" — egal
+  // ob Cross-View-Deep-Link (goToEntity) oder Editor öffnen (openEditor). Jeder
+  // Eintrag ist der Zustand, zu dem "Zurück" zurückkehren soll: { view, entityId }.
+  // "editor" ist dabei nur eine View wie jede andere; die aktuell im Editor
+  // offene Entität steht separat in `editorEntityId` (kein eigener Mini-Stack
+  // mehr für den Editor — der ist jetzt im navStack mit aufgehoben).
+  const [navStack, setNavStack] = useState<{ view: string; entityId: string | null }[]>([]);
+  const [editorEntityId, setEditorEntityId] = useState<string | null>(null);
+
+  // Die Entität, die in der aktuell sichtbaren Sicht gerade ausgewählt/offen
+  // ist — wird beim Drilldown auf den Stack gelegt, damit "Zurück" genau dorthin
+  // zurückspringen kann (nicht nur zur View, sondern zur selben Auswahl).
+  function currentEntityId(): string | null {
+    if (currentView === "editor") return editorEntityId;
+    return lastSelectedByView[currentView] ?? null;
+  }
+
   function goToEntity(view: string, id: string) {
+    setNavStack((prev) => [...prev, { view: currentView, entityId: currentEntityId() }]);
     setFocusRequest({ view, id });
     setCurrentView(view);
   }
 
-  // Editor-Stack: Kette von { view, entityId }-Einträgen, die der Nutzer im
-  // Editor durchlaufen hat (z.B. Szene -> Fokus-Charakter -> Location). Der
-  // letzte Eintrag ist die Herkunft des aktuell offenen Editors. "Zurück" poppt
-  // den letzten Eintrag; "Zurück zur Übersicht" springt zum Stack-Boden.
-  // `editorOrigin` ist die View, aus der der Editor ursprünglich geöffnet wurde
-  // (der Stack-Boden) — beim Zurück-zur-Übersicht wird dorthin gewechselt.
-  const [editorStack, setEditorStack] = useState<{ view: string; entityId: string }[]>([]);
-  const [editorOrigin, setEditorOrigin] = useState<string | null>(null);
-
-  // Öffnet den Editor für eine Entität. Beim ersten Öffnen (leerer Stack) wird
-  // die aktuelle View als Herkunft gemerkt; danach wird der aktuelle Editor-Stand
-  // gepusht und der neue geöffnet.
+  // Öffnet den Editor für eine Entität und merkt sich den aktuellen Stand auf
+  // dem navStack (auch wenn man schon im Editor ist und zu einer weiteren
+  // Entität weiterspringt, z.B. Szene -> Fokus-Charakter -> Location).
   function openEditor(entityId: string) {
-    setEditorStack((prev) => {
-      if (prev.length === 0) {
-        setEditorOrigin(currentView);
-        return [{ view: currentView, entityId }];
-      }
-      return [...prev, { view: currentView, entityId }];
-    });
+    setNavStack((prev) => [...prev, { view: currentView, entityId: currentEntityId() }]);
+    setEditorEntityId(entityId);
     setCurrentView("editor");
   }
 
-  // Zurück: poppt den letzten Stack-Eintrag. Ist der Stack danach leer, zurück
-  // zur Herkunfts-View (editorOrigin). Sonst den vorherigen Editor-Stand öffnen.
-  function editorBack() {
-    setEditorStack((prev) => {
-      if (prev.length <= 1) {
-        setCurrentView(editorOrigin ?? "story");
-        return [];
+  // Zurück: poppt den letzten Stack-Eintrag und stellt ihn wieder her — View
+  // wechseln plus (falls vorhanden) die dort ausgewählte Entität erneut fokussieren.
+  function goBack() {
+    setNavStack((prev) => {
+      if (prev.length === 0) return prev;
+      const last = prev[prev.length - 1];
+      if (last.view === "editor") {
+        setEditorEntityId(last.entityId);
+      } else if (last.entityId) {
+        setFocusRequest({ view: last.view, id: last.entityId });
       }
-      const next = prev.slice(0, -1);
-      setCurrentView("editor");
-      return next;
+      setCurrentView(last.view);
+      return prev.slice(0, -1);
     });
   }
 
-  // Zurück zur Übersicht: springt zum Stack-Boden (editorOrigin).
-  function editorToRoot() {
-    setEditorStack([]);
-    setCurrentView(editorOrigin ?? "story");
+  // Zurück zur Übersicht: springt in einem Schritt zum Boden des Stacks (der
+  // Sicht, von der aus der aktuelle Drilldown ursprünglich begann) und leert ihn.
+  function goToRoot() {
+    setNavStack((prev) => {
+      if (prev.length === 0) return prev;
+      const first = prev[0];
+      if (first.view === "editor") {
+        setEditorEntityId(first.entityId);
+      } else if (first.entityId) {
+        setFocusRequest({ view: first.view, id: first.entityId });
+      }
+      setCurrentView(first.view);
+      return [];
+    });
+  }
+
+  // Bewusster Wechsel der Top-Level-Sicht (Sidebar-Klick etc.) statt eines
+  // Drilldowns zu einer verwandten Entität: leert den navStack, weil ein
+  // manueller Sidebar-Klick keine Rückkehr zur vorherigen Auswahlkette
+  // erwarten lässt.
+  function navigateToView(view: string) {
+    setNavStack([]);
+    setCurrentView(view);
   }
 
   // Auf das "story-changed"-Event hören: Wenn der Watcher eine .md-Änderung
@@ -251,12 +277,9 @@ function App() {
   const focused = focusedEntity && story
     ? story.entities.find((e) => e.id === focusedEntity)
     : null;
-  const editorEntityId = currentView === "editor" && editorStack.length > 0
-    ? editorStack[editorStack.length - 1].entityId
-    : null;
   // Scene-Versionen kommen als `${scene}::${id}` (reine Versions-ID kollidiert
   // über Szenen hinweg) — für den Chat-Kontext in scene + id auflösen.
-  const editorEntity = editorEntityId && story
+  const editorEntity = currentView === "editor" && editorEntityId && story
     ? editorEntityId.includes("::")
       ? story.entities.find((e) => {
           const [scene, id] = editorEntityId.split("::");
@@ -294,6 +317,21 @@ function App() {
           RESERVE_TRAFFIC_LIGHTS ? "pl-20" : "pl-4"
         }`}
       >
+        {/* Globaler Zurück-Button: sichtbar sobald der navStack einen Eintrag
+            hat, egal von wo aus man dorthin navigiert ist (Deep-Link zu einer
+            verwandten Entität oder Editor geöffnet). Der Editor hat zusätzlich
+            seinen eigenen Zurück-Button (der vor dem Zurückspringen erst
+            ausstehende Änderungen speichert), deshalb hier ausgeblendet. */}
+        {navStack.length > 0 && currentView !== "editor" && (
+          <button
+            title={`Zurück zu ${VIEW_LABELS[navStack[navStack.length - 1].view] ?? navStack[navStack.length - 1].view}`}
+            aria-label="Zurück"
+            className="w-7 h-7 rounded inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-1 shrink-0"
+            onClick={goBack}
+          >
+            <ArrowLeft size={14} />
+          </button>
+        )}
         <span className="text-sm font-semibold tracking-tight">Sweb</span>
         <span className="text-ink-faint text-[10px]">Story-Web</span>
         <div data-tauri-drag-region className="flex-1" />
@@ -339,7 +377,7 @@ function App() {
 
       {/* Content area: sidebar + main content */}
       <div className="flex flex-1 min-h-0">
-        <Sidebar currentView={currentView} onNavigate={setCurrentView} />
+        <Sidebar currentView={currentView} onNavigate={navigateToView} />
 
         <div className="flex-1 min-h-0 overflow-auto">
           {error && <p className="text-red-400 text-sm p-6">Fehler: {error}</p>}
@@ -360,7 +398,7 @@ function App() {
               onPickImagePool={pickImagePool}
               onImagePoolLoading={setLoading}
               onReload={() => loadStory(storyPath ?? "")}
-              onNavigate={setCurrentView}
+              onNavigate={navigateToView}
               onNavigateToEntity={goToEntity}
               onOpenEditor={openEditor}
             />
@@ -371,7 +409,12 @@ function App() {
           )}
 
           {story && currentView === "graph" && (
-            <GraphView entities={story.entities} edges={story.edges} onNavigate={setCurrentView} />
+            <GraphView
+              entities={story.entities}
+              edges={story.edges}
+              onNavigate={navigateToView}
+              onNavigateToEntity={goToEntity}
+            />
           )}
 
           {story && currentView === "scenes" && entityViewProps && (
@@ -398,15 +441,15 @@ function App() {
             <StorylinesPage {...entityViewProps} storySlug={storySlug} />
           )}
 
-          {story && currentView === "editor" && editorStack.length > 0 && (
+          {story && currentView === "editor" && editorEntityId && (
             <EditorView
               entities={story.entities}
               bodies={story.bodies}
               storyPath={storyPath ?? ""}
-              entityId={editorStack[editorStack.length - 1].entityId}
+              entityId={editorEntityId}
               onReload={() => loadStory(storyPath ?? "")}
-              onBack={editorBack}
-              onToRoot={editorToRoot}
+              onBack={goBack}
+              onToRoot={goToRoot}
             />
           )}
 
