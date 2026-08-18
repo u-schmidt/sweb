@@ -1254,9 +1254,20 @@ fn git_diff_turn(
 
 // Baut die Tauri-App. `run()` ist der Einstiegspunkt, den main.rs aufruft.
 pub fn run() {
-    tauri::Builder::default()
+    #[allow(unused_mut)]
+    let mut builder = tauri::Builder::default()
         // Das Dialog-Plugin registrieren (für den nativen Ordner-Dialog).
-        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_dialog::init());
+
+    // Nur mit `--features wdio-test` (siehe Cargo.toml): startet einen
+    // eingebetteten WebDriver-Server für groundwork-th's Testläufe. Im
+    // normalen Build weder verlinkt noch aktiv.
+    #[cfg(feature = "wdio-test")]
+    {
+        builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
+    }
+
+    builder
         // Den App-Zustand bereitstellen (anfangs kein Story-Ordner gewählt).
         .manage(AppState {
             story_path: Mutex::new(None),
