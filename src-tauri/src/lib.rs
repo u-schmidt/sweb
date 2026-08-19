@@ -13,7 +13,7 @@ use tauri::{Emitter, Manager, State};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 // ============ App-Zustand ============
 // Hält den aktuell geladenen Story-Ordner. Wird vom `open_story`-Command
@@ -46,6 +46,11 @@ struct AppState {
     // nachfolgende "Nach Agent-Antwort"-Checkpoint die Wiederherstellung
     // wieder stillschweigend überschreiben würde.
     chat_running: AtomicBool,
+    // Der aktuell laufende Chat-Run: lokal (nicht von Hermes) vergebene
+    // run_id + Stop-Flag, siehe start_chat/stop_chat. Ein Slot reicht — das
+    // ChatPanel gated Senden über `busy` und lässt nie zwei Runs gleichzeitig
+    // laufen. Ein neuer Run ersetzt einfach den alten Eintrag.
+    active_chat_run: Mutex<Option<(String, Arc<AtomicBool>)>>,
 }
 
 // ============ Settings ============
@@ -85,12 +90,6 @@ struct Settings {
     // Warnung zeigt (gegen das Token-Window). Default: 20.
     #[serde(default)]
     chat_session_warning_threshold: Option<usize>,
-    // Wie viele vorherige Nachrichten als `conversation_history` an den
-    // Hermes-API-Server mitgeschickt werden (Sliding-Window). Default: 20.
-    // Getrennt von chat_session_warning_threshold — das steuert nur die
-    // Warnung, dieses Feld die tatsächlich gesendete Historie.
-    #[serde(default)]
-    chat_history_window: Option<usize>,
     // Pfad-Mappings host → container für den Agenten-Kontext. Der Hermes-Agent
     // läuft in einem Docker-Container und sieht nur dessen Mounts; Mac-Pfade
     // (z.B. /Users/me/Documents/Obsidian) sind dort nicht direkt sichtbar.
@@ -369,10 +368,38 @@ struct ChatMessage {
     entity_changes: Option<Vec<sweb::diff::EntityDiff>>,
 }
 
-// ─── Stufe B: Asynchrones Streaming über /v1/runs ───
-// Startet einen Agent-Run, gibt run_id sofort zurück und streamt die
-// Live-Chunks (message.delta) per `chat-delta`-Tauri-Event an die UI. Der
-// Client kann den Run mit `stop_chat` abbrechen.
+// ─── Stufe B: Streaming über /api/sessions/{id}/chat/stream ───
+// Frühere Fassung nutzte /v1/runs mit einem client-seitig zusammengebauten
+// `conversation_history`-Array (nur Rolle+Text der letzten N Nachrichten,
+// siehe git-history dieser Datei). Das Problem: /v1/runs ist zustandslos —
+// jeder Aufruf baut den Modell-Kontext NUR aus dem mitgeschickten Array auf
+// (kein Rückgriff auf frühere Tool-Calls/-Ergebnisse), obwohl Hermes selbst
+// pro `session_id` längst einen vollständigen Verlauf inkl. Tool-Calls in
+// seiner SessionDB persistiert (jeder Turn schreibt dorthin) — dieser wurde
+// von /v1/runs nur nie gelesen. Ergebnis: Der Agent "vergaß" ab der nächsten
+// Nachricht alles, was er in einem Turn tatsächlich getan hatte (gefundene
+// Dateipfade etc.), und musste z.B. Datei-Suchen jedes Mal wiederholen.
+//
+// /api/sessions/{id}/chat[/stream] lädt diesen Verlauf serverseitig selbst
+// (`_conversation_history_for_session`) — der Aufrufer schickt nur noch die
+// neue Nachricht, kein `conversation_history` mehr nötig. Voraussetzung: die
+// Session muss als Zeile in Hermes' SessionDB existieren (create_session
+// unten, idempotent).
+//
+// Kehrseite: /v1/runs hatte einen dedizierten Stop-Endpunkt
+// (POST /v1/runs/{run_id}/stop → agent.interrupt()). Für
+// /api/sessions/*/chat/stream gibt es keinen — Hermes sieht dort nur einen
+// Verbindungsabbruch als Abbruchsignal vor (ConnectionResetError im
+// SSE-Writer), und es ist serverseitig nicht sichergestellt, dass der Agent
+// dadurch sofort mitten im Schritt anhält. stop_chat ist hier deshalb bewusst
+// ein SOFT-Stop: die UI wird sofort zurückgesetzt (ChatPanel.cancel() tut das
+// ohnehin synchron, unabhängig von jedem Server-Event), aber der Agent kann
+// serverseitig noch etwas weiterlaufen, bis Hermes selbst fertig wird. Ein
+// echter Hard-Stop bräuchte einen eigenen, socket-nahen HTTP-Client (damit
+// ein anderer Thread die TCP-Verbindung mitten im blockierenden Read
+// erzwungen schließen kann) — bewusst nicht gebaut, siehe Chat-Verlauf:
+// unklar, ob Hermes' Agent-Loop auf einen Verbindungsabbruch überhaupt
+// zwischen Schritten prüft, der Zusatzaufwand also fraglichen Nutzen hätte.
 
 // Strukturierter Fehler für den Chat: `kind` erlaubt der UI, gezielt zu
 // reagieren (Auth-Fehler → Settings prüfen, Network → Server down, Timeout).
@@ -398,24 +425,62 @@ fn map_ureq_error(e: ureq::Error) -> ChatError {
     }
 }
 
-// Nimmt `instructions`/`history`/`user_message` bereits getrennt entgegen,
-// statt sie aus einem flachen Nachrichten-Array zu rekonstruieren. Der
-// Client (ChatPanel) kennt die Grenze zwischen "bisheriger Verlauf" und
-// "neue Nachricht" unzweideutig (er hängt die neue Nachricht ja gerade an) —
-// die vorherige Rekonstruktion per Content-String-Vergleich in Rust
-// ("welche Nachricht ist die letzte User-Nachricht?") griff daneben, wenn
-// eine frühere Nachricht zufällig denselben Text hatte wie die neue (z.B.
-// zweimal "ja"), und hätte die falsche Nachricht aus dem Verlauf entfernt.
+// Lokal (nicht von Hermes) vergebene run_id. /api/sessions/*/chat/stream
+// liefert anders als /v1/runs keine run_id VOR dem Stream — die Antwort IST
+// der Stream. Die UI braucht die ID aber synchron als Rückgabewert von
+// start_chat (zum Filtern von chat-delta/-done/-cancelled-Events und für
+// stop_chat), daher wird sie hier selbst erzeugt und als Korrelations-ID in
+// jedem emittierten Tauri-Event mitgeschickt — sie muss nicht mit irgendeiner
+// Hermes-internen ID übereinstimmen.
+fn fresh_run_id() -> String {
+    use std::sync::atomic::AtomicU64;
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    format!("run-{ts}-{n}")
+}
+
+// Stellt sicher, dass die Hermes-Session existiert (Zeile in dessen
+// SessionDB) — /api/sessions/{id}/chat/stream antwortet sonst mit 404.
+// Idempotent: ab der zweiten Nachricht derselben Unterhaltung existiert die
+// Session bereits (auch aus einer früheren /v1/runs-Ära, da beide Pfade
+// dieselbe SessionDB-Tabelle über dieselbe `session_id` beschreiben) — das
+// meldet Hermes als 409, was hier bewusst kein Fehler ist.
+fn ensure_hermes_session(base: &str, api_key: &str, session_id: &str) -> Result<(), ChatError> {
+    let url = format!("{base}/api/sessions");
+    match ureq::post(&url)
+        .header("Content-Type", "application/json")
+        .header("Authorization", &format!("Bearer {api_key}"))
+        .config()
+        .timeout_per_call(Some(std::time::Duration::from_secs(10)))
+        .build()
+        .send_json(serde_json::json!({ "id": session_id }))
+    {
+        Ok(_) => Ok(()),
+        Err(ureq::Error::StatusCode(409)) => Ok(()), // existiert schon — kein Fehler
+        Err(e) => Err(map_ureq_error(e)),
+    }
+}
+
+// Nimmt `instructions`/`user_message` bereits getrennt entgegen, statt sie
+// aus einem flachen Nachrichten-Array zu rekonstruieren. Der Client
+// (ChatPanel) kennt die Grenze zwischen "bisheriger Verlauf" und "neue
+// Nachricht" unzweideutig (er hängt die neue Nachricht ja gerade an) — die
+// vorherige Rekonstruktion per Content-String-Vergleich in Rust ("welche
+// Nachricht ist die letzte User-Nachricht?") griff daneben, wenn eine frühere
+// Nachricht zufällig denselben Text hatte wie die neue (z.B. zweimal "ja"),
+// und hätte die falsche Nachricht aus dem Verlauf entfernt.
 //
-// `history` ist bewusst vom Aufrufer schon auf ein Sliding-Window begrenzt
-// (siehe ChatPanel.send) — das Token-Volumen soll nicht mit der gesamten
-// Session-Länge wachsen.
+// KEIN `history`-Parameter mehr (siehe Kommentar oben) — Hermes lädt den
+// Verlauf selbst über `session_id`.
 #[tauri::command]
 fn start_chat(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     instructions: String,
-    history: Vec<ChatMessage>,
     user_message: String,
     session_id: String,
 ) -> Result<String, ChatError> {
@@ -437,69 +502,33 @@ fn start_chat(
         });
     }
 
-    // `/v1/runs` liest die Session-Continuity NICHT aus dem
-    // X-Hermes-Session-Id-Header (der ist laut Hermes-Doku nur für
-    // /v1/chat/completions) — sondern aus einem `session_id`-Feld im
-    // JSON-Body. Ohne dieses Feld generiert Hermes für jeden Run eine eigene
-    // frische ID, was genau den "jede Nachricht eigene Session"-Bug erklärt
-    // hatte, den wir vorher hier hatten (Header wurde gesetzt, aber vom
-    // /v1/runs-Handler nie gelesen).
-    let url = format!("{base}/v1/runs");
-    // Modell aus den Settings; leer/null = Server-Standardmodell (config.yaml →
-    // model.default). Nur mitschicken, wenn explizit gesetzt — sonst entscheidet
-    // der Hermes-API-Server selbst.
+    ensure_hermes_session(&base, &api_key, &session_id)?;
+
+    // Modell aus den Settings; leer/null = Server-Standardmodell. Wird
+    // trotzdem mitgeschickt (harmlos, falls ungenutzt) — anders als /v1/runs
+    // liest /api/sessions/*/chat/stream aktuell kein `model`-Feld aus einem
+    // Request-Body (kein `_resolve_route`-Aufruf in diesem Handler); ein
+    // in den Settings gewähltes Custom-Modell wirkt über diesen Pfad also
+    // (noch) nicht — bei `null` (Server-Standard, der aktuelle Sweb-Default)
+    // ändert das nichts.
     let model = settings.model.filter(|s| !s.is_empty());
     let mut body = serde_json::json!({
-        "input": user_message,
+        "message": user_message,
         "instructions": instructions,
-        "conversation_history": history,
-        "session_id": session_id,
     });
     if let Some(m) = model {
         body["model"] = serde_json::Value::String(m);
     }
 
-    let resp = ureq::post(&url)
-        .header("Content-Type", "application/json")
-        .header("Authorization", &format!("Bearer {api_key}"))
-        .config()
-        .timeout_per_call(Some(std::time::Duration::from_secs(10)))
-        .build()
-        .send_json(body)
-        .map_err(map_ureq_error)?;
+    let run_id = fresh_run_id();
+    let stop_flag = Arc::new(AtomicBool::new(false));
+    *state.active_chat_run.lock().unwrap() = Some((run_id.clone(), stop_flag.clone()));
 
-    let body_str = resp
-        .into_body()
-        .read_to_string()
-        .map_err(|e| ChatError {
-            kind: "http".to_string(),
-            message: format!("Run-Antwort nicht lesbar: {e}"),
-        })?;
-    let json: serde_json::Value =
-        serde_json::from_str(&body_str).map_err(|e| ChatError {
-            kind: "http".to_string(),
-            message: format!("Run-Antwort nicht parsebar: {e}"),
-        })?;
-    let run_id = json
-        .get("run_id")
-        .and_then(|r| r.as_str())
-        .ok_or_else(|| ChatError {
-            kind: "http".to_string(),
-            message: "Keine run_id in der Antwort".to_string(),
-        })?;
-
-    // SSE-Stream in einem Thread lesen und deltas als `chat-delta`-Event emittieren.
-    let stream_url = format!("{base}/v1/runs/{run_id}/events");
+    // POST IST hier der Stream (anders als /v1/runs: kein separates
+    // "POST startet, GET .../events liest" mehr) — der Thread macht beides.
+    let stream_url = format!("{base}/api/sessions/{session_id}/chat/stream");
     let api_key2 = api_key.clone();
-    // Eigene Kopie für den Thread — `run_id` selbst ist ein &str, das aus der
-    // lokalen `json`-Variable geliehen ist und die Funktion nicht überlebt.
-    // Jedes emittierte Event trägt die run_id im Payload mit: ohne das kann
-    // die UI Events eines abgebrochenen/verlassenen Runs (siehe 90s-Timeout in
-    // ChatPanel.send) nicht von denen des aktuell aktiven Runs unterscheiden —
-    // beide landen sonst im selben globalen `chat-delta`/`chat-done`, und ein
-    // spät eintreffendes `run.completed` eines längst aufgegebenen Runs
-    // überschreibt die echte Antwort mit veraltetem Text.
-    let run_id_owned = run_id.to_string();
+    let run_id_owned = run_id.clone();
     state.chat_running.store(true, Ordering::Relaxed);
     let app_for_thread = app.clone();
     std::thread::spawn(move || {
@@ -514,94 +543,118 @@ fn start_chat(
         }
         let _running_guard = ChatRunningGuard(app_for_thread);
 
-        eprintln!("[sweb-chat] SSE-Thread gestartet für {stream_url}");
-        let resp = match ureq::get(&stream_url)
+        eprintln!("[sweb-chat] Chat-Stream-Thread gestartet für {stream_url}");
+        let resp = match ureq::post(&stream_url)
+            .header("Content-Type", "application/json")
             .header("Authorization", &format!("Bearer {api_key2}"))
             .config()
             .timeout_per_call(Some(std::time::Duration::from_secs(180)))
             .build()
-            .call()
+            .send_json(body)
         {
             Ok(r) => r,
             Err(e) => {
-                eprintln!("[sweb-chat] SSE-Stream-Fehler: {e}");
+                eprintln!("[sweb-chat] Chat-Stream-Fehler: {e}");
+                let _ = app.emit("chat-cancelled", serde_json::json!({ "runId": run_id_owned }));
                 return;
             }
         };
-        eprintln!("[sweb-chat] SSE-Stream verbunden, lese Events…");
+        eprintln!("[sweb-chat] Chat-Stream verbunden, lese Events…");
         let mut reader = resp.into_body().into_reader();
         let mut buf = [0u8; 4096];
         let mut acc = String::new();
-        loop {
+        // SSE-Events kommen hier als "event: <name>\ndata: <json>\n\n" (echte
+        // SSE-event-Zeile) — anders als bei /v1/runs, wo der Event-Name als
+        // "event"-Feld INNERHALB des JSON-Payloads stand. Der Name muss also
+        // über die Zeilen hinweg gemerkt werden, bis die zugehörige
+        // data-Zeile kommt.
+        let mut pending_event: Option<String> = None;
+        'read_loop: loop {
+            if stop_flag.load(Ordering::Relaxed) {
+                eprintln!("[sweb-chat] Stop angefordert — Lese-Thread beendet sich (Soft-Stop)");
+                break;
+            }
             let n = match reader.read(&mut buf) {
                 Ok(n) if n > 0 => n,
                 Ok(_) => {
-                    eprintln!("[sweb-chat] SSE-Stream zu Ende (EOF)");
+                    eprintln!("[sweb-chat] Chat-Stream zu Ende (EOF)");
                     break;
                 }
                 Err(e) => {
-                    eprintln!("[sweb-chat] SSE-Read-Fehler: {e}");
+                    eprintln!("[sweb-chat] Chat-Stream-Read-Fehler: {e}");
                     break;
                 }
             };
             acc.push_str(&String::from_utf8_lossy(&buf[..n]));
-            // Datenzeilen aus dem SSE-Stream extrahieren.
             while let Some(pos) = acc.find('\n') {
                 let line = acc[..pos].trim().to_string();
                 acc = acc[pos + 1..].to_string();
-                if let Some(data) = line.strip_prefix("data: ") {
-                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(data) {
-                        if let Some(ev) = v.get("event").and_then(|e| e.as_str()) {
-                            eprintln!("[sweb-chat] Event: {ev}");
-                            if ev == "message.delta" {
-                                if let Some(delta) = v.get("delta").and_then(|d| d.as_str()) {
-                                    let _ = app.emit(
-                                        "chat-delta",
-                                        serde_json::json!({ "runId": run_id_owned, "delta": delta }),
-                                    );
-                                }
-                            }
-                            if ev == "run.completed" {
-                                let _ = app.emit(
-                                    "chat-done",
-                                    serde_json::json!({ "runId": run_id_owned }),
-                                );
-                            }
-                            if ev == "run.cancelled" {
-                                let _ = app.emit(
-                                    "chat-cancelled",
-                                    serde_json::json!({ "runId": run_id_owned }),
-                                );
-                            }
+                if line.is_empty() || line.starts_with(':') {
+                    // Leerzeile trennt Events, ":"-Zeilen sind Keepalive-Kommentare.
+                    continue;
+                }
+                if let Some(name) = line.strip_prefix("event: ") {
+                    pending_event = Some(name.to_string());
+                    continue;
+                }
+                let Some(data) = line.strip_prefix("data: ") else { continue };
+                let Some(ev) = pending_event.take() else { continue };
+                if stop_flag.load(Ordering::Relaxed) {
+                    break 'read_loop;
+                }
+                eprintln!("[sweb-chat] Event: {ev}");
+                let Ok(v) = serde_json::from_str::<serde_json::Value>(data) else { continue };
+                match ev.as_str() {
+                    "assistant.delta" => {
+                        if let Some(delta) = v.get("delta").and_then(|d| d.as_str()) {
+                            let _ = app.emit(
+                                "chat-delta",
+                                serde_json::json!({ "runId": run_id_owned, "delta": delta }),
+                            );
                         }
                     }
+                    "run.completed" => {
+                        let _ = app.emit(
+                            "chat-done",
+                            serde_json::json!({ "runId": run_id_owned }),
+                        );
+                    }
+                    "error" => {
+                        eprintln!("[sweb-chat] Server-Fehler im Chat-Stream: {data}");
+                        let _ = app.emit(
+                            "chat-cancelled",
+                            serde_json::json!({ "runId": run_id_owned }),
+                        );
+                    }
+                    _ => {}
                 }
             }
         }
+        // Slot nur räumen, wenn er noch "unser" Run ist — ein inzwischen
+        // gestarteter neuer Run darf nicht durch einen spät aufräumenden
+        // alten Thread überschrieben werden.
+        let app_state = app.state::<AppState>();
+        let mut active = app_state.active_chat_run.lock().unwrap();
+        if active.as_ref().map(|(id, _)| id.as_str()) == Some(run_id_owned.as_str()) {
+            *active = None;
+        }
     });
 
-    Ok(run_id.to_string())
+    Ok(run_id)
 }
 
-// Bricht einen laufenden Agent-Run ab.
+// Bricht einen laufenden Chat-Turn ab (Soft-Stop, siehe Kommentar oben an
+// start_chat). Rein lokal — kein Netzwerk-Aufruf, da /api/sessions/*/chat/
+// stream keinen Stop-Endpunkt hat: setzt nur das Stop-Flag, das der
+// Lese-Thread zwischen den SSE-Events prüft.
 #[tauri::command]
-fn stop_chat(app: tauri::AppHandle, run_id: String) -> Result<(), String> {
-    let settings = load_settings(app)?;
-    let base_url = settings
-        .api_base_url
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "http://127.0.0.1:8643".to_string());
-    let api_key = settings.api_key.unwrap_or_default();
-    let base = base_url.trim_end_matches('/').to_string();
-
-    let url = format!("{base}/v1/runs/{run_id}/stop");
-    ureq::post(&url)
-        .header("Authorization", &format!("Bearer {api_key}"))
-        .config()
-        .timeout_per_call(Some(std::time::Duration::from_secs(10)))
-        .build()
-        .send_empty()
-        .map_err(|e| format!("Stop fehlgeschlagen: {e}"))?;
+fn stop_chat(state: State<'_, AppState>, run_id: String) -> Result<(), String> {
+    let active = state.active_chat_run.lock().unwrap();
+    if let Some((active_id, flag)) = active.as_ref() {
+        if active_id == &run_id {
+            flag.store(true, Ordering::Relaxed);
+        }
+    }
     Ok(())
 }
 
@@ -1278,6 +1331,7 @@ pub fn run() {
             running: AtomicBool::new(true),
             git_lock: Mutex::new(()),
             chat_running: AtomicBool::new(false),
+            active_chat_run: Mutex::new(None),
         })
         // Die Commands registrieren, damit die Web-UI sie aufrufen kann.
         .invoke_handler(tauri::generate_handler![

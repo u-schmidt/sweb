@@ -42,7 +42,6 @@ const EMPTY: Settings = {
   api_base_url: null,
   model: null,
   chat_session_warning_threshold: null,
-  chat_history_window: null,
   agent_path_mappings: null,
   agent_instructions_extra: null,
   git_versioning_enabled: true,
@@ -273,24 +272,6 @@ export default function SettingsPage() {
               />
               <span className="text-ink-faint text-xs">
                 Ab dieser Nachrichtenanzahl zeigt das Chat-Panel eine „Neue Session empfohlen"-Warnung.
-              </span>
-            </label>
-            <label className="block text-sm">
-              <span className="text-ink-muted text-xs">Verlauf an Agenten (Nachrichten)</span>
-              <input
-                type="number"
-                min={1}
-                value={draft.chat_history_window ?? 20}
-                onChange={(e) =>
-                  setDraft((d) => ({
-                    ...d,
-                    chat_history_window: e.target.value ? Number(e.target.value) : null,
-                  }))
-                }
-                className="mt-1 w-full bg-surface-1 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:outline-none focus:border-ink-muted"
-              />
-              <span className="text-ink-faint text-xs">
-                Wie viele vorherige Nachrichten als Kontext an den Agenten geschickt werden (Sliding-Window).
               </span>
             </label>
             <label className="block text-sm">

@@ -81,14 +81,6 @@ function deriveTitle(messages: Message[]): string {
   return text.length > 48 ? text.slice(0, 48) + "…" : text;
 }
 
-// Wie viele vorherige Nachrichten als `conversation_history` an den Hermes-
-// Server mitgeschickt werden — ein Sliding Window statt der kompletten
-// Session. Ohne das wächst die pro Anfrage gesendete (und vom Modell
-// verarbeitete) Textmenge mit jeder Nachricht weiter, selbst wenn der Agent
-// den Kontext bereits über `session_id` behält. Der Wert ist konfigurierbar
-// über die Settings (`chat_history_window`, Default 20) und wird in
-// ChatPanel geladen — siehe historyWindow-State.
-
 // Inaktivitäts-Timeout (siehe armStallTimeout/handleStall) — wird bei jedem
 // chat-delta neu gestartet, ist also KEINE feste Obergrenze pro Turn, sondern
 // die maximal erlaubte Funkstille. Der Agent macht bei vielen Turns ausgiebig
@@ -302,21 +294,17 @@ export default function ChatPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSessionId]);
 
-  // Session-Warnungs-Schwelle + Sliding-Window + Extra-Instructions aus den
-  // Settings laden (Defaults: 20 / 20 / leer).
-  const [historyWindow, setHistoryWindow] = useState<number>(20);
+  // Session-Warnungs-Schwelle + Extra-Instructions aus den Settings laden
+  // (Defaults: 20 / leer).
   const [instructionsExtra, setInstructionsExtra] = useState<string>("");
   useEffect(() => {
     invoke<{
       chat_session_warning_threshold?: number | null;
-      chat_history_window?: number | null;
       agent_instructions_extra?: string | null;
     }>("load_settings")
       .then((s) => {
         const t = s?.chat_session_warning_threshold;
         if (typeof t === "number" && t > 0) setWarningThreshold(t);
-        const w = s?.chat_history_window;
-        if (typeof w === "number" && w > 0) setHistoryWindow(w);
         setInstructionsExtra(s?.agent_instructions_extra ?? "");
       })
       .catch(() => {});
@@ -628,13 +616,11 @@ export default function ChatPanel({
     });
 
     try {
+      // Kein `history`-Feld mehr: Hermes lädt den Verlauf serverseitig über
+      // `sessionId` selbst (siehe start_chat in lib.rs) — inklusive Tool-Calls,
+      // die hier ohnehin nie verfügbar waren (Message trägt nur role/content).
       const runId = await invoke<string>("start_chat", {
         instructions: systemPromptWithExtra,
-        // Nur role/content an den Agenten — checkpoint_before/_after und
-        // entity_changes sind reines UI-Plumbing und würden sonst unnötig
-        // (und bei entity_changes nicht ganz klein) mit jedem Turn erneut an
-        // Hermes mitgeschickt.
-        history: messages.slice(-historyWindow).map(({ role, content }) => ({ role, content })),
         userMessage: text,
         sessionId: targetId,
       });
