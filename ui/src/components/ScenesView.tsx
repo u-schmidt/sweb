@@ -30,7 +30,6 @@ import {
 } from "lucide-react";
 import type { Entity } from "../types";
 import ImagesSection from "./ImagesSection";
-import MarkdownEditor from "./MarkdownEditor";
 import EntityListColumn from "./shared/EntityListColumn";
 import SceneFilter, { EMPTY_SCENE_FILTER, type SceneFilterState } from "./SceneFilter";
 import EntityDetailHeader from "./shared/EntityDetailHeader";
@@ -121,8 +120,6 @@ export default function ScenesView({
   const [editingScene, setEditingScene] = useState(false);
   const [savingScene, setSavingScene] = useState(false);
   const [sceneDrafts, setSceneDrafts] = useState<Partial<Entity>>({});
-  const [sceneBodyEditorOpen, setSceneBodyEditorOpen] = useState(false);
-  const [editingVersion, setEditingVersion] = useState(false);
   const [confirmDeleteScene, setConfirmDeleteScene] = useState(false);
   const [confirmDeleteVersion, setConfirmDeleteVersion] = useState(false);
 
@@ -204,22 +201,6 @@ export default function ScenesView({
     }
   }
 
-  async function saveSceneBody(newBody: string) {
-    if (!selected) return;
-    setError(null);
-    try {
-      await invoke("update_entity", {
-        path: storyPath,
-        entity: selected,
-        body: newBody,
-      });
-      await onReload();
-    } catch (e) {
-      setError(String(e));
-      throw e; // an den MarkdownEditor weiterreichen (zeigt den Fehler dort)
-    }
-  }
-
   async function saveSceneImages(newImages: string[]) {
     if (!selected) return;
     setError(null);
@@ -229,22 +210,6 @@ export default function ScenesView({
         entity: { ...selected, images: newImages },
         body: bodies[selected.id] ?? "",
       });
-      await onReload();
-    } catch (e) {
-      setError(String(e));
-    }
-  }
-
-  async function saveVersionBody(newBody: string) {
-    if (!selected || !effectiveVersion) return;
-    setError(null);
-    try {
-      await invoke("update_entity", {
-        path: storyPath,
-        entity: { ...effectiveVersion, type: "scene-version" },
-        body: newBody,
-      });
-      setEditingVersion(false);
       await onReload();
     } catch (e) {
       setError(String(e));
@@ -263,8 +228,6 @@ export default function ScenesView({
   function resetEditors() {
     setEditingScene(false);
     setSceneDrafts({});
-    setSceneBodyEditorOpen(false);
-    setEditingVersion(false);
     setConfirmDeleteScene(false);
     setConfirmDeleteVersion(false);
     setCreateVersionOpen(false);
@@ -660,25 +623,6 @@ export default function ScenesView({
         />
       )}
 
-      {editingVersion && effectiveVersion && selected && (
-        <MarkdownEditor
-          title={`${selected.title} — Version ${effectiveVersion.label || effectiveVersion.id}`}
-          initialBody={versionBody}
-          onSave={async (body) => {
-            await saveVersionBody(body);
-          }}
-          onClose={() => setEditingVersion(false)}
-        />
-      )}
-
-      {sceneBodyEditorOpen && selected && (
-        <MarkdownEditor
-          title={`${selected.title} — Beschreibung`}
-          initialBody={bodies[selected.id] ?? ""}
-          onSave={saveSceneBody}
-          onClose={() => setSceneBodyEditorOpen(false)}
-        />
-      )}
     </div>
   );
 }
