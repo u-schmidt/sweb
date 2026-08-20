@@ -21,10 +21,10 @@ export function renderMarkdown(text: string): ReactNode[] {
   let i = 0;
   let key = 0;
 
-  // Inline-Formatierung: **bold** und `code`
+  // Inline-Formatierung: **bold**, *italic* und `code`
   function inline(s: string): ReactNode[] {
     const parts: ReactNode[] = [];
-    const regex = /(\*\*[^*]+\*\*|`[^`]+`)/g;
+    const regex = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g;
     let last = 0;
     let m: RegExpExecArray | null;
     while ((m = regex.exec(s)) !== null) {
@@ -32,6 +32,8 @@ export function renderMarkdown(text: string): ReactNode[] {
       const tok = m[0];
       if (tok.startsWith("**")) {
         parts.push(<strong key={key++} className="font-semibold text-ink">{tok.slice(2, -2)}</strong>);
+      } else if (tok.startsWith("*")) {
+        parts.push(<em key={key++} className="italic">{tok.slice(1, -1)}</em>);
       } else {
         parts.push(<code key={key++} className="bg-surface-2 rounded px-1 text-ink">{tok.slice(1, -1)}</code>);
       }
@@ -71,6 +73,13 @@ export function renderMarkdown(text: string): ReactNode[] {
           {inline(heading[2])}
         </Tag>
       );
+      i++;
+      continue;
+    }
+
+    // Horizontale Linie (---, *** oder ___ allein auf einer Zeile)
+    if (/^(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line.trim())) {
+      nodes.push(<hr key={key++} className="border-line my-3" />);
       i++;
       continue;
     }
