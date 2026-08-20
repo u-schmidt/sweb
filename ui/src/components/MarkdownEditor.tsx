@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from "react";
 import { AlertCircle, Check, Eye, Loader2, Pencil, X } from "lucide-react";
 import { renderMarkdown } from "../lib/markdown";
 import { useEscapeKey } from "../hooks/useEscapeKey";
+import CodeMirrorEditor from "./CodeMirrorEditor";
 
 interface Props {
   title: string;          // z.B. Charaktername
@@ -138,12 +139,11 @@ export default function MarkdownEditor({ title, initialBody, onSave, onClose }: 
 
         {/* Inhalt: Textarea oder Vorschau */}
         {mode === "edit" ? (
-          <textarea
+          <CodeMirrorEditor
             value={body}
-            onChange={(e) => handleChange(e.target.value)}
-            spellCheck={false}
+            onChange={handleChange}
             autoFocus
-            className="flex-1 w-full bg-surface-0 border-0 p-4 text-sm text-ink focus:outline-none resize-none font-mono leading-relaxed"
+            className="flex-1 w-full min-h-0 font-mono"
             placeholder="## Physical Appearance&#10;...&#10;&#10;## History&#10;..."
           />
         ) : (
