@@ -16,6 +16,7 @@ import StorylinesPage from "./components/StorylinesPage";
 import SettingsPage from "./components/SettingsPage";
 import GraphView from "./components/graph/GraphView";
 import EditorView from "./components/EditorView";
+import type { Selection } from "./components/CodeMirrorEditor";
 import type { StoryData } from "./types";
 
 // Menschenlesbare Labels für den Chat-Kontext ("Ansicht: …") — die internen
@@ -187,11 +188,13 @@ function App() {
     if (currentView === "editor") setCurrentView("story");
   }
 
-  // Scroll-Position je Editor-Entität, damit "Zurück zum Editor" (Sidebar)
-  // nicht nur zur richtigen Datei, sondern auch an dieselbe Stelle
+  // Scroll- und Cursor-Position je Editor-Entität, damit "Zurück zum Editor"
+  // (Sidebar) nicht nur zur richtigen Datei, sondern auch an dieselbe Stelle
   // zurückspringt. Ref statt State: die Editor-View liest sie nur beim
-  // (Wieder-)Mounten, ein Re-Render pro Scroll-Event wäre reine Verschwendung.
+  // (Wieder-)Mounten, ein Re-Render pro Scroll-/Cursor-Event wäre reine
+  // Verschwendung.
   const editorScrollRef = useRef<Record<string, number>>({});
+  const editorSelectionRef = useRef<Record<string, Selection>>({});
 
   // Auf das "story-changed"-Event hören: Wenn der Watcher eine .md-Änderung
   // meldet, den Graph automatisch neu laden. So wird die App live.
@@ -506,6 +509,10 @@ function App() {
               initialScrollTop={editorScrollRef.current[editorEntityId]}
               onScrollChange={(top) => {
                 editorScrollRef.current[editorEntityId] = top;
+              }}
+              initialSelection={editorSelectionRef.current[editorEntityId]}
+              onSelectionChange={(selection) => {
+                editorSelectionRef.current[editorEntityId] = selection;
               }}
             />
           )}

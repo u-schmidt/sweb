@@ -18,6 +18,11 @@ import { EditorState } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers, placeholder as placeholderExt } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 
+export interface Selection {
+  anchor: number;
+  head: number;
+}
+
 interface Props {
   value: string;
   onChange: (value: string) => void;
@@ -29,6 +34,12 @@ interface Props {
   // kann (Sidebar-Sprung weg vom Editor und zurück).
   initialScrollTop?: number;
   onScrollChange?: (top: number) => void;
+  // Cursor/Auswahl analog zur Scroll-Position — anders als scrollTop ein
+  // reiner Dokument-Offset, den CodeMirror synchron beim Erzeugen des
+  // EditorState übernimmt (kein Lauf-Zeit-/Layout-Wettlauf wie beim Scroll,
+  // siehe Kommentar unten).
+  initialSelection?: Selection;
+  onSelectionChange?: (selection: Selection) => void;
 }
 
 export default function CodeMirrorEditor({
@@ -39,6 +50,8 @@ export default function CodeMirrorEditor({
   className,
   initialScrollTop,
   onScrollChange,
+  initialSelection,
+  onSelectionChange,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -49,11 +62,23 @@ export default function CodeMirrorEditor({
   onChangeRef.current = onChange;
   const onScrollChangeRef = useRef(onScrollChange);
   onScrollChangeRef.current = onScrollChange;
+  const onSelectionChangeRef = useRef(onSelectionChange);
+  onSelectionChangeRef.current = onSelectionChange;
 
   useEffect(() => {
     if (!containerRef.current) return;
+    // Clamp gegen Doc-Länge: eine gespeicherte Selektion kann durch
+    // zwischenzeitliche Änderungen (Autosave-Reload, externe Bearbeitung)
+    // außerhalb des aktuellen Inhalts liegen — CodeMirror wirft sonst.
+    const clampedSelection = initialSelection
+      ? {
+          anchor: Math.min(initialSelection.anchor, value.length),
+          head: Math.min(initialSelection.head, value.length),
+        }
+      : undefined;
     const state = EditorState.create({
       doc: value,
+      selection: clampedSelection,
       extensions: [
         lineNumbers(),
         history(),
@@ -63,6 +88,10 @@ export default function CodeMirrorEditor({
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
             onChangeRef.current(update.state.doc.toString());
+          }
+          if (update.selectionSet) {
+            const { anchor, head } = update.state.selection.main;
+            onSelectionChangeRef.current?.({ anchor, head });
           }
         }),
         EditorView.domEventHandlers({
@@ -88,8 +117,25 @@ export default function CodeMirrorEditor({
     });
     const view = new EditorView({ state, parent: containerRef.current });
     viewRef.current = view;
-    if (initialScrollTop) view.scrollDOM.scrollTop = initialScrollTop;
     if (autoFocus) view.focus();
+    // scrollTop erst NACH einem vollen Layout-/Measure-Durchlauf setzen: bei
+    // langen, zeilenumbrechenden Dokumenten kennt CodeMirror direkt nach dem
+    // Erzeugen die tatsächliche Gesamthöhe noch nicht (Zeilenhöhen werden
+    // erst beim ersten Measure-Pass ermittelt) — eine synchrone Zuweisung
+    // hier würde von diesem noch laufenden Layout überschrieben und auf
+    // einer scheinbar zufälligen Position landen. Ein doppeltes rAF wartet
+    // zuverlässig, bis der Browser mindestens einen Layout-Zyklus
+    // abgeschlossen hat.
+    if (initialScrollTop != null) {
+      const targetView = view;
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          if (viewRef.current === targetView) {
+            targetView.scrollDOM.scrollTop = initialScrollTop;
+          }
+        });
+      });
+    }
     return () => {
       view.destroy();
       viewRef.current = null;

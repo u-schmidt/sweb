@@ -15,7 +15,7 @@ import { invoke } from "../runtime/tauri";
 import { AlertCircle, ArrowLeft, Check, Eye, Home, Loader2, Pencil } from "lucide-react";
 import { renderMarkdown } from "../lib/markdown";
 import { resolveEditorEntity } from "../lib/editorEntity";
-import CodeMirrorEditor from "./CodeMirrorEditor";
+import CodeMirrorEditor, { type Selection } from "./CodeMirrorEditor";
 import type { Entity } from "../types";
 
 interface Props {
@@ -26,11 +26,13 @@ interface Props {
   onReload: () => Promise<void>;
   onBack: () => void;
   onToRoot: () => void;
-  // Scroll-Position im Editor-Inhalt (nur Bearbeiten-Modus) über Mounts
-  // hinweg erhalten — z.B. für den Sidebar-Sprung "Zurück zum Editor"
+  // Scroll- und Cursor-Position im Editor-Inhalt (nur Bearbeiten-Modus) über
+  // Mounts hinweg erhalten — z.B. für den Sidebar-Sprung "Zurück zum Editor"
   // nach dem Wegnavigieren, siehe App.tsx.
   initialScrollTop?: number;
   onScrollChange?: (top: number) => void;
+  initialSelection?: Selection;
+  onSelectionChange?: (selection: Selection) => void;
 }
 
 const AUTOSAVE_DELAY_MS = 800;
@@ -47,6 +49,8 @@ export default function EditorView({
   onToRoot,
   initialScrollTop,
   onScrollChange,
+  initialSelection,
+  onSelectionChange,
 }: Props) {
   const { entity, displayTitle, bodyKey } = resolveEditorEntity(entities, entityId);
   const initialBody = entity ? bodies[bodyKey] ?? "" : "";
@@ -198,6 +202,8 @@ export default function EditorView({
           placeholder="## Physical Appearance&#10;...&#10;&#10;## History&#10;..."
           initialScrollTop={initialScrollTop}
           onScrollChange={onScrollChange}
+          initialSelection={initialSelection}
+          onSelectionChange={onSelectionChange}
         />
       ) : (
         <div className="flex-1 w-full overflow-auto bg-surface-0 p-4 text-sm text-ink-secondary">
