@@ -169,8 +169,12 @@ function App() {
   // Springt zurück in eine Editor-Sitzung, die per Sidebar-Klick (nicht per
   // "Zurück"/"Zurück zur Übersicht") verlassen wurde — editorEntityId bleibt
   // dabei erhalten (siehe Kommentar oben), nur currentView wechselt zurück.
-  // Kein navStack-Eintrag nötig: der wurde beim Weg-Navigieren schon geleert.
+  // Legt wie openEditor einen Stack-Eintrag für die AKTUELLE Sicht an: sonst
+  // wäre der navStack leer (der Sidebar-Klick, der die Editor-Sitzung
+  // verlassen hat, hat ihn geleert) und "Zurück"/"Zurück zur Übersicht" im
+  // Editor hätten nichts zum Zurückspringen.
   function resumeEditor() {
+    setNavStack((prev) => [...prev, { view: currentView, entityId: currentEntityId() }]);
     setCurrentView("editor");
   }
 
