@@ -297,15 +297,18 @@ export default function ChatPanel({
   // Session-Warnungs-Schwelle + Extra-Instructions aus den Settings laden
   // (Defaults: 20 / leer).
   const [instructionsExtra, setInstructionsExtra] = useState<string>("");
+  const [model, setModel] = useState<string | null>(null);
   useEffect(() => {
     invoke<{
       chat_session_warning_threshold?: number | null;
       agent_instructions_extra?: string | null;
+      model?: string | null;
     }>("load_settings")
       .then((s) => {
         const t = s?.chat_session_warning_threshold;
         if (typeof t === "number" && t > 0) setWarningThreshold(t);
         setInstructionsExtra(s?.agent_instructions_extra ?? "");
+        setModel(s?.model ?? null);
       })
       .catch(() => {});
   }, []);
@@ -966,9 +969,11 @@ export default function ChatPanel({
         </button>
       )}
 
-      {/* Eingabe */}
+      {/* Eingabe: ein gemeinsamer umrandeter Wrapper für Textfeld + Fußzeile
+          (Modellname + Senden/Stop-Button) statt getrennter Border pro
+          Element — Textfeld selbst trägt keine eigene Border mehr. */}
       <div className="px-4 py-3 border-t border-line shrink-0">
-        <div className="flex gap-2">
+        <div className="border border-line-strong rounded-lg bg-surface-1 focus-within:border-ink-muted">
           <textarea
             value={input}
             onChange={(e) => setInput(e.target.value)}
@@ -979,30 +984,35 @@ export default function ChatPanel({
               }
             }}
             placeholder="Nachricht an den Agenten… (Enter = senden, Shift+Enter = Zeilenumbruch)"
-            rows={2}
-            className="flex-1 bg-surface-1 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:outline-none focus:border-ink-muted resize-none"
+            rows={4}
+            className="w-full bg-transparent border-0 px-3 pt-2 pb-1 text-sm text-ink focus:outline-none resize-none"
           />
-          {/* Eingabe-Button: Senden im Idle-Zustand, Stop während eines
-              laufenden Streams. Stop sitzt IMMER an derselben Stelle wie
-              Senden (gleiches Padding, gleiche Border) — Tool-Spam kann den
-              Button nicht mehr aus dem Sichtbereich schieben, weil er unter
-              dem Textfeld fixiert ist (sticky-by-position, nicht im
-              scrollbaren Bereich). Während Stop ist der Text-Wert
-              uninteressant, daher `disabled={false}` nur per busy. */}
-          <button
-            onClick={() => (busy ? cancel() : send())}
-            disabled={!busy && !input.trim()}
-            title={busy ? "Antwort abbrechen" : "Senden"}
-            aria-label={busy ? "Antwort abbrechen" : "Senden"}
-            className={
-              busy
-                ? "text-xs border border-red-500/60 hover:border-red-400 text-red-300 hover:text-red-200 bg-red-500/10 hover:bg-red-500/20 px-2.5 py-1.5 rounded inline-flex items-center gap-1"
-                : "text-xs border border-line-strong hover:border-ink-muted text-ink-secondary hover:text-ink px-2.5 py-1.5 rounded disabled:opacity-40 disabled:hover:border-line-strong disabled:hover:text-ink-secondary inline-flex items-center gap-1"
-            }
-          >
-            {busy ? <Square size={12} fill="currentColor" /> : <Send size={13} />}
-            {busy ? "Stop" : null}
-          </button>
+          <div className="flex items-center justify-between px-2 pb-1.5 pt-0.5">
+            <span className="text-[10px] text-ink-faint truncate" title={model ?? undefined}>
+              {model || "Standardmodell"}
+            </span>
+            {/* Senden im Idle-Zustand, Stop während eines laufenden Streams.
+                Stop sitzt IMMER an derselben Stelle wie Senden — Tool-Spam
+                kann den Button nicht mehr aus dem Sichtbereich schieben,
+                weil er unter dem Textfeld fixiert ist (sticky-by-position,
+                nicht im scrollbaren Bereich). Während Stop ist der
+                Text-Wert uninteressant, daher `disabled={false}` nur per
+                busy. */}
+            <button
+              onClick={() => (busy ? cancel() : send())}
+              disabled={!busy && !input.trim()}
+              title={busy ? "Antwort abbrechen" : "Senden"}
+              aria-label={busy ? "Antwort abbrechen" : "Senden"}
+              className={
+                busy
+                  ? "text-xs text-red-300 hover:text-red-200 bg-red-500/10 hover:bg-red-500/20 px-2.5 py-1 rounded inline-flex items-center gap-1"
+                  : "text-xs text-ink-secondary hover:text-ink hover:bg-surface-2 px-2.5 py-1 rounded disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-ink-secondary inline-flex items-center gap-1"
+              }
+            >
+              {busy ? <Square size={12} fill="currentColor" /> : <Send size={13} />}
+              {busy ? "Stop" : null}
+            </button>
+          </div>
         </div>
       </div>
     </aside>
