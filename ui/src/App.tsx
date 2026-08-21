@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke, listen, isMacTauriWindow } from "./runtime/tauri";
 import { applyTheme } from "./lib/theme";
+import { resolveEditorEntity } from "./lib/editorEntity";
 import { ArrowLeft, FolderOpen, Plus, Loader2, X, MessageSquare } from "lucide-react";
 import Sidebar from "./components/Sidebar";
 import ChatPanel from "./components/ChatPanel";
@@ -165,6 +166,29 @@ function App() {
     setCurrentView(view);
   }
 
+  // Springt zurück in eine Editor-Sitzung, die per Sidebar-Klick (nicht per
+  // "Zurück"/"Zurück zur Übersicht") verlassen wurde — editorEntityId bleibt
+  // dabei erhalten (siehe Kommentar oben), nur currentView wechselt zurück.
+  // Kein navStack-Eintrag nötig: der wurde beim Weg-Navigieren schon geleert.
+  function resumeEditor() {
+    setCurrentView("editor");
+  }
+
+  // Beendet die "Editor offen"-Anzeige in der Sidebar explizit (× dort).
+  // Steht man gerade selbst im Editor, zurück zur Story-Startseite statt
+  // eines leeren Hauptbereichs (die Editor-View bräuchte sonst eine
+  // editorEntityId, die es nicht mehr gibt).
+  function dismissEditorSession() {
+    setEditorEntityId(null);
+    if (currentView === "editor") setCurrentView("story");
+  }
+
+  // Scroll-Position je Editor-Entität, damit "Zurück zum Editor" (Sidebar)
+  // nicht nur zur richtigen Datei, sondern auch an dieselbe Stelle
+  // zurückspringt. Ref statt State: die Editor-View liest sie nur beim
+  // (Wieder-)Mounten, ein Re-Render pro Scroll-Event wäre reine Verschwendung.
+  const editorScrollRef = useRef<Record<string, number>>({});
+
   // Auf das "story-changed"-Event hören: Wenn der Watcher eine .md-Änderung
   // meldet, den Graph automatisch neu laden. So wird die App live.
   useEffect(() => {
@@ -296,6 +320,12 @@ function App() {
         })
       : story.entities.find((e) => e.id === editorEntityId)
     : null;
+  // Unabhängig von currentView (anders als editorEntity oben): der
+  // Sidebar-Eintrag "Zurück zum Editor" soll auch sichtbar sein, während man
+  // gerade eine ANDERE Sicht durchsucht — genau dafür ist er da.
+  const editorSidebarTitle = story && editorEntityId
+    ? resolveEditorEntity(story.entities, editorEntityId).displayTitle
+    : null;
   const chatContext = [
     `Ansicht: ${VIEW_LABELS[currentView] ?? currentView}`,
     storyEntity ? `Story: ${storyEntity.title}` : null,
@@ -386,7 +416,17 @@ function App() {
 
       {/* Content area: sidebar + main content */}
       <div className="flex flex-1 min-h-0">
-        <Sidebar currentView={currentView} onNavigate={navigateToView} />
+        <Sidebar
+          currentView={currentView}
+          onNavigate={navigateToView}
+          editingEntity={
+            editorEntityId && editorSidebarTitle
+              ? { title: editorSidebarTitle, active: currentView === "editor" }
+              : null
+          }
+          onResumeEditor={resumeEditor}
+          onDismissEditor={dismissEditorSession}
+        />
 
         <div className="flex-1 min-h-0 overflow-auto">
           {error && <p className="text-red-400 text-sm p-6">Fehler: {error}</p>}
@@ -459,6 +499,10 @@ function App() {
               onReload={() => loadStory(storyPath ?? "")}
               onBack={goBack}
               onToRoot={goToRoot}
+              initialScrollTop={editorScrollRef.current[editorEntityId]}
+              onScrollChange={(top) => {
+                editorScrollRef.current[editorEntityId] = top;
+              }}
             />
           )}
 

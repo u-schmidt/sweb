@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "../runtime/tauri";
 import { AlertCircle, ArrowLeft, Check, Eye, Home, Loader2, Pencil } from "lucide-react";
 import { renderMarkdown } from "../lib/markdown";
+import { resolveEditorEntity } from "../lib/editorEntity";
 import CodeMirrorEditor from "./CodeMirrorEditor";
 import type { Entity } from "../types";
 
@@ -25,43 +26,30 @@ interface Props {
   onReload: () => Promise<void>;
   onBack: () => void;
   onToRoot: () => void;
+  // Scroll-Position im Editor-Inhalt (nur Bearbeiten-Modus) über Mounts
+  // hinweg erhalten — z.B. für den Sidebar-Sprung "Zurück zum Editor"
+  // nach dem Wegnavigieren, siehe App.tsx.
+  initialScrollTop?: number;
+  onScrollChange?: (top: number) => void;
 }
 
 const AUTOSAVE_DELAY_MS = 800;
 
 type SaveStatus = "saved" | "saving" | "error";
 
-export default function EditorView({ entities, bodies, storyPath, entityId, onReload, onBack, onToRoot }: Props) {
-  // Scene-Versionen werden über den zusammengesetzten Key `${scene}::${id}`
-  // identifiziert (die reine Versions-ID kollidiert über Szenen hinweg, z.B.
-  // "V1" bei mehreren Szenen). Parse ihn in scene + id.
-  const isSceneVersionKey = entityId.includes("::");
-  const sceneVersionScene = isSceneVersionKey ? entityId.split("::")[0] : null;
-  const sceneVersionId = isSceneVersionKey ? entityId.split("::")[1] : null;
-
-  const entity = isSceneVersionKey
-    ? entities.find((e) => e.type === "scene-version" && e.scene === sceneVersionScene && e.id === sceneVersionId) ?? null
-    : entities.find((e) => e.id === entityId) ?? null;
-  // Body-Key: Scene-Versionen liegen unter `${scene}::${id}` (nicht unter
-  // entity.id), alle anderen Entitäten unter entity.id.
-  const bodyKey = entity && entity.type === "scene-version" && entity.scene
-    ? `${entity.scene}::${entity.id}`
-    : entity
-      ? entity.id
-      : "";
+export default function EditorView({
+  entities,
+  bodies,
+  storyPath,
+  entityId,
+  onReload,
+  onBack,
+  onToRoot,
+  initialScrollTop,
+  onScrollChange,
+}: Props) {
+  const { entity, displayTitle, bodyKey } = resolveEditorEntity(entities, entityId);
   const initialBody = entity ? bodies[bodyKey] ?? "" : "";
-
-  // Titel: Scene-Versionen haben kein eigenes `title` — baue ihn aus der
-  // zugehörigen Scene + Label auf (z.B. "Treffen — Version V1").
-  const displayTitle = entity
-    ? entity.type === "scene-version"
-      ? (() => {
-          const scene = entity.scene ? entities.find((e) => e.id === entity.scene) : null;
-          const base = scene?.title ?? entity.scene ?? entity.id;
-          return `${base} — Version ${entity.label || entity.id}`;
-        })()
-      : entity.title
-    : "";
 
   const [body, setBody] = useState(initialBody);
   const [mode, setMode] = useState<"edit" | "preview">("edit");
@@ -208,6 +196,8 @@ export default function EditorView({ entities, bodies, storyPath, entityId, onRe
           autoFocus
           className="flex-1 min-h-0 w-full font-mono"
           placeholder="## Physical Appearance&#10;...&#10;&#10;## History&#10;..."
+          initialScrollTop={initialScrollTop}
+          onScrollChange={onScrollChange}
         />
       ) : (
         <div className="flex-1 w-full overflow-auto bg-surface-0 p-4 text-sm text-ink-secondary">
