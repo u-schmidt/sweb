@@ -1005,7 +1005,7 @@ export default function ChatPanel({
           onClick={scrollToBottom}
           title="Nach unten scrollen"
           aria-label="Nach unten scrollen"
-          className="absolute bottom-16 left-1/2 -translate-x-1/2 z-20 p-2 rounded-full bg-surface-1 border border-line-strong text-ink-secondary hover:text-ink hover:border-ink-muted shadow-lg"
+          className="absolute bottom-[170px] left-1/2 -translate-x-1/2 z-20 p-2 rounded-full bg-surface-1 border border-line-strong text-ink-secondary hover:text-ink hover:border-ink-muted shadow-lg"
         >
           <ChevronDown size={16} />
         </button>
