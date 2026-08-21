@@ -133,8 +133,16 @@ export default function ScenesView({
     ? versions.filter((v) => v.scene === selected.id)
     : [];
 
+  // Ohne explizite Auswahl in dieser Sitzung (activeVersion) soll die als
+  // "aktiv" markierte Version (selected["selected-version"], der Stern in
+  // der Versions-Liste) vorausgewählt sein — nicht einfach die erste in
+  // sceneVersions. Fällt auf die erste zurück, wenn keine aktive Version
+  // gesetzt oder markiert ist (z.B. druckfrische Szene ohne Stern).
   const effectiveVersion =
-    sceneVersions.find((v) => v.id === activeVersion) ?? sceneVersions[0] ?? null;
+    sceneVersions.find((v) => v.id === activeVersion) ??
+    sceneVersions.find((v) => v.id === selected?.["selected-version"]) ??
+    sceneVersions[0] ??
+    null;
 
   const versionBody = selected && effectiveVersion
     ? bodies[`${selected.id}::${effectiveVersion.id}`] ?? ""
