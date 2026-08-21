@@ -941,9 +941,11 @@ export default function ChatPanel({
                     onClick={() => setConfirmRestoreIndex(i)}
                     disabled={busy}
                     title="Story-Ordner auf den Stand vor dieser Anfrage zurücksetzen"
-                    className="text-ink-faint hover:text-ink-secondary disabled:opacity-40 disabled:cursor-not-allowed"
+                    aria-label="Story-Ordner auf den Stand vor dieser Anfrage zurücksetzen"
+                    className="inline-flex items-center gap-1 text-[10px] text-ink-muted hover:text-ink-secondary disabled:opacity-40 disabled:cursor-not-allowed"
                   >
-                    <RotateCcw size={12} />
+                    <RotateCcw size={13} />
+                    Wiederherstellen
                   </button>
                 )}
               </div>
