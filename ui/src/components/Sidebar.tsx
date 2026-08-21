@@ -67,7 +67,6 @@ export default function Sidebar({ currentView, onNavigate, editingEntity, onResu
   return (
     <aside className="w-48 bg-surface-0 border-r border-line flex flex-col shrink-0">
       <div className="flex flex-col">{NAV_ITEMS.map(renderItem)}</div>
-      <div className="flex-1" />
       {editingEntity && (
         <div className="flex flex-col">
           <div className="border-t border-line my-1" />
@@ -97,6 +96,7 @@ export default function Sidebar({ currentView, onNavigate, editingEntity, onResu
           </div>
         </div>
       )}
+      <div className="flex-1" />
       <div className="flex flex-col">
         <div className="border-t border-line my-1" />
         {BOTTOM_ITEMS.map(renderItem)}
