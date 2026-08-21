@@ -40,6 +40,16 @@ struct AppState {
     // Historie) — genau die Art von leisem Datenverlust, die dieses
     // Sicherheitsnetz verhindern soll.
     git_lock: Mutex<()>,
+    // Serialisiert list_chat_sessions/save_chat_session/delete_chat_session
+    // gegen dieselbe chat-<hash>.json: ein Chat-Turn feuert mehrere
+    // überlappende save_chat_session-Aufrufe (checkpoint_before, Streaming-
+    // Deltas, checkpoint_after, entity_changes — siehe ChatPanel.tsx), jeder
+    // macht sein eigenes Read-Modify-Write auf dieselbe Datei. Ohne Sperre
+    // gewinnt schlicht, wer zuletzt schreibt, und verwirft dabei still den
+    // Inhalt eines noch laufenden, aus einem älteren Stand lesenden Aufrufs
+    // — beobachtet als Felder wie checkpoint_before, die trotz erfolgreichem
+    // Checkpoint nie in der persistierten Session ankamen.
+    chat_sessions_lock: Mutex<()>,
     // Ob gerade ein Chat-Turn streamt (siehe start_chat) — git_restore lehnt
     // ab, solange das gesetzt ist, weil eine Wiederherstellung mitten in
     // einem laufenden Turn mit dessen Dateischreibungen kollidieren und der
@@ -289,7 +299,12 @@ fn write_chat_store(app: &tauri::AppHandle, story_path: &str, store: &ChatStore)
 // Liest alle Sessions einer Story. Gibt einen leeren Store zurück, wenn noch
 // keine Datei existiert oder sie kaputt ist (kein fataler Fehler).
 #[tauri::command]
-fn list_chat_sessions(app: tauri::AppHandle, story_path: String) -> Result<ChatStore, String> {
+fn list_chat_sessions(
+    app: tauri::AppHandle,
+    story_path: String,
+    state: State<'_, AppState>,
+) -> Result<ChatStore, String> {
+    let _guard = state.chat_sessions_lock.lock().unwrap();
     read_chat_store(&app, &story_path)
 }
 
@@ -300,7 +315,9 @@ fn save_chat_session(
     app: tauri::AppHandle,
     story_path: String,
     session: ChatSession,
+    state: State<'_, AppState>,
 ) -> Result<ChatStore, String> {
+    let _guard = state.chat_sessions_lock.lock().unwrap();
     let mut store = read_chat_store(&app, &story_path)?;
     let mut session = session;
     let id = session.id.clone();
@@ -331,7 +348,9 @@ fn delete_chat_session(
     app: tauri::AppHandle,
     story_path: String,
     session_id: String,
+    state: State<'_, AppState>,
 ) -> Result<ChatStore, String> {
+    let _guard = state.chat_sessions_lock.lock().unwrap();
     let mut store = read_chat_store(&app, &story_path)?;
     store.sessions.retain(|s| s.id != session_id);
     if store.active_session_id == session_id {
@@ -1330,6 +1349,7 @@ pub fn run() {
             image_watcher: Mutex::new(None),
             running: AtomicBool::new(true),
             git_lock: Mutex::new(()),
+            chat_sessions_lock: Mutex::new(()),
             chat_running: AtomicBool::new(false),
             active_chat_run: Mutex::new(None),
         })
