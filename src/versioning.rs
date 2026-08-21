@@ -135,6 +135,28 @@ pub fn commit_snapshot(root: &Path, message: &str) -> Result<Option<CommitSummar
     }))
 }
 
+// Liefert eine CommitSummary für den aktuellen HEAD-Commit (None nur bei
+// einem taufrischen, noch leeren Repo ohne jeden Commit). Ergänzt
+// commit_snapshot für Aufrufer, die "der Commit, der den aktuellen Stand
+// repräsentiert" brauchen, auch wenn commit_snapshot selbst mangels
+// Änderungen KEINEN neuen Commit anlegt (Ok(None) — der No-op-Fall oben ist
+// bewusst, siehe dessen Kommentar/Test, aber der Aufrufer verliert dabei die
+// Referenz auf "der Stand jetzt", die z.B. der Wiederherstellen-Button pro
+// Chat-Nachricht braucht — ohne diesen Fallback bliebe checkpoint_before dort
+// in den meisten Fällen leer, weil zwischen zwei Chat-Turns typischerweise
+// nichts Uncommittetes anfällt).
+pub fn head_summary(root: &Path) -> Result<Option<CommitSummary>, String> {
+    let repo = gix::open(root).map_err(|e| format!("Git-Repo konnte nicht geöffnet werden: {e}"))?;
+    let Ok(head_id) = repo.head_id() else {
+        return Ok(None);
+    };
+    Ok(Some(CommitSummary {
+        id: head_id.to_string(),
+        short_id: head_id.detach().to_hex_with_len(10).to_string(),
+        timestamp: now_ts(),
+    }))
+}
+
 // Setzt `root` auf den Stand von `target_commit_id` zurück (kompletter
 // Story-Ordner, nicht nur einzelne Dateien). Zwei Sicherheitsmaßnahmen:
 // 1. Bevor irgendetwas überschrieben wird, wird der AKTUELLE Stand selbst
@@ -317,6 +339,43 @@ mod tests {
 
         let result = commit_snapshot(&dir, "Nochmal").unwrap();
         assert!(result.is_none(), "ohne Änderung darf kein Commit entstehen");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // Beweis-Test für den git_checkpoint-Fallback (siehe dort): auch wenn
+    // commit_snapshot mangels Änderung keinen neuen Commit anlegt, muss
+    // head_summary trotzdem den bestehenden HEAD liefern — sonst bliebe
+    // checkpoint_before auf der Chat-Nachricht in genau diesem (häufigsten)
+    // Fall leer.
+    #[test]
+    fn head_summary_liefert_head_auch_ohne_neuen_commit() {
+        let dir = temp_dir("head_summary_noop");
+        std::fs::write(dir.join("story.md"), "content").unwrap();
+        ensure_repo(&dir).unwrap();
+        let expected = gix::open(&dir).unwrap().head_id().unwrap().to_string();
+
+        assert!(
+            commit_snapshot(&dir, "Nochmal").unwrap().is_none(),
+            "Testvoraussetzung: ohne Änderung kein neuer Commit"
+        );
+
+        let summary = head_summary(&dir).unwrap().expect("HEAD sollte existieren");
+        assert_eq!(summary.id, expected);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn head_summary_ist_none_ohne_jeden_commit() {
+        let dir = temp_dir("head_summary_empty");
+        // Bewusst gix::init statt ensure_repo: ensure_repo legt sofort einen
+        // Initial-Checkpoint an, genau der Fall (unborn HEAD), der hier
+        // geprüft werden soll, wäre damit gar nicht erreichbar.
+        gix::init(&dir).unwrap();
+
+        let summary = head_summary(&dir).unwrap();
+        assert!(summary.is_none(), "ein Repo ohne jeden Commit hat kein HEAD");
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

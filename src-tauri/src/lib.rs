@@ -1260,6 +1260,14 @@ fn git_init_story(path: String, app: tauri::AppHandle, state: State<'_, AppState
 // aufgerufen vor/nach jedem Chat-Turn (siehe ChatPanel.tsx). Ruft ensure_repo
 // selbst mit auf, damit der Aufruf auch dann noch funktioniert, wenn
 // git_init_story nie lief oder `.git` zwischenzeitlich verschwunden ist.
+//
+// Fällt auf sweb::versioning::head_summary zurück, wenn commit_snapshot
+// mangels Änderungen keinen neuen Commit anlegt (Ok(None) — der Normalfall
+// für den "Vor Agent-Anfrage"-Checkpoint, weil der vorherige Turn den Stand
+// meist schon vollständig committet hat). Ohne diesen Fallback bliebe
+// checkpoint_before auf der Chat-Nachricht in den meisten Fällen leer, und
+// der Wiederherstellen-Button für sie erschiene nie — ein Commit, der den
+// aktuellen Stand repräsentiert, existiert aber so oder so bereits (HEAD).
 #[tauri::command]
 fn git_checkpoint(
     path: String,
@@ -1273,7 +1281,10 @@ fn git_checkpoint(
     }
     let root = PathBuf::from(&path);
     sweb::versioning::ensure_repo(&root)?;
-    sweb::versioning::commit_snapshot(&root, &message)
+    match sweb::versioning::commit_snapshot(&root, &message)? {
+        Some(summary) => Ok(Some(summary)),
+        None => sweb::versioning::head_summary(&root),
+    }
 }
 
 // Setzt den Story-Ordner auf einen früheren Checkpoint zurück (siehe
