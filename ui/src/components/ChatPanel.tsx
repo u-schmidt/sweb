@@ -130,6 +130,18 @@ export default function ChatPanel({
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const switcherRef = useRef<HTMLDivElement>(null);
+  // Session-Suche im Umschalter: nicht durchsuchte Liste wird auf die
+  // zuletzt aktiven SESSION_LIST_CAP Sessions gekappt (mit Aufklapp-Option),
+  // damit die Liste beim Wachsen nicht endlos scrollt — "+ Neue Unterhaltung"
+  // sitzt ohnehin schon außerhalb des scrollbaren Bereichs (siehe unten).
+  const [sessionSearch, setSessionSearch] = useState("");
+  const [showAllSessions, setShowAllSessions] = useState(false);
+  useEffect(() => {
+    if (!switcherOpen) {
+      setSessionSearch("");
+      setShowAllSessions(false);
+    }
+  }, [switcherOpen]);
   // Der Chat-Done-Listener wird einmalig (Mount) registriert und würde sonst
   // eine veraltete activeSessionId aus seinem Erst-Render-Closure sehen —
   // die Ref hält immer den aktuellen Wert.
@@ -724,6 +736,14 @@ export default function ChatPanel({
     : systemPrompt;
 
   const sortedSessions = [...sessions].sort((a, b) => b.updated_at - a.updated_at);
+  const SESSION_LIST_CAP = 15;
+  const sessionSearchTrimmed = sessionSearch.trim().toLowerCase();
+  const matchingSessions = sessionSearchTrimmed
+    ? sortedSessions.filter((s) => s.title.toLowerCase().includes(sessionSearchTrimmed))
+    : sortedSessions;
+  const visibleSessions =
+    !sessionSearchTrimmed && !showAllSessions ? matchingSessions.slice(0, SESSION_LIST_CAP) : matchingSessions;
+  const hiddenSessionCount = matchingSessions.length - visibleSessions.length;
 
   // Eingeklappt: schmale Leiste statt des vollen Panels. Session/Verlauf
   // bleiben unverändert (nur ein Layout-Zustand) — "Panel schließen" (X)
@@ -788,11 +808,25 @@ export default function ChatPanel({
 
           {switcherOpen && (
             <div className="absolute z-30 mt-1 left-0 w-72 bg-surface-1 border border-line-strong rounded shadow-xl overflow-hidden">
+              {sortedSessions.length > SESSION_LIST_CAP && (
+                <div className="px-2 pt-1.5 pb-1 border-b border-line">
+                  <input
+                    type="text"
+                    value={sessionSearch}
+                    onChange={(e) => setSessionSearch(e.target.value)}
+                    placeholder="Sessions durchsuchen…"
+                    autoFocus
+                    className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1 text-xs text-ink focus:outline-none focus:border-ink-muted"
+                  />
+                </div>
+              )}
               <div className="max-h-64 overflow-auto py-1">
                 {sortedSessions.length === 0 ? (
                   <p className="px-3 py-2 text-xs text-ink-faint">Noch keine Sessions.</p>
+                ) : matchingSessions.length === 0 ? (
+                  <p className="px-3 py-2 text-xs text-ink-faint">Keine Treffer.</p>
                 ) : (
-                  sortedSessions.map((s) => (
+                  visibleSessions.map((s) => (
                     <div
                       key={s.id}
                       className={`group flex items-center gap-1 px-2 py-1.5 ${
@@ -829,6 +863,14 @@ export default function ChatPanel({
                   ))
                 )}
               </div>
+              {hiddenSessionCount > 0 && (
+                <button
+                  onClick={() => setShowAllSessions(true)}
+                  className="w-full text-left px-3 py-1.5 text-[11px] text-ink-faint hover:text-ink-secondary border-t border-line"
+                >
+                  {hiddenSessionCount} ältere Sessions anzeigen…
+                </button>
+              )}
               <button
                 onClick={startNewSession}
                 disabled={busy}
