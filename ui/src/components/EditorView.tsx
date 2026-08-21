@@ -12,7 +12,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "../runtime/tauri";
-import { AlertCircle, ArrowLeft, Check, Eye, Home, Loader2, Pencil } from "lucide-react";
+import { AlertCircle, ArrowLeft, Check, Eye, Home, Loader2, Pencil, RefreshCw } from "lucide-react";
 import { renderMarkdown } from "../lib/markdown";
 import { resolveEditorEntity } from "../lib/editorEntity";
 import CodeMirrorEditor, { type Selection } from "./CodeMirrorEditor";
@@ -59,6 +59,12 @@ export default function EditorView({
   const [mode, setMode] = useState<"edit" | "preview">("edit");
   const [status, setStatus] = useState<SaveStatus>("saved");
   const [error, setError] = useState<string | null>(null);
+  // Extern geänderte Version (z.B. vom Agenten geschrieben), während lokal
+  // ungespeicherte Änderungen bestehen — siehe Effect weiter unten. Nicht
+  // gesetzt, wenn KEINE lokalen Änderungen anstehen: dann wird automatisch
+  // übernommen, ohne den Nutzer zu fragen.
+  const [externalChange, setExternalChange] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
 
   const lastSavedRef = useRef(initialBody);
   const bodyRef = useRef(initialBody);
@@ -79,12 +85,41 @@ export default function EditorView({
     bodyRef.current = initialBody;
     setStatus("saved");
     setError(null);
+    setExternalChange(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entityId]);
 
   useEffect(() => {
     bodyRef.current = body;
   }, [body]);
+
+  // Reagiert auf externe Änderungen an der GLEICHEN, bereits offenen Entität
+  // (z.B. der Agent hat die Datei währenddessen bearbeitet) — anders als der
+  // Effect oben, der nur bei Entitätswechsel reseedet. Zwei Fälle, die wir
+  // hier auseinanderhalten müssen:
+  //  - initialBody === bodyRef.current: bereits übernommen (u.a. der Fall
+  //    direkt nach dem eigenen Autosave-Reload) → nichts zu tun.
+  //  - initialBody === lastSavedRef.current: das ist nur das Echo des
+  //    eigenen letzten Saves, während lokal schon weitergetippt wurde → auch
+  //    nichts zu tun (sonst würde jede eigene Änderung sich selbst fälschlich
+  //    als "extern geändert" melden).
+  //  - sonst: echte externe Änderung. Ohne lokale ungespeicherte Änderungen
+  //    (bodyRef === lastSavedRef) gefahrlos automatisch übernehmen; MIT
+  //    ungespeicherten Änderungen NICHT stillschweigend überschreiben,
+  //    sondern dem Nutzer die Wahl lassen (Banner unten).
+  useEffect(() => {
+    if (initialBody === bodyRef.current) return;
+    if (initialBody === lastSavedRef.current) return;
+    if (bodyRef.current === lastSavedRef.current) {
+      setBody(initialBody);
+      lastSavedRef.current = initialBody;
+      bodyRef.current = initialBody;
+      setExternalChange(null);
+    } else {
+      setExternalChange(initialBody);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialBody]);
 
   async function flushSave(currentBody: string) {
     if (!entity) return;
@@ -138,6 +173,32 @@ export default function EditorView({
     flushSave(body).then(onToRoot);
   }
 
+  function adoptExternalChange() {
+    if (externalChange === null) return;
+    setBody(externalChange);
+    lastSavedRef.current = externalChange;
+    bodyRef.current = externalChange;
+    setExternalChange(null);
+  }
+
+  function dismissExternalChange() {
+    // Lokale Version behalten — sie überschreibt die externe beim nächsten
+    // Autosave ohnehin wieder, hier nur den Banner ausblenden.
+    setExternalChange(null);
+  }
+
+  // Manueller Refresh-Button: lädt die Story neu (falls der Watcher eine
+  // Änderung mal verpasst hat) — die Übernahme läuft danach über denselben
+  // Effect wie bei einer automatisch erkannten externen Änderung.
+  async function manualRefresh() {
+    setRefreshing(true);
+    try {
+      await onReload();
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
   if (!entity) {
     return (
       <div className="flex-1 min-h-0 p-6 text-ink-muted text-sm">
@@ -183,6 +244,15 @@ export default function EditorView({
           </button>
         </div>
         <button
+          onClick={manualRefresh}
+          disabled={refreshing}
+          title="Neu laden (z.B. wenn der Agent die Datei geändert hat)"
+          aria-label="Neu laden"
+          className="text-ink-muted hover:text-ink p-1.5 rounded hover:bg-surface-1 shrink-0 disabled:opacity-40"
+        >
+          <RefreshCw size={15} className={refreshing ? "animate-spin" : ""} />
+        </button>
+        <button
           onClick={requestToRoot}
           title="Zurück zur Übersicht"
           aria-label="Zurück zur Übersicht"
@@ -191,6 +261,31 @@ export default function EditorView({
           <Home size={15} />
         </button>
       </div>
+
+      {/* Extern geänderte Version (z.B. vom Agenten) trotz eigener
+          ungespeicherter Änderungen — siehe Effect oben. Nur hier, wenn ein
+          echter Konflikt vorliegt; der konfliktfreie Fall übernimmt sich
+          automatisch, ohne diesen Banner zu zeigen. */}
+      {externalChange !== null && (
+        <div className="flex items-center gap-2 text-amber-300 bg-amber-950/40 border-b border-amber-800 text-xs px-4 py-2 shrink-0">
+          <AlertCircle size={12} className="shrink-0" />
+          <span className="flex-1">
+            Die Datei wurde extern geändert (z.B. vom Agenten), während du noch ungespeicherte Änderungen hast.
+          </span>
+          <button
+            onClick={adoptExternalChange}
+            className="text-amber-200 hover:text-amber-100 underline underline-offset-2 shrink-0"
+          >
+            Externe Version übernehmen
+          </button>
+          <button
+            onClick={dismissExternalChange}
+            className="text-ink-muted hover:text-ink-secondary underline underline-offset-2 shrink-0"
+          >
+            Meine Version behalten
+          </button>
+        </div>
+      )}
 
       {/* Inhalt: Textarea oder Vorschau */}
       {mode === "edit" ? (
