@@ -200,6 +200,17 @@ pub fn restore_snapshot(root: &Path, target_commit_id: &str) -> Result<Option<Co
         use gix::bstr::ByteSlice;
         use gix::object::tree::diff::ChangeDetached;
         match change {
+            // Wird ein ganzer Ordner neu angelegt/gelöscht, meldet gix dafür
+            // NEBEN den einzelnen Datei-Änderungen zusätzlich einen
+            // Tree-Eintrag für den Ordner selbst (id zeigt dann auf ein Tree-
+            // statt ein Blob-Objekt) -- das ist keine eigene Datei, sondern
+            // nur ein struktureller Marker, damit z.B. Rename-Tracking den
+            // Ordner als Ganzes erkennen könnte. Die tatsächlichen Dateien
+            // stecken bereits in den rekursiv gemeldeten Kind-Einträgen, hier
+            // also ignorieren -- sonst schlägt find_blob mit "was kind tree,
+            // not blob" fehl.
+            ChangeDetached::Addition { entry_mode, .. } | ChangeDetached::Modification { entry_mode, .. }
+                if entry_mode.is_tree() => {}
             ChangeDetached::Addition { location, id, .. } | ChangeDetached::Modification { location, id, .. } => {
                 let blob = repo
                     .find_blob(id)
@@ -212,6 +223,12 @@ pub fn restore_snapshot(root: &Path, target_commit_id: &str) -> Result<Option<Co
                 std::fs::write(&dest, &blob.data)
                     .map_err(|e| format!("Datei {} konnte nicht geschrieben werden: {e}", dest.display()))?;
             }
+            // Gleiches Prinzip für den Löschfall: der Tree-Marker-Eintrag für
+            // den Ordner selbst hat kein eigenes File auf der Platte
+            // (remove_file würde auf einem Verzeichnis fehlschlagen) -- die
+            // enthaltenen Dateien werden über ihre eigenen Deletion-Einträge
+            // entfernt, ein danach leerer Ordner bleibt harmlos zurück.
+            ChangeDetached::Deletion { entry_mode, .. } if entry_mode.is_tree() => {}
             ChangeDetached::Deletion { location, .. } => {
                 let dest = root.join(location.to_path_lossy());
                 if dest.exists() {
@@ -504,6 +521,34 @@ mod tests {
 
         restore_snapshot(&dir, &before).unwrap();
         assert!(!dir.join("neu.md").exists(), "im Ziel-Tree fehlende Datei muss gelöscht werden");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // Reproduziert den Fall, der reale Wiederherstellungen abstürzen ließ
+    // (siehe Kommentar in restore_snapshot): ein Pfad ist in einem Commit
+    // eine einzelne Datei, im nächsten ein ganzer Unterordner mit mehreren
+    // Dateien (z.B. eine Szene, die der Agent in mehrere Teile aufgeteilt
+    // hat) -- gix meldet dafür zusätzlich zu den Datei-Änderungen einen
+    // Tree-Eintrag für den Ordner selbst, dessen id kein Blob ist.
+    #[test]
+    fn restore_snapshot_kommt_mit_datei_zu_ordner_wechsel_klar() {
+        let dir = temp_dir("restore_file_to_folder");
+        std::fs::write(dir.join("scene.md"), "eine Szene").unwrap();
+        ensure_repo(&dir).unwrap();
+        let before = gix::open(&dir).unwrap().head_id().unwrap().to_string();
+
+        // scene.md wird durch einen Ordner mit mehreren Teil-Dateien ersetzt.
+        std::fs::remove_file(dir.join("scene.md")).unwrap();
+        std::fs::create_dir_all(dir.join("scene")).unwrap();
+        std::fs::write(dir.join("scene/teil-1.md"), "Teil 1").unwrap();
+        std::fs::write(dir.join("scene/teil-2.md"), "Teil 2").unwrap();
+        commit_snapshot(&dir, "Szene aufgeteilt").unwrap();
+
+        restore_snapshot(&dir, &before).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("scene.md")).unwrap(), "eine Szene");
+        assert!(!dir.join("scene/teil-1.md").exists());
+        assert!(!dir.join("scene/teil-2.md").exists());
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
