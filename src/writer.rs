@@ -91,15 +91,20 @@ pub fn write_entity_to(path: &Path, entity: &Entity, body: &str) -> Result<(), S
     content.push_str(&yaml);
     content.push_str("---\n");
     // Body nur anhängen, wenn er nicht leer ist.
-    // WICHTIG: `body.trim()` (nicht trim_end) — der Parser liefert den Body
-    // inkl. führender Leerzeilen nach dem schließenden `---` (z.B. "\n\n## ...").
-    // Mit trim_end würden diese führenden Leerzeilen bei jedem Speichern
-    // akkumulieren (Leerzeilen-Wachstum im Content-Block). trim() entfernt
-    // führende UND trailing Leerzeilen; wir fügen genau EINE saubere Leerzeile
-    // nach dem `---` ein.
-    if !body.trim().is_empty() {
+    // WICHTIG: `body.trim_start()` (nicht `.trim()`) — der Parser liefert den
+    // Body inkl. führender Leerzeilen nach dem schließenden `---` (z.B.
+    // "\n\n## ..."). Ohne das Trimmen würden diese führenden Leerzeilen bei
+    // jedem Speichern akkumulieren (Leerzeilen-Wachstum im Content-Block),
+    // denn wir fügen selbst schon genau EINE saubere Leerzeile nach dem `---`
+    // ein. Trailing Whitespace dagegen bewusst NICHT anfassen: beim Autosave
+    // während des Tippens (siehe EditorView.tsx) ist ein Leerzeichen am Ende
+    // oft nur ein kurzzeitiger Zwischenstand (Pause vor dem nächsten Wort) --
+    // ein `.trim()` hier würde es rausschneiden, der externe-Änderung-Abgleich
+    // im Editor übernähme den getrimmten Stand zurück, und das gerade
+    // getippte Leerzeichen verschwände sichtbar unter dem Cursor.
+    if !body.trim_start().is_empty() {
         content.push_str("\n");
-        content.push_str(body.trim());
+        content.push_str(body.trim_start());
         content.push('\n');
     }
     std::fs::write(path, content)
@@ -1514,6 +1519,78 @@ mod tests {
         assert!(content.contains("role: Reisender"));
         assert!(content.contains("## Physical Appearance"));
         assert!(content.contains("blabla"));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn write_entity_to_erhaelt_trailing_leerzeichen() {
+        // Regression: ein Leerzeichen am Body-Ende (typischer Zwischenstand
+        // beim Tippen, siehe Kommentar in write_entity_to) darf beim
+        // Speichern nicht verschwinden.
+        let dir = std::env::temp_dir().join(format!("sweb_writer_trailing_ws_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("char-tom.md");
+        let entity = Entity::Character(crate::model::Character {
+            common: crate::model::Common {
+                entity_type: "character".into(),
+                id: "tom".into(),
+                title: "Tom".into(),
+                story: Some("beispielstory".into()),
+                created: "".into(),
+                status: "".into(),
+            },
+            role: None,
+            kind: None,
+            aliases: vec![],
+            images: vec![],
+            relationships: vec![],
+        });
+
+        write_entity_to(&path, &entity, "Ein Satz endet mit einem Wort ").unwrap();
+
+        // Führendes "\n" ist die eine saubere Leerzeile, die write_entity_to
+        // immer nach dem `---` einfügt (siehe Kommentar dort) -- hier geht es
+        // nur um das TRAILING Leerzeichen am Ende.
+        let loaded = parser::load_entities(&dir);
+        assert_eq!(loaded[0].body, "\nEin Satz endet mit einem Wort ");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn write_entity_to_entfernt_fuehrende_leerzeilen_ohne_akkumulation() {
+        // Der Parser liefert den Body inkl. führender Leerzeilen nach dem
+        // schließenden `---`. Ohne Trimmen der führenden Seite würde jeder
+        // weitere Save-Roundtrip eine zusätzliche Leerzeile anhäufen.
+        let dir = std::env::temp_dir().join(format!("sweb_writer_leading_ws_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("char-tom.md");
+        let entity = Entity::Character(crate::model::Character {
+            common: crate::model::Common {
+                entity_type: "character".into(),
+                id: "tom".into(),
+                title: "Tom".into(),
+                story: Some("beispielstory".into()),
+                created: "".into(),
+                status: "".into(),
+            },
+            role: None,
+            kind: None,
+            aliases: vec![],
+            images: vec![],
+            relationships: vec![],
+        });
+
+        write_entity_to(&path, &entity, "\n\n## Beats").unwrap();
+        let first = parser::load_entities(&dir);
+        assert_eq!(first[0].body, "\n## Beats");
+
+        // Erneut mit dem geladenen Body speichern -- keine zusätzliche
+        // Leerzeile darf hinzukommen.
+        write_entity_to(&path, &entity, &first[0].body).unwrap();
+        let second = parser::load_entities(&dir);
+        assert_eq!(second[0].body, "\n## Beats");
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
