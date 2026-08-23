@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke, listen, isMacTauriWindow } from "./runtime/tauri";
 import { applyTheme } from "./lib/theme";
 import { resolveEditorEntity } from "./lib/editorEntity";
-import { ArrowLeft, FolderOpen, Plus, Loader2, X, MessageSquare } from "lucide-react";
+import { ArrowLeft, FolderOpen, Plus, Loader2, RefreshCw, X, MessageSquare } from "lucide-react";
 import Sidebar from "./components/Sidebar";
 import ChatPanel from "./components/ChatPanel";
 import StoryPage from "./components/StoryPage";
@@ -71,6 +71,12 @@ function App() {
   const [currentView, setCurrentView] = useState("story");
   // Globaler Ladezustand für den Header-Indikator (null = nichts lädt).
   const [loading, setLoading] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  // Zählt bei jedem manuellen Refresh hoch -- Views mit einem eigenen,
+  // von `entities`/`bodies` entkoppelten Fetch (aktuell nur TimelinePage,
+  // siehe full_timeline dort) hängen ihren Lade-Effect zusätzlich an diesen
+  // Wert, um auch bei einem reinen Prop-Refresh neu zu laden.
+  const [reloadSignal, setReloadSignal] = useState(0);
   // Modal für "Neue Story": fragt den Titel ab, danach Ordner wählen + anlegen.
   const [newStoryOpen, setNewStoryOpen] = useState(false);
   // Chat-Sidepanel sichtbar? (global, in allen Sichten)
@@ -274,6 +280,24 @@ function App() {
     }
   }
 
+  // Manueller Refresh (Header-Button): lädt die Story neu, ohne dass der
+  // Nutzer dafür die Sicht wechseln muss (bisher der einzige verlässliche
+  // Weg, z.B. eine vom Agenten neu angelegte Szene in der aktuellen Sicht
+  // zu sehen -- ein Sicht-Wechsel unmountet/remountet die Zielkomponente,
+  // was ihre Daten ohnehin neu lädt). Der Datei-Watcher deckt die meisten
+  // Fälle schon automatisch ab; dieser Button ist das manuelle Sicherheitsnetz
+  // dafür (z.B. bei einer verpassten/verzögerten Watcher-Benachrichtigung).
+  async function refresh() {
+    if (!storyPath || refreshing) return;
+    setRefreshing(true);
+    try {
+      await loadStory(storyPath);
+      setReloadSignal((s) => s + 1);
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
   // Öffnet den Datei-Dialog für den Bild-Pool und aktualisiert den Pfad.
   async function pickImagePool() {
     try {
@@ -409,6 +433,17 @@ function App() {
           <FolderOpen size={13} />
           Öffnen
         </button>
+        {story && (
+          <button
+            title="Aktuelle Sicht neu laden (z.B. wenn der Agent im Hintergrund etwas geändert hat)"
+            aria-label="Neu laden"
+            disabled={refreshing}
+            className="w-7 h-7 rounded inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-1 disabled:opacity-40"
+            onClick={refresh}
+          >
+            <RefreshCw size={14} className={refreshing ? "animate-spin" : ""} />
+          </button>
+        )}
         <button
           title="Chat"
           aria-label="Chat"
@@ -461,7 +496,7 @@ function App() {
           )}
 
           {story && currentView === "timeline" && entityViewProps && (
-            <TimelinePage {...entityViewProps} storySlug={storySlug} />
+            <TimelinePage {...entityViewProps} storySlug={storySlug} reloadSignal={reloadSignal} />
           )}
 
           {story && currentView === "graph" && (

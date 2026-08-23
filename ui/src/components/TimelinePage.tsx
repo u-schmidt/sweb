@@ -125,9 +125,15 @@ interface Props {
   // `items` geladen sind (siehe Fokus-Request-Effect weiter unten).
   focusRequestId?: string | null;
   onConsumeFocusRequest?: () => void;
+  // `items` kommt aus einem eigenen full_timeline-Aufruf (siehe `load` unten),
+  // NICHT aus `entities`/`bodies` -- der globale story-changed-Watcher in
+  // App.tsx lädt zwar `entities`/`bodies` neu, ruft aber nicht automatisch
+  // auch `load()` hier auf. Der App-weite Refresh-Button zählt deshalb
+  // `reloadSignal` hoch, worauf der load-Effect unten erneut feuert.
+  reloadSignal?: number;
 }
 
-export default function TimelinePage({ storyPath, storySlug, entities, bodies, onReload, onNavigateToEntity, onFocusChange, initialSelectedId, focusRequestId, onConsumeFocusRequest }: Props) {
+export default function TimelinePage({ storyPath, storySlug, entities, bodies, onReload, onNavigateToEntity, onFocusChange, initialSelectedId, focusRequestId, onConsumeFocusRequest, reloadSignal }: Props) {
   const [items, setItems] = useState<TimelineItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId ?? null);
   const [minImportance, setMinImportance] = useState(1);
@@ -176,7 +182,8 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
 
   useEffect(() => {
     load();
-  }, [load]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [load, reloadSignal]);
 
   // Beim Mount die initiale (wiederhergestellte) Auswahl dem Chat-Kontext melden.
   useEffect(() => {
