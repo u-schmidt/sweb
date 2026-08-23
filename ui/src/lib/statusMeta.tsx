@@ -20,9 +20,9 @@ export interface StatusStage {
 
 export const STATUS_STAGES: StatusStage[] = [
   { key: "", label: "Neu", badgeClass: "text-ink-secondary bg-surface-2/60 border-line-strong", dotClass: "bg-ink-muted" },
-  { key: "draft", label: "Entwurf", badgeClass: "text-amber-400 bg-amber-950/40 border-amber-800/50", dotClass: "bg-amber-400" },
-  { key: "reviewed", label: "Geprüft", badgeClass: "text-blue-400 bg-blue-950/40 border-blue-800/50", dotClass: "bg-blue-400" },
-  { key: "final", label: "Fertig", badgeClass: "text-emerald-400 bg-emerald-950/40 border-emerald-800/50", dotClass: "bg-emerald-400" },
+  { key: "draft", label: "Entwurf", badgeClass: "text-status-draft-text bg-status-draft-bg border-status-draft-border", dotClass: "bg-amber-400" },
+  { key: "reviewed", label: "Geprüft", badgeClass: "text-status-reviewed-text bg-status-reviewed-bg border-status-reviewed-border", dotClass: "bg-blue-400" },
+  { key: "final", label: "Fertig", badgeClass: "text-status-final-text bg-status-final-bg border-status-final-border", dotClass: "bg-emerald-400" },
 ];
 
 // Liefert die Stufe zu einem gespeicherten Status-Key. Unbekannte/alte Werte

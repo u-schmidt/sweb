@@ -402,7 +402,7 @@ export default function GraphView({ entities, edges, onNavigate, onNavigateToEnt
                     y1={a.y}
                     x2={b.x}
                     y2={b.y}
-                    stroke={dim ? "#27272a" : "#52525b"}
+                    stroke={dim ? "var(--line)" : "var(--ink-faint)"}
                     strokeWidth={1}
                   />
                 );
@@ -423,14 +423,14 @@ export default function GraphView({ entities, edges, onNavigate, onNavigateToEnt
                     <circle
                       r={radius}
                       fill={meta?.hex ?? "#a1a1aa"}
-                      stroke={isSelected ? "#fff" : "transparent"}
+                      stroke={isSelected ? "var(--ink)" : "transparent"}
                       strokeWidth={isSelected ? 2 : 0}
                     />
                     <text
                       x={radius + 4}
                       y={4}
                       fontSize={10}
-                      fill="#d4d4d8"
+                      fill="var(--ink-secondary)"
                       className="select-none pointer-events-none"
                     >
                       {n.title}

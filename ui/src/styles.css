@@ -20,10 +20,21 @@
   --color-surface-2: var(--surface-2);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
+  --color-line-emphasis: var(--line-emphasis);
   --color-ink: var(--ink);
   --color-ink-secondary: var(--ink-secondary);
   --color-ink-muted: var(--ink-muted);
   --color-ink-faint: var(--ink-faint);
+  --color-status-draft-bg: var(--status-draft-bg);
+  --color-status-draft-text: var(--status-draft-text);
+  --color-status-draft-border: var(--status-draft-border);
+  --color-status-reviewed-bg: var(--status-reviewed-bg);
+  --color-status-reviewed-text: var(--status-reviewed-text);
+  --color-status-reviewed-border: var(--status-reviewed-border);
+  --color-status-final-bg: var(--status-final-bg);
+  --color-status-final-text: var(--status-final-text);
+  --color-status-final-border: var(--status-final-border);
+  --color-filter-active-text: var(--filter-active-text);
 }
 
 :root {
@@ -33,10 +44,32 @@
   --surface-2: #27272a; /* Hover/alternierende Zeilen (zinc-800) */
   --line: #27272a; /* Standard-Trennlinie (zinc-800) */
   --line-strong: #3f3f46; /* betonte/Hover-Trennlinie (zinc-700) */
+  /* Deutlicher als --line-strong -- für Rahmen, die sich auch auf einer
+     Karten-/Panel-Fläche (surface-1) noch klar vom Hintergrund abheben
+     sollen (z.B. der POV-Chip-Pill in TimelinePage). In Dunkel identisch zu
+     --line-strong (dort schon gut sichtbar), erst in Hell abweichend. */
+  --line-emphasis: #3f3f46;
   --ink: #f4f4f5; /* Haupttext, Überschriften (zinc-100) */
   --ink-secondary: #a1a1aa; /* Fließtext, Standard-Label (zinc-400) */
   --ink-muted: #71717a; /* schwächeres Label (zinc-500) */
   --ink-faint: #52525b; /* Platzhalter, sehr schwacher Hinweistext (zinc-600) */
+  /* Status-Badges (siehe lib/statusMeta.tsx) -- helle Schrift auf dunkel
+     getöntem Hintergrund, passend zur dunklen Standard-Fläche. */
+  --status-draft-bg: rgba(69, 26, 3, 0.4); /* amber-950/40 */
+  --status-draft-text: #fbbf24; /* amber-400 */
+  --status-draft-border: rgba(146, 64, 14, 0.5); /* amber-800/50 */
+  --status-reviewed-bg: rgba(23, 37, 84, 0.4); /* blue-950/40 */
+  --status-reviewed-text: #60a5fa; /* blue-400 */
+  --status-reviewed-border: rgba(30, 64, 175, 0.5); /* blue-800/50 */
+  --status-final-bg: rgba(2, 44, 34, 0.4); /* emerald-950/40 */
+  --status-final-text: #34d399; /* emerald-400 */
+  --status-final-border: rgba(6, 95, 70, 0.5); /* emerald-800/50 */
+  /* Aktive Filter-Chips (TimelinePage: Wichtigkeit/Kategorie/Ort/Charakter) --
+     amber-300-Schrift auf getöntem amber-500-Hintergrund, passend zur
+     dunklen Fläche. Rahmen/Hintergrund bleiben feste amber-500-Werte (auf
+     Weiß schon gut sichtbar) -- nur die Schrift braucht in Hell mehr
+     Kontrast. */
+  --filter-active-text: #fcd34d; /* amber-300 */
 }
 
 :root[data-theme="light"] {
@@ -46,10 +79,24 @@
   --surface-2: #f4f4f5; /* zinc-100 */
   --line: #e4e4e7; /* zinc-200 */
   --line-strong: #d4d4d8; /* zinc-300 */
+  --line-emphasis: #a1a1aa; /* zinc-400 -- deutlicher als --line-strong auf Weiß */
   --ink: #18181b; /* zinc-900 */
   --ink-secondary: #52525b; /* zinc-600 */
   --ink-muted: #71717a; /* zinc-500 */
   --ink-faint: #a1a1aa; /* zinc-400 */
+  /* Dieselben Stufen, aber umgekehrt: kräftige Schrift auf einer hellen
+     Tönung -- die dunklen Varianten (Text auf dunklem Wash) wären auf
+     Weiß fast unlesbar gewesen. */
+  --status-draft-bg: #fef3c7; /* amber-100 */
+  --status-draft-text: #b45309; /* amber-700 */
+  --status-draft-border: #fcd34d; /* amber-300 */
+  --status-reviewed-bg: #dbeafe; /* blue-100 */
+  --status-reviewed-text: #1d4ed8; /* blue-700 */
+  --status-reviewed-border: #93c5fd; /* blue-300 */
+  --status-final-bg: #d1fae5; /* emerald-100 */
+  --status-final-text: #047857; /* emerald-700 */
+  --status-final-border: #6ee7b7; /* emerald-300 */
+  --filter-active-text: #b45309; /* amber-700 -- amber-300 wäre auf der hellen Tönung kaum lesbar */
 }
 
 html, body {

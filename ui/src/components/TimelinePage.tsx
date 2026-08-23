@@ -444,7 +444,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                 onClick={() => setMinImportance(1)}
                 className={`text-[11px] px-2 py-1 rounded border transition-colors ${
                   minImportance === 1
-                    ? "border-amber-500 bg-amber-500/20 text-amber-300"
+                    ? "border-amber-500 bg-amber-500/20 text-filter-active-text"
                     : "border-line-strong text-ink-muted hover:border-ink-muted hover:text-ink-secondary"
                 }`}
               >
@@ -457,7 +457,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                   title={`Nur Events mit Wichtigkeit ≥ ${level}`}
                   className={`text-[11px] px-2 py-1 rounded border transition-colors ${
                     minImportance === level
-                      ? "border-amber-500 bg-amber-500/20 text-amber-300"
+                      ? "border-amber-500 bg-amber-500/20 text-filter-active-text"
                       : "border-line-strong text-ink-muted hover:border-ink-muted hover:text-ink-secondary"
                   }`}
                 >
@@ -960,7 +960,7 @@ function FilterDropdown({
         onClick={() => setOpen((o) => !o)}
         className={`text-[11px] pl-2 pr-1.5 py-1 rounded border inline-flex items-center gap-1 max-w-[170px] transition-colors ${
           active.size > 0
-            ? "border-amber-500 bg-amber-500/20 text-amber-300"
+            ? "border-amber-500 bg-amber-500/20 text-filter-active-text"
             : "border-line-strong text-ink-muted hover:border-ink-muted hover:text-ink-secondary"
         }`}
       >
@@ -984,7 +984,7 @@ function FilterDropdown({
               type="button"
               onClick={onReset}
               className={`w-full text-left px-2 py-1.5 text-xs rounded transition-colors ${
-                active.size === 0 ? "text-amber-300 bg-amber-500/10" : "text-ink-secondary hover:bg-surface-2"
+                active.size === 0 ? "text-filter-active-text bg-amber-500/10" : "text-ink-secondary hover:bg-surface-2"
               }`}
             >
               Alle
@@ -1000,7 +1000,7 @@ function FilterDropdown({
                     type="button"
                     onClick={() => onToggle(opt.value)}
                     className={`w-full text-left px-2 py-1.5 text-xs rounded truncate transition-colors ${
-                      isActive ? colorFor?.(opt.value) ?? "text-amber-300 bg-amber-500/10" : "text-ink-secondary hover:bg-surface-2"
+                      isActive ? colorFor?.(opt.value) ?? "text-filter-active-text bg-amber-500/10" : "text-ink-secondary hover:bg-surface-2"
                     }`}
                   >
                     {opt.label}
@@ -1043,7 +1043,7 @@ function SceneRow({
       className={`flex items-center gap-1.5 border rounded px-2 py-1 max-w-[280px] text-left transition-colors ${
         isSelected
           ? "border-sky-500/60 bg-surface-1"
-          : "border-line-strong bg-surface-1/80 hover:border-ink-muted"
+          : "border-line-emphasis bg-surface-1/80 hover:border-ink-muted"
       }`}
     >
       {/* POV-Chip: Fokus-Charakter als kompakter farbiger Chip */}
