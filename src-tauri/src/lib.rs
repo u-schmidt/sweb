@@ -621,7 +621,13 @@ fn start_chat(
                 if stop_flag.load(Ordering::Relaxed) {
                     break 'read_loop;
                 }
-                eprintln!("[sweb-chat] Event: {ev}");
+                // assistant.delta feuert einmal pro Streaming-Chunk (also sehr
+                // häufig) -- geloggt würde das Terminal damit zugespamt, ohne
+                // beim Debuggen zu helfen. Andere (seltene) Event-Typen bleiben
+                // geloggt, die sind für die Fehlersuche im Stream nützlich.
+                if ev != "assistant.delta" {
+                    eprintln!("[sweb-chat] Event: {ev}");
+                }
                 let Ok(v) = serde_json::from_str::<serde_json::Value>(data) else { continue };
                 match ev.as_str() {
                     "assistant.delta" => {
