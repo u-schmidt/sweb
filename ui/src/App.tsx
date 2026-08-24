@@ -203,11 +203,16 @@ function App() {
   const editorSelectionRef = useRef<Record<string, Selection>>({});
 
   // Auf das "story-changed"-Event hören: Wenn der Watcher eine .md-Änderung
-  // meldet, den Graph automatisch neu laden. So wird die App live.
+  // meldet (z.B. der Agent hat im Hintergrund etwas geändert), die Story
+  // automatisch neu laden. So wird die App live. reloadSignal muss hier
+  // genauso hochgezählt werden wie beim manuellen Refresh (siehe refresh()
+  // unten) -- sonst bleibt Views mit eigenem, von entities/bodies
+  // entkoppeltem Fetch (aktuell nur TimelinePage/full_timeline) die
+  // automatische Erkennung verwehrt, und nur der manuelle Button hilft.
   useEffect(() => {
     const unlisten = listen("story-changed", () => {
       if (storyPath) {
-        loadStory(storyPath);
+        loadStory(storyPath).then(() => setReloadSignal((s) => s + 1));
       }
     });
     return () => {
