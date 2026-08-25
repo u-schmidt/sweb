@@ -189,6 +189,14 @@ export default function GraphView({ entities, edges, onNavigate, onNavigateToEnt
     const el = containerRef.current;
     if (!el) return;
     function onWheel(e: WheelEvent) {
+      // Scrollt der Nutzer innerhalb eines Overlays (z.B. der Verbindungs-
+      // liste im InfoPanel), soll das normale Scrollen dort greifen statt
+      // hier in Zoom umgedeutet zu werden -- sonst lässt sich eine lange
+      // Verbindungsliste per Mausrad gar nicht durchscrollen, weil jedes
+      // Wheel-Event stattdessen den Graphen zoomt.
+      if (e.target instanceof Element && e.target.closest("[data-graph-overlay]")) {
+        return;
+      }
       e.preventDefault();
       const rect = el!.getBoundingClientRect();
       const mouseX = e.clientX - rect.left;
@@ -494,7 +502,10 @@ function InfoPanel({
     .filter((x): x is { other: Entity; kind: string; label: string | undefined } => !!x);
 
   return (
-    <div className="absolute top-3 right-3 w-64 max-h-[calc(100%-1.5rem)] overflow-auto bg-surface-1 border border-line-strong rounded-lg shadow-xl p-3 z-20">
+    <div
+      data-graph-overlay
+      className="absolute top-3 right-3 w-64 max-h-[calc(100%-1.5rem)] overflow-auto bg-surface-1 border border-line-strong rounded-lg shadow-xl p-3 z-20"
+    >
       <div className="flex items-start gap-2">
         {Icon && <Icon size={16} style={{ color: meta.hex }} className="shrink-0 mt-0.5" />}
         <div className="min-w-0 flex-1">
