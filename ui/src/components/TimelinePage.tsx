@@ -43,10 +43,15 @@ const NODE_SIZE: Record<number, string> = {
 };
 const ICON_SIZE: Record<number, number> = { 1: 10, 2: 12, 3: 14, 4: 16, 5: 19 };
 
-// Hash-basierte Farbpalette für Charakter-POV-Chips. Jeder Charakter bekommt
-// per Hash immer dieselbe Farbe — egal wie viele Charaktere existieren oder
-// in welcher Reihenfolge sie laden. Bewusst andere Farben als CATEGORY_COLORS,
-// damit "Tom ist orange" nicht mit "Kategorie Politik ist orange" kollidiert.
+// Farbpalette für Charakter-POV-Chips. Bewusst andere Farben als
+// CATEGORY_COLORS, damit "Tom ist orange" nicht mit "Kategorie Politik ist
+// orange" kollidiert.
+//
+// Zuordnung nach ERSTAUFTRETEN (siehe useCharacterColors unten), NICHT per
+// Namens-Hash: ein Hash mod Palettengröße streut bei kurzen Namen und einer
+// kleinen Besetzung schlecht (in Stichproben landeten 4 von 14 Testnamen auf
+// derselben Farbe) -- Reihenfolge-basierte Zuordnung vergibt jede Farbe genau
+// einmal, bis die Besetzung die Palette übersteigt.
 const CHARACTER_COLORS = [
   "bg-orange-500/15 text-orange-300",
   "bg-sky-500/15 text-sky-300",
@@ -58,11 +63,24 @@ const CHARACTER_COLORS = [
   "bg-amber-500/15 text-amber-300",
   "bg-cyan-500/15 text-cyan-300",
   "bg-violet-500/15 text-violet-300",
+  "bg-yellow-500/15 text-yellow-300",
+  "bg-pink-500/15 text-pink-300",
 ];
-function characterColor(name: string): string {
-  let hash = 0;
-  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
-  return CHARACTER_COLORS[hash % CHARACTER_COLORS.length];
+
+// Baut eine Name -> Farbklasse-Zuordnung nach Erstauftreten in `entities`
+// (Szenen in ihrer natürlichen Reihenfolge). Übersteigt die Besetzung die
+// Palette, wird zyklisch weitergezählt (Wiederholungen sind dann unvermeidlich,
+// aber immerhin gleichmäßig verteilt statt hash-verklumpt).
+function useCharacterColors(entities: Entity[], entityById: Map<string, Entity>): Map<string, string> {
+  return useMemo(() => {
+    const map = new Map<string, string>();
+    for (const e of entities) {
+      if (e.type !== "scene" || !e.focus) continue;
+      const name = entityById.get(e.focus)?.title ?? e.focus;
+      if (!map.has(name)) map.set(name, CHARACTER_COLORS[map.size % CHARACTER_COLORS.length]);
+    }
+    return map;
+  }, [entities, entityById]);
 }
 
 // Hash-basierte Farbpalette für Kategorie-Tags. Jede Kategorie bekommt per Hash immer
@@ -169,6 +187,8 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
     for (const e of entities) map.set(e.id, e);
     return map;
   }, [entities]);
+
+  const characterColors = useCharacterColors(entities, entityById);
 
   // `full_timeline` liefert eine eigene, abgeleitete Struktur (Events als
   // primäre Zeit-Knoten, Szenen darunter gruppiert) — die gibt es so nicht in
@@ -548,6 +568,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                       <SceneRow
                         title={item.title || item.id}
                         focusName={focusName}
+                        focusColorClass={focusName ? characterColors.get(focusName) ?? "" : ""}
                         statusKey={stage.key}
                         statusLabel={stage.label}
                         statusBadgeClass={stage.badgeClass}
@@ -641,6 +662,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                             key={scene.id}
                             title={scene.title || scene.id}
                             focusName={focusName}
+                            focusColorClass={focusName ? characterColors.get(focusName) ?? "" : ""}
                             statusKey={stage.key}
                             statusLabel={stage.label}
                             statusBadgeClass={stage.badgeClass}
@@ -1029,6 +1051,7 @@ function FilterDropdown({
 function SceneRow({
   title,
   focusName,
+  focusColorClass,
   statusKey,
   statusLabel,
   statusBadgeClass,
@@ -1037,6 +1060,7 @@ function SceneRow({
 }: {
   title: string;
   focusName: string | null;
+  focusColorClass: string;
   statusKey: string;
   statusLabel: string;
   statusBadgeClass: string;
@@ -1055,7 +1079,7 @@ function SceneRow({
     >
       {/* POV-Chip: Fokus-Charakter als kompakter farbiger Chip */}
       {focusName ? (
-        <span className={`shrink-0 text-[9px] font-medium uppercase tracking-wide rounded px-1.5 py-0.5 ${characterColor(focusName)}`}>
+        <span className={`shrink-0 text-[9px] font-medium uppercase tracking-wide rounded px-1.5 py-0.5 ${focusColorClass}`}>
           {focusName}
         </span>
       ) : (
