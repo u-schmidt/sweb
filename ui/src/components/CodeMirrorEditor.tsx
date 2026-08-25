@@ -15,7 +15,7 @@
 
 import { useEffect, useRef } from "react";
 import { EditorState } from "@codemirror/state";
-import { EditorView, keymap, lineNumbers, placeholder as placeholderExt } from "@codemirror/view";
+import { EditorView, keymap, lineNumbers, placeholder as placeholderExt, scrollPastEnd } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 
 export interface Selection {
@@ -84,6 +84,10 @@ export default function CodeMirrorEditor({
         history(),
         keymap.of([...defaultKeymap, ...historyKeymap]),
         EditorView.lineWrapping,
+        // Erlaubt, über das Dateiende hinaus zu scrollen (wie VS Codes
+        // "editor.scrollBeyondLastLine") -- ohne das lag der letzte Absatz
+        // beim Weiterschreiben immer ganz unten am Fensterrand.
+        scrollPastEnd(),
         ...(placeholder ? [placeholderExt(placeholder)] : []),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
