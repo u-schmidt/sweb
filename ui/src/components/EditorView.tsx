@@ -287,22 +287,31 @@ export default function EditorView({
         </div>
       )}
 
-      {/* Inhalt: Textarea oder Vorschau */}
+      {/* Inhalt: Textarea oder Vorschau — jeweils auf max-w-3xl begrenzt und
+          zentriert, wie die Detail-Spalten der anderen Sichten (Szenen,
+          Charaktere, ...). Ohne das lief der Text auf breiten Fenstern über
+          die volle Breite, was ihn schwerer lesbar machte als überall sonst. */}
       {mode === "edit" ? (
-        <CodeMirrorEditor
-          value={body}
-          onChange={handleChange}
-          autoFocus
-          className="flex-1 min-h-0 w-full font-mono"
-          placeholder="## Physical Appearance&#10;...&#10;&#10;## History&#10;..."
-          initialScrollTop={initialScrollTop}
-          onScrollChange={onScrollChange}
-          initialSelection={initialSelection}
-          onSelectionChange={onSelectionChange}
-        />
+        <div className="flex-1 min-h-0 w-full flex">
+          <div className="w-full max-w-3xl h-full">
+            <CodeMirrorEditor
+              value={body}
+              onChange={handleChange}
+              autoFocus
+              className="h-full w-full font-mono"
+              placeholder="## Physical Appearance&#10;...&#10;&#10;## History&#10;..."
+              initialScrollTop={initialScrollTop}
+              onScrollChange={onScrollChange}
+              initialSelection={initialSelection}
+              onSelectionChange={onSelectionChange}
+            />
+          </div>
+        </div>
       ) : (
         <div className="flex-1 w-full overflow-auto bg-surface-0 p-4 text-sm text-ink-secondary">
-          {body.trim() ? renderMarkdown(body) : <p className="text-ink-faint">Nichts zu zeigen.</p>}
+          <div className="max-w-3xl mx-auto">
+            {body.trim() ? renderMarkdown(body) : <p className="text-ink-faint">Nichts zu zeigen.</p>}
+          </div>
         </div>
       )}
 
