@@ -166,6 +166,11 @@ export default function ChatPanel({
   }, [sessions]);
 
   const runIdRef = useRef<string | null>(null);
+  // Generation der SSE-Listener-Registrierung (siehe der Effect weiter unten,
+  // der sie hochzählt) — schützt vor doppelt verarbeiteten Events, wenn der
+  // Effect mehrfach läuft (React StrictMode im Dev-Modus), bevor die vorige
+  // Registrierung fertig abgemeldet ist.
+  const generationRef = useRef(0);
   // Index der User-Nachricht des aktuell laufenden Turns (siehe send()) —
   // gebraucht, damit die drei Turn-Ende-Pfade (chat-done/chat-cancelled/
   // handleStall) wissen, welche Nachricht sie mit checkpoint_after markieren
@@ -327,11 +332,25 @@ export default function ChatPanel({
 
   // Auf SSE-Events vom Backend lauschen.
   useEffect(() => {
+    // Registrierungs-"Generation" statt nur eines active-Flags: listen() ist
+    // async (Tauri-IPC-Roundtrip), und unter React StrictMode (Dev) läuft
+    // dieser Effect mount→cleanup→mount hintereinander, BEVOR die erste
+    // Registrierung überhaupt zurückkommt. Ein reines active-Flag verlässt
+    // sich darauf, dass der spätere unlisten()-Aufruf rechtzeitig vor dem
+    // ersten Event greift — tut er das nicht (Tauri-seitige Registrierung ist
+    // bereits scharf, bevor die JS-Promise mit der unlisten-Funktion
+    // zurückkommt), verarbeiten kurzzeitig ZWEI Listener-Sets dieselben
+    // Events, und jedes Zeichen erscheint doppelt (genau das gemeldete
+    // Symptom). Die Generation macht das zeitpunktunabhängig: der Handler
+    // selbst prüft bei JEDEM Event, ob er noch die aktuelle (letzte)
+    // Registrierung ist -- eine veraltete (erste) Registrierung wird so
+    // wirkungslos, auch falls ihr unlisten() noch nicht durchgelaufen ist.
+    generationRef.current += 1;
+    const myGeneration = generationRef.current;
     let unlistenDelta: (() => void) | null = null;
     let unlistenDone: (() => void) | null = null;
     let unlistenCancelled: (() => void) | null = null;
 
-    let active = true;
     const setup = async () => {
       const [a, b, c] = await Promise.all([
         // Jedes Event trägt die run_id, für die es bestimmt ist (siehe
@@ -341,6 +360,7 @@ export default function ChatPanel({
         // AKTUELLE Unterhaltung schreiben — verwechselbar mit einer echten,
         // aber falsch zugeordneten Antwort.
         listen<{ runId: string; delta: string }>("chat-delta", (e) => {
+          if (myGeneration !== generationRef.current) return;
           if (e.payload.runId !== runIdRef.current) return;
           streamTextRef.current += e.payload.delta;
           setStreamText(streamTextRef.current);
@@ -351,6 +371,7 @@ export default function ChatPanel({
           armStallTimeout();
         }),
         listen<{ runId: string }>("chat-done", (e) => {
+          if (myGeneration !== generationRef.current) return;
           if (e.payload.runId !== runIdRef.current) return;
           const sessionId = activeSessionIdRef.current;
           const turnIdx = turnMessageIndexRef.current;
@@ -369,6 +390,7 @@ export default function ChatPanel({
           });
         }),
         listen<{ runId: string }>("chat-cancelled", (e) => {
+          if (myGeneration !== generationRef.current) return;
           if (e.payload.runId !== runIdRef.current) return;
           const sessionId = activeSessionIdRef.current;
           const turnIdx = turnMessageIndexRef.current;
@@ -387,11 +409,9 @@ export default function ChatPanel({
           });
         }),
       ]);
-      if (!active) {
-        // Komponente wurde unmountet, während setup() lief (React StrictMode
-        // mountet in dev doppelt). Die gerade registrierten Listener sofort
-        // entfernen, sonst bleiben sie aktiv und jedes Delta wird doppelt
-        // verarbeitet (zerstückelter, wiederholter Text).
+      if (myGeneration !== generationRef.current) {
+        // Eine neuere Registrierung hat inzwischen übernommen (siehe oben) --
+        // diese hier sofort wieder abmelden statt sie aktiv zu lassen.
         a();
         b();
         c();
@@ -403,7 +423,6 @@ export default function ChatPanel({
     };
     setup();
     return () => {
-      active = false;
       unlistenDelta?.();
       unlistenDone?.();
       unlistenCancelled?.();
