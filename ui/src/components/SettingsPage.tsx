@@ -110,13 +110,13 @@ export default function SettingsPage() {
       </div>
 
       {error && (
-        <div className="mb-4 flex items-center gap-2 text-red-400 text-sm bg-red-950/30 border border-red-900/50 rounded px-3 py-2">
+        <div className="mb-4 flex items-center gap-2 text-negative-text text-sm bg-negative-bg border border-negative-border rounded px-3 py-2">
           <AlertCircle size={14} />
           {error}
         </div>
       )}
       {saved && (
-        <div className="mb-4 flex items-center gap-2 text-emerald-400 text-sm bg-emerald-950/30 border border-emerald-900/50 rounded px-3 py-2">
+        <div className="mb-4 flex items-center gap-2 text-positive-text text-sm bg-positive-bg border border-positive-border rounded px-3 py-2">
           <Check size={14} />
           Einstellungen gespeichert.
         </div>

@@ -35,6 +35,12 @@
   --color-status-final-text: var(--status-final-text);
   --color-status-final-border: var(--status-final-border);
   --color-filter-active-text: var(--filter-active-text);
+  --color-positive-bg: var(--positive-bg);
+  --color-positive-text: var(--positive-text);
+  --color-positive-border: var(--positive-border);
+  --color-negative-bg: var(--negative-bg);
+  --color-negative-text: var(--negative-text);
+  --color-negative-border: var(--negative-border);
 }
 
 :root {
@@ -70,6 +76,16 @@
      Weiß schon gut sichtbar) -- nur die Schrift braucht in Hell mehr
      Kontrast. */
   --filter-active-text: #fcd34d; /* amber-300 */
+  /* Generisches "positiv"/"negativ" (Hinzugefügt/Gelöscht-Pills im
+     Entity-Diff, Erfolgs-/Fehler-Banner z.B. in SettingsPage) -- gleiches
+     Muster wie die Status-Badges oben: helle Schrift auf dunkel getöntem
+     Hintergrund. */
+  --positive-bg: rgba(2, 44, 34, 0.5); /* emerald-950/50 */
+  --positive-text: #34d399; /* emerald-400 */
+  --positive-border: rgba(6, 78, 59, 0.5); /* emerald-900/50 */
+  --negative-bg: rgba(69, 10, 10, 0.5); /* red-950/50 */
+  --negative-text: #f87171; /* red-400 */
+  --negative-border: rgba(127, 29, 29, 0.5); /* red-900/50 */
 }
 
 :root[data-theme="light"] {
@@ -97,6 +113,12 @@
   --status-final-text: #047857; /* emerald-700 */
   --status-final-border: #6ee7b7; /* emerald-300 */
   --filter-active-text: #b45309; /* amber-700 -- amber-300 wäre auf der hellen Tönung kaum lesbar */
+  --positive-bg: #d1fae5; /* emerald-100 */
+  --positive-text: #047857; /* emerald-700 */
+  --positive-border: #6ee7b7; /* emerald-300 */
+  --negative-bg: #fee2e2; /* red-100 */
+  --negative-text: #b91c1c; /* red-700 */
+  --negative-border: #fca5a5; /* red-300 */
 }
 
 html, body {

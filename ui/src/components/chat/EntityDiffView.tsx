@@ -80,8 +80,8 @@ function EntityCard({ change }: { change: EntityDiff }) {
           <span
             className={`text-[10px] px-1.5 py-0.5 rounded-full shrink-0 ${
               change.kind === "added"
-                ? "bg-emerald-950/50 text-emerald-400"
-                : "bg-red-950/50 text-red-400"
+                ? "bg-positive-bg text-positive-text"
+                : "bg-negative-bg text-negative-text"
             }`}
           >
             {change.kind === "added" ? "Neu" : "Gelöscht"}
@@ -123,12 +123,12 @@ function FieldRow({ field }: { field: FieldDiff }) {
       <span className="text-ink-secondary shrink-0">{field.field}</span>
       <span className="text-right">
         {field.added.map((v, i) => (
-          <span key={`a${i}`} className="inline-block bg-emerald-950/50 text-emerald-400 rounded-full px-2 py-0.5 text-[11px] ml-1 mb-0.5">
+          <span key={`a${i}`} className="inline-block bg-positive-bg text-positive-text rounded-full px-2 py-0.5 text-[11px] ml-1 mb-0.5">
             + {v}
           </span>
         ))}
         {field.removed.map((v, i) => (
-          <span key={`r${i}`} className="inline-block bg-red-950/50 text-red-400 rounded-full px-2 py-0.5 text-[11px] ml-1 mb-0.5">
+          <span key={`r${i}`} className="inline-block bg-negative-bg text-negative-text rounded-full px-2 py-0.5 text-[11px] ml-1 mb-0.5">
             − {v}
           </span>
         ))}
