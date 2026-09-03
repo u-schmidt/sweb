@@ -23,6 +23,7 @@ import {
   FileText,
   LucideIcon,
 } from "lucide-react";
+import BodyDiffModal from "./BodyDiffModal";
 
 export type DiffKind = "added" | "removed" | "modified";
 
@@ -37,6 +38,10 @@ export interface EntityDiff {
   kind: DiffKind;
   fields: FieldDiff[];
   body_changed: boolean;
+  // Nur befüllt, wenn body_changed (bzw. bei added/removed immer der jeweils
+  // einzige vorhandene Stand) — siehe Kommentar an EntityDiff in src/diff.rs.
+  body_before: string | null;
+  body_after: string | null;
 }
 
 const TYPE_ICONS: Record<string, LucideIcon> = {
@@ -65,10 +70,14 @@ const TYPE_LABELS: Record<string, string> = {
   document: "Dokument",
 };
 
-function EntityCard({ change }: { change: EntityDiff }) {
+function EntityCard({ change, onShowDiff }: { change: EntityDiff; onShowDiff: (change: EntityDiff) => void }) {
   const Icon = TYPE_ICONS[change.entity_type] ?? FileText;
   const label = TYPE_LABELS[change.entity_type] ?? change.entity_type;
   const title = change.title || change.entity_id;
+  // Bei added/removed ist genau einer der beiden Stände vorhanden (siehe
+  // EntityDiff.body_before/body_after in src/diff.rs) — der Diff-Button zeigt
+  // dann den kompletten Text als reine Hinzufügung/Entfernung.
+  const hasBody = change.body_before !== null || change.body_after !== null;
 
   return (
     <div className="border-t border-line pt-2.5 mt-2.5 first:border-t-0 first:pt-0 first:mt-0">
@@ -86,6 +95,16 @@ function EntityCard({ change }: { change: EntityDiff }) {
           >
             {change.kind === "added" ? "Neu" : "Gelöscht"}
           </span>
+        )}
+        {hasBody && (
+          <button
+            onClick={() => onShowDiff(change)}
+            title="Diff des Textinhalts anzeigen"
+            className="text-[10px] text-ink-faint hover:text-ink-secondary shrink-0 ml-auto inline-flex items-center gap-1"
+          >
+            <GitCompare size={11} />
+            Diff
+          </button>
         )}
       </div>
       {change.kind === "modified" && (
@@ -139,6 +158,7 @@ function FieldRow({ field }: { field: FieldDiff }) {
 
 export default function EntityDiffView({ changes }: { changes: EntityDiff[] }) {
   const [open, setOpen] = useState(false);
+  const [diffTarget, setDiffTarget] = useState<EntityDiff | null>(null);
   if (changes.length === 0) return null;
 
   return (
@@ -151,7 +171,21 @@ export default function EntityDiffView({ changes }: { changes: EntityDiff[] }) {
         {changes.length} {changes.length === 1 ? "Entität" : "Entitäten"} geändert
         {open ? <ChevronDown size={12} className="ml-auto" /> : <ChevronRight size={12} className="ml-auto" />}
       </button>
-      {open && <div className="mt-1">{changes.map((c) => <EntityCard key={c.entity_id} change={c} />)}</div>}
+      {open && (
+        <div className="mt-1">
+          {changes.map((c) => (
+            <EntityCard key={c.entity_id} change={c} onShowDiff={setDiffTarget} />
+          ))}
+        </div>
+      )}
+      {diffTarget && (
+        <BodyDiffModal
+          title={diffTarget.title || diffTarget.entity_id}
+          before={diffTarget.body_before}
+          after={diffTarget.body_after}
+          onClose={() => setDiffTarget(null)}
+        />
+      )}
     </div>
   );
 }

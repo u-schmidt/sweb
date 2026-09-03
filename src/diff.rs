@@ -45,6 +45,13 @@ pub struct EntityDiff {
     pub kind: DiffKind,
     pub fields: Vec<FieldDiff>,
     pub body_changed: bool,
+    // Nur befüllt, wenn body_changed (bzw. bei Added/Removed immer der
+    // jeweils einzige vorhandene Stand) -- roher Body-Text für den
+    // Zeilen-Diff-Viewer im ChatPanel (siehe BodyDiffModal.tsx). Bei reinen
+    // Feld-Änderungen ohne Body-Änderung bleiben beide None, um die ohnehin
+    // schon große Diff-Antwort nicht mit ungenutztem Text aufzublähen.
+    pub body_before: Option<String>,
+    pub body_after: Option<String>,
 }
 
 // Vergleicht zwei Checkpoint-Commits und liefert eine Liste geänderter
@@ -84,7 +91,7 @@ pub fn diff_commits(root: &Path, before_id: &str, after_id: &str) -> Result<Vec<
                     continue;
                 }
                 let Ok(blob) = repo.find_blob(id) else { continue };
-                let Some((entity, _body)) = parse_blob(&blob.data) else { continue };
+                let Some((entity, body)) = parse_blob(&blob.data) else { continue };
                 result.push(EntityDiff {
                     entity_id: entity.id().to_string(),
                     entity_type: entity.entity_type().to_string(),
@@ -92,6 +99,8 @@ pub fn diff_commits(root: &Path, before_id: &str, after_id: &str) -> Result<Vec<
                     kind: DiffKind::Added,
                     fields: Vec::new(),
                     body_changed: true,
+                    body_before: None,
+                    body_after: Some(body),
                 });
             }
             ChangeDetached::Deletion { location, id, .. } => {
@@ -99,7 +108,7 @@ pub fn diff_commits(root: &Path, before_id: &str, after_id: &str) -> Result<Vec<
                     continue;
                 }
                 let Ok(blob) = repo.find_blob(id) else { continue };
-                let Some((entity, _body)) = parse_blob(&blob.data) else { continue };
+                let Some((entity, body)) = parse_blob(&blob.data) else { continue };
                 result.push(EntityDiff {
                     entity_id: entity.id().to_string(),
                     entity_type: entity.entity_type().to_string(),
@@ -107,6 +116,8 @@ pub fn diff_commits(root: &Path, before_id: &str, after_id: &str) -> Result<Vec<
                     kind: DiffKind::Removed,
                     fields: Vec::new(),
                     body_changed: false,
+                    body_before: Some(body),
+                    body_after: None,
                 });
             }
             ChangeDetached::Modification { location, id, previous_id, .. } => {
@@ -133,6 +144,8 @@ pub fn diff_commits(root: &Path, before_id: &str, after_id: &str) -> Result<Vec<
                     kind: DiffKind::Modified,
                     fields,
                     body_changed,
+                    body_before: body_changed.then(|| before_body.clone()),
+                    body_after: body_changed.then(|| after_body.clone()),
                 });
             }
             ChangeDetached::Rewrite { .. } => {
@@ -541,6 +554,8 @@ mod tests {
         assert_eq!(diffs.len(), 1);
         assert_eq!(diffs[0].entity_id, "felix");
         assert_eq!(diffs[0].kind, DiffKind::Added);
+        assert_eq!(diffs[0].body_before, None);
+        assert_eq!(diffs[0].body_after, Some(String::new()));
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -564,6 +579,67 @@ mod tests {
         assert_eq!(diffs.len(), 1);
         assert_eq!(diffs[0].entity_id, "felix");
         assert_eq!(diffs[0].kind, DiffKind::Removed);
+        assert_eq!(diffs[0].body_before, Some(String::new()));
+        assert_eq!(diffs[0].body_after, None);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn erkennt_geaenderten_body() {
+        let dir = temp_dir("body");
+        std::fs::create_dir_all(dir.join("Characters")).unwrap();
+        std::fs::write(
+            dir.join("Characters/tom.md"),
+            "---\ntype: character\nid: tom\ntitle: Tom\n---\nZeile eins\nZeile zwei\n",
+        )
+        .unwrap();
+        ensure_repo(&dir).unwrap();
+        let before = head_id(&dir);
+
+        std::fs::write(
+            dir.join("Characters/tom.md"),
+            "---\ntype: character\nid: tom\ntitle: Tom\n---\nZeile eins\nZeile ZWEI geändert\n",
+        )
+        .unwrap();
+        let after = commit_snapshot(&dir, "Body geändert").unwrap().unwrap().id;
+
+        let diffs = diff_commits(&dir, &before, &after).unwrap();
+        assert_eq!(diffs.len(), 1);
+        assert!(diffs[0].body_changed);
+        assert_eq!(diffs[0].body_before.as_deref(), Some("Zeile eins\nZeile zwei"));
+        assert_eq!(diffs[0].body_after.as_deref(), Some("Zeile eins\nZeile ZWEI geändert"));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn body_bleibt_leer_wenn_nur_felder_sich_aendern() {
+        // Reine Feld-Änderung ohne Body-Änderung soll body_before/body_after
+        // NICHT befüllen -- sonst würde jede noch so kleine Metadaten-
+        // Änderung unnötig den ganzen (potenziell langen) Body-Text
+        // mitschicken (siehe Kommentar an EntityDiff.body_before).
+        let dir = temp_dir("body_unchanged");
+        std::fs::write(
+            dir.join("story.md"),
+            "---\ntype: character\nid: tom\ntitle: Tom\nrole: Protagonist\n---\nUnverändert.\n",
+        )
+        .unwrap();
+        ensure_repo(&dir).unwrap();
+        let before = head_id(&dir);
+
+        std::fs::write(
+            dir.join("story.md"),
+            "---\ntype: character\nid: tom\ntitle: Tom\nrole: Reisender\n---\nUnverändert.\n",
+        )
+        .unwrap();
+        let after = commit_snapshot(&dir, "Rolle geändert").unwrap().unwrap().id;
+
+        let diffs = diff_commits(&dir, &before, &after).unwrap();
+        assert_eq!(diffs.len(), 1);
+        assert!(!diffs[0].body_changed);
+        assert_eq!(diffs[0].body_before, None);
+        assert_eq!(diffs[0].body_after, None);
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

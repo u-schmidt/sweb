@@ -199,11 +199,17 @@ function diffMockEntities(
     const b = beforeById.get(id);
     const a = afterById.get(id);
     if (!b && a) {
-      result.push({ entity_id: id, entity_type: a.type, title: a.title, kind: "added", fields: [], body_changed: true });
+      result.push({
+        entity_id: id, entity_type: a.type, title: a.title, kind: "added", fields: [], body_changed: true,
+        body_before: null, body_after: afterBodies[bodyKey(a)] ?? "",
+      });
       continue;
     }
     if (b && !a) {
-      result.push({ entity_id: id, entity_type: b.type, title: b.title, kind: "removed", fields: [], body_changed: false });
+      result.push({
+        entity_id: id, entity_type: b.type, title: b.title, kind: "removed", fields: [], body_changed: false,
+        body_before: beforeBodies[bodyKey(b)] ?? "", body_after: null,
+      });
       continue;
     }
     if (!b || !a) continue;
@@ -219,7 +225,11 @@ function diffMockEntities(
     const key = bodyKey(a);
     const bodyChanged = (beforeBodies[key] ?? "") !== (afterBodies[key] ?? "");
     if (filteredFields.length === 0 && !bodyChanged) continue;
-    result.push({ entity_id: id, entity_type: a.type, title: a.title, kind: "modified", fields: filteredFields, body_changed: bodyChanged });
+    result.push({
+      entity_id: id, entity_type: a.type, title: a.title, kind: "modified", fields: filteredFields, body_changed: bodyChanged,
+      body_before: bodyChanged ? beforeBodies[key] ?? "" : null,
+      body_after: bodyChanged ? afterBodies[key] ?? "" : null,
+    });
   }
   return result;
 }
