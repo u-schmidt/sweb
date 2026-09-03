@@ -553,18 +553,44 @@ export default function ChatPanel({
     persistSession(result);
   }
 
+  // Ein bereits (vor der body_before/body_after-Erweiterung, siehe
+  // BodyDiffModal) berechnetes und persistiertes entity_changes hat für
+  // Einträge mit body_changed=true keine dieser beiden Felder — im
+  // gespeicherten JSON fehlen sie dann ganz (undefined), statt explizit
+  // null zu sein. Ohne diese Erkennung bliebe der Diff-Button für solche
+  // (bereits vor dem Feature berechneten) Nachrichten für immer auf einem
+  // leeren "Keine Änderungen" hängen, weil maybeComputeDiff ein einmal
+  // gesetztes entity_changes sonst nie neu berechnet.
+  function isStaleDiff(changes: EntityDiff[]): boolean {
+    return changes.some(
+      (c) => c.body_changed && typeof c.body_before !== "string" && typeof c.body_after !== "string"
+    );
+  }
+
+  // Verhindert parallele/doppelte git_diff_turn-Aufrufe für dieselbe
+  // Nachricht — v.a. für den stale-Recompute-Effect oben wichtig: der läuft
+  // bei jeder Nachrichten-Änderung neu (z.B. während noch gestreamt wird)
+  // und würde sonst dieselbe stale Nachricht wiederholt anstoßen, bevor die
+  // erste Anfrage überhaupt zurück ist.
+  const pendingDiffRef = useRef<Set<string>>(new Set());
+
   // Sobald eine Nachricht sowohl checkpoint_before als auch checkpoint_after
-  // hat (Turn vollständig eingerahmt) und noch kein entity_changes trägt,
-  // wird der Diff einmalig berechnet und mit persistiert — ein erneutes
-  // Öffnen der Session zeigt ihn dann ohne erneuten Aufruf.
+  // hat (Turn vollständig eingerahmt) und noch kein (aktuelles) entity_changes
+  // trägt, wird der Diff einmalig berechnet und mit persistiert — ein
+  // erneutes Öffnen der Session zeigt ihn dann ohne erneuten Aufruf.
   function maybeComputeDiff(sessionId: string, index: number) {
     const msg = sessionsRef.current.find((s) => s.id === sessionId)?.messages[index];
-    if (!msg || !msg.checkpoint_before || !msg.checkpoint_after || msg.entity_changes) return;
+    if (!msg || !msg.checkpoint_before || !msg.checkpoint_after) return;
+    if (msg.entity_changes && !isStaleDiff(msg.entity_changes)) return;
     const path = storyPathRef.current;
     if (!path) return;
+    const key = `${sessionId}:${index}`;
+    if (pendingDiffRef.current.has(key)) return;
+    pendingDiffRef.current.add(key);
     invoke<EntityDiff[]>("git_diff_turn", { path, before: msg.checkpoint_before, after: msg.checkpoint_after })
       .then((changes) => patchMessage(sessionId, index, { entity_changes: changes }))
-      .catch((e) => console.warn("git_diff_turn fehlgeschlagen:", e));
+      .catch((e) => console.warn("git_diff_turn fehlgeschlagen:", e))
+      .finally(() => pendingDiffRef.current.delete(key));
   }
 
   function persistSession(session: ChatSession) {
@@ -969,7 +995,23 @@ export default function ChatPanel({
                 )}
               </div>
             )}
-            {m.role === "user" && m.entity_changes && <EntityDiffView changes={m.entity_changes} />}
+            {m.role === "user" && m.entity_changes && (
+              <EntityDiffView
+                changes={m.entity_changes}
+                onOpen={() => {
+                  // Lazy statt eifrig: siehe isStaleDiff/maybeComputeDiff
+                  // weiter unten. Ein eifriger Scan über ALLE Nachrichten
+                  // beim Öffnen des Panels (frühere Version) feuerte in einer
+                  // langen Session mit vielen alten, stale Diffs dutzende
+                  // gleichzeitige git_diff_turn-Aufrufe ab (je ein voller
+                  // Git-Tree-Diff) und ließ die UI für 20-30s einfrieren.
+                  // Hier wird höchstens EIN Diff neu berechnet, und nur wenn
+                  // der Nutzer die Zusammenfassung dieser einen Nachricht
+                  // tatsächlich aufklappt.
+                  if (isStaleDiff(m.entity_changes!)) maybeComputeDiff(activeSessionId, i);
+                }}
+              />
+            )}
           </div>
         ))}
 

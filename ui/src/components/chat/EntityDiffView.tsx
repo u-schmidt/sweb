@@ -76,8 +76,13 @@ function EntityCard({ change, onShowDiff }: { change: EntityDiff; onShowDiff: (c
   const title = change.title || change.entity_id;
   // Bei added/removed ist genau einer der beiden Stände vorhanden (siehe
   // EntityDiff.body_before/body_after in src/diff.rs) — der Diff-Button zeigt
-  // dann den kompletten Text als reine Hinzufügung/Entfernung.
-  const hasBody = change.body_before !== null || change.body_after !== null;
+  // dann den kompletten Text als reine Hinzufügung/Entfernung. Explizit auf
+  // "ist ein String" statt nur "!== null" geprüft: ein VOR dieser Erweiterung
+  // persistiertes entity_changes hat diese Felder gar nicht (undefined statt
+  // null) — sonst würde der Button für so eine Nachricht erscheinen, aber
+  // "Keine Änderungen" anzeigen (siehe maybeComputeDiff/isStaleDiff in
+  // ChatPanel.tsx, das genau solche Fälle im Hintergrund neu berechnet).
+  const hasBody = typeof change.body_before === "string" || typeof change.body_after === "string";
 
   return (
     <div className="border-t border-line pt-2.5 mt-2.5 first:border-t-0 first:pt-0 first:mt-0">
@@ -156,7 +161,16 @@ function FieldRow({ field }: { field: FieldDiff }) {
   );
 }
 
-export default function EntityDiffView({ changes }: { changes: EntityDiff[] }) {
+export default function EntityDiffView({
+  changes,
+  onOpen,
+}: {
+  changes: EntityDiff[];
+  // Wird beim erstmaligen Aufklappen aufgerufen (nicht beim Zuklappen) — der
+  // Aufrufer nutzt das, um bei Bedarf einen veralteten Diff verzögert und
+  // gezielt für NUR diese Nachricht neu zu berechnen, siehe ChatPanel.tsx.
+  onOpen?: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [diffTarget, setDiffTarget] = useState<EntityDiff | null>(null);
   if (changes.length === 0) return null;
@@ -164,7 +178,12 @@ export default function EntityDiffView({ changes }: { changes: EntityDiff[] }) {
   return (
     <div className="mt-1.5 bg-surface-1 border border-line rounded-lg px-2.5 py-1.5">
       <button
-        onClick={() => setOpen((o) => !o)}
+        onClick={() =>
+          setOpen((o) => {
+            if (!o) onOpen?.();
+            return !o;
+          })
+        }
         className="flex items-center gap-1.5 text-[12px] text-ink-secondary hover:text-ink w-full"
       >
         <GitCompare size={12} className="shrink-0" />
