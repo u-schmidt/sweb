@@ -35,6 +35,7 @@ interface Props {
   onBack: () => void;
   onToRoot: () => void;
   onNavigateToEntity?: (view: string, id: string) => void;
+  onShowPath?: (characterId: string) => void;
   // Scroll- und Cursor-Position im Editor-Inhalt (nur Bearbeiten-Modus) über
   // Mounts hinweg erhalten — z.B. für den Sidebar-Sprung "Zurück zum Editor"
   // nach dem Wegnavigieren, siehe App.tsx.
@@ -58,6 +59,7 @@ export default function EditorView({
   onBack,
   onToRoot,
   onNavigateToEntity,
+  onShowPath,
   initialScrollTop,
   onScrollChange,
   initialSelection,
@@ -370,6 +372,7 @@ export default function EditorView({
               storyPath={storyPath}
               onReload={onReload}
               onNavigateToEntity={onNavigateToEntity}
+              onShowPath={onShowPath}
             />
           )}
         </div>

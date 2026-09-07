@@ -339,12 +339,12 @@ the "subway line" model agreed on above. Click a stop → `scenes` view on that
 scene; click a companion chip → their Characters page; click the location →
 Locations. Empty state for a character with zero scenes.
 
-**Deferred, not part of this build:** a shortcut from a Problem-1 rail
-character card straight into that character's path view. Cheap to add later
-(thread one more callback down to `SceneContextRail`/`EntityQuickCard`), but
-intentionally held back while the rail's own visual design is still being
-iterated on (see the rail redesign above) — no sense bolting a new entry
-point onto a component whose layout might still shift.
+**Rail shortcut: built.** A small Route-icon button next to a character
+card's "open full page" link (only on character cards, not location cards)
+now jumps straight into `CharacterPathView` via the same `onShowPath` callback
+threaded through `EditorView`. Verified live: opens the right character's
+path, Back returns cleanly to the exact scene-version editor via the
+existing nav-stack.
 
 ---
 

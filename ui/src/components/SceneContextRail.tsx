@@ -18,7 +18,7 @@
  *  seine Karte direkt danebenhaben). */
 
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, ExternalLink, Layers } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ExternalLink, Layers, Route } from "lucide-react";
 import { invoke } from "../runtime/tauri";
 import { getSceneContext } from "../lib/sceneContext";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
@@ -47,9 +47,13 @@ interface Props {
   storyPath: string;
   onReload: () => Promise<void>;
   onNavigateToEntity?: (view: string, id: string) => void;
+  // Sprung in die Pfad-Ansicht (siehe CharacterPathView, Problem 3) für den
+  // Charakter der Karte — nur Charaktere haben einen Pfad, EntityQuickCard
+  // blendet den Button für Orte selbst aus.
+  onShowPath?: (characterId: string) => void;
 }
 
-export default function SceneContextRail({ sceneId, entities, edges, bodies, storyPath, onReload, onNavigateToEntity }: Props) {
+export default function SceneContextRail({ sceneId, entities, edges, bodies, storyPath, onReload, onNavigateToEntity, onShowPath }: Props) {
   const [width, setWidth] = useState<number>(loadStoredWidth);
   const [collapsed, setCollapsed] = useState<boolean>(
     () => window.localStorage.getItem(COLLAPSED_STORAGE_KEY) === "1"
@@ -170,6 +174,7 @@ export default function SceneContextRail({ sceneId, entities, edges, bodies, sto
             storyPath={storyPath}
             onReload={onReload}
             onNavigateToEntity={onNavigateToEntity}
+            onShowPath={onShowPath}
           />
         )}
 
@@ -180,6 +185,7 @@ export default function SceneContextRail({ sceneId, entities, edges, bodies, sto
             storyPath={storyPath}
             onReload={onReload}
             onNavigateToEntity={onNavigateToEntity}
+            onShowPath={onShowPath}
           />
         )}
 
@@ -213,6 +219,7 @@ export default function SceneContextRail({ sceneId, entities, edges, bodies, sto
                   storyPath={storyPath}
                   onReload={onReload}
                   onNavigateToEntity={onNavigateToEntity}
+                  onShowPath={onShowPath}
                 />
               ))}
           </div>
@@ -231,6 +238,7 @@ interface CardProps {
   storyPath: string;
   onReload: () => Promise<void>;
   onNavigateToEntity?: (view: string, id: string) => void;
+  onShowPath?: (characterId: string) => void;
 }
 
 // Kompakte Karte für einen Charakter/Ort. Zweiter Anlauf nach Nutzer-Feedback
@@ -258,7 +266,7 @@ interface CardProps {
 // `update_entity` — kein expliziter Edit-Modus wie auf den Asset-Seiten:
 // jede Änderung speichert selbst (debounced bei Text, sofort bei der
 // Status-Auswahl).
-function EntityQuickCard({ entity, badge, body, storyPath, onReload, onNavigateToEntity }: CardProps) {
+function EntityQuickCard({ entity, badge, body, storyPath, onReload, onNavigateToEntity, onShowPath }: CardProps) {
   const meta = ENTITY_TYPE_META[entity.type];
   const Icon = meta?.icon;
   const isCharacter = entity.type === "character";
@@ -363,6 +371,16 @@ function EntityQuickCard({ entity, badge, body, storyPath, onReload, onNavigateT
             </div>
           )}
         </div>
+
+        {isCharacter && (
+          <button
+            onClick={() => onShowPath?.(entity.id)}
+            title="Pfad anzeigen"
+            className="text-ink-faint hover:text-ink-secondary shrink-0"
+          >
+            <Route size={12} />
+          </button>
+        )}
 
         <button
           onClick={() => onNavigateToEntity?.(meta?.view ?? entity.type, entity.id)}

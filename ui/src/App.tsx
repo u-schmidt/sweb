@@ -571,6 +571,7 @@ function App() {
               onBack={goBack}
               onToRoot={goToRoot}
               onNavigateToEntity={goToEntity}
+              onShowPath={openCharacterPath}
               initialScrollTop={editorScrollRef.current[editorEntityId]}
               onScrollChange={(top) => {
                 editorScrollRef.current[editorEntityId] = top;
