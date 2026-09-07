@@ -287,33 +287,61 @@ single focal line cover the actual need with far less complexity.
   concepts aren't scene-related anyway, so this is a "some concepts only"
   nice-to-have.
 
-**What v1 needs is already free**, backend-wise:
-`scenes_with_character()` and the `timeline_after` chain-walk in
-[`graph.rs:119-180`](../src/graph.rs) give the ordered path;
-`Scene.location`/`characters`/`focus`/`event` cover the rest. No model changes
-required for v1.
+**Status: spec'd, ready to build.**
 
-**Placement — the harder, not-fully-settled question:**
-- Ruled out: folding this into GraphView. Graph isn't part of the daily
-  workflow either, so it'd risk the same "out of sight" fate.
-- Ruled out: making it a tab/mode on the existing Characters page that expands
-  to fill available space — conflicts with wanting Problem 1's context rail to
-  coexist with the scene editor; a wide canvas and a narrow docked rail can't
-  be the same component.
-- Leaning direction: a button on the Character detail page (e.g. "Show
-  journey") that swaps the main content area to a full-bleed canvas — same
-  pattern the app already uses for the editor (opening `EditorView` takes over
-  the main content area from a detail page).
-- **Not fully settled.** The user wants to generally "mix up the views more"
-  (this is the same underlying wish driving Problem 1) — so the exact
-  entry point may evolve once Problem 1's rail exists and it becomes clearer
-  how the two pieces should relate spatially/navigationally.
+### Spec
+
+**Data flow — reuse `full_timeline`, don't reimplement ordering.**
+`graph.rs`'s `full_timeline()` (already exposed as the `full_timeline` Tauri
+command, already called independently by `TimelinePage` — see
+[`TimelinePage.tsx:198`](../ui/src/components/TimelinePage.tsx)) contains the
+real chronological-ordering logic: event grouping, per-event scene
+sub-sorting, topological sort, date tie-breaking. Reimplementing a second
+version of this in the frontend purely from raw `timeline_after` chains would
+duplicate a non-trivial algorithm and risk silently drifting out of sync with
+what Timeline itself shows. Instead: call the same command, **flatten** its
+`TimelineItem[]` result into one ordered scene-id list (walk each `event`
+item's nested scene stubs in order, each `standalone_scene` item, then the
+`unassigned_bucket`'s scenes at the end), then **filter** that list down to
+scenes where the target character is `focus` or `present` (via `story.edges`,
+same edge kinds `getSceneContext` already uses for Problem 1). This guarantees
+the path view's ordering always agrees with what Timeline already shows.
+
+For each surviving stop, resolve via edges (same pattern, no new backend
+code): `located` → location, `marks` → event, `present` (minus the target
+character) → companions. **No Rust/model changes at all** for v1.
+
+**Component:** a new top-level `currentView` in `App.tsx` (`characterPath`),
+same mechanism `editor` already uses (pushed onto `navStack`, so the existing
+global Back/Home header buttons work for free — no bespoke back button
+needed). Deliberately **not** a permanent Sidebar entry — same reasoning that
+ruled out folding this into GraphView: a nav item nobody reaches for daily
+just goes stale. Character identity is tracked via the existing
+`lastSelectedByView` mechanism (keyed `"characterPath"`), not a new piece of
+top-level state — reuses the same generic drilldown machinery every other
+view already gets for free, no special-casing in `goBack`/`goToRoot` needed.
+
+**Entry point — settled:** a "Pfad anzeigen" button (Route icon) on the
+Characters page detail header, next to the existing "Im Editor öffnen" link,
+opening the view the same way `openEditor` does.
+
+**Rendering:** a horizontally-scrollable row of stop cards (scene title,
+location, companion chips, small muted event label), connected by chevrons —
+the "subway line" model agreed on above. Click a stop → `scenes` view on that
+scene; click a companion chip → their Characters page; click the location →
+Locations. Empty state for a character with zero scenes.
+
+**Deferred, not part of this build:** a shortcut from a Problem-1 rail
+character card straight into that character's path view. Cheap to add later
+(thread one more callback down to `SceneContextRail`/`EntityQuickCard`), but
+intentionally held back while the rail's own visual design is still being
+iterated on (see the rail redesign above) — no sense bolting a new entry
+point onto a component whose layout might still shift.
 
 ---
 
 ## Suggested next step
 
-Problem 2 (raw scene editor) is the most scoped, lowest-risk, and needs no data
-model change — a reasonable place to start actually designing/building,
-independent of how Problems 1 and 3 eventually resolve. Problems 1 and 3 are
-directionally agreed but need more detailed spec work before implementation.
+Problems 1 and 2 are built (see their Status lines above). Problem 3 is
+spec'd and ready to build next. The deferred rail→path-view shortcut noted
+just above is a natural small follow-up once Problem 3 ships.
