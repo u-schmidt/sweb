@@ -287,7 +287,15 @@ single focal line cover the actual need with far less complexity.
   concepts aren't scene-related anyway, so this is a "some concepts only"
   nice-to-have.
 
-**Status: spec'd, ready to build.**
+**Status: built.** Shipped as
+[`CharacterPathView.tsx`](../ui/src/components/CharacterPathView.tsx) +
+[`characterPath.ts`](../ui/src/lib/characterPath.ts) (flattens `full_timeline`
+and filters by edges, no backend changes), wired into `App.tsx` as the
+`characterPath` view and reachable via "Pfad anzeigen" on the Characters page.
+Verified live: chronological single/multi-stop rendering, location/companion
+navigation, both focus-character and present-only-character paths, and
+back/root navigation via the existing nav-stack — no special-casing needed
+since character identity rides `lastSelectedByView` like any other view.
 
 ### Spec
 

@@ -4,7 +4,7 @@
  *  mit LocationsPage/ChaptersPage/ConceptsPage/StorylinesPage). */
 
 import { useEffect, useState } from "react";
-import { Users, BookOpen, ExternalLink, Link2, Plus, X } from "lucide-react";
+import { Users, BookOpen, ExternalLink, Link2, Plus, Route, X } from "lucide-react";
 import type { Entity } from "../types";
 import { invoke } from "../runtime/tauri";
 import MarkdownEditor from "./MarkdownEditor";
@@ -30,12 +30,13 @@ interface Props {
   onFocusChange?: (id: string | null) => void;
   onNavigateToEntity?: (view: string, id: string) => void;
   onOpenEditor?: (id: string) => void;
+  onShowPath?: (id: string) => void;
   focusRequestId?: string | null;
   onConsumeFocusRequest?: () => void;
   initialSelectedId?: string | null;
 }
 
-export default function CharactersPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, onNavigateToEntity, onOpenEditor, focusRequestId, onConsumeFocusRequest, initialSelectedId }: Props) {
+export default function CharactersPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, onNavigateToEntity, onOpenEditor, onShowPath, focusRequestId, onConsumeFocusRequest, initialSelectedId }: Props) {
   const {
     items: characters,
     selected,
@@ -269,6 +270,13 @@ export default function CharactersPage({ entities, bodies, storyPath, storySlug,
                 >
                   <ExternalLink size={11} />
                   Im Editor öffnen
+                </button>
+                <button
+                  onClick={() => onShowPath?.(selected.id)}
+                  className="text-[11px] text-ink-muted hover:text-ink-secondary inline-flex items-center gap-1"
+                >
+                  <Route size={11} />
+                  Pfad anzeigen
                 </button>
               </div>
               <div className="border border-line rounded-lg p-4 min-h-[8rem]">
