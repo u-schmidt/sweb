@@ -47,19 +47,114 @@ distance, it's the context switch itself breaking flow).
 persistent while writing. Shows the scene's referenced entities (focus
 character, location, present characters, ...) as compact live cards with a
 couple of inline-editable fields — enough to fix a small drift in the moment,
-not the entity's whole record. All the reference data it needs already exists
-on `Scene` (`focus`, `characters`, `location` — [`model.rs:64-68`](../src/model.rs)).
+not the entity's whole record.
 
-**Status:** direction agreed, not yet spec'd in detail (fields shown, exact
-layout, how it distinguishes "referenced by this scene" vs. "referenced by
-this scene-version").
+**Status: built.** Shipped as
+[`SceneContextRail.tsx`](../ui/src/components/SceneContextRail.tsx) +
+[`sceneContext.ts`](../ui/src/lib/sceneContext.ts), wired into `EditorView`
+and `App.tsx`. Matches the spec below as built: edges-driven (not
+hand-picked `Scene` fields), full cards for focus character + location,
+collapsible chips for other present characters, resizable/collapsible rail
+reusing `ChatPanel`'s exact mechanism, Concepts excluded. Verified live:
+status/role/body edits from a card round-trip correctly to the entity's own
+full page, rail and Chat panel coexist side by side, rail is absent for
+non-scene-version entities.
 
-**Explicitly ruled out:** merging this with the Problem 3 path canvas (see
-below) — different jobs, different UI shapes.
+### Spec
+
+**Scope:** the rail renders only inside `EditorView`, only while editing a
+**scene-version** (same condition as `sceneVersionParts` in the Problem 2
+work — see `EditorView.tsx`). It does not appear when editing a
+Character/Location/Concept/Chapter/world-lore body directly — that page
+already *is* the full editor for that entity, so there's no "leaving the
+flow" problem to solve there. Explicitly excluded, same reasoning as
+Problem 3: **Concepts** — there is no `Scene → Concept` edge/reference in the
+model at all, so there's nothing to show.
+
+**Ship narrow first, design generic.** A more general "show me what's related
+to whatever entity I'm looking at" rail — reusable across
+Characters/Locations/Chapters/Storylines/Scenes too, replacing the
+inconsistent, hand-rolled relation chip-rows each of those pages currently
+has (`CharactersPage`'s "Szenen:"/"Beziehungen:" rows, `ScenesView`'s
+"Fokus/Ort/Event/Anwesend/Storylines" row, etc.) — is a plausible, arguably
+cleaner direction. Decision: **build the underlying query generically now
+(driven by graph edges, not hand-picked per-entity-type fields — see below),
+but land the UI only in `EditorView` for this pass.** Whether to later swap
+the other pages' bespoke chip-rows for the same rail component is a separate,
+smaller follow-up decision once this version has proven itself.
+
+**Data source — edges, not raw `Scene` fields.** The backend already computes
+exactly the relationships needed, as `Edge`s in
+[`graph.rs`](../src/graph.rs), sent to the frontend as `story.edges` and
+today consumed only by `GraphView`. Building the rail on top of hand-read
+`Scene.focus`/`characters`/`location` would duplicate that. Instead:
+
+1. Resolve the open scene-version's parent scene id (`entity.scene`, same
+   value `resolveEditorEntity` already extracts).
+2. Filter `edges` for `e.from === sceneId`.
+3. `kind === "focus"` → the focus character (0 or 1).
+4. `kind === "present"` → present characters; **exclude the focus id** from
+   this set (it's shown separately) — same dedup concern already solved once
+   in [`graph.rs::scenes_with_character`](../src/graph.rs).
+5. `kind === "located"` → the location (0 or 1).
+
+This requires threading `edges` (`story.edges`, already loaded in `App.tsx`)
+down into `EditorView` as a new prop — currently not passed. Small, contained
+plumbing change.
+
+**Card contents.** Checked what structured fields these entities actually
+have beyond `status` (in `Common`) — Location/Concept have almost nothing
+(`parent`/`kind` only), Character has a bit more (`role`, `aliases`). So a
+card that only exposed structured fields would be nearly empty for Location.
+The real lever is the **body text** — that's what was described as
+drifting. Per card:
+- Title + `status` (dropdown, same options list as elsewhere) — always
+  visible.
+- `role` (Character only, `InlineField`-style) — always visible.
+- A **collapsible mini body-editor**: collapsed to a short excerpt by
+  default, expands into a small `CodeMirrorEditor` box with its own
+  debounced autosave (mirrors the `handleChange`/`flushSave` pattern already
+  in `EditorView.tsx`, `update_entity` is already entity-type-agnostic — no
+  backend change). This is the part that actually fixes "I don't update it
+  because updating it means leaving" — the structured fields alone don't.
+- A link to open the entity's full page (`onNavigateToEntity`, same callback
+  already threaded everywhere) as an escape hatch when the mini-editor isn't
+  enough.
+
+**Focus character and Location get full cards, always expanded.** Other
+present characters (`present` minus focus) show as compact chips below,
+each expanding into the same full-card treatment on click — not all
+permanently expanded, so a scene with 4-5 people present doesn't blow out the
+rail's height.
+
+**Placement and behavior — locked in, reusing an existing pattern rather than
+inventing one:** stacked horizontally, positioned between the writing columns
+and `ChatPanel` (Sidebar → Beats/Ausformulierung/Notizen → **rail** →
+Chat) — **not tabbed with Chat.** Tabbing would make "rail visible" and
+"chat visible" mutually exclusive, which actively works against a real
+combination (discussing a character in chat while adjusting that character's
+card based on the discussion), and since Chat is one of the 3 regularly-used
+views, tabbing it against the rail would mean the rail is rarely actually
+visible — defeating its "always in peripheral vision" purpose. Instead,
+reuse `ChatPanel`'s own already-proven mechanism
+([`ChatPanel.tsx:58-61`](../ui/src/components/ChatPanel.tsx),
+[`ChatPanel.tsx:796-819`](../ui/src/components/ChatPanel.tsx)): resizable
+(same `DEFAULT_WIDTH`/`MIN_WIDTH`/`MAX_WIDTH` idea, ~300px default) and
+collapsible to a thin persistent strip via a chevron toggle, state
+remembered across sessions the same way (`localStorage`, same convention as
+`WIDTH_STORAGE_KEY`). No new interaction language introduced — same gesture
+the user already uses for Chat today.
+
+**Explicitly not in scope for this pass:** the Scene entity's own body
+(the short note "direkt am Szenen-Node", separate from any scene-version's
+Beats/Ausformulierung/Notizen) is not shown in the rail — the original ask
+was specifically about Character/Location drift, not the scene's own note.
+Can be added later if it turns out to matter.
 
 **Open for later, not now:** a tiny "peek" of the character's path (e.g. 3
-neighboring stops) surfaced inside this rail with a link into the full canvas —
-a soft bridge between Problem 1 and Problem 3, not to be designed yet.
+neighboring stops from the Problem 3 canvas) surfaced inside this rail with a
+link into the full canvas — a soft bridge between Problem 1 and Problem 3,
+not to be designed yet.
 
 ---
 
@@ -83,7 +178,14 @@ Beats/Ausformulierung/Notizen regions instead of one raw box.
 and `writer.rs` keep receiving/writing one plain body string, unaware of the
 internal structure).
 
-**Status: spec'd, ready to build.**
+**Status: built.** Shipped as
+[`SceneVersionFields.tsx`](../ui/src/components/SceneVersionFields.tsx) +
+the `splitSceneVersionBody`/`joinSceneVersionBody` additions to
+[`sceneVersion.ts`](../ui/src/lib/sceneVersion.ts), wired into `EditorView`
+with fallback to the original single editor. Verified live: round-trips
+correctly through ScenesView's separate read-only display, Preview mode
+renders the reassembled body (preamble included), non-scene-version editing
+unaffected.
 
 ### Spec
 

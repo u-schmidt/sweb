@@ -22,16 +22,19 @@ import { resolveEditorEntity } from "../lib/editorEntity";
 import { splitSceneVersionBody } from "../lib/sceneVersion";
 import CodeMirrorEditor, { type Selection } from "./CodeMirrorEditor";
 import SceneVersionFields from "./SceneVersionFields";
-import type { Entity } from "../types";
+import SceneContextRail from "./SceneContextRail";
+import type { Entity, Edge } from "../types";
 
 interface Props {
   entities: Entity[];
+  edges: Edge[];
   bodies: Record<string, string>;
   storyPath: string;
   entityId: string;
   onReload: () => Promise<void>;
   onBack: () => void;
   onToRoot: () => void;
+  onNavigateToEntity?: (view: string, id: string) => void;
   // Scroll- und Cursor-Position im Editor-Inhalt (nur Bearbeiten-Modus) über
   // Mounts hinweg erhalten — z.B. für den Sidebar-Sprung "Zurück zum Editor"
   // nach dem Wegnavigieren, siehe App.tsx.
@@ -47,12 +50,14 @@ type SaveStatus = "saved" | "saving" | "error";
 
 export default function EditorView({
   entities,
+  edges,
   bodies,
   storyPath,
   entityId,
   onReload,
   onBack,
   onToRoot,
+  onNavigateToEntity,
   initialScrollTop,
   onScrollChange,
   initialSelection,
@@ -324,32 +329,49 @@ export default function EditorView({
           aber deutlich sichtbar seit SceneVersionFields dort umrandete
           Boxen zeigt. */}
       {mode === "edit" ? (
-        <div className="flex-1 min-h-0 w-full flex p-6">
-          <div className="w-full max-w-3xl h-full">
-            {sceneVersionParts ? (
-              <SceneVersionFields
-                initialParts={sceneVersionParts}
-                resetKey={structuredResetKey}
-                onChange={handleChange}
-                initialScrollTop={initialScrollTop}
-                onScrollChange={onScrollChange}
-                initialSelection={initialSelection}
-                onSelectionChange={onSelectionChange}
-              />
-            ) : (
-              <CodeMirrorEditor
-                value={body}
-                onChange={handleChange}
-                autoFocus
-                className="h-full w-full font-mono"
-                placeholder="## Physical Appearance&#10;...&#10;&#10;## History&#10;..."
-                initialScrollTop={initialScrollTop}
-                onScrollChange={onScrollChange}
-                initialSelection={initialSelection}
-                onSelectionChange={onSelectionChange}
-              />
-            )}
+        <div className="flex-1 min-h-0 w-full flex">
+          <div className="flex-1 min-h-0 flex p-6">
+            <div className="w-full max-w-3xl h-full">
+              {sceneVersionParts ? (
+                <SceneVersionFields
+                  initialParts={sceneVersionParts}
+                  resetKey={structuredResetKey}
+                  onChange={handleChange}
+                  initialScrollTop={initialScrollTop}
+                  onScrollChange={onScrollChange}
+                  initialSelection={initialSelection}
+                  onSelectionChange={onSelectionChange}
+                />
+              ) : (
+                <CodeMirrorEditor
+                  value={body}
+                  onChange={handleChange}
+                  autoFocus
+                  className="h-full w-full font-mono"
+                  placeholder="## Physical Appearance&#10;...&#10;&#10;## History&#10;..."
+                  initialScrollTop={initialScrollTop}
+                  onScrollChange={onScrollChange}
+                  initialSelection={initialSelection}
+                  onSelectionChange={onSelectionChange}
+                />
+              )}
+            </div>
           </div>
+          {/* Kontext-Rail nur bei Scene-Versionen mit erkannter Struktur —
+              siehe docs/ux-workflow-notes.md (Problem 1). Sitzt zwischen
+              Schreib-Spalte und Chat-Panel (das App.tsx als Geschwister
+              dieser ganzen EditorView rendert), nicht mit Chat verzahnt. */}
+          {sceneVersionParts && entity.scene && (
+            <SceneContextRail
+              sceneId={entity.scene}
+              entities={entities}
+              edges={edges}
+              bodies={bodies}
+              storyPath={storyPath}
+              onReload={onReload}
+              onNavigateToEntity={onNavigateToEntity}
+            />
+          )}
         </div>
       ) : (
         <div className="flex-1 w-full overflow-auto bg-surface-0 p-6 text-sm text-ink-secondary">

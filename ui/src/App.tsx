@@ -540,12 +540,14 @@ function App() {
           {story && currentView === "editor" && editorEntityId && (
             <EditorView
               entities={story.entities}
+              edges={story.edges}
               bodies={story.bodies}
               storyPath={storyPath ?? ""}
               entityId={editorEntityId}
               onReload={() => loadStory(storyPath ?? "")}
               onBack={goBack}
               onToRoot={goToRoot}
+              onNavigateToEntity={goToEntity}
               initialScrollTop={editorScrollRef.current[editorEntityId]}
               onScrollChange={(top) => {
                 editorScrollRef.current[editorEntityId] = top;
