@@ -317,9 +317,14 @@ export default function EditorView({
       {/* Inhalt: Textarea oder Vorschau — jeweils auf max-w-3xl begrenzt und
           zentriert, wie die Detail-Spalten der anderen Sichten (Szenen,
           Charaktere, ...). Ohne das lief der Text auf breiten Fenstern über
-          die volle Breite, was ihn schwerer lesbar machte als überall sonst. */}
+          die volle Breite, was ihn schwerer lesbar machte als überall sonst.
+          `p-6` matcht das Padding der anderen Content-Spalten (siehe z.B.
+          CharactersPage) — ohne eigenes Padding klebten die Boxen direkt an
+          Sidebar-/Fensterkante, kaum auffällig beim alten Ein-Box-Editor,
+          aber deutlich sichtbar seit SceneVersionFields dort umrandete
+          Boxen zeigt. */}
       {mode === "edit" ? (
-        <div className="flex-1 min-h-0 w-full flex">
+        <div className="flex-1 min-h-0 w-full flex p-6">
           <div className="w-full max-w-3xl h-full">
             {sceneVersionParts ? (
               <SceneVersionFields
@@ -347,7 +352,7 @@ export default function EditorView({
           </div>
         </div>
       ) : (
-        <div className="flex-1 w-full overflow-auto bg-surface-0 p-4 text-sm text-ink-secondary">
+        <div className="flex-1 w-full overflow-auto bg-surface-0 p-6 text-sm text-ink-secondary">
           <div className="max-w-3xl mx-auto">
             {body.trim() ? renderMarkdown(body) : <p className="text-ink-faint">Nichts zu zeigen.</p>}
           </div>
