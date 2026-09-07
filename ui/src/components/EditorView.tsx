@@ -1,6 +1,10 @@
 /** EditorView — eingebettete Editor-Sicht (ersetzt den Hauptbereich), damit das
  *  globale Chat-Panel rechts sichtbar bleibt. Bearbeitet generisch den Body
- *  einer Entität (Character/Location/Concept/Chapter-Notizen/world-lore).
+ *  einer Entität (Character/Location/Concept/Chapter-Notizen/world-lore) als
+ *  einen rohen Text-Block — AUSSER bei Scene-Versionen mit erkennbarer
+ *  Beats/Ausformulierung/Notizen-Struktur: dafür rendert SceneVersionFields
+ *  drei eigene Boxen (siehe dort). Body/Autosave/Speicher-Status bleiben in
+ *  beiden Fällen identisch — nur die Editier-Oberfläche unterscheidet sich.
  *
  *  Autosave, Obsidian-Stil (wie MarkdownEditor): Änderungen werden nach einer
  *  kurzen Schreibpause automatisch gespeichert; Schließen/Zurück speichert
@@ -10,12 +14,14 @@
  *  Herkunfts-View stellt ihre Auswahl über lastSelectedByView selbst wieder her.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "../runtime/tauri";
 import { AlertCircle, ArrowLeft, Check, Eye, Home, Loader2, Pencil, RefreshCw } from "lucide-react";
 import { renderMarkdown } from "../lib/markdown";
 import { resolveEditorEntity } from "../lib/editorEntity";
+import { splitSceneVersionBody } from "../lib/sceneVersion";
 import CodeMirrorEditor, { type Selection } from "./CodeMirrorEditor";
+import SceneVersionFields from "./SceneVersionFields";
 import type { Entity } from "../types";
 
 interface Props {
@@ -71,6 +77,15 @@ export default function EditorView({
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const generationRef = useRef(0);
 
+  // Erhöht sich genau dann, wenn `body` von AUSSEN neu maßgeblich wird
+  // (Entitätswechsel, externe Änderung übernommen) — NICHT bei jeder eigenen
+  // Änderung. SceneVersionFields nutzt das, um seinen lokalen
+  // Beats/Ausformulierung/Notizen-Zustand aus dem frischen Body neu
+  // abzuleiten, ohne bei jedem eigenen Tastendruck zurückgesetzt zu werden
+  // (der Body ändert sich dabei ja auch, aber aus dieser Komponente selbst
+  // heraus — siehe SceneVersionFields-Kommentar).
+  const [structuredResetKey, setStructuredResetKey] = useState(0);
+
   // Bei Wechsel der offenen Entität (Stack-Push/Pop) den Editor neu seeden.
   // Hängt NUR von entityId ab, NICHT von initialBody: nach einem Autosave
   // ruft flushSave onReload() auf, das die Story neu lädt und bodies neu
@@ -86,6 +101,7 @@ export default function EditorView({
     setStatus("saved");
     setError(null);
     setExternalChange(null);
+    setStructuredResetKey((k) => k + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entityId]);
 
@@ -179,6 +195,7 @@ export default function EditorView({
     lastSavedRef.current = externalChange;
     bodyRef.current = externalChange;
     setExternalChange(null);
+    setStructuredResetKey((k) => k + 1);
   }
 
   function dismissExternalChange() {
@@ -198,6 +215,16 @@ export default function EditorView({
       setRefreshing(false);
     }
   }
+
+  // Nur für Scene-Versionen relevant: liefert null (→ Fallback auf den
+  // rohen Editor unten), wenn der Body nicht der erwarteten
+  // Beats/Ausformulierung(/Notizen)-Struktur folgt. Hängt bewusst NUR von
+  // structuredResetKey ab, nicht von `body` — siehe dessen Kommentar oben.
+  const sceneVersionParts = useMemo(() => {
+    if (!entity || entity.type !== "scene-version") return null;
+    return splitSceneVersionBody(bodyRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [structuredResetKey, entity?.type]);
 
   if (!entity) {
     return (
@@ -294,17 +321,29 @@ export default function EditorView({
       {mode === "edit" ? (
         <div className="flex-1 min-h-0 w-full flex">
           <div className="w-full max-w-3xl h-full">
-            <CodeMirrorEditor
-              value={body}
-              onChange={handleChange}
-              autoFocus
-              className="h-full w-full font-mono"
-              placeholder="## Physical Appearance&#10;...&#10;&#10;## History&#10;..."
-              initialScrollTop={initialScrollTop}
-              onScrollChange={onScrollChange}
-              initialSelection={initialSelection}
-              onSelectionChange={onSelectionChange}
-            />
+            {sceneVersionParts ? (
+              <SceneVersionFields
+                initialParts={sceneVersionParts}
+                resetKey={structuredResetKey}
+                onChange={handleChange}
+                initialScrollTop={initialScrollTop}
+                onScrollChange={onScrollChange}
+                initialSelection={initialSelection}
+                onSelectionChange={onSelectionChange}
+              />
+            ) : (
+              <CodeMirrorEditor
+                value={body}
+                onChange={handleChange}
+                autoFocus
+                className="h-full w-full font-mono"
+                placeholder="## Physical Appearance&#10;...&#10;&#10;## History&#10;..."
+                initialScrollTop={initialScrollTop}
+                onScrollChange={onScrollChange}
+                initialSelection={initialSelection}
+                onSelectionChange={onSelectionChange}
+              />
+            )}
           </div>
         </div>
       ) : (

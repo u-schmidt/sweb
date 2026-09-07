@@ -44,3 +44,58 @@ export function wordCount(text: string): number {
   const trimmed = text.trim();
   return trimmed ? trimmed.split(/\s+/).length : 0;
 }
+
+// ============ Strukturierter Editor (EditorView) ============
+// Anders als extractBeats/extractProse/extractNotes oben (rein lesend, für
+// die Anzeige) müssen split/join hier REVERSIBEL sein: das Ergebnis von
+// splitSceneVersionBody wird direkt editiert und über joinSceneVersionBody
+// wieder zu einem Body zusammengesetzt, der auf Disk landet (Git-Checkpoints
+// nehmen jede Änderung mit auf — ein verlustbehaftetes Rundtrip würde beim
+// ersten Öffnen jeder Scene-Version einen Diff erzeugen, der nichts mit einer
+// echten Änderung zu tun hat).
+//
+// `preamble` (alles vor "## Beats", z.B. die führende "# Version v1"-
+// Überschrift) wird NICHT editiert und deshalb roh/unverändert durchgereicht.
+// beats/prose/notes werden getrimmt (Editier-Komfort) und beim Join mit einer
+// festen Absatz-Konvention wieder zusammengesetzt — das normalisiert
+// Leerzeilen/Trailing-Spaces beim ersten Speichern einer Datei einmalig,
+// verändert aber nie den eigentlichen Inhalt.
+export interface SceneVersionParts {
+  preamble: string;
+  beats: string;
+  prose: string;
+  notes: string;
+}
+
+const BEATS_HEADER = "## Beats";
+const PROSE_HEADER = "## Ausformulierung";
+const NOTES_HEADER = "## Notizen";
+
+// Liefert null, wenn Beats/Ausformulierung nicht in der erwarteten Reihenfolge
+// gefunden werden (z.B. ältere Dateien vor der Notizen-Konvention, Hand-
+// bearbeitete Sonderfälle, nicht-konformer Agenten-Output) — der Aufrufer
+// (EditorView) fällt dann auf den bisherigen rohen Editor zurück, statt einen
+// Body zu erraten/zu verstümmeln, den er nicht sicher versteht.
+export function splitSceneVersionBody(body: string): SceneVersionParts | null {
+  const beatsIdx = body.indexOf(BEATS_HEADER);
+  const proseIdx = body.indexOf(PROSE_HEADER);
+  if (beatsIdx === -1 || proseIdx === -1 || proseIdx < beatsIdx) return null;
+
+  const notesIdx = body.indexOf(NOTES_HEADER);
+  const hasNotes = notesIdx !== -1 && notesIdx > proseIdx;
+
+  return {
+    preamble: body.slice(0, beatsIdx),
+    beats: body.slice(beatsIdx + BEATS_HEADER.length, proseIdx).trim(),
+    prose: body.slice(proseIdx + PROSE_HEADER.length, hasNotes ? notesIdx : undefined).trim(),
+    notes: hasNotes ? body.slice(notesIdx + NOTES_HEADER.length).trim() : "",
+  };
+}
+
+export function joinSceneVersionBody(parts: SceneVersionParts): string {
+  let result = `${parts.preamble}${BEATS_HEADER}\n\n${parts.beats}\n\n${PROSE_HEADER}\n\n${parts.prose}`;
+  if (parts.notes.trim()) {
+    result += `\n\n${NOTES_HEADER}\n\n${parts.notes.trim()}`;
+  }
+  return result;
+}
