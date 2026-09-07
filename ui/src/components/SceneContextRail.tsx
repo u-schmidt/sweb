@@ -18,12 +18,11 @@
  *  seine Karte direkt danebenhaben). */
 
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp, ExternalLink, Layers } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ExternalLink, Layers } from "lucide-react";
 import { invoke } from "../runtime/tauri";
 import { getSceneContext } from "../lib/sceneContext";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
-import { STATUS_DROPDOWN_OPTIONS } from "../lib/statusMeta";
-import Dropdown from "./Dropdown";
+import { STATUS_STAGES, statusStage } from "../lib/statusMeta";
 import CodeMirrorEditor from "./CodeMirrorEditor";
 import type { Entity, Edge } from "../types";
 
@@ -234,35 +233,65 @@ interface CardProps {
   onNavigateToEntity?: (view: string, id: string) => void;
 }
 
-// Kompakte Karte für einen Charakter/Ort: Status + (nur Charakter) Rolle
-// immer sichtbar, Beschreibung eingeklappt (Kurzfassung) mit Direkt-
-// Bearbeitung beim Aufklappen. Speichert jedes Feld für sich selbst über das
-// bestehende, typ-unabhängige `update_entity` — dieselbe Stelle, die auch
-// die Asset-Seiten benutzen, hier nur ohne deren expliziten Edit-Modus:
+// Kompakte Karte für einen Charakter/Ort. Zweiter Anlauf nach Nutzer-Feedback
+// zur ersten Version: die war zwar konsistent mit den Asset-Seiten (Karte +
+// Innenabstand, Beschreibungs-Box + eigener Rahmen, volle Dropdown-Zeile für
+// Status), aber im schmalen Rail kostet jede dieser Ebenen Platz, den die
+// eigentlich wichtige Information nicht hat — und die Beschreibung IST die
+// wichtige Information (siehe Problem-1-Spec: Location/Concept haben kaum
+// strukturierte Felder, der eigentliche Hebel gegen's Wegdriften ist der
+// Body-Text, nicht Status/Rolle). Deshalb hier bewusst WENIGER konsistent,
+// aber dichter:
+//  - Status: nur ein kleiner Punkt neben dem Titel (Popover bei Klick), statt
+//    einer eigenen vollbreiten Dropdown-Zeile für ein Feld, das man selten anfasst.
+//  - Rolle (nur Charakter): stiller Text, wird erst bei Klick zum Input —
+//    kein permanentes Formularfeld.
+//  - Beschreibung: DIREKT sichtbar als 3-zeiliger Ausschnitt (nicht hinter
+//    einem Klick versteckt), Klick macht daraus eine deutlich größere
+//    Editier-Fläche statt der vorherigen knappen 128px-Box. Die Box nutzt
+//    CodeMirrorEditor im `compact`-Modus (keine Zeilennummern-Spalte — für
+//    2-3 Sätze Fließtext bringt die nichts, kostet aber horizontalen Platz)
+//    und hat keinen eigenen Rahmen mehr (nur eine dünne Trennlinie zum Rest
+//    der Karte) — ein verschachtelter Rahmen-in-Rahmen-in-Rahmen war der
+//    Hauptgrund, warum trotz "editierbar" kaum Platz zum Lesen blieb.
+// Speichert jedes Feld für sich selbst über das bestehende, typ-unabhängige
+// `update_entity` — kein expliziter Edit-Modus wie auf den Asset-Seiten:
 // jede Änderung speichert selbst (debounced bei Text, sofort bei der
-// Status-Auswahl), passend zum "kurz reinschauen, kurz anpassen"-Zweck
-// dieser Karte.
+// Status-Auswahl).
 function EntityQuickCard({ entity, badge, body, storyPath, onReload, onNavigateToEntity }: CardProps) {
   const meta = ENTITY_TYPE_META[entity.type];
   const Icon = meta?.icon;
   const isCharacter = entity.type === "character";
 
   const [role, setRole] = useState(entity.role ?? "");
+  const [roleEditing, setRoleEditing] = useState(false);
   const [bodyDraft, setBodyDraft] = useState(body);
   const [bodyOpen, setBodyOpen] = useState(false);
+  const [statusOpen, setStatusOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const statusRef = useRef<HTMLDivElement>(null);
 
   // Nur bei Entitätswechsel reseeden (nicht bei jedem Tastendruck/Reload) —
   // dasselbe Muster wie EditorView/SceneVersionFields.
   useEffect(() => {
     setRole(entity.role ?? "");
+    setRoleEditing(false);
     setBodyDraft(body);
     setBodyOpen(false);
     setError(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entity.id]);
+
+  useEffect(() => {
+    if (!statusOpen) return;
+    function onDocClick(e: MouseEvent) {
+      if (statusRef.current && !statusRef.current.contains(e.target as Node)) setStatusOpen(false);
+    }
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [statusOpen]);
 
   async function save(patch: Partial<Entity>, patchedBody?: string) {
     setSaving(true);
@@ -293,14 +322,48 @@ function EntityQuickCard({ entity, badge, body, storyPath, onReload, onNavigateT
     debounceRef.current = setTimeout(() => save({}, value), AUTOSAVE_DELAY_MS);
   }
 
-  const excerpt = body.trim() ? body.trim().split("\n").find((l) => l.trim()) ?? "" : "";
+  // Ausschnitt für die geschlossene Ansicht: alle Zeilen aneinandergehängt
+  // (Markdown-Überschriften-Raute entfernt), damit line-clamp etwas zu
+  // umbrechen hat statt nur "## Aussehen" als ersten "Satz" zu zeigen.
+  const excerpt = body
+    .split("\n")
+    .map((l) => l.replace(/^#{1,6}\s*/, "").trim())
+    .filter(Boolean)
+    .join(" ");
+  const stage = statusStage(entity.status);
 
   return (
-    <div className="border border-line rounded-md p-2.5 space-y-2">
+    <div className="border border-line rounded-md p-2.5 space-y-1.5">
       <div className="flex items-center gap-1.5">
         {Icon && <Icon size={13} className={`shrink-0 ${meta.color}`} />}
         <span className="text-sm font-medium text-ink truncate flex-1">{entity.title}</span>
         {badge && <span className="text-[9px] uppercase tracking-wide text-amber-400 shrink-0">{badge}</span>}
+
+        <div ref={statusRef} className="relative shrink-0">
+          <button onClick={() => setStatusOpen((o) => !o)} title={stage.label} className="block p-0.5">
+            <span className={`block w-2 h-2 rounded-full ${stage.dotClass}`} />
+          </button>
+          {statusOpen && (
+            <div className="absolute right-0 top-full mt-1 z-20 border border-line-strong bg-surface-1 rounded shadow-xl overflow-hidden">
+              {STATUS_STAGES.map((s) => (
+                <button
+                  key={s.key}
+                  onClick={() => {
+                    setStatusOpen(false);
+                    save({ status: s.key });
+                  }}
+                  className={`w-full flex items-center gap-1.5 px-2 py-1 text-xs text-left whitespace-nowrap hover:bg-surface-2 ${
+                    s.key === (entity.status ?? "") ? "text-ink" : "text-ink-secondary"
+                  }`}
+                >
+                  <span className={`w-2 h-2 rounded-full shrink-0 ${s.dotClass}`} />
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
         <button
           onClick={() => onNavigateToEntity?.(meta?.view ?? entity.type, entity.id)}
           title="Vollständige Seite öffnen"
@@ -310,41 +373,52 @@ function EntityQuickCard({ entity, badge, body, storyPath, onReload, onNavigateT
         </button>
       </div>
 
-      <Dropdown
-        value={entity.status ?? ""}
-        options={STATUS_DROPDOWN_OPTIONS}
-        onChange={(v) => save({ status: v })}
-        showEmptyOption={false}
-        className="text-xs"
-      />
-
       {isCharacter && (
-        <input
-          value={role}
-          onChange={(e) => handleRoleChange(e.target.value)}
-          placeholder="Rolle…"
-          className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1 text-xs text-ink placeholder:text-ink-faint outline-none focus:border-ink-muted"
-        />
+        roleEditing ? (
+          <input
+            autoFocus
+            value={role}
+            onChange={(e) => handleRoleChange(e.target.value)}
+            onBlur={() => setRoleEditing(false)}
+            onKeyDown={(e) => e.key === "Enter" && setRoleEditing(false)}
+            placeholder="Rolle…"
+            className="w-full bg-surface-0 border border-line-strong rounded px-1.5 py-0.5 text-xs text-ink outline-none focus:border-ink-muted"
+          />
+        ) : (
+          <button
+            onClick={() => setRoleEditing(true)}
+            className="block w-full text-left text-xs text-ink-muted hover:text-ink-secondary truncate"
+          >
+            {role || "Rolle hinzufügen…"}
+          </button>
+        )
       )}
 
-      <div>
+      {bodyOpen ? (
+        <div className="-mx-2.5 -mb-2.5 border-t border-line">
+          <button
+            onClick={() => setBodyOpen(false)}
+            className="w-full flex items-center justify-between px-2.5 pt-1.5 text-[10px] text-ink-faint hover:text-ink-muted"
+          >
+            Beschreibung
+            <ChevronDown size={11} className="rotate-180" />
+          </button>
+          <CodeMirrorEditor
+            compact
+            value={bodyDraft}
+            onChange={handleBodyChange}
+            autoFocus
+            className="h-56 w-full text-xs"
+          />
+        </div>
+      ) : (
         <button
-          onClick={() => setBodyOpen((o) => !o)}
-          className="w-full flex items-center justify-between text-[11px] text-ink-muted hover:text-ink-secondary"
+          onClick={() => setBodyOpen(true)}
+          className="block w-full text-left text-xs text-ink-secondary hover:text-ink leading-relaxed line-clamp-3"
         >
-          <span className="truncate text-left">{bodyOpen ? "Beschreibung" : excerpt || "Keine Beschreibung."}</span>
-          {bodyOpen ? <ChevronUp size={12} className="shrink-0" /> : <ChevronDown size={12} className="shrink-0" />}
+          {excerpt || "Keine Beschreibung."}
         </button>
-        {bodyOpen && (
-          <div className="mt-1.5 h-32 border border-line rounded overflow-hidden">
-            <CodeMirrorEditor
-              value={bodyDraft}
-              onChange={handleBodyChange}
-              className="h-full w-full font-mono text-xs"
-            />
-          </div>
-        )}
-      </div>
+      )}
 
       {saving && <p className="text-[10px] text-ink-faint">Speichert…</p>}
       {error && <p className="text-[10px] text-red-400">{error}</p>}

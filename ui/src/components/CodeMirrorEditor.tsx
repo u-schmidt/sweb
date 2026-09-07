@@ -29,6 +29,10 @@ interface Props {
   placeholder?: string;
   autoFocus?: boolean;
   className?: string;
+  // Keine Zeilennummern, kleinere Innenabstände — für sehr enge Editier-
+  // Flächen (z.B. SceneContextRail), wo eine Gutter-Spalte für 2-3 Sätze
+  // Beschreibungstext nur Platz frisst, ohne einen Vorteil zu bringen.
+  compact?: boolean;
   // Scroll-Position beim Mount wiederherstellen bzw. bei jeder Änderung nach
   // außen melden — z.B. damit EditorView sie über einen Unmount hinweg retten
   // kann (Sidebar-Sprung weg vom Editor und zurück).
@@ -48,6 +52,7 @@ export default function CodeMirrorEditor({
   placeholder,
   autoFocus,
   className,
+  compact = false,
   initialScrollTop,
   onScrollChange,
   initialSelection,
@@ -80,7 +85,7 @@ export default function CodeMirrorEditor({
       doc: value,
       selection: clampedSelection,
       extensions: [
-        lineNumbers(),
+        ...(compact ? [] : [lineNumbers()]),
         history(),
         keymap.of([...defaultKeymap, ...historyKeymap]),
         EditorView.lineWrapping,
@@ -107,7 +112,9 @@ export default function CodeMirrorEditor({
           "&": { height: "100%", fontSize: "0.875rem", backgroundColor: "var(--surface-0)" },
           "&.cm-focused": { outline: "none" },
           ".cm-scroller": { fontFamily: "inherit", lineHeight: "1.625", overflow: "auto" },
-          ".cm-content": { padding: "1rem 1rem 1rem 0", caretColor: "var(--ink)", color: "var(--ink)" },
+          ".cm-content": compact
+            ? { padding: "0.5rem", caretColor: "var(--ink)", color: "var(--ink)" }
+            : { padding: "1rem 1rem 1rem 0", caretColor: "var(--ink)", color: "var(--ink)" },
           ".cm-gutters": {
             backgroundColor: "var(--surface-0)",
             color: "var(--ink-faint)",
