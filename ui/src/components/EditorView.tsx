@@ -138,6 +138,16 @@ export default function EditorView({
       lastSavedRef.current = initialBody;
       bodyRef.current = initialBody;
       setExternalChange(null);
+      // Dieser Zweig aktualisiert `body` (Preview sieht die neue Version
+      // dadurch sofort), aber SceneVersionFields hält seinen eigenen
+      // Beats/Ausformulierung/Notizen-Zustand und reseedet NUR bei
+      // structuredResetKey-Wechsel (siehe dessen Kommentar oben). Ohne diese
+      // Zeile blieb die strukturierte Ansicht nach einer externen Änderung
+      // (z.B. der Agent schreibt neue Beats) auf dem alten Stand hängen —
+      // sichtbar nur im rohen Preview-Modus, nicht im Bearbeiten-Modus. War
+      // ein echter Bug, kein Edge-Case: jede stille Auto-Übernahme (kein
+      // Konflikt-Banner, siehe Kommentar oben) traf das.
+      setStructuredResetKey((k) => k + 1);
     } else {
       setExternalChange(initialBody);
     }
