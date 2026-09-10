@@ -18,11 +18,12 @@
  *  seine Karte direkt danebenhaben). */
 
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, ExternalLink, Layers, Route } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, Eye, Layers, Pencil, Route } from "lucide-react";
 import { invoke } from "../runtime/tauri";
 import { getSceneContext } from "../lib/sceneContext";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
 import { STATUS_STAGES, statusStage } from "../lib/statusMeta";
+import { renderMarkdown } from "../lib/markdown";
 import CodeMirrorEditor from "./CodeMirrorEditor";
 import type { Entity, Edge } from "../types";
 
@@ -254,14 +255,17 @@ interface CardProps {
 //    einer eigenen vollbreiten Dropdown-Zeile für ein Feld, das man selten anfasst.
 //  - Rolle (nur Charakter): stiller Text, wird erst bei Klick zum Input —
 //    kein permanentes Formularfeld.
-//  - Beschreibung: DIREKT sichtbar als 3-zeiliger Ausschnitt (nicht hinter
-//    einem Klick versteckt), Klick macht daraus eine deutlich größere
-//    Editier-Fläche statt der vorherigen knappen 128px-Box. Die Box nutzt
-//    CodeMirrorEditor im `compact`-Modus (keine Zeilennummern-Spalte — für
-//    2-3 Sätze Fließtext bringt die nichts, kostet aber horizontalen Platz)
-//    und hat keinen eigenen Rahmen mehr (nur eine dünne Trennlinie zum Rest
-//    der Karte) — ein verschachtelter Rahmen-in-Rahmen-in-Rahmen war der
-//    Hauptgrund, warum trotz "editierbar" kaum Platz zum Lesen blieb.
+//  - Beschreibung: IMMER voll sichtbar (kein eingeklappter Ausschnitt mehr,
+//    der nur einen zusätzlichen schwer lesbaren Rohtext-Zwischenzustand
+//    hinzufügte, siehe docs/ux-workflow-notes.md). Standardmäßig als
+//    gerendertes Markdown (Überschriften/Listen/Bold — Charakternotizen sind
+//    oft strukturiert, z.B. "Alter: 28, Wohnort: USA, ..."), ein Stift-Icon
+//    schaltet auf den rohen CodeMirrorEditor im `compact`-Modus um (keine
+//    Zeilennummern-Spalte — für 2-3 Sätze Fließtext bringt die nichts, kostet
+//    aber horizontalen Platz). Kein eigener Rahmen um die Box (nur eine dünne
+//    Trennlinie zum Rest der Karte) — ein verschachtelter
+//    Rahmen-in-Rahmen-in-Rahmen war der Hauptgrund, warum trotz "editierbar"
+//    kaum Platz zum Lesen blieb.
 // Speichert jedes Feld für sich selbst über das bestehende, typ-unabhängige
 // `update_entity` — kein expliziter Edit-Modus wie auf den Asset-Seiten:
 // jede Änderung speichert selbst (debounced bei Text, sofort bei der
@@ -274,7 +278,14 @@ function EntityQuickCard({ entity, badge, body, storyPath, onReload, onNavigateT
   const [role, setRole] = useState(entity.role ?? "");
   const [roleEditing, setRoleEditing] = useState(false);
   const [bodyDraft, setBodyDraft] = useState(body);
-  const [bodyOpen, setBodyOpen] = useState(false);
+  // Gerenderte Markdown-Ansicht (Default) vs. roher CodeMirror-Editor —
+  // dasselbe Edit/Vorschau-Muster wie EditorView, nur kompakt. Strukturierte
+  // Notizen (Bullet-Listen wie "Alter: 28, Wohnort: USA, ...") sind als
+  // Rohtext kaum lesbar; siehe Komponenten-Kommentar unten. Kein zusätzlicher
+  // eingeklappter Zustand mehr (früher: 3-zeiliger Rohtext-Ausschnitt) — der
+  // hat nur einen dritten, schlechter lesbaren Anblick hinzugefügt, ohne
+  // gegenüber der gerenderten Ansicht Platz zu sparen, der wirklich zählt.
+  const [bodyEditing, setBodyEditing] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -287,7 +298,7 @@ function EntityQuickCard({ entity, badge, body, storyPath, onReload, onNavigateT
     setRole(entity.role ?? "");
     setRoleEditing(false);
     setBodyDraft(body);
-    setBodyOpen(false);
+    setBodyEditing(false);
     setError(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entity.id]);
@@ -330,14 +341,6 @@ function EntityQuickCard({ entity, badge, body, storyPath, onReload, onNavigateT
     debounceRef.current = setTimeout(() => save({}, value), AUTOSAVE_DELAY_MS);
   }
 
-  // Ausschnitt für die geschlossene Ansicht: alle Zeilen aneinandergehängt
-  // (Markdown-Überschriften-Raute entfernt), damit line-clamp etwas zu
-  // umbrechen hat statt nur "## Aussehen" als ersten "Satz" zu zeigen.
-  const excerpt = body
-    .split("\n")
-    .map((l) => l.replace(/^#{1,6}\s*/, "").trim())
-    .filter(Boolean)
-    .join(" ");
   const stage = statusStage(entity.status);
 
   return (
@@ -412,15 +415,18 @@ function EntityQuickCard({ entity, badge, body, storyPath, onReload, onNavigateT
         )
       )}
 
-      {bodyOpen ? (
-        <div className="-mx-2.5 -mb-2.5 border-t border-line">
+      <div className="-mx-2.5 -mb-2.5 border-t border-line">
+        <div className="flex items-center justify-between px-2.5 pt-1.5">
+          <span className="text-[10px] text-ink-faint">Beschreibung</span>
           <button
-            onClick={() => setBodyOpen(false)}
-            className="w-full flex items-center justify-between px-2.5 pt-1.5 text-[10px] text-ink-faint hover:text-ink-muted"
+            onClick={() => setBodyEditing((e) => !e)}
+            title={bodyEditing ? "Vorschau" : "Bearbeiten"}
+            className="text-ink-faint hover:text-ink-muted p-0.5"
           >
-            Beschreibung
-            <ChevronDown size={11} className="rotate-180" />
+            {bodyEditing ? <Eye size={11} /> : <Pencil size={11} />}
           </button>
+        </div>
+        {bodyEditing ? (
           <CodeMirrorEditor
             compact
             value={bodyDraft}
@@ -428,15 +434,14 @@ function EntityQuickCard({ entity, badge, body, storyPath, onReload, onNavigateT
             autoFocus
             className="h-56 w-full text-xs"
           />
-        </div>
-      ) : (
-        <button
-          onClick={() => setBodyOpen(true)}
-          className="block w-full text-left text-xs text-ink-secondary hover:text-ink leading-relaxed line-clamp-3"
-        >
-          {excerpt || "Keine Beschreibung."}
-        </button>
-      )}
+        ) : (
+          <div className="max-h-56 overflow-auto px-2.5 pb-2 pt-0.5 text-xs text-ink-secondary leading-relaxed">
+            {bodyDraft.trim() ? renderMarkdown(bodyDraft) : (
+              <p className="text-ink-faint">Keine Beschreibung.</p>
+            )}
+          </div>
+        )}
+      </div>
 
       {saving && <p className="text-[10px] text-ink-faint">Speichert…</p>}
       {error && <p className="text-[10px] text-red-400">{error}</p>}
