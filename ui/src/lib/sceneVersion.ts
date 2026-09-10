@@ -92,6 +92,35 @@ export function splitSceneVersionBody(body: string): SceneVersionParts | null {
   };
 }
 
+export interface SceneVersionLineOffsets {
+  beats: number;
+  prose: number;
+  notes: number;
+}
+
+function countLines(s: string): number {
+  return (s.match(/\n/g) || []).length;
+}
+
+// Liefert für jede Box die Anzahl Zeilen, die im GESPEICHERTEN Body (also
+// nach joinSceneVersionBody, vor dem Frontmatter) vor ihrer eigenen ersten
+// Zeile liegen — damit die Zeilennummer, die der Editor anzeigt, mit der
+// realen Datei übereinstimmt, die auch der KI-Agent sieht (siehe
+// CodeMirrorEditor firstLineOffset). Spiegelt exakt das Join-Template unten,
+// inkl. der bedingten Notizen-Sektion.
+export function sceneVersionLineOffsets(parts: SceneVersionParts): SceneVersionLineOffsets {
+  const beforeBeats = `${parts.preamble}${BEATS_HEADER}\n\n`;
+  const beforeProse = `${beforeBeats}${parts.beats}\n\n${PROSE_HEADER}\n\n`;
+  const hasNotes = !!parts.notes.trim();
+  const beforeNotes = hasNotes ? `${beforeProse}${parts.prose}\n\n${NOTES_HEADER}\n\n` : beforeProse;
+
+  return {
+    beats: countLines(beforeBeats),
+    prose: countLines(beforeProse),
+    notes: countLines(beforeNotes),
+  };
+}
+
 export function joinSceneVersionBody(parts: SceneVersionParts): string {
   let result = `${parts.preamble}${BEATS_HEADER}\n\n${parts.beats}\n\n${PROSE_HEADER}\n\n${parts.prose}`;
   if (parts.notes.trim()) {

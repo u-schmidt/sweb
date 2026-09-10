@@ -58,6 +58,25 @@ function freshBodies(): Record<string, string> {
   };
 }
 
+// Anzahl Frontmatter-Zeilen pro Entität (echtes Backend berechnet das live in
+// extract_body, siehe src/parser.rs) — hier von Hand nachgebildet, grob
+// passend zur Feldanzahl je Entität oben, nur damit sich der Offset im
+// Browser-Dev-Modus überhaupt testen lässt (keine exakte YAML-Parität nötig).
+function freshFrontmatterLines(): Record<string, number> {
+  return {
+    beispielstory: 14,
+    tom: 10,
+    felix: 9,
+    "hafenbar": 7,
+    lager: 8,
+    "kap-1": 8,
+    "scene-104": 16,
+    "scene-104::v1": 8,
+    "tom-arc": 10,
+    "concept-vereinigung": 7,
+  };
+}
+
 function nowTs(): string {
   return Math.floor(Date.now() / 1000).toString();
 }
@@ -75,6 +94,9 @@ function freshModifiedAt(entities: AnyEntity[]): Record<string, string> {
 let entities: AnyEntity[] = freshEntities();
 let bodies: Record<string, string> = freshBodies();
 let modifiedAt: Record<string, string> = freshModifiedAt(entities);
+// Statisch (kein `let`): ändert sich in der Mock-Session nie, da Entitäts-
+// Felder hier nicht wirklich zu YAML re-serialisiert werden.
+const frontmatterLines: Record<string, number> = freshFrontmatterLines();
 let settings: Record<string, any> = {
   last_story_path: "/mock/story",
   image_pool_path: null,
@@ -431,6 +453,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
         edges: buildGraphEdges(entities),
         bodies: { ...bodies },
         modified_at: { ...modifiedAt },
+        frontmatter_lines: { ...frontmatterLines },
       };
 
     case "git_init_story":

@@ -694,6 +694,10 @@ struct StoryData {
     bodies: HashMap<String, String>,
     // Zeitpunkt der letzten Dateiänderung pro Entitäts-ID (Unix-Timestamp als String).
     modified_at: HashMap<String, String>,
+    // Anzahl Frontmatter-Zeilen pro Entitäts-ID — der Editor zeigt nur `body`
+    // an, versetzt seine Zeilennummern aber um diesen Betrag, damit sie mit
+    // der echten Datei übereinstimmen (die der KI-Agent unversetzt liest).
+    frontmatter_lines: HashMap<String, usize>,
 }
 
 // ============ IPC-Commands ============
@@ -837,13 +841,15 @@ fn load_story(state: State<'_, AppState>, path: String) -> Result<StoryData, Str
     // Body der richtigen Version jeder Szene zuverlässig.
     let mut bodies: HashMap<String, String> = HashMap::new();
     let mut modified_at: HashMap<String, String> = HashMap::new();
+    let mut frontmatter_lines: HashMap<String, usize> = HashMap::new();
     for le in &loaded {
         let key = match &le.entity {
             Entity::SceneVersion(v) => format!("{}::{}", v.scene, v.common.id),
             _ => le.entity.id().to_string(),
         };
         bodies.insert(key.clone(), le.body.clone());
-        modified_at.insert(key, le.modified_at.clone());
+        modified_at.insert(key.clone(), le.modified_at.clone());
+        frontmatter_lines.insert(key, le.frontmatter_lines);
     }
     let entities: Vec<Entity> = loaded.into_iter().map(|le| le.entity).collect();
     let mut graph = sweb::graph::build_graph(entities);
@@ -868,6 +874,7 @@ fn load_story(state: State<'_, AppState>, path: String) -> Result<StoryData, Str
         edges: graph.edges,
         bodies,
         modified_at,
+        frontmatter_lines,
     })
 }
 

@@ -21,7 +21,7 @@
 import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import CodeMirrorEditor, { type Selection } from "./CodeMirrorEditor";
-import { joinSceneVersionBody, type SceneVersionParts } from "../lib/sceneVersion";
+import { joinSceneVersionBody, sceneVersionLineOffsets, type SceneVersionParts } from "../lib/sceneVersion";
 
 interface Props {
   initialParts: SceneVersionParts;
@@ -31,6 +31,10 @@ interface Props {
   onScrollChange?: (top: number) => void;
   initialSelection?: Selection;
   onSelectionChange?: (selection: Selection) => void;
+  // Anzahl der Frontmatter-Zeilen vor diesem Body in der echten Datei — s.
+  // CodeMirrorEditor firstLineOffset. Wird zu den lokal berechneten
+  // Beats/Ausformulierung/Notizen-Offsets addiert.
+  frontmatterLines?: number;
 }
 
 const BOX_CLASS = "border border-line rounded-md overflow-hidden";
@@ -44,6 +48,7 @@ export default function SceneVersionFields({
   onScrollChange,
   initialSelection,
   onSelectionChange,
+  frontmatterLines = 0,
 }: Props) {
   const [parts, setParts] = useState(initialParts);
   const [notesOpen, setNotesOpen] = useState(!!initialParts.notes.trim());
@@ -61,6 +66,10 @@ export default function SceneVersionFields({
     onChange(joinSceneVersionBody(next));
   }
 
+  // Live neu berechnet (nicht nur bei resetKey): Tippen in der Beats-Box
+  // verschiebt die realen Zeilennummern der Ausformulierung-/Notizen-Box.
+  const offsets = sceneVersionLineOffsets(parts);
+
   return (
     <div className="h-full w-full flex flex-col gap-3">
       {/* Beats — kompakt, oben. */}
@@ -72,6 +81,7 @@ export default function SceneVersionFields({
             onChange={(v) => update({ ...parts, beats: v })}
             placeholder={"1. ..."}
             className="h-full w-full font-mono text-sm"
+            firstLineOffset={frontmatterLines + offsets.beats}
           />
         </div>
       </div>
@@ -93,6 +103,7 @@ export default function SceneVersionFields({
             onScrollChange={onScrollChange}
             initialSelection={initialSelection}
             onSelectionChange={onSelectionChange}
+            firstLineOffset={frontmatterLines + offsets.prose}
           />
         </div>
       </div>
@@ -108,6 +119,7 @@ export default function SceneVersionFields({
               value={parts.notes}
               onChange={(v) => update({ ...parts, notes: v })}
               className="h-full w-full font-mono text-sm"
+              firstLineOffset={frontmatterLines + offsets.notes}
             />
           </div>
         ) : (

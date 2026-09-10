@@ -76,6 +76,7 @@ export interface StoryData {
   edges: Edge[];
   bodies: Record<string, string>; // id -> Body (Inhalt nach dem Frontmatter)
   modified_at: Record<string, string>; // id -> Unix-Timestamp (String)
+  frontmatter_lines: Record<string, number>; // id -> Anzahl Frontmatter-Zeilen (für Editor-Zeilennummern)
 }
 
 // Ein Eintrag auf der Timeline. Events sind primäre Zeit-Knoten; Szenen hängen

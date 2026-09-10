@@ -565,6 +565,7 @@ function App() {
               entities={story.entities}
               edges={story.edges}
               bodies={story.bodies}
+              frontmatterLines={story.frontmatter_lines}
               storyPath={storyPath ?? ""}
               entityId={editorEntityId}
               onReload={() => loadStory(storyPath ?? "")}

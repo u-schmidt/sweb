@@ -11,6 +11,11 @@ pub struct LoadedEntity {
     pub entity: Entity,
     pub body: String,
     pub modified_at: String,
+    // Anzahl Frontmatter-Zeilen (inkl. beider `---`-Trennzeilen) — der UI-
+    // Editor zeigt nur `body` an, nummeriert seine Zeilen aber um genau
+    // diesen Betrag versetzt, damit sie mit der echten Datei übereinstimmen
+    // (die der KI-Agent unversetzt liest, siehe frontmatter_line_count).
+    pub frontmatter_lines: usize,
 }
 
 // Scannt root rekursiv nach *.md-Dateien und parst jede als Entity.
@@ -34,6 +39,7 @@ pub fn load_entities(root: &Path) -> Vec<LoadedEntity> {
                 entity,
                 body: extract_body(&content),
                 modified_at,
+                frontmatter_lines: frontmatter_line_count(&content),
             }),
             Err(msg) => eprintln!("Übersprungen — {}: {}", path.display(), msg),
         }
@@ -55,6 +61,23 @@ pub fn extract_body(content: &str) -> String {
         }
     }
     String::new()
+}
+
+// Anzahl der Frontmatter-Zeilen (inkl. beider `---`-Trennzeilen), 0 wenn kein
+// Frontmatter erkannt wird (extract_body liefert dann ebenfalls ""). Für den
+// UI-Editor, der nur den Body zeigt, aber Zeilennummern relativ zur echten
+// Datei anzeigen soll — siehe LoadedEntity::frontmatter_lines.
+pub fn frontmatter_line_count(content: &str) -> usize {
+    let lines: Vec<&str> = content.lines().collect();
+    if lines.first().map(|l| l.trim() != "---").unwrap_or(true) {
+        return 0;
+    }
+    for (i, line) in lines.iter().enumerate().skip(1) {
+        if line.trim() == "---" {
+            return i + 1;
+        }
+    }
+    0
 }
 
 // Sammelt rekursiv alle Dateien mit .md-Endung unterhalb von dir.

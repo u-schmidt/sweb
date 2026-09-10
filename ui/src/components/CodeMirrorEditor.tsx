@@ -14,7 +14,7 @@
  */
 
 import { useEffect, useRef } from "react";
-import { EditorState } from "@codemirror/state";
+import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers, placeholder as placeholderExt, scrollPastEnd } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 
@@ -44,6 +44,13 @@ interface Props {
   // siehe Kommentar unten).
   initialSelection?: Selection;
   onSelectionChange?: (selection: Selection) => void;
+  // Verschiebt die angezeigten Zeilennummern um diesen Betrag (Default 0) —
+  // z.B. Anzahl der Frontmatter-/vorangehenden Beats-Zeilen, die dieser
+  // Editor selbst nicht zeigt. Damit stimmt die Zeilennummer, über die
+  // Nutzer und KI-Agent sprechen, mit der echten Datei überein statt immer
+  // bei 1 zu beginnen (der Agent liest die rohe Datei, nicht diesen
+  // extrahierten Ausschnitt).
+  firstLineOffset?: number;
 }
 
 export default function CodeMirrorEditor({
@@ -57,9 +64,16 @@ export default function CodeMirrorEditor({
   onScrollChange,
   initialSelection,
   onSelectionChange,
+  firstLineOffset = 0,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
+  // Compartment für die Zeilennummern-Extension: firstLineOffset kann sich
+  // ändern, ohne dass sich `value` ändert (z.B. Tippen in der Beats-Box
+  // verschiebt die Zeilennummern der Ausformulierung-Box) — ein Compartment
+  // erlaubt, formatNumber gezielt neu zu konfigurieren, statt den ganzen
+  // Editor neu zu erzeugen (würde Cursor/Scroll killen).
+  const lineNumberCompartmentRef = useRef<Compartment | null>(null);
   // Ref statt Closure-Capture: die updateListener-/domEventHandlers-Extension
   // wird nur einmal beim Mount gebaut, soll aber immer die aktuellsten
   // Callbacks aufrufen.
@@ -81,11 +95,15 @@ export default function CodeMirrorEditor({
           head: Math.min(initialSelection.head, value.length),
         }
       : undefined;
+    const lineNumberCompartment = new Compartment();
+    lineNumberCompartmentRef.current = lineNumberCompartment;
     const state = EditorState.create({
       doc: value,
       selection: clampedSelection,
       extensions: [
-        ...(compact ? [] : [lineNumbers()]),
+        ...(compact
+          ? []
+          : [lineNumberCompartment.of(lineNumbers({ formatNumber: (n) => String(n + firstLineOffset) }))]),
         history(),
         keymap.of([...defaultKeymap, ...historyKeymap]),
         EditorView.lineWrapping,
@@ -156,6 +174,21 @@ export default function CodeMirrorEditor({
     // über einen Neuaufbau des Views (würde Cursor/Scroll-Position killen).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // firstLineOffset kann sich ändern, ohne dass dieser Editor selbst etwas
+  // tippt (siehe Compartment-Kommentar oben) — per reconfigure neu anwenden,
+  // sonst würde CodeMirror formatNumber erst beim nächsten eigenen
+  // Tastendruck/Scroll neu aufrufen.
+  useEffect(() => {
+    const view = viewRef.current;
+    const compartment = lineNumberCompartmentRef.current;
+    if (!view || !compartment || compact) return;
+    view.dispatch({
+      effects: compartment.reconfigure(
+        lineNumbers({ formatNumber: (n) => String(n + firstLineOffset) })
+      ),
+    });
+  }, [firstLineOffset, compact]);
 
   // Externe Änderungen (z.B. Entitätswechsel) in den Editor übernehmen.
   // Löst NICHT bei jedem eigenen Tastendruck aus, siehe Kommentar oben.

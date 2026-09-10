@@ -29,6 +29,10 @@ interface Props {
   entities: Entity[];
   edges: Edge[];
   bodies: Record<string, string>;
+  // Anzahl Frontmatter-Zeilen pro Entität, gleiches Key-Schema wie `bodies`
+  // — für Zeilennummern im Editor, die mit der echten Datei übereinstimmen
+  // (siehe CodeMirrorEditor firstLineOffset). Fehlender Eintrag = 0.
+  frontmatterLines: Record<string, number>;
   storyPath: string;
   entityId: string;
   onReload: () => Promise<void>;
@@ -53,6 +57,7 @@ export default function EditorView({
   entities,
   edges,
   bodies,
+  frontmatterLines,
   storyPath,
   entityId,
   onReload,
@@ -67,6 +72,7 @@ export default function EditorView({
 }: Props) {
   const { entity, displayTitle, bodyKey } = resolveEditorEntity(entities, entityId);
   const initialBody = entity ? bodies[bodyKey] ?? "" : "";
+  const entityFrontmatterLines = entity ? frontmatterLines[bodyKey] ?? 0 : 0;
 
   const [body, setBody] = useState(initialBody);
   const [mode, setMode] = useState<"edit" | "preview">("edit");
@@ -353,6 +359,7 @@ export default function EditorView({
                   onScrollChange={onScrollChange}
                   initialSelection={initialSelection}
                   onSelectionChange={onSelectionChange}
+                  frontmatterLines={entityFrontmatterLines}
                 />
               ) : (
                 <CodeMirrorEditor
@@ -365,6 +372,7 @@ export default function EditorView({
                   onScrollChange={onScrollChange}
                   initialSelection={initialSelection}
                   onSelectionChange={onSelectionChange}
+                  firstLineOffset={entityFrontmatterLines}
                 />
               )}
             </div>
