@@ -24,11 +24,12 @@ import {
   MapPin,
   Users,
 } from "lucide-react";
-import type { Entity, TimelineItem } from "../types";
+import type { Entity, Edge, TimelineItem } from "../types";
 import EventModal from "./EventModal";
 import { CreateSceneModal } from "./ScenesView";
 import Dropdown from "./Dropdown";
 import { statusStage } from "../lib/statusMeta";
+import { useCharacterColors } from "../lib/characterColors";
 import { useEscapeKey } from "../hooks/useEscapeKey";
 
 // Knoten-/Icon-Größe je Wichtigkeitsstufe (1 = klein, 5 = zentral). Als feste
@@ -42,46 +43,6 @@ const NODE_SIZE: Record<number, string> = {
   5: "w-11 h-11",
 };
 const ICON_SIZE: Record<number, number> = { 1: 10, 2: 12, 3: 14, 4: 16, 5: 19 };
-
-// Farbpalette für Charakter-POV-Chips. Bewusst andere Farben als
-// CATEGORY_COLORS, damit "Tom ist orange" nicht mit "Kategorie Politik ist
-// orange" kollidiert.
-//
-// Zuordnung nach ERSTAUFTRETEN (siehe useCharacterColors unten), NICHT per
-// Namens-Hash: ein Hash mod Palettengröße streut bei kurzen Namen und einer
-// kleinen Besetzung schlecht (in Stichproben landeten 4 von 14 Testnamen auf
-// derselben Farbe) -- Reihenfolge-basierte Zuordnung vergibt jede Farbe genau
-// einmal, bis die Besetzung die Palette übersteigt.
-const CHARACTER_COLORS = [
-  "bg-orange-500/15 text-orange-300",
-  "bg-sky-500/15 text-sky-300",
-  "bg-lime-500/15 text-lime-300",
-  "bg-fuchsia-500/15 text-fuchsia-300",
-  "bg-teal-500/15 text-teal-300",
-  "bg-rose-500/15 text-rose-300",
-  "bg-indigo-500/15 text-indigo-300",
-  "bg-amber-500/15 text-amber-300",
-  "bg-cyan-500/15 text-cyan-300",
-  "bg-violet-500/15 text-violet-300",
-  "bg-yellow-500/15 text-yellow-300",
-  "bg-pink-500/15 text-pink-300",
-];
-
-// Baut eine Name -> Farbklasse-Zuordnung nach Erstauftreten in `entities`
-// (Szenen in ihrer natürlichen Reihenfolge). Übersteigt die Besetzung die
-// Palette, wird zyklisch weitergezählt (Wiederholungen sind dann unvermeidlich,
-// aber immerhin gleichmäßig verteilt statt hash-verklumpt).
-function useCharacterColors(entities: Entity[], entityById: Map<string, Entity>): Map<string, string> {
-  return useMemo(() => {
-    const map = new Map<string, string>();
-    for (const e of entities) {
-      if (e.type !== "scene" || !e.focus) continue;
-      const name = entityById.get(e.focus)?.title ?? e.focus;
-      if (!map.has(name)) map.set(name, CHARACTER_COLORS[map.size % CHARACTER_COLORS.length]);
-    }
-    return map;
-  }, [entities, entityById]);
-}
 
 // Hash-basierte Farbpalette für Kategorie-Tags. Jede Kategorie bekommt per Hash immer
 // dieselbe Farbe zugewiesen (deterministisch, ohne separate Zuordnungs-Tabelle
@@ -122,6 +83,7 @@ interface Props {
   // hier jetzt die echte Quelle für den Scene-Body beim Umhängen auf ein
   // Event (siehe assignSceneToEvent) statt eines nie befüllten `_body`-Felds.
   entities: Entity[];
+  edges: Edge[];
   bodies: Record<string, string>;
   // Wird nach jeder Änderung aufgerufen, damit der zentrale `story`-State in
   // App.tsx (den Story-/Szenen-/Charaktere-/Orte-Views lesen) mitzieht. Ohne
@@ -151,7 +113,7 @@ interface Props {
   reloadSignal?: number;
 }
 
-export default function TimelinePage({ storyPath, storySlug, entities, bodies, onReload, onNavigateToEntity, onFocusChange, initialSelectedId, focusRequestId, onConsumeFocusRequest, reloadSignal }: Props) {
+export default function TimelinePage({ storyPath, storySlug, entities, edges, bodies, onReload, onNavigateToEntity, onFocusChange, initialSelectedId, focusRequestId, onConsumeFocusRequest, reloadSignal }: Props) {
   const [items, setItems] = useState<TimelineItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId ?? null);
   const [minImportance, setMinImportance] = useState(1);
@@ -188,7 +150,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
     return map;
   }, [entities]);
 
-  const characterColors = useCharacterColors(entities, entityById);
+  const characterColors = useCharacterColors(entities, edges);
 
   // `full_timeline` liefert eine eigene, abgeleitete Struktur (Events als
   // primäre Zeit-Knoten, Szenen darunter gruppiert) — die gibt es so nicht in
@@ -568,7 +530,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                       <SceneRow
                         title={item.title || item.id}
                         focusName={focusName}
-                        focusColorClass={focusName ? characterColors.get(focusName) ?? "" : ""}
+                        focusColorClass={scene?.focus ? characterColors.get(scene.focus) ?? "" : ""}
                         statusKey={stage.key}
                         statusLabel={stage.label}
                         statusBadgeClass={stage.badgeClass}
@@ -662,7 +624,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                             key={scene.id}
                             title={scene.title || scene.id}
                             focusName={focusName}
-                            focusColorClass={focusName ? characterColors.get(focusName) ?? "" : ""}
+                            focusColorClass={fullScene?.focus ? characterColors.get(fullScene.focus) ?? "" : ""}
                             statusKey={stage.key}
                             statusLabel={stage.label}
                             statusBadgeClass={stage.badgeClass}
@@ -710,13 +672,28 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
 
                   {/* Rechte Spur: Event-Info (keine Szenen mehr) */}
                   <div className="flex-1 pl-6 flex flex-col justify-center gap-1.5">
-                    <button
+                    {/* Eigentlich eine Karte mit Klick-Ziel, aber KEIN <button>
+                        mehr — sie enthält selbst zwei echte <button>s (Szene
+                        anlegen/Event bearbeiten unten), und ein <button> im
+                        <button> ist ungültiges DOM (React-Warnung
+                        validateDOMNesting). div + role/tabIndex + Enter/Space-
+                        Handler hält dieselbe Tastatur-Bedienbarkeit. */}
+                    <div
+                      role="button"
+                      tabIndex={0}
                       onClick={() => {
                         setSelectedId(item.id);
                         onFocusChange?.(item.id);
                         setEventPreview(item);
                       }}
-                      className={`text-left inline-flex flex-col border rounded-md px-3 py-2 transition-colors group relative ${
+                      onKeyDown={(e) => {
+                        if (e.key !== "Enter" && e.key !== " ") return;
+                        e.preventDefault();
+                        setSelectedId(item.id);
+                        onFocusChange?.(item.id);
+                        setEventPreview(item);
+                      }}
+                      className={`text-left inline-flex flex-col border rounded-md px-3 py-2 transition-colors group relative cursor-pointer ${
                         isSelected
                           ? "border-amber-500/60 bg-surface-1"
                           : "border-line bg-surface-0 hover:border-ink-muted"
@@ -767,7 +744,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, bodies, o
                           <Pencil size={10} />
                         </button>
                       </span>
-                    </button>
+                    </div>
                   </div>
                 </div>,
                 !isLast && (

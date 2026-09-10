@@ -514,7 +514,7 @@ function App() {
           )}
 
           {story && currentView === "timeline" && entityViewProps && (
-            <TimelinePage {...entityViewProps} storySlug={storySlug} reloadSignal={reloadSignal} />
+            <TimelinePage {...entityViewProps} storySlug={storySlug} reloadSignal={reloadSignal} edges={story.edges} />
           )}
 
           {story && currentView === "graph" && (

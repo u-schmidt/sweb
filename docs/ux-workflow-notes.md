@@ -348,8 +348,104 @@ existing nav-stack.
 
 ---
 
+## Problem 4 — character path is built but doesn't fit daily workflow (added 2026-09-10)
+
+**Symptom:** Problem 3 shipped `CharacterPathView` as a full-page destination
+— a horizontal "subway line" of stop-cards, reachable via "Pfad anzeigen" on
+`CharactersPage` or the Route-icon shortcut in `SceneContextRail`. In
+practice it doesn't get opened. That lines up with
+[Actual usage today](#actual-usage-today) above: only Timeline, the scene
+editor, and Chat see daily use — this view is a fourth destination that
+requires leaving the one view (the editor) where the time actually goes.
+
+**Root cause, confirmed against the concrete complaint that surfaced this:**
+the recurring question — "when did my focus character last meet this
+companion?" — comes up *while writing* a scene, but today answering it costs
+a full navigate-away/read/navigate-back round trip, so in practice it gets
+guessed instead of looked up. A destination view, however well it's drawn, is
+the wrong shape for a question that recurs mid-sentence.
+
+Secondary, independent of placement: companion chips are flat, uncolored
+text, so "meets the same person again" has to be *read*, not *seen*, even
+though that recognition is the feature's whole value proposition (see the
+"meets A, continues with A, meets B, alone, meets A again" framing under
+Problem 3 above). No structural rhythm (event/chapter boundaries are a 10px
+label) and no overview for long paths compound it — but placement is the
+primary fix here; the visual issues are secondary.
+
+**Decision:** rework as two tightly-coupled pieces of the existing panel
+instead of revising the standalone page:
+
+1. Turn `SceneContextRail` into a tabbed panel. **Tab A** = today's content,
+   unchanged (focus/present characters, location — Problem 1's generic
+   relation rail). **Tab B** = a new vertical, per-character path.
+2. Tab B's subject character defaults to the current scene-version's focus
+   character, and is switchable by clicking any character chip — in Tab A or
+   within Tab B itself — reusing the existing chip affordance instead of
+   adding a selector control.
+3. Tab B renders `buildCharacterPath()`'s stops (already built,
+   [`characterPath.ts`](../ui/src/lib/characterPath.ts), unchanged)
+   **top-to-bottom instead of left-to-right**, auto-scrolled so the current
+   scene-version's stop sits pinned near the top on open — "what's next" one
+   scroll down, "what came before" one scroll up. One surface serves both the
+   glance and the deep-dive instead of splitting them into two.
+4. Companion chips get a **stable color per character**, extracted from
+   `TimelinePage`'s `CHARACTER_COLORS`/`useCharacterColors`
+   ([`TimelinePage.tsx:55-84`](../ui/src/components/TimelinePage.tsx)) into a
+   shared helper, reused by both Timeline's POV chips and Tab B's companion
+   chips — so "meets the same person again" reads as a repeated color, not
+   re-read names. **Known gap to close while extracting:** the current hook
+   only assigns a color to characters who have been somebody's scene `focus`
+   at least once (`e.focus`, line 78); a character who only ever appears as
+   `present`/companion, never `focus`, gets no color today. The shared
+   version needs to assign by *any* character appearing in `present`/`focus`
+   edges, not just `focus`, or some companions in Tab B would render
+   colorless.
+5. Each stop's dot is colored by **scene status**, reusing
+   `statusStage(scene.status).dotClass` from
+   [`lib/statusMeta.tsx`](../ui/src/lib/statusMeta.tsx) (gray/new,
+   amber/draft, blue/reviewed, emerald/final) — no new palette. The
+   **current scene-version's stop** is marked on a separate channel — a ring
+   or card highlight, not a color — so status and "you are here" stay
+   independently legible instead of one swallowing the other.
+6. A small sticky line pinned to the top of Tab B's scroll area, independent
+   of which stop is currently visible: "↑ *N before* · *current scene title*
+   · *N after* ↓", updated via an intersection observer on the visible
+   stops. Doubles as a "back to now" control — tapping it scrolls Tab B back
+   to the pinned position.
+
+**No backend/data-model changes.** Same `full_timeline` command, same
+`story.edges`, same `buildCharacterPath()` — this is purely a presentation
+rework of the existing Problem 3 data path.
+
+**v1 scope — explicitly deferred, not rejected:**
+- Rhythm/weight by companion count (card or dot size scaling with how
+  crowded a stop is) — worth revisiting once the plain vertical version is
+  live and proven, not a v1 blocker.
+- Event/chapter section banding along the vertical line — same reasoning,
+  smaller win once status-colored dots and colored companions already carry
+  most of the "what kind of stop is this" signal.
+- Tab B subject-persistence across scene navigation: does switching the
+  subject (e.g. to a companion) stick when you move to a different scene in
+  the editor, or reset to that scene's new focus character each time? Needs
+  a product decision, not an implementation default — flagging rather than
+  guessing.
+
+**Decided — fate of the standalone `CharacterPathView` page and its two entry
+points** (`CharactersPage`'s "Pfad anzeigen" button, the Route-icon shortcut
+in `SceneContextRail`): same call as Storylines above — **keep it as-is for
+now**, don't retire yet. Revisit once Tab B is built and has actually proven
+itself as the better way to ask "where has this character been," the same
+way Storylines' fate waits on Problem 3/4 proving themselves.
+
+**Status: spec'd, not built.**
+
+---
+
 ## Suggested next step
 
-Problems 1 and 2 are built (see their Status lines above). Problem 3 is
-spec'd and ready to build next. The deferred rail→path-view shortcut noted
-just above is a natural small follow-up once Problem 3 ships.
+Problems 1–3 are built (see their Status lines above). Problem 4 reworks
+Problem 3's delivery rather than replacing its data layer, and is spec'd and
+ready to build next — starting with the tab split in `SceneContextRail` and
+the shared character-color helper (item 4), since the color fix alone is
+reusable by Timeline too.
