@@ -3,9 +3,9 @@
  *  für den langen Markdown-Body. CRUD-Zustand kommt aus useEntityCrud (geteilt
  *  mit LocationsPage/ChaptersPage/ConceptsPage). */
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Users, BookOpen, ExternalLink, Link2, Plus, Route, X } from "lucide-react";
-import type { Entity } from "../types";
+import type { Entity, Edge, TimelineItem } from "../types";
 import { invoke } from "../runtime/tauri";
 import MarkdownEditor from "./MarkdownEditor";
 import EntityModal from "./EntityModal";
@@ -15,11 +15,15 @@ import EntityListColumn from "./shared/EntityListColumn";
 import EntityDetailHeader from "./shared/EntityDetailHeader";
 import EntityPickerField from "./shared/EntityPickerField";
 import RelationRow from "./shared/RelationRow";
+import { CharacterPathTab } from "./CharacterPathTab";
 import { useEntityCrud } from "../hooks/useEntityCrud";
 import { renderMarkdown } from "../lib/markdown";
+import { useCharacterColors } from "../lib/characterColors";
+import { usePublishSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
 
 interface Props {
   entities: Entity[];
+  edges: Edge[];
   bodies: Record<string, string>;
   storyPath: string;
   storySlug: string;
@@ -36,7 +40,7 @@ interface Props {
   initialSelectedId?: string | null;
 }
 
-export default function CharactersPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, onNavigateToEntity, onOpenEditor, onShowPath, focusRequestId, onConsumeFocusRequest, initialSelectedId }: Props) {
+export default function CharactersPage({ entities, edges, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, onNavigateToEntity, onOpenEditor, onShowPath, focusRequestId, onConsumeFocusRequest, initialSelectedId }: Props) {
   const {
     items: characters,
     selected,
@@ -196,6 +200,192 @@ export default function CharactersPage({ entities, bodies, storyPath, storySlug,
     }
   }
 
+  // Pfad-Tab (siehe CharacterPathTab.tsx) — derselbe vertikale Pfad wie im
+  // Editor-Rail, hier für den gerade gewählten Charakter statt für den
+  // Fokus-Charakter einer Szene. `full_timeline` wird nur geladen, wenn
+  // überhaupt ein Charakter gewählt ist (nicht bei jedem Seitenaufruf ohne
+  // Auswahl) — dieselbe Quelle wie CharacterPathView/SceneContextRail, kein
+  // zweiter eigener chronologischer Aufbau.
+  const [timeline, setTimeline] = useState<TimelineItem[] | null>(null);
+  const [timelineError, setTimelineError] = useState<string | null>(null);
+  const characterColors = useCharacterColors(entities, edges);
+  const hasSelection = Boolean(selected);
+  useEffect(() => {
+    if (!hasSelection) return;
+    let cancelled = false;
+    invoke<TimelineItem[]>("full_timeline", { path: storyPath })
+      .then((items) => {
+        if (!cancelled) setTimeline(items);
+      })
+      .catch((e) => {
+        if (!cancelled) setTimelineError(String(e));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [storyPath, hasSelection]);
+
+  // Szenen und Beziehungen wandern in den globalen SidePanel (siehe
+  // lib/sidePanel.ts) statt fest im Hauptbereich zu stehen — derselbe Zug wie
+  // beim Editor-Kontext-Rail: die Beschreibung bleibt der Hauptinhalt, alles
+  // Verknüpfende ist einen Tab-Klick entfernt statt permanent Platz zu
+  // beanspruchen.
+  const railTabs: SidePanelTab[] = useMemo(() => {
+    if (!selected) return [];
+    return [
+      {
+        id: "scenes",
+        label: "Szenen",
+        icon: BookOpen,
+        render: () => (
+          <div className="flex-1 min-h-0 overflow-auto p-3">
+            {scenes.length === 0 ? (
+              <p className="text-xs text-ink-faint">Kommt in keiner Szene vor.</p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {scenes.map((s) => {
+                  const locationTitle = s.location
+                    ? entities.find((e) => e.id === s.location)?.title ?? s.location
+                    : null;
+                  const chapterTitle = s.chapter
+                    ? entities.find((e) => e.id === s.chapter)?.title ?? s.chapter
+                    : null;
+                  const subtitle = [locationTitle, chapterTitle].filter(Boolean).join(" · ");
+                  return (
+                    <RelationRow
+                      key={s.id}
+                      icon={BookOpen}
+                      iconClassName="text-sky-400"
+                      title={s.title}
+                      subtitle={subtitle || undefined}
+                      badge={s.focus === selected.id ? "Fokus" : undefined}
+                      onClick={() => onNavigateToEntity?.("scenes", s.id)}
+                    />
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        ),
+      },
+      {
+        id: "relationships",
+        label: "Beziehungen",
+        icon: Link2,
+        render: () => (
+          <div className="flex-1 min-h-0 overflow-auto p-3 space-y-2">
+            <div className="flex flex-wrap gap-1.5">
+              {relationshipEntries.length === 0 && !addingRelationship && (
+                <span className="text-xs text-ink-faint">Keine.</span>
+              )}
+              {relationshipEntries.map((r) => (
+                <span
+                  key={`${r.ownerId}-${r.otherId}`}
+                  className="text-xs pl-2 pr-1.5 py-1 rounded-full border border-line bg-surface-1 inline-flex items-center gap-1.5"
+                >
+                  <Link2 size={11} className="text-pink-400 shrink-0" />
+                  <button onClick={() => onNavigateToEntity?.("characters", r.otherId)} className="text-ink hover:underline">
+                    {r.otherTitle}
+                  </button>
+                  <span className="text-ink-muted">— {r.label}</span>
+                  <button onClick={() => removeRelationship(r.ownerId, r.relationshipTarget)} title="Entfernen" className="text-ink-faint hover:opacity-70">
+                    <X size={11} />
+                  </button>
+                </span>
+              ))}
+              {!addingRelationship && (
+                <button
+                  onClick={() => setAddingRelationship(true)}
+                  className="text-xs px-2 py-1 rounded-full border border-dashed border-line-strong text-ink-secondary hover:border-ink-muted hover:text-ink inline-flex items-center gap-1"
+                >
+                  <Plus size={11} />
+                  Beziehung
+                </button>
+              )}
+            </div>
+
+            {addingRelationship && (
+              <div className="border border-line rounded-lg p-2.5 space-y-2">
+                <EntityPickerField
+                  label="Charakter"
+                  value={newRelationTarget}
+                  editing
+                  options={characters.filter((c) => c.id !== selected.id).map((c) => ({ id: c.id, title: c.title }))}
+                  onChange={setNewRelationTarget}
+                />
+                <div className="space-y-1 text-xs">
+                  <span className="text-ink-muted">Label:</span>
+                  <input
+                    value={newRelationLabel}
+                    onChange={(e) => setNewRelationLabel(e.target.value)}
+                    placeholder="z.B. Mentor von"
+                    className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1 text-xs text-ink placeholder:text-ink-faint outline-none focus:border-ink-muted"
+                  />
+                </div>
+                <div className="space-y-1 text-xs">
+                  <span className="text-ink-muted">Rückrichtung:</span>
+                  <input
+                    value={newRelationReverseLabel}
+                    onChange={(e) => setNewRelationReverseLabel(e.target.value)}
+                    placeholder="optional, z.B. Schüler von"
+                    className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1 text-xs text-ink placeholder:text-ink-faint outline-none focus:border-ink-muted"
+                  />
+                </div>
+                <div className="flex items-center justify-end gap-2">
+                  <button onClick={() => setAddingRelationship(false)} className="text-xs text-ink-muted hover:text-ink px-2 py-1.5">
+                    Abbrechen
+                  </button>
+                  <button
+                    onClick={addRelationship}
+                    disabled={!newRelationTarget || !newRelationLabel.trim()}
+                    className="text-xs bg-zinc-200 hover:bg-white text-zinc-900 px-3 py-1.5 rounded font-medium disabled:opacity-50 shrink-0"
+                  >
+                    Hinzufügen
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        ),
+      },
+      {
+        id: "path",
+        label: "Pfad",
+        icon: Route,
+        render: () => (
+          <CharacterPathTab
+            subjectId={selected.id}
+            timeline={timeline}
+            timelineError={timelineError}
+            entities={entities}
+            edges={edges}
+            colorMap={characterColors}
+            onSelectSubject={select}
+            onNavigateToEntity={onNavigateToEntity}
+          />
+        ),
+      },
+    ];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    selected,
+    scenes,
+    entities,
+    edges,
+    onNavigateToEntity,
+    relationshipEntries,
+    addingRelationship,
+    newRelationTarget,
+    newRelationLabel,
+    newRelationReverseLabel,
+    characters,
+    timeline,
+    timelineError,
+    characterColors,
+    select,
+  ]);
+  usePublishSidePanelTabs("characters-page", railTabs);
+
   return (
     <div className="flex h-full">
       <EntityListColumn
@@ -257,10 +447,10 @@ export default function CharactersPage({ entities, bodies, storyPath, storySlug,
             {error && <p className="text-red-400 text-xs mt-2">{error}</p>}
 
             {/* Beschreibung — das Hauptcontent-Feld dieser Entität, deshalb
-                volle Breite und eine eigene, klar umrandete Karte statt loser
-                Fließtext. Szenen laufen bewusst als Chip-Zeile darunter statt
-                als feste Seitenspalte — bei Sidebar + Entitäten-Liste +
-                Chat-Panel ist links/rechts ohnehin wenig Platz übrig. */}
+                volle Breite und eine eigene, klar umrandete Karte. Szenen und
+                Beziehungen laufen als Tabs im globalen SidePanel statt hier
+                im Hauptbereich (siehe railTabs oben und
+                docs/ux-workflow-notes.md, Problem 1). */}
             <div className="mt-6">
               <div className="flex items-center gap-2 mb-2">
                 <h2 className="text-sm font-semibold text-ink-secondary">Beschreibung</h2>
@@ -286,111 +476,6 @@ export default function CharactersPage({ entities, bodies, storyPath, storySlug,
                   <p className="text-sm text-ink-faint">Keine Beschreibung.</p>
                 )}
               </div>
-            </div>
-
-            {/* Szenen des Charakters */}
-            {scenes.length === 0 ? (
-              <p className="mt-4 text-xs text-ink-faint">Kommt in keiner Szene vor.</p>
-            ) : (
-              <div className="mt-4 flex flex-wrap items-center gap-1.5">
-                <span className="text-xs text-ink-muted shrink-0">Szenen:</span>
-                {scenes.map((s) => {
-                  const locationTitle = s.location
-                    ? entities.find((e) => e.id === s.location)?.title ?? s.location
-                    : null;
-                  const chapterTitle = s.chapter
-                    ? entities.find((e) => e.id === s.chapter)?.title ?? s.chapter
-                    : null;
-                  const subtitle = [locationTitle, chapterTitle].filter(Boolean).join(" · ");
-                  return (
-                    <RelationRow
-                      key={s.id}
-                      icon={BookOpen}
-                      iconClassName="text-sky-400"
-                      title={s.title}
-                      subtitle={subtitle || undefined}
-                      badge={s.focus === selected.id ? "Fokus" : undefined}
-                      onClick={() => onNavigateToEntity?.("scenes", s.id)}
-                    />
-                  );
-                })}
-              </div>
-            )}
-
-            {/* Beziehungen zu anderen Charakteren (benannt, z.B. "Mentor von") */}
-            <div className="mt-4">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-xs text-ink-muted shrink-0">Beziehungen:</span>
-                {relationshipEntries.length === 0 && !addingRelationship && (
-                  <span className="text-xs text-ink-faint">Keine.</span>
-                )}
-                {relationshipEntries.map((r) => (
-                  <span
-                    key={`${r.ownerId}-${r.otherId}`}
-                    className="text-xs pl-2 pr-1.5 py-1 rounded-full border border-line bg-surface-1 inline-flex items-center gap-1.5"
-                  >
-                    <Link2 size={11} className="text-pink-400 shrink-0" />
-                    <button onClick={() => onNavigateToEntity?.("characters", r.otherId)} className="text-ink hover:underline">
-                      {r.otherTitle}
-                    </button>
-                    <span className="text-ink-muted">— {r.label}</span>
-                    <button onClick={() => removeRelationship(r.ownerId, r.relationshipTarget)} title="Entfernen" className="text-ink-faint hover:opacity-70">
-                      <X size={11} />
-                    </button>
-                  </span>
-                ))}
-                {!addingRelationship && (
-                  <button
-                    onClick={() => setAddingRelationship(true)}
-                    className="text-xs px-2 py-1 rounded-full border border-dashed border-line-strong text-ink-secondary hover:border-ink-muted hover:text-ink inline-flex items-center gap-1"
-                  >
-                    <Plus size={11} />
-                    Beziehung
-                  </button>
-                )}
-              </div>
-
-              {addingRelationship && (
-                <div className="mt-2 border border-line rounded-lg p-2.5 space-y-2">
-                  <EntityPickerField
-                    label="Charakter"
-                    value={newRelationTarget}
-                    editing
-                    options={characters.filter((c) => c.id !== selected.id).map((c) => ({ id: c.id, title: c.title }))}
-                    onChange={setNewRelationTarget}
-                  />
-                  <div className="flex items-center gap-2 text-sm">
-                    <span className="text-ink-muted w-24 shrink-0">Label:</span>
-                    <input
-                      value={newRelationLabel}
-                      onChange={(e) => setNewRelationLabel(e.target.value)}
-                      placeholder="z.B. Mentor von"
-                      className="flex-1 bg-surface-0 border border-line-strong rounded px-2 py-1 text-sm text-ink placeholder:text-ink-faint outline-none focus:border-ink-muted"
-                    />
-                  </div>
-                  <div className="flex items-center gap-2 text-sm">
-                    <span className="text-ink-muted w-24 shrink-0">Rückrichtung:</span>
-                    <input
-                      value={newRelationReverseLabel}
-                      onChange={(e) => setNewRelationReverseLabel(e.target.value)}
-                      placeholder="optional, z.B. Schüler von"
-                      className="flex-1 bg-surface-0 border border-line-strong rounded px-2 py-1 text-sm text-ink placeholder:text-ink-faint outline-none focus:border-ink-muted"
-                    />
-                  </div>
-                  <div className="flex items-center justify-end gap-2">
-                    <button onClick={() => setAddingRelationship(false)} className="text-xs text-ink-muted hover:text-ink px-2 py-1.5">
-                      Abbrechen
-                    </button>
-                    <button
-                      onClick={addRelationship}
-                      disabled={!newRelationTarget || !newRelationLabel.trim()}
-                      className="text-xs bg-zinc-200 hover:bg-white text-zinc-900 px-3 py-1.5 rounded font-medium disabled:opacity-50 shrink-0"
-                    >
-                      Hinzufügen
-                    </button>
-                  </div>
-                </div>
-              )}
             </div>
           </div>
         )}

@@ -555,7 +555,7 @@ function App() {
           )}
 
           {story && currentView === "characters" && entityViewProps && (
-            <CharactersPage {...entityViewProps} storySlug={storySlug} onShowPath={openCharacterPath} />
+            <CharactersPage {...entityViewProps} storySlug={storySlug} edges={story.edges} onShowPath={openCharacterPath} />
           )}
 
           {story && currentView === "characterPath" && (

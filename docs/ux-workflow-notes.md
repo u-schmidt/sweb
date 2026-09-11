@@ -175,6 +175,35 @@ neighboring stops from the Problem 3 canvas) surfaced inside this rail with a
 link into the full canvas — a soft bridge between Problem 1 and Problem 3,
 not to be designed yet.
 
+**Update (2026-09-11) — second tenant: `CharactersPage`.** Deliberately
+exercised the "any view can contribute" claim above before trusting it:
+`CharactersPage` now publishes Szenen/Beziehungen/Pfad as three rail tabs
+under owner id `"characters-page"`, moved out of what used to be permanent,
+always-expanded blocks below the description. Confirms the mechanism scales
+past its first tenant without changes to `SidePanel.tsx` or `sidePanel.ts` —
+only a new `usePublishSidePanelTabs` call site was needed.
+
+The Pfad tab reuses the *same* vertical-path component the editor rail
+already had (Problem 4's Tab B), rather than building a third path
+presentation next to it and `CharacterPathView`. That component moved out of
+`SceneContextRail.tsx` into its own
+[`CharacterPathTab.tsx`](../ui/src/components/CharacterPathTab.tsx), with its
+former `sceneId: string` prop generalized to `currentSceneId?: string | null`
+— only the editor tenant has a "current scene" to ring-highlight; on
+`CharactersPage` there is none, so the tab just renders the full path with no
+"jetzt" marker or scroll-to-now banner. `CharacterPathView` (the separate,
+full-page horizontal chain) stays as-is — same "leave both standing"
+decision as before, now for a second call site too.
+
+One deliberate behavior difference from the editor rail: clicking a
+companion chip in the editor's Pfad tab only swaps which character *that
+tab* displays (`pathSubjectId` local state) — the scene being edited doesn't
+change. On `CharactersPage`, a companion click calls the page's own `select`
+(the master-detail selector from `useEntityCrud`) directly, so it navigates
+the whole page to that character. No separate "which subject is the tab
+showing" state was introduced — on this page "which character" already *is*
+the primary state, so tying the two together is simpler, not a shortcut.
+
 ---
 
 ## Problem 2 — the scene editor is too raw
