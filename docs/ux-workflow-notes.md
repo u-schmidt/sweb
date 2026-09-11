@@ -1217,4 +1217,9 @@ otherwise easy to eyeball-verify. Realistically a 15-20 minute change
 including a live click-through of each page's actual (`onOpenEditor`-based)
 edit flow to confirm nothing but dead code was touched.
 
-**Not done yet — logged as a candidate, not scheduled.**
+**Update (2026-09-11) — done.** Removed as scoped above: 87 lines across the
+same 6 files, 1 line changed (a stale comment), 0 added beyond that.
+`tsc --noEmit`/`npm run build` clean; verified live that the real edit paths
+(Characters/Locations/Concepts/Chapters via `onOpenEditor` → `EditorView`,
+and Story's World-Lore/Guidelines documents via `editingDoc` →
+`MarkdownEditor`, which stays) all still work untouched.
