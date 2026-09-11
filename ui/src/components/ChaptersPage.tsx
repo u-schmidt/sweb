@@ -324,7 +324,7 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
                       key={s.id}
                       className="flex items-center gap-1.5 border border-line rounded-md px-2 py-1.5"
                     >
-                      <span className="text-[10px] text-ink-faint w-4 text-right shrink-0">
+                      <span className="text-[10px] text-ink-muted w-4 text-right shrink-0">
                         {index + 1}
                       </span>
                       <span className="text-xs text-ink truncate flex-1">{s.title}</span>
@@ -378,7 +378,7 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
         renderPrefix={(c) => {
           const idx = chapters.findIndex((ch) => ch.id === c.id);
           return idx >= 0 ? (
-            <span className="text-[10px] text-ink-faint font-medium tabular-nums shrink-0 w-4 text-right">
+            <span className="text-[10px] text-ink-muted font-medium tabular-nums shrink-0 w-4 text-right">
               {idx + 1}
             </span>
           ) : null;
@@ -688,7 +688,7 @@ function ManuscriptSceneCard({
         >
           {isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
         </button>
-        <span className="text-xs text-ink-faint w-5 shrink-0 text-right">{index + 1}</span>
+        <span className="text-xs text-ink-muted w-5 shrink-0 text-right">{index + 1}</span>
         <BookOpen size={13} className="text-sky-400 shrink-0" />
         {/* Fokus: aus wessen Perspektive wird die Szene erzählt. Fix an
             fester Position links (zwischen Icon und Titel), damit er in
