@@ -743,3 +743,51 @@ click away?
 **Status: reflection complete, nothing implemented. Ready to resume with
 design work on Problem A, or with any of the independent smaller items,
 next session.**
+
+---
+
+## Known rough edge — stale cached graph after external edits (2026-09-11)
+
+**Symptom:** user edited Tom Becker's scenes directly in Obsidian (outside
+the app). The Characters-page Pfad tab and the full-page `CharacterPathView`
+showed only 4 of his scenes; `TimelinePage` correctly showed all of them with
+the right Fokus chip. Clicking "Neu laden" fixed it — Pfad then showed 18
+(9 as focus + 9 more as a present side-character, which is correct: the path
+intentionally includes both, see `characterPath.ts`'s `involvesCharacter`).
+Not a logic bug — confirmed the real backend (`build_graph`/`full_timeline`
+run directly against the actual story folder) computes the right edges from
+the files on disk.
+
+**Root cause, as far as diagnosed:** `entities`/`edges` used by most views
+come from one app-level `story` state (`App.tsx`'s `loadStory`), refreshed
+only by the `story-changed` watcher event or the manual reload button.
+`TimelinePage` (and the Pfad views' own `timeline` prop) instead call
+`full_timeline` fresh on every mount — always current regardless of whether
+the cache is stale. That's *why* Timeline looked right while Pfad, which
+mixes a fresh `timeline` with the stale cached `edges`/`entities` for its
+`involvesCharacter`/`byId` lookups, silently dropped scenes the cache didn't
+know about yet.
+
+What's unconfirmed: *why* the watcher (`watcher.rs`, wired up in
+`src-tauri/src/lib.rs:1469` `watcher_loop`) missed the change in the first
+place — read through both and the recursive-watch/re-spawn-on-path-change
+logic looks structurally sound, so this may have been a one-off (app window
+open before the Obsidian edits happened, or something about how the edit was
+saved) rather than a systemic watcher failure. Could not reproduce live
+(agent sessions run against the mock backend in the browser preview, not the
+real Tauri window with the real watcher).
+
+**If this happens again, check:**
+1. Does "Neu laden" fix it? If yes, it's this same staleness class, not a new
+   bug — no need to re-derive the above.
+2. Does it happen right after external edits while the app was already open
+   (watcher should have caught it live), or only after reopening a
+   long-idle app/story (more likely just "hadn't reloaded yet")? The former
+   would point at an actual watcher bug worth digging into for real (e.g.
+   whether the story folder's sync mechanism — Obsidian, iCloud, etc. —
+   saves in a way `notify`/FSEvents doesn't catch cleanly).
+3. Longer-term fix to consider (not done): make every view that reads
+   app-level `entities`/`edges` for character/scene lookups pull from data
+   fetched together with (not independently of) any fresh per-component
+   calls like `full_timeline` — right now freshness is inconsistent across
+   views by accident of which ones happen to do their own round-trip.
