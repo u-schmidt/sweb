@@ -57,7 +57,6 @@ export function useEntityCrud({
     return items[0]?.id ?? null;
   });
   const [editing, setEditing] = useState(false);
-  const [editorOpen, setEditorOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -106,7 +105,6 @@ export function useEntityCrud({
     setSelectedId(id);
     setEditing(false);
     setDrafts({});
-    setEditorOpen(false);
     setConfirmDelete(false);
     setError(null);
     onFocusChange?.(id);
@@ -155,7 +153,7 @@ export function useEntityCrud({
       await onReload();
     } catch (e) {
       setError(String(e));
-      throw e; // an den MarkdownEditor weiterreichen (zeigt den Fehler dort)
+      throw e; // an den Aufrufer weiterreichen (zeigt den Fehler dort, z.B. ChapterNotesCard)
     } finally {
       setSaving(false);
     }
@@ -209,8 +207,6 @@ export function useEntityCrud({
     finishEditing,
     drafts,
     setDrafts,
-    editorOpen,
-    setEditorOpen,
     createOpen,
     setCreateOpen,
     error,

@@ -7,7 +7,6 @@ import { useEffect, useMemo, useState } from "react";
 import { Users, BookOpen, ExternalLink, Link2, Plus, Route, X } from "lucide-react";
 import type { Entity, Edge, TimelineItem } from "../types";
 import { invoke } from "../runtime/tauri";
-import MarkdownEditor from "./MarkdownEditor";
 import EntityModal from "./EntityModal";
 import ImagesSection from "./ImagesSection";
 import InlineField from "./shared/InlineField";
@@ -51,8 +50,6 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
     finishEditing,
     drafts,
     setDrafts,
-    editorOpen,
-    setEditorOpen,
     createOpen,
     setCreateOpen,
     error,
@@ -61,7 +58,6 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
     setSaving,
     confirmDelete,
     setConfirmDelete,
-    saveBody,
     saveImages,
     deleteSelected,
   } = useEntityCrud({
@@ -485,16 +481,6 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
           </div>
         )}
       </div>
-
-      {/* Markdown-Editor-Modal */}
-      {editorOpen && selected && (
-        <MarkdownEditor
-          title={`${selected.title} — Beschreibung`}
-          initialBody={bodies[selected.id] ?? ""}
-          onSave={saveBody}
-          onClose={() => setEditorOpen(false)}
-        />
-      )}
 
       {/* Neuer-Charakter-Modal */}
       {createOpen && (

@@ -9,7 +9,6 @@
 import { useState } from "react";
 import { Lightbulb, ExternalLink } from "lucide-react";
 import type { Entity } from "../types";
-import MarkdownEditor from "./MarkdownEditor";
 import EntityModal from "./EntityModal";
 import ImagesSection from "./ImagesSection";
 import InlineField from "./shared/InlineField";
@@ -116,15 +115,12 @@ export default function ConceptsPage({ entities, bodies, storyPath, storySlug, i
     finishEditing,
     drafts,
     setDrafts,
-    editorOpen,
-    setEditorOpen,
     createOpen,
     setCreateOpen,
     error,
     saving,
     confirmDelete,
     setConfirmDelete,
-    saveBody,
     saveImages,
     deleteSelected,
   } = useEntityCrud({
@@ -237,16 +233,6 @@ export default function ConceptsPage({ entities, bodies, storyPath, storySlug, i
           </div>
         )}
       </div>
-
-      {/* Markdown-Editor-Modal */}
-      {editorOpen && selected && (
-        <MarkdownEditor
-          title={`${selected.title} — Beschreibung`}
-          initialBody={bodies[selected.id] ?? ""}
-          onSave={saveBody}
-          onClose={() => setEditorOpen(false)}
-        />
-      )}
 
       {/* Neues-Konzept-Modal */}
       {createOpen && (

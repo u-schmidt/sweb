@@ -10,7 +10,6 @@ import { useEffect, useMemo, useRef, useState, type MutableRefObject, type UIEve
 import { invoke } from "../runtime/tauri";
 import { BookOpen, ChevronUp, ChevronDown, ChevronsUp, ChevronsDown, ChevronRight, X, Star, AlertTriangle, Edit3, ListOrdered, Pencil, Eye, StickyNote } from "lucide-react";
 import type { Entity, TimelineItem } from "../types";
-import MarkdownEditor from "./MarkdownEditor";
 import ImagesSection from "./ImagesSection";
 import Dropdown from "./Dropdown";
 import CodeMirrorEditor from "./CodeMirrorEditor";
@@ -60,8 +59,6 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
     finishEditing,
     drafts,
     setDrafts,
-    editorOpen,
-    setEditorOpen,
     createOpen,
     setCreateOpen,
     error,
@@ -563,16 +560,6 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
           </div>
         )}
       </div>
-
-      {/* Markdown-Editor-Modal */}
-      {editorOpen && selected && (
-        <MarkdownEditor
-          title={`${selected.title} — Notizen`}
-          initialBody={bodies[selected.id] ?? ""}
-          onSave={saveBody}
-          onClose={() => setEditorOpen(false)}
-        />
-      )}
 
       {/* Neues-Kapitel-Modal */}
       {createOpen && (

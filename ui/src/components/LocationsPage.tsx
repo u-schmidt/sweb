@@ -5,7 +5,6 @@
 
 import { MapPin, BookOpen, FolderTree, ExternalLink, ChevronRight } from "lucide-react";
 import type { Entity } from "../types";
-import MarkdownEditor from "./MarkdownEditor";
 import EntityModal from "./EntityModal";
 import ImagesSection from "./ImagesSection";
 import InlineField from "./shared/InlineField";
@@ -84,15 +83,12 @@ export default function LocationsPage({ entities, bodies, storyPath, storySlug, 
     finishEditing,
     drafts,
     setDrafts,
-    editorOpen,
-    setEditorOpen,
     createOpen,
     setCreateOpen,
     error,
     saving,
     confirmDelete,
     setConfirmDelete,
-    saveBody,
     saveImages,
     deleteSelected,
   } = useEntityCrud({
@@ -289,16 +285,6 @@ export default function LocationsPage({ entities, bodies, storyPath, storySlug, 
           </div>
         )}
       </div>
-
-      {/* Markdown-Editor-Modal */}
-      {editorOpen && selected && (
-        <MarkdownEditor
-          title={`${selected.title} — Beschreibung`}
-          initialBody={bodies[selected.id] ?? ""}
-          onSave={saveBody}
-          onClose={() => setEditorOpen(false)}
-        />
-      )}
 
       {/* Neuer-Ort-Modal */}
       {createOpen && (

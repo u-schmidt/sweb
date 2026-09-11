@@ -93,7 +93,6 @@ export default function StoryPage({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [editingDoc, setEditingDoc] = useState<Entity | null>(null);
   const [createDocRole, setCreateDocRole] = useState<"world-lore" | "guidelines" | null>(null);
-  const [storyBodyEditorOpen, setStoryBodyEditorOpen] = useState(false);
 
   // Das verknüpfte Dokument pro Rolle: world-lore / guidelines referenzieren
   // eine Document-ID. Es kann (und soll) je Rolle nur eines geben.
@@ -112,22 +111,6 @@ export default function StoryPage({
       body: newBody,
     });
     await onReload();
-  }
-
-  async function saveStoryBody(newBody: string) {
-    if (!story) return;
-    setSaveError(null);
-    try {
-      await invoke("update_entity", {
-        path: storyPath,
-        entity: story,
-        body: newBody,
-      });
-      await onReload();
-    } catch (e) {
-      setSaveError(String(e));
-      throw e; // an den MarkdownEditor weiterreichen (zeigt den Fehler dort)
-    }
   }
 
   // Fortschritts-Status der Story (sofort gespeichert, wie die Version-Status-
@@ -323,16 +306,6 @@ export default function StoryPage({
             onOpen={(doc) => setEditingDoc(doc)}
           />
         </div>
-      )}
-
-      {/* Markdown-Editor für die Story-Beschreibung */}
-      {storyBodyEditorOpen && story && (
-        <MarkdownEditor
-          title={`${story.title} — Beschreibung`}
-          initialBody={bodies[story.id] ?? ""}
-          onSave={saveStoryBody}
-          onClose={() => setStoryBodyEditorOpen(false)}
-        />
       )}
 
       {/* Markdown-Editor für das gewählte Dokument */}
