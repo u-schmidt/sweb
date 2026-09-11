@@ -6,11 +6,10 @@
  *  references/entity-list-compact-controls.md). Was Szenen aber brauchen, ist
  *  das Filtern, weil die Liste mit der Story wächst.
  *
- *  Vier unabhängige, einzeln schaltbare Filterdimensionen (aus dem
+ *  Drei unabhängige, einzeln schaltbare Filterdimensionen (aus dem
  *  Scene-Frontmatter):
  *   - Status      (Neu/Entwurf/Geprüft/Fertig — aus lib/statusMeta)
  *   - Kapitel     (chapter:)
- *   - Storyline   (storylines:[])
  *   - Fokus (POV) (focus: — wer erzählt; der Dual-Perspektive-Fall)
  *
  *  UI folgt dem etablierten kompakten Popover-Muster (wie das Sort-Popover in
@@ -30,14 +29,12 @@ import { STATUS_STAGES } from "../lib/statusMeta";
 export interface SceneFilterState {
   statuses: Set<string>;
   chapters: Set<string>;
-  storylines: Set<string>;
   povs: Set<string>;
 }
 
 export const EMPTY_SCENE_FILTER: SceneFilterState = {
   statuses: new Set(),
   chapters: new Set(),
-  storylines: new Set(),
   povs: new Set(),
 };
 
@@ -51,11 +48,10 @@ interface Props {
   filter: SceneFilterState;
   onChange: (next: SceneFilterState) => void;
   chapters: SceneFilterOption[];
-  storylines: SceneFilterOption[];
   povs: SceneFilterOption[];
 }
 
-export default function SceneFilter({ filter, onChange, chapters, storylines, povs }: Props) {
+export default function SceneFilter({ filter, onChange, chapters, povs }: Props) {
   // offen/zu + Klick-außerhalb-schließen. `popoverRef` zeigt auf das Portal,
   // `triggerRef` auf den Button; schließe nur, wenn der Klick keins von beiden
   // trifft (das Portal hängt an document.body, weit weg vom Trigger).
@@ -75,7 +71,7 @@ export default function SceneFilter({ filter, onChange, chapters, storylines, po
   }, [open]);
 
   const activeCount =
-    filter.statuses.size + filter.chapters.size + filter.storylines.size + filter.povs.size;
+    filter.statuses.size + filter.chapters.size + filter.povs.size;
 
   function toggle(key: keyof SceneFilterState, id: string) {
     const next = {
@@ -208,13 +204,6 @@ export default function SceneFilter({ filter, onChange, chapters, storylines, po
                 selected={filter.chapters}
                 onToggle={(id) => toggle("chapters", id)}
                 options={chapters}
-              />
-              <Section
-                label="Storyline"
-                filterKey="storylines"
-                selected={filter.storylines}
-                onToggle={(id) => toggle("storylines", id)}
-                options={storylines}
               />
               <Section
                 label="Fokus (POV)"

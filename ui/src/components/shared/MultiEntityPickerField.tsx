@@ -1,5 +1,5 @@
 /** MultiEntityPickerField — wie EntityPickerField, aber für Mehrfachauswahl
- *  (z.B. Anwesende Charaktere, Storylines einer Szene). Ausgewählte Einträge
+ *  (z.B. Anwesende Charaktere einer Szene). Ausgewählte Einträge
  *  erscheinen als entfernbare Chips; ein "+ Hinzufügen"-Trigger öffnet eine
  *  durchsuchbare Liste der restlichen Optionen. Ersetzt die alte Darstellung
  *  "jede Option ein Toggle-Button", die bei wachsender Options-Anzahl (z.B.

@@ -1,4 +1,4 @@
-use crate::model::{Character, Chapter, Concept, Document, Entity, Event, Location, Scene, SceneVersion, Story, Storyline};
+use crate::model::{Character, Chapter, Concept, Document, Entity, Event, Location, Scene, SceneVersion, Story};
 use std::path::{Path, PathBuf};
 
 // ============ Ordner laden ============
@@ -154,9 +154,6 @@ pub fn parse_entity(frontmatter: &str) -> Result<Entity, String> {
         "event" => serde_yaml::from_str::<Event>(frontmatter)
             .map(Entity::Event)
             .map_err(|e| format!("kein gültiges Event: {e}")),
-        "storyline" => serde_yaml::from_str::<Storyline>(frontmatter)
-            .map(Entity::Storyline)
-            .map_err(|e| format!("keine gültige Storyline: {e}")),
         "concept" => serde_yaml::from_str::<Concept>(frontmatter)
             .map(Entity::Concept)
             .map_err(|e| format!("kein gültiges Concept: {e}")),
@@ -186,7 +183,7 @@ mod tests {
         }
     }
 
-    // ============ Alle 9 Entitäten parsen ============
+    // ============ Alle 8 Entitäten parsen ============
 
     #[test]
     fn parst_scene() {
@@ -201,7 +198,6 @@ mod tests {
              chapter: kap-1\n\
              timeline-after: scene-103\n\
              event: stadtrat-treffen\n\
-             storylines: [tom-arc]\n\
              images: []\n",
         );
         match e {
@@ -214,7 +210,6 @@ mod tests {
                 assert_eq!(s.chapter.as_deref(), Some("kap-1"));
                 assert_eq!(s.timeline_after.as_deref(), Some("scene-103"));
                 assert_eq!(s.event.as_deref(), Some("stadtrat-treffen"));
-                assert_eq!(s.storylines, vec!["tom-arc"]);
             }
             other => panic!("erwartete Scene, bekam {other:?}"),
         }
@@ -345,27 +340,6 @@ mod tests {
                 assert_eq!(ev.description, "Der Stadtrat erscheint in der Hafenbar.");
             }
             other => panic!("erwartete Event, bekam {other:?}"),
-        }
-    }
-
-    #[test]
-    fn parst_storyline() {
-        let e = parse_ok(
-            "type: storyline\n\
-             id: tom-arc\n\
-             story: beispielstory\n\
-             title: Tom-Arc\n\
-             characters: [tom, felix, ray]\n\
-             scenes: [scene-104]\n\
-             images: []\n",
-        );
-        match e {
-            Entity::Storyline(sl) => {
-                assert_eq!(sl.common.id, "tom-arc");
-                assert_eq!(sl.characters, vec!["tom", "felix", "ray"]);
-                assert_eq!(sl.scenes, vec!["scene-104"]);
-            }
-            other => panic!("erwartete Storyline, bekam {other:?}"),
         }
     }
 

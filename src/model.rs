@@ -73,8 +73,6 @@ pub struct Scene {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event: Option<String>,          // optionaler Timeline-Marker
     #[serde(default)]
-    pub storylines: Vec<String>,        // zugehörige Storylines
-    #[serde(default)]
     pub images: Vec<String>,
     // Absolute Zeitposition (optional). Wenn gesetzt, bestimmt `date` die
     // Position auf der Timeline; sonst hängt die Scene am `after:`-Vorgänger.
@@ -182,18 +180,6 @@ pub struct Event {
     pub category: Option<String>,
 }
 
-#[derive(Debug, Deserialize, Serialize, Clone)]
-pub struct Storyline {
-    #[serde(flatten)]
-    pub common: Common,
-    #[serde(default)]
-    pub characters: Vec<String>,
-    #[serde(default)]
-    pub scenes: Vec<String>,
-    #[serde(default)]
-    pub images: Vec<String>,
-}
-
 // Concept = flexibler Restkorb (alles was nicht Chapter/Scene/Location/Event/Character ist).
 // `kind` ist frei vergebbar (species, technology, rule, ...), siehe Entities.md.
 #[derive(Debug, Deserialize, Serialize, Clone)]
@@ -231,7 +217,6 @@ pub enum Entity {
     Story(Story),
     Chapter(Chapter),
     Event(Event),
-    Storyline(Storyline),
     Concept(Concept),
     Document(Document),
 }
@@ -247,7 +232,6 @@ impl Entity {
             Entity::Story(e) => &e.common.id,
             Entity::Chapter(e) => &e.common.id,
             Entity::Event(e) => &e.common.id,
-            Entity::Storyline(e) => &e.common.id,
             Entity::Concept(e) => &e.common.id,
             Entity::Document(e) => &e.common.id,
         }
@@ -263,7 +247,6 @@ impl Entity {
             Entity::Story(e) => &e.common.entity_type,
             Entity::Chapter(e) => &e.common.entity_type,
             Entity::Event(e) => &e.common.entity_type,
-            Entity::Storyline(e) => &e.common.entity_type,
             Entity::Concept(e) => &e.common.entity_type,
             Entity::Document(e) => &e.common.entity_type,
         }
@@ -279,7 +262,6 @@ impl Entity {
             Entity::Story(e) => &e.common.title,
             Entity::Chapter(e) => &e.common.title,
             Entity::Event(e) => &e.common.title,
-            Entity::Storyline(e) => &e.common.title,
             Entity::Concept(e) => &e.common.title,
             Entity::Document(e) => &e.common.title,
         }
@@ -312,7 +294,6 @@ mod tests {
             chapter: Some("kap-1".into()),
             timeline_after: Some("scene-103".into()),
             event: Some("stadtrat-treffen".into()),
-            storylines: vec!["tom-arc".into()],
             images: vec![],
             date: "".into(),
             selected_version: None,

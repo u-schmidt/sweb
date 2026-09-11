@@ -1,8 +1,7 @@
 /** LocationsPage — Master-Detail: Orte-Liste links, Detail + Szenen rechts.
  *  Editierfunktion (2 Ebenen): Inline-Edit der kurzen Metadaten (Titel, Parent)
  *  + "Open in Editor" für den langen Markdown-Body. CRUD-Zustand kommt aus
- *  useEntityCrud (geteilt mit CharactersPage/ChaptersPage/ConceptsPage/
- *  StorylinesPage). */
+ *  useEntityCrud (geteilt mit CharactersPage/ChaptersPage/ConceptsPage). */
 
 import { MapPin, BookOpen, FolderTree, ExternalLink, ChevronRight } from "lucide-react";
 import type { Entity } from "../types";

@@ -258,6 +258,19 @@ barely used, the entity itself "literally never."
 once the new character path view (below) is built and has actually replaced
 whatever role storylines played in daily use.
 
+**Update (2026-09-11):** revisited as part of the Foundation Review below.
+Checked the real story data directly instead of guessing: 2 `Arc`/Storyline
+entities exist, and all 41 scenes carrying a `storylines:` field have it as
+an empty `[]` — zero non-empty references anywhere. Confirmed fully dead,
+not just underused. **Retired**: entity, dedicated view (`StorylinesPage`),
+`Scene.storylines` field, and all edges/graph plumbing removed from the app
+(backend `model.rs`/`graph.rs`/`parser.rs`/`writer.rs`/`diff.rs`, frontend
+`types.ts`/`App.tsx`/`entityMeta.ts`/`Sidebar.tsx`/`SceneFilter.tsx`/
+`ScenesView.tsx`/`GraphView.tsx`/`StoryPage.tsx`/`EntityDiffView.tsx`/
+`mockBackend.ts`). Existing story files' stray `storylines:` frontmatter and
+the `Arcs/` folder are left untouched on disk — inert, harmless, no forced
+migration of user data.
+
 ### New idea: character path view
 
 **What it is:** pick one character; see their scenes as a horizontal,
@@ -442,10 +455,243 @@ way Storylines' fate waits on Problem 3/4 proving themselves.
 
 ---
 
-## Suggested next step
+## Suggested next step (superseded — see Foundation Review below)
 
-Problems 1–3 are built (see their Status lines above). Problem 4 reworks
-Problem 3's delivery rather than replacing its data layer, and is spec'd and
-ready to build next — starting with the tab split in `SceneContextRail` and
-the shared character-color helper (item 4), since the color fix alone is
-reusable by Timeline too.
+Problems 1–4 are built (see their Status lines above). The next actual
+priorities are set by the Foundation Review session below, not by this line —
+it's kept here for history.
+
+---
+
+## Foundation Review — 2026-09-10/11 (long session, no code changed)
+
+**Why this exists.** After Problem 4 shipped, a growing feeling set in that
+the app had "come over a peak" — every individual change was well-executed
+but the whole wasn't getting better, and might be getting worse. This section
+is the record of the long stock-taking conversation that followed, so the
+next session doesn't have to re-litigate it. Nothing below was implemented;
+this is purely findings + direction.
+
+### Headline conclusion: the foundation holds
+
+Repeatedly tested and confirmed, not assumed:
+
+- **Markdown + frontmatter as storage** — sound. Portable independent of
+  sweb (still usable in Obsidian/Finder/VS Code if sweb ever stops existing),
+  and simple for an agent to consume directly (mention a character → load
+  that file).
+- **Frontmatter/prose split per entity** — exactly as wanted, already
+  working, not to be changed. Concretely: identity/linking fields (id, slug)
+  and workflow/meta fields (`status`: new/draft/reviewed/final) are fine to
+  keep structured, because they're either purely mechanical or genuinely
+  closed vocabularies. Substantive narrative content (a character's age,
+  backstory, etc.) is deliberately kept as freeform prose, not typed fields —
+  tried once, rejected on purpose (an AI character has no age; a ghost has
+  two). Retrieval over that freeform content is a natural-language-question
+  job, which is exactly what the Chat panel already does well — not a
+  reason to add more structured fields.
+- **Structural hygiene** (splitting the story into chapters/scenes/entities
+  rather than one giant file) was the original motivation from day one — not
+  "I was lost and needed rescuing," a value in itself, same instinct as not
+  writing a whole program into one `.c` file.
+- **The Chat panel** is the one piece of the app that already feels right,
+  and stays untouched.
+
+Conclusion: there is no case for abandoning markdown, the entity/prose
+split, or the categorized-file approach. The real problems are narrower.
+
+### Problem A — the fabula/timeline ordering mechanism is actually broken
+
+Confirmed against the code, not just a hunch. `Event.timeline_after` and
+`Scene.timeline_after` ([model.rs:64-88, 160-165](../src/model.rs)) are
+per-item, optional, unvalidated predecessor pointers — each scene/event
+names at most one predecessor, and `full_timeline()`
+([graph.rs:197-327](../src/graph.rs)) reconstructs an order from them via a
+Kahn's-algorithm topological sort. Two silent failure modes, both confirmed
+against real, lived pain (hand-editing/reordering scenes corrupted the order
+badly enough to need git-history recovery via an agent):
+
+1. **Forks are invisible.** Two scenes can both name the same predecessor;
+   nothing rejects this. The sort resolves the ambiguity using incidental
+   edge/iteration order, not anything the user chose.
+2. **Orphans are invisible.** A scene with no predecessor and no event
+   silently drops into the `__unassigned` bucket, unsorted, at the very end —
+   not flagged as broken, just quietly relocated.
+
+**Two fixes were proposed and explicitly rejected — record why, so they
+don't get re-proposed identically:**
+
+- A centralized `Story.timeline: Vec<Moment>` list of `{event, scenes}`
+  records. Rejected: "dirty," and a nested list-of-boxed-objects in
+  frontmatter is inconsistent with every other field in this model, which is
+  flat scalars or flat lists of scalar refs (`chapter: kap-1`,
+  `characters: [a, b]`).
+- A flat per-scene `rank`/sort-key scalar (Trello/Figma-style fractional
+  ranking). Rejected: it forces every scene onto one precise, globally
+  comparable position immediately — more certainty than the user actually
+  has while drafting (often "sometime after scene X," not an exact slot).
+  That over-specification is *why* it felt dirty, not a superficial taste
+  issue.
+
+**Actual direction, agreed:** keep relative "comes after" as the primary way
+order gets asserted — it's a partial order, which is the right shape for
+partial knowledge, and matches how the user actually thinks about time while
+writing. Absolute dates stay as the existing optional override. What's
+missing isn't a different representation, it's **validation**: reject or
+flag two items claiming the same predecessor instead of silently picking one
+order; reject or flag a predecessor that no longer resolves instead of
+silently reclassifying the scene. The partiality is a wanted property, not
+the bug.
+
+**Also resolved: the Event-vs-standalone-scene duality dissolves.** They
+were never two different kinds of timeline node needing separate code paths —
+every scene attaches to one "moment," which optionally carries Event-style
+metadata (title/date/importance/category) and holds 0, 1, or N scenes:
+
+- 0 scenes = a pure background happening, structurally important, never
+  dramatized (today's "Event with no scenes").
+- 1 scene = the ordinary case (today's "standalone scene").
+- N scenes = the same happening from N different POVs (today's "Event with
+  multiple scenes"). These N scenes still need relative order **among
+  themselves** (confirmed: this is a deliberate, still-valid compromise to
+  avoid needing scenes to model actual durations, not a flaw to remove) —
+  whatever storage shape wins for the top-level order should nest the same
+  way for this case.
+
+**Not yet solved:** the concrete storage shape for "validated relative
+ordering." Both proposals above were rejected; no replacement has been
+designed yet. This needs a real design pass, not a rushed implementation —
+mistakes here risk further real corruption of existing story data.
+
+### Problem B — one data-modeling habit, several symptoms
+
+The recurring shape: an important fact represented in more than one place,
+with nothing designating which one is authoritative.
+
+- **Storylines** — still no defined job (see Problem 3 above: "confirmed
+  dead in practice"). Undecided: give it one, or retire it.
+- **Chapter/scene** — checked directly in `ChaptersPage.tsx` (`saveOrder`,
+  around line 138-160): this is **already handled correctly**.
+  `Chapter.order` is authoritative ("die Wahrheit" per the code's own
+  comment), `Scene.chapter` is a synced, derived cache. Correcting an
+  overclaim made earlier in this same conversation — not a live bug.
+- **Scene/scene-version split** — an open *product* question, not a
+  technical one: is "multiple drafts of one scene" an actually-used
+  capability, or a permanent structural tax paid for a rarely-used feature?
+  Needs the real usage pattern before deciding anything.
+- **Event/standalone duality** — see Problem A; resolves as a side effect of
+  the "moment" unification once that's designed.
+
+### Problem C — the interaction layer has no shared primitives
+
+No unifying interaction model exists across the app's independently-built
+views — each was designed to solve its own local problem the day it was
+built. Confirmed gaps, concretely:
+
+1. **No search/filter over Scenes** — total dependency on Timeline (itself
+   broken) to find anything.
+2. **No lightweight peek** at another scene's prose without fully navigating
+   away and losing your place. Confirmed real-world workaround: manually
+   copy-pasting the last paragraph of the previous scene into the current one.
+3. **Scene → scene-version hop** feels like an unnecessary extra step.
+4. **Back-button inconsistency** — fine in the editor, awkwardly placed
+   everywhere else.
+5. **No "read the whole manuscript" view** at all.
+6. **Adding a scene to a chapter is a name-only, unsearchable hunt** —
+   confirmed in code: `Dropdown.tsx` has no search/filter logic whatsoever.
+   Bad enough that Timeline gets used as a crutch just to locate the scene
+   first.
+7. **`ChaptersPage`'s "Manuskript" section already is most of the desired
+   "read the story" experience** — collapsible per-scene, real rendered
+   prose in place, real reading order, word counts
+   ([ChaptersPage.tsx:288-464](../ui/src/components/ChaptersPage.tsx)) — and
+   goes unused anyway, for concrete, checkable reasons: it's dressed
+   identically to the unused CRUD asset pages (same list+form shell as
+   Characters/Locations/Concepts/Storylines); the readable content sits
+   below a metadata form (cover image, title, status, "Nach" ordering field);
+   it only ever shows one chapter at a time with no continuous flow across
+   chapters; and its one interactive action (add a scene) is the same broken
+   dropdown as #6.
+8. **The two right-docked panels** (Chat + Context Rail) feel uncoordinated,
+   "v1" — built at different times, never given one unifying design pass.
+9. **Collapse-state in `ChaptersPage`** is remembered across view switches,
+   but only for the currently-selected chapter — switch chapters and back,
+   everything re-expands.
+10. **Scroll position isn't remembered** across view switches in Chapters.
+    Note: a working, proven pattern for exactly this already exists
+    elsewhere in this codebase — `CodeMirrorEditor`'s
+    `initialScrollTop`/`onScrollChange` props, used by `EditorView` — this is
+    applying an existing pattern, not inventing one.
+11. **Concrete example tying several of the above together:** fixing a
+    single typo via the Manuskript view today takes seven steps (scroll to
+    the scene header → click through to Scenes → click through to edit the
+    version → scroll to find the error → fix it → back → back → scroll back
+    down to where you started). Real, lived evidence for the direction
+    below, not a hypothetical.
+
+### Emerging direction (not designed yet) — the manuscript-first chapter view
+
+From a "blank screen, what should actually be here" exercise: re-center
+`ChaptersPage` as a real, continuous, **editable** table-of-contents /
+manuscript view, instead of a metadata form with a read-only manuscript
+section bolted on. Wanted properties:
+
+- Chapters in real reading order (`Chapter.after`/`.order`) — never
+  re-sortable by other criteria ("no one reads a book alphabetically").
+- Scenes collapsible/expandable — supports both "just the skeleton" and
+  "read it all continuously."
+- **Edit in place.** This one design choice resolves two separate items from
+  the list above simultaneously, not two separate features: the previous
+  scene's content is already visible just above, with no navigation, which
+  is the peek-without-losing-your-place problem (#2) dissolved rather than
+  patched; and the seven-step typo fix (#11) collapses to "click the
+  sentence, fix it, done." A real answer collapsing multiple problems into
+  each other, rather than one more lens added per problem, is the strongest
+  signal all night that an idea is actually right.
+- Open, not yet researched: does this become one unmanageable scroll for a
+  full-length book? Believed to be ordinary, solved UI-engineering ground
+  (collapsed-by-default sections, only rendering expanded content, sticky
+  "you're in Chapter N" headers) — not confirmed by building anything yet.
+
+**Landing page — separate question, already has a confirmed-good answer,
+don't lose it while redesigning Chapters.** The current Story landing
+page's "resume where you left off" (~5 recent items) and cover-image
+"identity/mood" framing were explicitly confirmed as valued and worth
+keeping — the manuscript/TOC idea does not replace this. Open: does the
+manuscript view become the actual entry point on opening a story, or does a
+distinct landing screen stay the entry point with the manuscript view one
+click away?
+
+### What NOT to do next
+
+- **Don't add another view/lens over the existing graph and call it a fix.**
+  This was the actual failure pattern of the last several sessions —
+  well-executed features (the character-path Tab B built earlier this same
+  day) that don't move the felt experience, because they display existing
+  data rather than fixing what's actually wrong.
+- **Don't rush Problem A into code.** No storage shape has been agreed yet;
+  getting this wrong risks further real corruption of existing story data.
+- **Don't re-open "is the whole architecture wrong."** Explicitly
+  investigated across this entire session, with concrete evidence checked
+  each time it came up, and rejected each time.
+
+### Suggested next-session entry points (roughly independent, any order)
+
+- Design (not implement) the validated relative-ordering mechanism for
+  Problem A — the one piece of real, un-resolved design debt.
+- Decide Storylines' fate and the scene/scene-version split question — both
+  are product decisions, not technical unknowns, and both are cheap once
+  decided.
+- Small, bounded, independent UX fixes: search/filter over Scenes; reuse
+  that same search for a real scene-picker in Chapters (replacing the
+  unsearchable dropdown); `ChaptersPage` collapse-state keyed per-chapter;
+  scroll-position persistence in Chapters (reuse the existing
+  `initialScrollTop`/`onScrollChange` pattern); a back-button consistency
+  pass.
+- Larger, design-heavy: the manuscript-first Chapter view rework (in-place
+  editing, continuous multi-chapter read, its relationship to the landing
+  page).
+
+**Status: reflection complete, nothing implemented. Ready to resume with
+design work on Problem A, or with any of the independent smaller items,
+next session.**

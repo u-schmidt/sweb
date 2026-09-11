@@ -12,7 +12,6 @@ import CharactersPage from "./components/CharactersPage";
 import LocationsPage from "./components/LocationsPage";
 import ChaptersPage from "./components/ChaptersPage";
 import ConceptsPage from "./components/ConceptsPage";
-import StorylinesPage from "./components/StorylinesPage";
 import SettingsPage from "./components/SettingsPage";
 import GraphView from "./components/graph/GraphView";
 import EditorView from "./components/EditorView";
@@ -32,7 +31,6 @@ const VIEW_LABELS: Record<string, string> = {
   locations: "Orte",
   characters: "Charaktere",
   concepts: "Konzepte",
-  storylines: "Storylines",
   characterPath: "Charakter-Pfad",
   settings: "Einstellungen",
 };
@@ -328,7 +326,7 @@ function App() {
   }
 
   // Gemeinsame Props für alle Master-Detail-Views (Szenen, Charaktere, Orte,
-  // Kapitel, Konzepte, Storylines). Vermeidet 6× duplizierte Prop-Zeilen.
+  // Kapitel, Konzepte). Vermeidet duplizierte Prop-Zeilen.
   const storyEntity = story?.entities.find((e) => e.type === "story");
   const storySlug = storyEntity?.slug ?? "";
   const entityViewProps = story
@@ -556,10 +554,6 @@ function App() {
             <ConceptsPage {...entityViewProps} storySlug={storySlug} />
           )}
 
-          {story && currentView === "storylines" && entityViewProps && (
-            <StorylinesPage {...entityViewProps} storySlug={storySlug} />
-          )}
-
           {story && currentView === "editor" && editorEntityId && (
             <EditorView
               entities={story.entities}
@@ -586,7 +580,7 @@ function App() {
 
           {currentView === "settings" && <SettingsPage />}
 
-          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "graph" && currentView !== "scenes" && currentView !== "characters" && currentView !== "locations" && currentView !== "chapters" && currentView !== "concepts" && currentView !== "storylines" && currentView !== "settings" && currentView !== "editor" && currentView !== "characterPath" && (
+          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "graph" && currentView !== "scenes" && currentView !== "characters" && currentView !== "locations" && currentView !== "chapters" && currentView !== "concepts" && currentView !== "settings" && currentView !== "editor" && currentView !== "characterPath" && (
             <div className="p-6 text-ink-muted">
               Sicht "{currentView}" kommt noch.
             </div>

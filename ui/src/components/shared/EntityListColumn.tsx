@@ -1,7 +1,7 @@
 /** EntityListColumn — linke Spalte der Master-Detail-Sichten: Kopfzeile
  *  (Icon, Label, Anzahl, "Neu"-Button + optional Sort-Icon), Suche + Liste.
- *  War identisch in CharactersPage/LocationsPage/ChaptersPage/ConceptsPage/
- *  StorylinesPage dupliziert; jetzt eine gemeinsame Komponente (auch ScenesView
+ *  War identisch in CharactersPage/LocationsPage/ChaptersPage/ConceptsPage
+ *  dupliziert; jetzt eine gemeinsame Komponente (auch ScenesView
  *  nutzt sie). Der Zeilen-Untertitel (Rolle/Parent/Szenenzahl/...) bleibt pro
  *  Seite verschieden -> `renderSubtitle`.
  *

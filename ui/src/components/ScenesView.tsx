@@ -7,7 +7,7 @@
  *  - Szene anlegen/löschen in der linken Liste.
  *  - Events koppeln über `event:` und `timeline-after:` in den Metadaten.
  *
- *  Layout folgt demselben Muster wie Characters/Locations/Concepts/Storylines:
+ *  Layout folgt demselben Muster wie Characters/Locations/Concepts:
  *  Cover/Galerie-Streifen neben Titel+Aktionen, Metadaten darunter, Beschreibung
  *  als gerenderte Markdown-Karte, Verknüpfungen als klickbare Chips.
  */
@@ -86,7 +86,6 @@ export default function ScenesView({
   const characters = entities.filter((e) => e.type === "character");
   const locations = entities.filter((e) => e.type === "location");
   const events = entities.filter((e) => e.type === "event");
-  const storylines = entities.filter((e) => e.type === "storyline");
   const chapters = entities.filter((e) => e.type === "chapter");
 
   const [selectedId, setSelectedId] = useState<string | null>(() => {
@@ -123,7 +122,7 @@ export default function ScenesView({
   const [confirmDeleteScene, setConfirmDeleteScene] = useState(false);
   const [confirmDeleteVersion, setConfirmDeleteVersion] = useState(false);
 
-  // Szenen-Listen-Filter (Status/Kapitel/Storyline/POV). Leere Sets = kein
+  // Szenen-Listen-Filter (Status/Kapitel/POV). Leere Sets = kein
   // Filter. Sortierung bleibt bewusst die Timeline-Kette — kein Titel-Sort.
   const [sceneFilter, setSceneFilter] = useState<SceneFilterState>(EMPTY_SCENE_FILTER);
 
@@ -152,13 +151,10 @@ export default function ScenesView({
 
   // Optionen für die Filter-Dropdowns: nur Dimensionen, die in mindestens
   // einer Szene vorkommen. Fokus-POV = Charaktere, die irgendeine Szene
-  // erzählen (Dual-Perspektive). Kapitel/Storylines aus den Entities.
+  // erzählen (Dual-Perspektive). Kapitel aus den Entities.
   const filterChapters = chapters
     .filter((c) => scenes.some((s) => s.chapter === c.id))
     .map((c) => ({ id: c.id, title: c.title }));
-  const filterStorylines = storylines
-    .filter((sl) => scenes.some((s) => s.storylines?.includes(sl.id)))
-    .map((sl) => ({ id: sl.id, title: sl.title }));
   const filterPovs = characters
     .filter((c) => scenes.some((s) => s.focus === c.id))
     .map((c) => ({ id: c.id, title: c.title }));
@@ -169,9 +165,6 @@ export default function ScenesView({
     return scenes.filter((s) => {
       if (sceneFilter.statuses.size > 0 && !sceneFilter.statuses.has(s.status ?? "")) return false;
       if (sceneFilter.chapters.size > 0 && (!s.chapter || !sceneFilter.chapters.has(s.chapter))) return false;
-      if (sceneFilter.storylines.size > 0) {
-        if (!s.storylines || !s.storylines.some((id) => sceneFilter.storylines.has(id))) return false;
-      }
       if (sceneFilter.povs.size > 0 && (!s.focus || !sceneFilter.povs.has(s.focus))) return false;
       return true;
     });
@@ -375,7 +368,7 @@ export default function ScenesView({
         onCreate={() => setCreateSceneOpen(true)}
         createTitle="Szene anlegen"
         emptyText={
-          sceneFilter.statuses.size + sceneFilter.chapters.size + sceneFilter.storylines.size + sceneFilter.povs.size > 0
+          sceneFilter.statuses.size + sceneFilter.chapters.size + sceneFilter.povs.size > 0
             ? "Keine Szenen für diesen Filter."
             : "Keine Szenen."
         }
@@ -384,7 +377,6 @@ export default function ScenesView({
             filter={sceneFilter}
             onChange={setSceneFilter}
             chapters={filterChapters}
-            storylines={filterStorylines}
             povs={filterPovs}
           />
         }
@@ -447,7 +439,6 @@ export default function ScenesView({
                     locations={locations}
                     events={events}
                     scenes={scenes}
-                    storylines={storylines}
                     onChange={setSceneDrafts}
                     onNavigateToEntity={onNavigateToEntity}
                   />
@@ -457,7 +448,7 @@ export default function ScenesView({
             {error && <p className="text-red-400 text-xs mt-2">{error}</p>}
 
             {/* Beschreibung — Notiz direkt am Szenen-Node (nicht an der Version).
-                Analog zu Characters/Locations/Concepts/Storylines. */}
+                Analog zu Characters/Locations/Concepts. */}
             <div className="mt-6">
               <div className="flex items-center gap-2 mb-2">
                 <h2 className="text-sm font-semibold text-ink-secondary">Beschreibung</h2>
@@ -661,7 +652,7 @@ function RelField({
   );
 }
 
-// Fokus/Ort/Event/Nach/Anwesend/Storylines: lesend als klickbare Chips
+// Fokus/Ort/Event/Nach/Anwesend: lesend als klickbare Chips
 // (RelField/RelationRow), editierend als Picker-Felder bzw. Toggle-Chips.
 // Getrennt von der Titel-InlineField, weil das hier alles Referenzfelder auf
 // andere Entitäten sind (brauchen Auflösung ID -> Titel + Navigation).
@@ -673,7 +664,6 @@ function SceneRelationFields({
   locations,
   events,
   scenes,
-  storylines,
   onChange,
   onNavigateToEntity,
 }: {
@@ -684,14 +674,12 @@ function SceneRelationFields({
   locations: Entity[];
   events: Entity[];
   scenes: Entity[];
-  storylines: Entity[];
   onChange: (d: Partial<Entity>) => void;
   onNavigateToEntity?: (view: string, id: string) => void;
 }) {
   const charTitle = (id: string) => characters.find((c) => c.id === id)?.title ?? id;
   const locTitle = (id: string) => locations.find((l) => l.id === id)?.title ?? id;
   const eventTitle = (id: string) => events.find((e) => e.id === id)?.title ?? id;
-  const storylineTitle = (id: string) => storylines.find((s) => s.id === id)?.title ?? id;
 
   if (!editing) {
     return (
@@ -748,22 +736,6 @@ function SceneRelationFields({
             </div>
           </div>
         ) : null}
-        {entity.storylines?.length ? (
-          <div className="flex items-start gap-2 text-sm">
-            <span className="text-ink-muted w-24 shrink-0 pt-1">Storylines:</span>
-            <div className="flex flex-wrap gap-1.5">
-              {entity.storylines.map((sid) => (
-                <RelationRow
-                  key={sid}
-                  icon={GitBranch}
-                  iconClassName="text-cyan-400"
-                  title={storylineTitle(sid)}
-                  onClick={() => onNavigateToEntity?.("storylines", sid)}
-                />
-              ))}
-            </div>
-          </div>
-        ) : null}
       </>
     );
   }
@@ -783,7 +755,6 @@ function SceneRelationFields({
       ? (draft["timeline-after"] ?? "")
       : (entity["timeline-after"] ?? "");
   const present = draft.characters ?? entity.characters ?? [];
-  const selectedStorylines = draft.storylines ?? entity.storylines ?? [];
 
   // Wenn ein Event gewählt wird, darf es kein eigenes timeline-after geben.
   function setEvent(id: string) {
@@ -850,21 +821,6 @@ function SceneRelationFields({
         options={characters.map((c) => ({ id: c.id, title: c.title }))}
         onChange={(ids) => onChange({ ...draft, characters: ids })}
       />
-
-      {storylines.length === 0 ? (
-        <div className="flex items-center gap-2 text-sm">
-          <span className="text-ink-muted w-24 shrink-0">Storylines:</span>
-          <p className="text-xs text-ink-faint">Noch keine Storylines angelegt.</p>
-        </div>
-      ) : (
-        <MultiEntityPickerField
-          label="Storylines"
-          value={selectedStorylines}
-          options={storylines.map((sl) => ({ id: sl.id, title: sl.title }))}
-          onChange={(ids) => onChange({ ...draft, storylines: ids })}
-          chipClassName="bg-cyan-200 text-zinc-900 border-cyan-200"
-        />
-      )}
     </>
   );
 }

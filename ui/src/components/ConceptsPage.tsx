@@ -4,7 +4,7 @@
  *  rule, ...): die UI schlägt bekannte Werte vor (Autocomplete), erlaubt aber
  *  Freitext. In v1 keine Verknüpfungen — nur Titel, kind, Notizen, Bilder.
  *  CRUD-Zustand kommt aus useEntityCrud (geteilt mit CharactersPage/
- *  LocationsPage/ChaptersPage/StorylinesPage). */
+ *  LocationsPage/ChaptersPage). */
 
 import { useState } from "react";
 import { Lightbulb, ExternalLink } from "lucide-react";

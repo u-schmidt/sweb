@@ -1,6 +1,6 @@
 use crate::model::{
     Chapter, Character, Common, Concept, Document, Entity, Event, Location, Relationship, Scene,
-    SceneVersion, Story, Storyline,
+    SceneVersion, Story,
 };
 use crate::parser::{self, extract_body, extract_frontmatter};
 use std::collections::{HashMap, HashSet};
@@ -187,7 +187,6 @@ fn diff_entity_fields(before: &Entity, after: &Entity) -> Vec<FieldDiff> {
         (Entity::Story(b), Entity::Story(a)) => diff_story(b, a),
         (Entity::Chapter(b), Entity::Chapter(a)) => diff_chapter(b, a),
         (Entity::Event(b), Entity::Event(a)) => diff_event(b, a),
-        (Entity::Storyline(b), Entity::Storyline(a)) => diff_storyline(b, a),
         (Entity::Concept(b), Entity::Concept(a)) => diff_concept(b, a),
         (Entity::Document(b), Entity::Document(a)) => diff_document(b, a),
         // Sollte praktisch nie vorkommen (gleiche id, unterschiedlicher Typ) —
@@ -289,7 +288,6 @@ fn diff_scene(before: &Scene, after: &Scene) -> Vec<FieldDiff> {
                 after.timeline_after.as_deref(),
             ),
             diff_scalar("Event", before.event.as_deref(), after.event.as_deref()),
-            diff_list("Storylines", &before.storylines, &after.storylines),
             diff_scalar("Datum", non_empty(&before.date), non_empty(&after.date)),
             diff_scalar(
                 "Gewählte Version",
@@ -389,19 +387,6 @@ fn diff_event(before: &Event, after: &Event) -> Vec<FieldDiff> {
             diff_scalar("Datum", non_empty(&before.date), non_empty(&after.date)),
             diff_scalar("Wichtigkeit", before_importance.as_deref(), after_importance.as_deref()),
             diff_scalar("Kategorie", before.category.as_deref(), after.category.as_deref()),
-        ]
-        .into_iter()
-        .flatten(),
-    );
-    fields
-}
-
-fn diff_storyline(before: &Storyline, after: &Storyline) -> Vec<FieldDiff> {
-    let mut fields = diff_common(&before.common, &after.common);
-    fields.extend(
-        [
-            diff_list("Charaktere", &before.characters, &after.characters),
-            diff_list("Szenen", &before.scenes, &after.scenes),
         ]
         .into_iter()
         .flatten(),

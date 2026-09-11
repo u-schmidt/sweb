@@ -1,8 +1,8 @@
 /** useEntityCrud — gemeinsame CRUD-Zustandsmaschine für die "einfachen"
- *  Master-Detail-Sichten (Character/Location/Chapter/Concept/Storyline):
+ *  Master-Detail-Sichten (Character/Location/Chapter/Concept):
  *  Auswahl, Inline-Edit-Drafts, Body-Editor, Bilder, Löschen (2-Stufen).
  *
- *  War vorher in jeder der 5 Seiten separat implementiert (copy-paste) — mit
+ *  War vorher in jeder der 4 Seiten separat implementiert (copy-paste) — mit
  *  demselben Bug überall: Wechselte man während offener Inline-Edits die
  *  Auswahl, gingen die Drafts kommentarlos verloren. `select()` fragt jetzt
  *  nach, wenn ungespeicherte Änderungen offen sind.

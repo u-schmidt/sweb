@@ -1,7 +1,7 @@
 /** CharactersPage — Master-Detail: Charaktere-Liste links, Detail + Szenen rechts.
  *  Editierfunktion (2 Ebenen): Inline-Edit der kurzen Metadaten + "Open in Editor"
  *  für den langen Markdown-Body. CRUD-Zustand kommt aus useEntityCrud (geteilt
- *  mit LocationsPage/ChaptersPage/ConceptsPage/StorylinesPage). */
+ *  mit LocationsPage/ChaptersPage/ConceptsPage). */
 
 import { useEffect, useState } from "react";
 import { Users, BookOpen, ExternalLink, Link2, Plus, Route, X } from "lucide-react";

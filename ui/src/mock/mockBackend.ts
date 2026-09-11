@@ -35,10 +35,9 @@ function freshEntities(): AnyEntity[] {
       type: "scene", id: "scene-104", title: "Treffen in der Hafenbar",
       focus: "tom", characters: ["tom", "felix"], location: "hafenbar",
       chapter: "kap-1", "timeline-after": undefined, event: "stadtrat-treffen",
-      storylines: ["tom-arc"], images: [], date: "",
+      images: [], date: "",
     },
     { type: "scene-version", id: "v1", title: "", scene: "scene-104", label: "Erster Entwurf", status: "draft" },
-    { type: "storyline", id: "tom-arc", title: "Tom-Arc", characters: ["tom", "felix"], scenes: ["scene-104"], images: [] },
     { type: "concept", id: "concept-vereinigung", title: "Die Vereinigung", kind: "faction", images: [] },
   ];
 }
@@ -169,17 +168,12 @@ const MOCK_DIFF_FIELDS: Record<string, { label: string; key: string; list?: bool
     { label: "Charaktere", key: "characters", list: true },
     { label: "Ort", key: "location" },
     { label: "Kapitel", key: "chapter" },
-    { label: "Storylines", key: "storylines", list: true },
   ],
   location: [{ label: "Übergeordneter Ort", key: "parent" }],
   chapter: [{ label: "Reihenfolge", key: "order", list: true }],
   event: [
     { label: "Beschreibung", key: "description" },
     { label: "Kategorie", key: "category" },
-  ],
-  storyline: [
-    { label: "Charaktere", key: "characters", list: true },
-    { label: "Szenen", key: "scenes", list: true },
   ],
   concept: [{ label: "Art", key: "kind" }],
 };
@@ -291,7 +285,6 @@ function buildGraphEdges(
         add(from, e.chapter, "in_chapter");
         add(from, e.timeline_after, "timeline_after");
         add(from, e.event, "marks");
-        addMany(from, e.storylines, "belongs_to");
         break;
       case "scene-version":
         add(from, e.scene, "version_of");
@@ -304,10 +297,6 @@ function buildGraphEdges(
         break;
       case "event":
         add(from, e.timeline_after, "timeline_after");
-        break;
-      case "storyline":
-        addMany(from, e.characters, "has_character");
-        addMany(from, e.scenes, "has_scene");
         break;
       case "character":
         for (const rel of e.relationships ?? []) {
@@ -528,15 +517,12 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       const { id } = args;
       const target = entities.find((e) => e.id === id);
       if (!target) throw `Entität '${id}' nicht gefunden (Mock)`;
-      // Wie writer.rs::delete_entity: Chapter/Storyline-Löschung bereinigt
+      // Wie writer.rs::delete_entity: Chapter-Löschung bereinigt
       // referenzierende Szenen, damit keine Dangling References entstehen.
-      if (target.type === "chapter" || target.type === "storyline") {
+      if (target.type === "chapter") {
         for (const e of entities) {
           if (e.type !== "scene") continue;
-          if (target.type === "chapter" && e.chapter === id) e.chapter = undefined;
-          if (target.type === "storyline" && Array.isArray(e.storylines)) {
-            e.storylines = e.storylines.filter((s: string) => s !== id);
-          }
+          if (e.chapter === id) e.chapter = undefined;
         }
       }
       entities = entities.filter((e) => e.id !== id);
@@ -570,7 +556,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       entities.push({
         type: "scene", id: sceneId, title, story,
         focus: focus || undefined, location: location || undefined,
-        characters: characters ?? [], storylines: [], images: [], date: "",
+        characters: characters ?? [], images: [], date: "",
       });
       bodies[sceneId] = `\n# ${title}\n`;
       modifiedAt[sceneId] = nowTs();
@@ -586,9 +572,6 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       for (const e of entities) {
         if (e.type === "chapter" && Array.isArray(e.order) && e.order.includes(sceneId)) {
           e.order = e.order.filter((id: string) => id !== sceneId);
-        }
-        if (e.type === "storyline" && Array.isArray(e.scenes) && e.scenes.includes(sceneId)) {
-          e.scenes = e.scenes.filter((id: string) => id !== sceneId);
         }
         if (e.type === "scene" && e.id !== sceneId && e.timeline_after === sceneId) {
           e.timeline_after = predecessor;

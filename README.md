@@ -61,7 +61,7 @@ cd .. && cargo tauri dev
 
 - [x] Parser: liest Markdown-Frontmatter, parst in `Entity`-Enum (9 Entitäten)
 - [x] Writer: schreibt Entities zurück auf Disk (Frontmatter + Body, kanonische Unterordner)
-- [x] Graph: typisierter Graph + Abfragen (Szenen, Chapters, Storylines, Timeline, benannte Beziehungen)
+- [x] Graph: typisierter Graph + Abfragen (Szenen, Chapters, Timeline, benannte Beziehungen)
 - [x] Bild-Pool: content-hash-benannte Bilder + Thumbnails
 - [x] Datei-Watcher: live auf .md-Änderungen reagierend
 - [x] Tests: 119 Unit-Tests (Parser, Writer, Graph, Images, Versioning)

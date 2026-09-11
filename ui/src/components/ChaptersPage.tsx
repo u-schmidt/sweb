@@ -1,8 +1,8 @@
 /** ChaptersPage — Master-Detail: Kapitel-Liste links, Detail + Szenen rechts.
  *  Editierfunktion (2 Ebenen): Inline-Edit der kurzen Metadaten (Titel)
  *  + "Open in Editor" für den langen Markdown-Body. CRUD-Zustand kommt aus
- *  useEntityCrud (geteilt mit CharactersPage/LocationsPage/ConceptsPage/
- *  StorylinesPage). Die geordnete Szenen-Liste (order) bleibt Chapter-
+ *  useEntityCrud (geteilt mit CharactersPage/LocationsPage/ConceptsPage).
+ *  Die geordnete Szenen-Liste (order) bleibt Chapter-
  *  spezifisch: sie berührt mehrere Entitäten pro Änderung (Chapter.order +
  *  scene.chapter) und passt nicht in die generische Einzel-Entity-CRUD. */
 

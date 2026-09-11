@@ -25,7 +25,6 @@ export interface Entity {
   // Stern hatte scheinbar keine Wirkung, weil update_entity das Feld nie sah).
   "timeline-after"?: string;
   event?: string;
-  storylines?: string[];
   images?: string[];
   // Chapter-spezifisch: relativer Vorgänger in der Kapitel-Kette (Lese-Reihenfolge)
   after?: string;
@@ -48,8 +47,6 @@ export interface Entity {
   parent?: string;
   // Chapter-spezifisch
   order?: string[];
-  // Storyline-spezifisch
-  scenes?: string[];
   // Story-spezifisch
   genre?: string;
   slug?: string;

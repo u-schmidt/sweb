@@ -25,7 +25,6 @@ fn canonical_subfolder(entity_type: &str) -> Option<&'static str> {
         "location" => Some("Locations"),
         "event" => Some("Events"),
         "chapter" => Some("Chapters"),
-        "storyline" => Some("Arcs"),
         "concept" => Some("Concepts"),
         "scene-version" => Some("Versions"),
         _ => None,
@@ -116,8 +115,7 @@ pub fn write_entity_to(path: &Path, entity: &Entity, body: &str) -> Result<(), S
 //
 // Hintergrund: einige Änderungen betreffen mehrere Dateien gleichzeitig, z.B.
 // eine Kapitel-Reihenfolge, die auch `scene.chapter` an mehreren Szenen
-// synchron hält (ChaptersPage), oder eine Storyline-Szenenliste, die
-// `scene.storylines` mitzieht (StorylinesPage). Ohne Batch schreibt die UI
+// synchron hält (ChaptersPage). Ohne Batch schreibt die UI
 // dafür N einzelne `update_entity`-Aufrufe nacheinander — schlägt einer davon
 // mittendrin fehl (Datei gelöscht, keine Schreibrechte, Platte voll), bleibt
 // ein halb-synchronisierter Zustand zurück (z.B. Chapter.order aktualisiert,
@@ -504,7 +502,7 @@ pub fn delete_event(root: &Path, id: &str) -> Result<(), String> {
 }
 
 // ============ Generisches Erstellen/Löschen von Entitäten ============
-// Für Character, Location, Chapter, Storyline und Concept (kein Timeline-
+// Für Character, Location, Chapter und Concept (kein Timeline-
 // Auto-Repoint nötig — das ist nur bei Events relevant). Erstellt eine Datei
 // `<prefix>-<id>.md` im kanonischen Unterordner des Typs (siehe
 // canonical_subfolder), z.B. `Characters/char-<id>.md`.
@@ -715,10 +713,9 @@ pub fn slugify(s: &str) -> String {
 }
 
 // Löscht eine Entitäts-Datei über ihre ID.
-// Beim Löschen eines Chapters oder einer Storyline werden referenzierende
+// Beim Löschen eines Chapters werden referenzierende
 // Szenen mitbereinigt, damit keine Dangling References entstehen:
 //   - Chapter gelöscht  -> scene.chapter des betroffenen Szenen auf None
-//   - Storyline gelöscht -> id aus scene.storylines entfernen
 // Für andere Entitätstypen (Character, Location, ...) wird nur die Datei
 // selbst entfernt; Referenzen darauf bleiben (dangling) und werden vom Graph
 // gemeldet (bewusst, da z.B. gelöschte Characters in vielen Szenen stehen).
@@ -742,28 +739,21 @@ pub fn delete_entity(root: &Path, id: &str) -> Result<(), String> {
             Entity::Story(_) => "story",
             Entity::Chapter(_) => "chapter",
             Entity::Event(_) => "event",
-            Entity::Storyline(_) => "storyline",
             Entity::Concept(_) => "concept",
             Entity::Document(_) => "document",
         });
 
     // Referenzierende Szenen bereinigen, BEVOR die Datei gelöscht wird.
     match entity_type {
-        Some("chapter") | Some("storyline") => {
+        Some("chapter") => {
             for le in loaded.iter() {
                 let Entity::Scene(scene) = &le.entity else { continue };
                 let needs_chapter = scene.chapter.as_deref() == Some(id);
-                let needs_storyline = scene.storylines.iter().any(|s| s == id);
-                if !needs_chapter && !needs_storyline {
+                if !needs_chapter {
                     continue;
                 }
                 let mut updated = (*scene).clone();
-                if needs_chapter {
-                    updated.chapter = None;
-                }
-                if needs_storyline {
-                    updated.storylines.retain(|s| s != id);
-                }
+                updated.chapter = None;
                 let entity = Entity::Scene(updated);
                 write_entity_to(&le.path, &entity, &le.body)?;
             }
@@ -1022,10 +1012,9 @@ pub fn repoint_chapter_timeline(
 }
 
 // Löscht eine Szene und ALLE ihre Versionen. Bereinigt dabei — analog zu
-// `delete_entity` bei Chapter/Storyline — alle Referenzen AUF die gelöschte
+// `delete_entity` bei Chapter — alle Referenzen AUF die gelöschte
 // Szene, damit keine Dangling References in Listen-Feldern zurückbleiben:
 //   - Chapter.order: die Szenen-ID wird entfernt
-//   - Storyline.scenes: die Szenen-ID wird entfernt
 //   - andere Szenen mit timeline_after == scene_id: werden auf den Vorgänger
 //     der gelöschten Szene umgehängt (Kette bleibt zusammenhängend, wie beim
 //     Auto-Repoint in delete_event)
@@ -1060,11 +1049,6 @@ pub fn delete_scene(root: &Path, scene_id: &str) -> Result<(), String> {
                 let mut updated = ch.clone();
                 updated.order.retain(|id| id != scene_id);
                 write_entity_to(&le.path, &Entity::Chapter(updated), &le.body)?;
-            }
-            Entity::Storyline(sl) if sl.scenes.iter().any(|id| id == scene_id) => {
-                let mut updated = sl.clone();
-                updated.scenes.retain(|id| id != scene_id);
-                write_entity_to(&le.path, &Entity::Storyline(updated), &le.body)?;
             }
             Entity::Scene(s)
                 if s.common.id != scene_id && s.timeline_after.as_deref() == Some(scene_id) =>
@@ -1182,7 +1166,7 @@ fn split_after_frontmatter(content: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Common, Scene, Storyline};
+    use crate::model::{Common, Scene};
 
     #[test]
     fn create_event_schreibt_datei() {
@@ -1468,7 +1452,6 @@ mod tests {
             chapter: Some("kap-1".into()),
             timeline_after: Some("scene-103".into()),
             event: None, // abgehängt
-            storylines: vec!["tom-arc".into()],
             images: vec![],
             date: "".into(),
             selected_version: None,
@@ -1723,12 +1706,12 @@ mod tests {
         write_entity_to(&dir.join("scene-1.md"), &Entity::Scene(Scene {
             common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "S1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
             focus: None, characters: vec![], location: None, chapter: None,
-            timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(), selected_version: None,
+            timeline_after: None, event: None, images: vec![], date: String::new(), selected_version: None,
         }), "").unwrap();
         write_entity_to(&dir.join("scene-2.md"), &Entity::Scene(Scene {
             common: Common { id: "scene-2".into(), entity_type: "scene".into(), title: "S2".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
             focus: None, characters: vec![], location: None, chapter: None,
-            timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(), selected_version: None,
+            timeline_after: None, event: None, images: vec![], date: String::new(), selected_version: None,
         }), "").unwrap();
 
         let updates = vec![
@@ -1745,7 +1728,7 @@ mod tests {
                 Entity::Scene(Scene {
                     common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "S1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
                     focus: None, characters: vec![], location: None, chapter: Some("kap-1".into()),
-                    timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(), selected_version: None,
+                    timeline_after: None, event: None, images: vec![], date: String::new(), selected_version: None,
                 }),
                 String::new(),
             ),
@@ -1753,7 +1736,7 @@ mod tests {
                 Entity::Scene(Scene {
                     common: Common { id: "scene-2".into(), entity_type: "scene".into(), title: "S2".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
                     focus: None, characters: vec![], location: None, chapter: Some("kap-1".into()),
-                    timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(), selected_version: None,
+                    timeline_after: None, event: None, images: vec![], date: String::new(), selected_version: None,
                 }),
                 String::new(),
             ),
@@ -1782,7 +1765,7 @@ mod tests {
         let scene = Scene {
             common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "Original".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
             focus: None, characters: vec![], location: None, chapter: None,
-            timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(), selected_version: None,
+            timeline_after: None, event: None, images: vec![], date: String::new(), selected_version: None,
         };
         write_entity_to(&dir.join("scene-1.md"), &Entity::Scene(scene), "").unwrap();
         let original = std::fs::read_to_string(dir.join("scene-1.md")).unwrap();
@@ -1792,7 +1775,7 @@ mod tests {
                 Entity::Scene(Scene {
                     common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "Geändert".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
                     focus: None, characters: vec![], location: None, chapter: None,
-                    timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(), selected_version: None,
+                    timeline_after: None, event: None, images: vec![], date: String::new(), selected_version: None,
                 }),
                 String::new(),
             ),
@@ -1800,7 +1783,7 @@ mod tests {
                 Entity::Scene(Scene {
                     common: Common { id: "gibt-es-nicht".into(), entity_type: "scene".into(), title: "X".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
                     focus: None, characters: vec![], location: None, chapter: None,
-                    timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(), selected_version: None,
+                    timeline_after: None, event: None, images: vec![], date: String::new(), selected_version: None,
                 }),
                 String::new(),
             ),
@@ -1826,7 +1809,7 @@ mod tests {
         let make_scene = |id: &str, title: &str| Entity::Scene(Scene {
             common: Common { id: id.into(), entity_type: "scene".into(), title: title.into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
             focus: None, characters: vec![], location: None, chapter: None,
-            timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(), selected_version: None,
+            timeline_after: None, event: None, images: vec![], date: String::new(), selected_version: None,
         });
 
         write_entity_to(&dir.join("scene-1.md"), &make_scene("scene-1", "Original 1"), "").unwrap();
@@ -1918,9 +1901,6 @@ mod tests {
         let chapter = create_entity(&dir, "chap", "chapter", "kap-1", "beispielstory", "Kapitel 1").unwrap();
         assert_eq!(chapter.parent().unwrap().file_name().unwrap(), "Chapters");
 
-        let storyline = create_entity(&dir, "arc", "storyline", "tom-arc", "beispielstory", "Tom-Arc").unwrap();
-        assert_eq!(storyline.parent().unwrap().file_name().unwrap(), "Arcs");
-
         let concept = create_entity(&dir, "concept", "concept", "testkonzept", "beispielstory", "Testkonzept").unwrap();
         assert_eq!(concept.parent().unwrap().file_name().unwrap(), "Concepts");
 
@@ -1937,7 +1917,7 @@ mod tests {
         // Jede Datei muss danach weiterhin über den rekursiven Parser auffindbar
         // sein — die Unterordner dürfen load_entities nicht verstecken.
         let loaded = parser::load_entities(&dir);
-        assert_eq!(loaded.len(), 9, "alle 9 angelegten Dateien müssen wiedergefunden werden");
+        assert_eq!(loaded.len(), 8, "alle 8 angelegten Dateien müssen wiedergefunden werden");
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -2092,33 +2072,6 @@ mod tests {
     }
 
     #[test]
-    fn delete_scene_bereinigt_storyline_scenes() {
-        let dir = std::env::temp_dir().join(format!("sweb_writer_delscene_arc_{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-
-        create_scene(&dir, "scene-1", "beispielstory", "Szene 1", "", "", &[], "", "").unwrap();
-        write_entity_to(
-            &dir.join("arc-tom-arc.md"),
-            &Entity::Storyline(Storyline {
-                common: Common { id: "tom-arc".into(), entity_type: "storyline".into(), title: "Tom-Arc".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
-                characters: vec![],
-                scenes: vec!["scene-1".into(), "scene-2".into()],
-                images: vec![],
-            }),
-            "",
-        ).unwrap();
-
-        delete_scene(&dir, "scene-1").unwrap();
-
-        let loaded = parser::load_entities(&dir);
-        let sl = loaded.iter().find(|le| le.entity.id() == "tom-arc").unwrap();
-        let Entity::Storyline(sl) = &sl.entity else { panic!("tom-arc ist keine Storyline") };
-        assert_eq!(sl.scenes, vec!["scene-2".to_string()], "scene-1 muss aus scenes entfernt sein");
-
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
     fn delete_scene_haengt_nachfolger_auf_vorgaenger_um() {
         // Kette: scene-1 <- scene-2 <- scene-3 (jeweils timeline-after).
         // scene-2 löschen -> scene-3 muss auf scene-1 zeigen.
@@ -2128,17 +2081,17 @@ mod tests {
         write_entity_to(&dir.join("scene-1.md"), &Entity::Scene(Scene {
             common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "S1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
             focus: None, characters: vec![], location: None, chapter: None,
-            timeline_after: None, event: None, storylines: vec![], images: vec![], date: String::new(), selected_version: None,
+            timeline_after: None, event: None, images: vec![], date: String::new(), selected_version: None,
         }), "").unwrap();
         write_entity_to(&dir.join("scene-2.md"), &Entity::Scene(Scene {
             common: Common { id: "scene-2".into(), entity_type: "scene".into(), title: "S2".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
             focus: None, characters: vec![], location: None, chapter: None,
-            timeline_after: Some("scene-1".into()), event: None, storylines: vec![], images: vec![], date: String::new(), selected_version: None,
+            timeline_after: Some("scene-1".into()), event: None, images: vec![], date: String::new(), selected_version: None,
         }), "").unwrap();
         write_entity_to(&dir.join("scene-3.md"), &Entity::Scene(Scene {
             common: Common { id: "scene-3".into(), entity_type: "scene".into(), title: "S3".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
             focus: None, characters: vec![], location: None, chapter: None,
-            timeline_after: Some("scene-2".into()), event: None, storylines: vec![], images: vec![], date: String::new(), selected_version: None,
+            timeline_after: Some("scene-2".into()), event: None, images: vec![], date: String::new(), selected_version: None,
         }), "").unwrap();
 
         delete_scene(&dir, "scene-2").unwrap();
@@ -2156,20 +2109,19 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_delchap_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        // Eine Scene mit chapter + storyline + eine ohne.
+        // Eine Scene mit chapter + eine ohne.
         let scene_with = Entity::Scene(Scene {
             common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "Szene 1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
             focus: None, characters: vec![], location: None,
             chapter: Some("kap-1".into()),
             timeline_after: None, event: None,
-            storylines: vec!["tom-arc".into()],
             images: vec![], date: String::new(), selected_version: None,
         });
         let scene_plain = Entity::Scene(Scene {
             common: Common { id: "scene-2".into(), entity_type: "scene".into(), title: "Szene 2".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
             focus: None, characters: vec![], location: None,
             chapter: None, timeline_after: None, event: None,
-            storylines: vec![], images: vec![], date: String::new(), selected_version: None,
+            images: vec![], date: String::new(), selected_version: None,
         });
         write_entity_to(&dir.join("scene-1.md"), &scene_with, "").unwrap();
         write_entity_to(&dir.join("scene-2.md"), &scene_plain, "").unwrap();
@@ -2186,33 +2138,6 @@ mod tests {
         let s2 = loaded.iter().find(|le| le.entity.id() == "scene-2").unwrap();
         let Entity::Scene(sc2) = &s2.entity else { panic!("scene-2 ist keine Scene") };
         assert_eq!(sc2.chapter, None);
-
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn delete_storyline_bereinigt_szenen_referenzen() {
-        let dir = std::env::temp_dir().join(format!("sweb_writer_delarc_{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-
-        // Scene mit storyline-Referenz auf die zu löschende Arc.
-        let scene = Entity::Scene(Scene {
-            common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "Szene 1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
-            focus: None, characters: vec![], location: None,
-            chapter: None, timeline_after: None, event: None,
-            storylines: vec!["tom-arc".into(), "andere-arc".into()],
-            images: vec![], date: String::new(), selected_version: None,
-        });
-        write_entity_to(&dir.join("scene-1.md"), &scene, "").unwrap();
-
-        create_entity(&dir, "arc", "storyline", "tom-arc", "beispielstory", "Tom-Arc").unwrap();
-        delete_entity(&dir, "tom-arc").unwrap();
-
-        let loaded = parser::load_entities(&dir);
-        let s1 = loaded.iter().find(|le| le.entity.id() == "scene-1").unwrap();
-        let Entity::Scene(sc1) = &s1.entity else { panic!("scene-1 ist keine Scene") };
-        assert!(!sc1.storylines.contains(&"tom-arc".to_string()), "tom-arc muss entfernt sein");
-        assert!(sc1.storylines.contains(&"andere-arc".to_string()), "andere-arc muss bleiben");
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

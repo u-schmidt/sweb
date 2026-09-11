@@ -38,12 +38,9 @@ pub enum EdgeKind {
     InChapter,    // Scene.chapter -> Chapter
     TimelineAfter,// Scene/Event.timeline_after -> Vorgänger
     Marks,        // Scene.event -> Event
-    BelongsTo,    // Scene.storylines -> Storyline
     VersionOf,    // SceneVersion.scene -> Scene
     ChildOf,      // Location.parent -> Location
     Orders,       // Chapter.order -> Scene
-    HasCharacter, // Storyline.characters -> Character
-    HasScene,     // Storyline.scenes -> Scene
     Relationship, // Character.relationships -> Character (benannte Beziehung)
 }
 
@@ -136,18 +133,6 @@ impl Graph {
         self.edges
             .iter()
             .filter(|e| e.to == chapter_id && e.kind == EdgeKind::InChapter)
-            .filter_map(|e| match self.entity_by_id(&e.from) {
-                Some(Entity::Scene(s)) => Some(s),
-                _ => None,
-            })
-            .collect()
-    }
-
-    // Alle Szenen einer Storyline (über die BelongsTo-Kante).
-    pub fn scenes_in_storyline(&self, storyline_id: &str) -> Vec<&Scene> {
-        self.edges
-            .iter()
-            .filter(|e| e.to == storyline_id && e.kind == EdgeKind::BelongsTo)
             .filter_map(|e| match self.entity_by_id(&e.from) {
                 Some(Entity::Scene(s)) => Some(s),
                 _ => None,
@@ -566,7 +551,6 @@ fn collect_edges<'a>(
             add_opt(&from, s.chapter.as_deref(), EdgeKind::InChapter, index, edges);
             add_opt(&from, s.timeline_after.as_deref(), EdgeKind::TimelineAfter, index, edges);
             add_opt(&from, s.event.as_deref(), EdgeKind::Marks, index, edges);
-            add_many(&from, &s.storylines, EdgeKind::BelongsTo, index, edges);
         }
         Entity::SceneVersion(v) => {
             add(&from, &v.scene, EdgeKind::VersionOf, index, edges);
@@ -579,10 +563,6 @@ fn collect_edges<'a>(
         }
         Entity::Event(ev) => {
             add_opt(&from, ev.timeline_after.as_deref(), EdgeKind::TimelineAfter, index, edges);
-        }
-        Entity::Storyline(sl) => {
-            add_many(&from, &sl.characters, EdgeKind::HasCharacter, index, edges);
-            add_many(&from, &sl.scenes, EdgeKind::HasScene, index, edges);
         }
         Entity::Character(c) => {
             for rel in &c.relationships {
@@ -688,8 +668,7 @@ mod tests {
          location: hafenbar\n\
          chapter: kap-1\n\
          timeline-after: scene-103\n\
-         event: stadtrat-treffen\n\
-         storylines: [tom-arc]\n"
+         event: stadtrat-treffen\n"
     }
     fn beispiel_tom() -> &'static str {
         "type: character\nid: tom\ntitle: Tom\n"
@@ -706,9 +685,6 @@ mod tests {
     fn beispiel_event() -> &'static str {
         "type: event\nid: stadtrat-treffen\ntitle: Treffen\ntimeline-after: raid\n"
     }
-    fn beispiel_storyline() -> &'static str {
-        "type: storyline\nid: tom-arc\ntitle: Tom-Arc\ncharacters: [tom, felix, ray]\nscenes: [scene-104]\n"
-    }
     fn beispiel_version() -> &'static str {
         "type: scene-version\nid: v1\nscene: scene-104\nlabel: Erster Entwurf\n"
     }
@@ -724,17 +700,16 @@ mod tests {
             beispiel_hafenbar(),
             beispiel_kap1(),
             beispiel_event(),
-            beispiel_storyline(),
         ]);
-        // 7 Kanten von der Scene: focus, present(tom), present(felix),
-        // located, in_chapter, marks, belongs_to. timeline-after (scene-103)
+        // 6 Kanten von der Scene: focus, present(tom), present(felix),
+        // located, in_chapter, marks. timeline-after (scene-103)
         // ist dangling und wird NICHT als Kante erzeugt.
         let scene_edges: Vec<&Edge> = g
             .edges
             .iter()
             .filter(|e| e.from == "scene-104")
             .collect();
-        assert_eq!(scene_edges.len(), 7);
+        assert_eq!(scene_edges.len(), 6);
 
         let kinds: Vec<EdgeKind> = scene_edges.iter().map(|e| e.kind).collect();
         assert!(kinds.contains(&EdgeKind::Focus));
@@ -742,22 +717,6 @@ mod tests {
         assert!(kinds.contains(&EdgeKind::Located));
         assert!(kinds.contains(&EdgeKind::InChapter));
         assert!(kinds.contains(&EdgeKind::Marks));
-        assert!(kinds.contains(&EdgeKind::BelongsTo));
-    }
-
-    #[test]
-    fn storyline_erzeugt_has_character_und_has_scene() {
-        let g = graph_from(&[beispiel_storyline(), beispiel_tom(), beispiel_felix(), beispiel_scene()]);
-        // tom-arc -> tom, felix (ray ist dangling), scene-104
-        let sl_edges: Vec<&Edge> = g
-            .edges
-            .iter()
-            .filter(|e| e.from == "tom-arc")
-            .collect();
-        assert_eq!(sl_edges.len(), 3);
-        assert!(sl_edges.iter().any(|e| e.kind == EdgeKind::HasCharacter && e.to == "tom"));
-        assert!(sl_edges.iter().any(|e| e.kind == EdgeKind::HasCharacter && e.to == "felix"));
-        assert!(sl_edges.iter().any(|e| e.kind == EdgeKind::HasScene && e.to == "scene-104"));
     }
 
     #[test]
@@ -841,14 +800,6 @@ mod tests {
     fn scenes_in_chapter_findet_szenen() {
         let g = graph_from(&[beispiel_scene(), beispiel_kap1()]);
         let scenes = g.scenes_in_chapter("kap-1");
-        assert_eq!(scenes.len(), 1);
-        assert_eq!(scenes[0].common.id, "scene-104");
-    }
-
-    #[test]
-    fn scenes_in_storyline_findet_szenen() {
-        let g = graph_from(&[beispiel_scene(), beispiel_storyline()]);
-        let scenes = g.scenes_in_storyline("tom-arc");
         assert_eq!(scenes.len(), 1);
         assert_eq!(scenes[0].common.id, "scene-104");
     }

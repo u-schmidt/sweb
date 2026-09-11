@@ -546,7 +546,7 @@ function TabButton({ icon, label, active, onClick }: { icon: React.ReactNode; la
 // EINEN Charakter (siehe docs/ux-workflow-notes.md, Problem 4). Ersetzt NICHT
 // die volle CharacterPathView (horizontale "U-Bahn-Linie", eigene Seite) —
 // die bleibt für den bewussten Ausflug "zeig mir den ganzen Bogen" erhalten
-// (Entscheidung: wie bei Storylines erst mal nebeneinander stehen lassen).
+// (Entscheidung: erst mal nebeneinander stehen lassen).
 // Dieser Tab deckt den häufigeren Alltagsfall: "wo war die Person davor, wo
 // geht's danach hin?" OHNE den Editor zu verlassen — deshalb vertikal (passt
 // in die schmale, hohe Spalte) und beim Öffnen auf die aktuelle Szene

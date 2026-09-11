@@ -29,12 +29,9 @@ const EDGE_LABELS: Record<string, string> = {
   in_chapter: "Kapitel",
   timeline_after: "Zeitlich nach",
   marks: "Event",
-  belongs_to: "Storyline",
   version_of: "Version von",
   child_of: "Übergeordneter Ort",
   orders: "Enthält Szene",
-  has_character: "Charakter",
-  has_scene: "Szene",
   relationship: "Beziehung",
 };
 

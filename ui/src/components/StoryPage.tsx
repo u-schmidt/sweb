@@ -45,7 +45,6 @@ const OVERVIEW_LINKS: { type: string | null; view: string; label: string; icon: 
   { type: "character", view: "characters", label: "Charaktere", icon: TYPE_META.character.icon, color: TYPE_META.character.color },
   { type: "location", view: "locations", label: "Orte", icon: TYPE_META.location.icon, color: TYPE_META.location.color },
   { type: "chapter", view: "chapters", label: "Kapitel", icon: TYPE_META.chapter.icon, color: TYPE_META.chapter.color },
-  { type: "storyline", view: "storylines", label: "Storylines", icon: TYPE_META.storyline.icon, color: TYPE_META.storyline.color },
   { type: "concept", view: "concepts", label: "Konzepte", icon: TYPE_META.concept.icon, color: TYPE_META.concept.color },
 ];
 
@@ -198,7 +197,7 @@ export default function StoryPage({
       {saveError && <p className="text-red-400 text-xs mt-2">{saveError}</p>}
 
       {/* Beschreibung — der eigene Markdown-Body der Story (analog zu
-          Characters/Locations/Concepts/Storylines/Scenes). */}
+          Characters/Locations/Concepts/Scenes). */}
       <section className="mt-6">
         <div className="flex items-center gap-2 mb-2">
           <h2 className="text-sm font-semibold text-ink-secondary">Beschreibung</h2>

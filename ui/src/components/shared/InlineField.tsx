@@ -1,6 +1,6 @@
 /** InlineField — kurzes Metadatenfeld (Titel, Rolle, ...), lesend oder als
  *  Input. War identisch in CharactersPage/LocationsPage/ChaptersPage/
- *  ConceptsPage/StorylinesPage dupliziert; jetzt eine gemeinsame Komponente.
+ *  ConceptsPage dupliziert; jetzt eine gemeinsame Komponente.
  *
  *  Wichtig: reiner controlled input, speichert NICHT selbst (kein
  *  onBlur-Speichern). Die Drafts liegen zentral bei der aufrufenden Seite
