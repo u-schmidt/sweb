@@ -205,6 +205,19 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
   // überhaupt ein Charakter gewählt ist (nicht bei jedem Seitenaufruf ohne
   // Auswahl) — dieselbe Quelle wie SceneContextRail, kein zweiter eigener
   // chronologischer Aufbau.
+  //
+  // WICHTIG: `entities`/`edges` gehören in die Abhängigkeitsliste, obwohl der
+  // Effekt sie selbst gar nicht liest — sonst bleibt `timeline` nach einem
+  // Reload (Watcher oder "Neu laden") auf dem Stand hängen, an dem der
+  // Charakter zuerst ausgewählt wurde: `storyPath`/`hasSelection` ändern sich
+  // bei einem Reload nicht, der Effekt liefe also nie erneut, während
+  // `entities`/`edges` (Props, längst frisch) und `timeline` (dieser
+  // eigenständige Fetch) leise auseinanderdriften — genau das Symptom, das
+  // beim Debuggen des Cache-Rough-Edge unten aufgetreten ist ("Neu laden"
+  // half nicht, erst ein View-Wechsel/Remount holte frische Daten). App.tsx
+  // ersetzt bei jedem `loadStory()` das komplette `story`-Objekt, `entities`/
+  // `edges` bekommen dadurch neue Array-Referenzen — genau das richtige
+  // Signal für React, den Effekt erneut laufen zu lassen.
   const [timeline, setTimeline] = useState<TimelineItem[] | null>(null);
   const [timelineError, setTimelineError] = useState<string | null>(null);
   const characterColors = useCharacterColors(entities, edges);
@@ -222,7 +235,7 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
     return () => {
       cancelled = true;
     };
-  }, [storyPath, hasSelection]);
+  }, [storyPath, hasSelection, entities, edges]);
 
   // Szenen und Beziehungen wandern in den globalen SidePanel (siehe
   // lib/sidePanel.ts) statt fest im Hauptbereich zu stehen — derselbe Zug wie

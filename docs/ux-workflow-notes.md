@@ -937,3 +937,40 @@ real Tauri window with the real watcher).
    fetched together with (not independently of) any fresh per-component
    calls like `full_timeline` — right now freshness is inconsistent across
    views by accident of which ones happen to do their own round-trip.
+
+**Update (2026-09-11) — recurred, and the diagnosis above was wrong.** Same
+symptom (Tom's Pfad tab back down to 4 scenes) came back after the Problem A
+work. This time "Neu laden" alone did *not* fix it — only reload plus
+switching views did — which contradicted point 3 above (if `entities`/`edges`
+were the stale half, a reload alone should have fixed it, same as the first
+time). That contradiction is what exposed the real bug, backwards from what
+was written above:
+
+**Actual root cause, found in the code, not guessed:** `entities`/`edges` were
+never stale — they're props, always current. The stale half was the Pfad
+tab's *own* local `timeline` state, fetched in a `useEffect` in both
+`CharactersPage.tsx` and `SceneContextRail.tsx` with dependency arrays of
+`[storyPath, hasSelection]` and `[storyPath, sceneId]` respectively. Neither
+`storyPath` nor `hasSelection`/`sceneId` changes on a reload (same character
+still selected, same scene still open) — so the effect never re-ran, and
+`timeline` stayed pinned to whatever it was when the component first fetched
+it, silently drifting behind the ever-fresh `entities`/`edges` it was being
+combined with. A view switch fixed it only because it unmounts/remounts the
+component, forcing a brand-new fetch — not because anything about the reload
+itself worked differently. `TimelinePage` never had this problem because its
+own reload already runs through an explicit `reloadSignal` counter, bumped by
+both the manual refresh button and the `story-changed` watcher handler in
+`App.tsx` — the Pfad views had no equivalent signal at all.
+
+**Fixed:** both effects now also depend on `entities`/`edges`. `App.tsx`'s
+`loadStory()` replaces the whole `story` object on every load, so `entities`/
+`edges` get fresh array references on every reload (watcher-triggered or
+manual) — exactly the signal needed to make the effect re-run, with no new
+prop/signal plumbing required. Verified: switching characters still fetches
+correctly, no refetch loop (the effect only fires on a genuine story reload,
+since normal re-renders don't produce new `entities`/`edges` references).
+
+Retracting point 3 above as the "longer-term fix to consider" — it's done,
+and it was simpler than framed: not a cross-view architecture problem, just
+two effects missing the dependencies that would have made their staleness
+impossible in the first place.

@@ -83,6 +83,17 @@ export function useSceneContextRailTabs({
   // selbstgebauten chronologischen Sortierung. Nur laden, wenn tatsächlich
   // eine Scene-Version offen ist — sonst unnötiger Aufruf bei jedem
   // Character/Location/Chapter-Edit.
+  //
+  // `entities`/`edges` gehören in die Abhängigkeitsliste, obwohl der Effekt
+  // sie selbst nicht liest — sonst bleibt `timeline` nach einem Reload
+  // (Watcher oder "Neu laden") auf dem Stand hängen, an dem `sceneId` zuletzt
+  // wechselte: `storyPath`/`sceneId` ändern sich bei einem reinen Reload
+  // nicht, der Effekt liefe also nie erneut, während `entities`/`edges`
+  // längst frisch sind und `timeline` leise dahinter zurückbleibt (siehe
+  // identischer Fix + ausführlicher Kommentar in CharactersPage.tsx). App.tsx
+  // ersetzt bei jedem `loadStory()` das komplette `story`-Objekt, `entities`/
+  // `edges` bekommen dadurch neue Array-Referenzen — genau das richtige
+  // Signal für React, den Effekt erneut laufen zu lassen.
   useEffect(() => {
     if (!sceneId) return;
     let cancelled = false;
@@ -96,7 +107,7 @@ export function useSceneContextRailTabs({
     return () => {
       cancelled = true;
     };
-  }, [storyPath, sceneId]);
+  }, [storyPath, sceneId, entities, edges]);
 
   function toggleOther(id: string) {
     setExpandedOthers((prev) => {
