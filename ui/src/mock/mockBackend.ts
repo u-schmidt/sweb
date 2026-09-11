@@ -640,6 +640,33 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     case "full_timeline":
       return fullTimeline();
 
+    // Statische Fixture, KEIN Port von Graph::validate_timeline (anders als
+    // fullTimeline() oben) — nur genug, um TimelineIssuesBanner (TimelinePage)
+    // im Browser-Vorschaumodus visuell zu verifizieren, ohne die tatsächliche
+    // Erkennungslogik zu duplizieren und synchron halten zu müssen.
+    case "timeline_issues":
+      return [
+        {
+          node_id: "stadtrat-treffen",
+          node_title: "Treffen",
+          kind: "fork",
+          predecessor_id: "raid",
+          conflicts_with: ["scene-104"],
+        },
+        {
+          node_id: "scene-104",
+          node_title: "Treffen in der Hafenbar",
+          kind: "dangling_predecessor",
+          predecessor_id: "scene-999",
+        },
+        {
+          node_id: "scene-104",
+          node_title: "Treffen in der Hafenbar",
+          kind: "ineffective_predecessor",
+          predecessor_id: "raid",
+        },
+      ];
+
     case "list_images":
       return [];
     case "resolve_image":

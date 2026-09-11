@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::io::Read;
-use sweb::graph::{Edge, TimelineItem};
+use sweb::graph::{Edge, TimelineIssue, TimelineItem};
 use sweb::model::Entity;
 use sweb::parser;
 use sweb::watcher;
@@ -901,6 +901,19 @@ fn full_timeline(path: String) -> Result<Vec<TimelineItem>, String> {
     Ok(graph.full_timeline())
 }
 
+// Prüft die relative "timeline-after"-Verkettung auf die beiden stillen
+// Fehlerquellen, die full_timeline() heute unkommentiert wegsortiert (siehe
+// Graph::validate_timeline, docs/ux-workflow-notes.md Problem A). Rein
+// lesend/diagnostisch — kein Datei-/Modell-Schreibzugriff.
+#[tauri::command]
+fn timeline_issues(path: String) -> Result<Vec<TimelineIssue>, String> {
+    let root = PathBuf::from(&path);
+    let loaded = parser::load_entities(&root);
+    let entities: Vec<Entity> = loaded.into_iter().map(|le| le.entity).collect();
+    let graph = sweb::graph::build_graph(entities);
+    Ok(graph.validate_timeline())
+}
+
 // Legt eine neue Event-Datei an (event-<id>.md im Story-Root).
 #[tauri::command]
 fn create_event(path: String, id: String, story: String, title: String, description: String, after: String, date: String, importance: Option<u8>, category: String, status: String) -> Result<String, String> {
@@ -1384,6 +1397,7 @@ pub fn run() {
             load_story,
             scenes_with_character,
             full_timeline,
+            timeline_issues,
             create_event,
             update_event,
             delete_event,

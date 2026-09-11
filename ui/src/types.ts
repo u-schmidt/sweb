@@ -108,6 +108,19 @@ export interface TimelineSceneStub {
   date: string;
 }
 
+// Ein erkanntes Problem in der "timeline-after"-Verkettung, siehe
+// Graph::validate_timeline (src/graph.rs) und docs/ux-workflow-notes.md
+// Problem A. Rein diagnostisch — ändert nichts an den Dateien.
+export type TimelineIssueKind = "fork" | "dangling_predecessor" | "ineffective_predecessor";
+
+export interface TimelineIssue {
+  node_id: string;
+  node_title: string;
+  kind: TimelineIssueKind;
+  predecessor_id: string;
+  conflicts_with?: string[];
+}
+
 // Ein Bild im externen Pool (oder story-lokal kopiert), wie `list_images` /
 // `list_story_images` es liefern.
 export interface PoolImage {

@@ -16,7 +16,10 @@ import {
   Plus,
   Pencil,
   ChevronDown,
+  ChevronRight,
   AlertCircle,
+  AlertTriangle,
+  Info,
   CalendarClock,
   X,
   ExternalLink,
@@ -24,7 +27,7 @@ import {
   MapPin,
   Users,
 } from "lucide-react";
-import type { Entity, Edge, TimelineItem } from "../types";
+import type { Entity, Edge, TimelineItem, TimelineIssue } from "../types";
 import EventModal from "./EventModal";
 import { CreateSceneModal } from "./ScenesView";
 import Dropdown from "./Dropdown";
@@ -115,6 +118,8 @@ interface Props {
 
 export default function TimelinePage({ storyPath, storySlug, entities, edges, bodies, onReload, onNavigateToEntity, onFocusChange, initialSelectedId, focusRequestId, onConsumeFocusRequest, reloadSignal }: Props) {
   const [items, setItems] = useState<TimelineItem[]>([]);
+  const [issues, setIssues] = useState<TimelineIssue[]>([]);
+  const [issuesOpen, setIssuesOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId ?? null);
   const [minImportance, setMinImportance] = useState(1);
   const [activeCategories, setActiveCategories] = useState<Set<string>>(new Set());
@@ -155,11 +160,22 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, bo
   // `full_timeline` liefert eine eigene, abgeleitete Struktur (Events als
   // primäre Zeit-Knoten, Szenen darunter gruppiert) — die gibt es so nicht in
   // `story.entities`, deshalb bleibt das hier ein eigener Fetch.
+  //
+  // `timeline_issues` läuft bewusst als zweiter, unabhängiger Aufruf statt in
+  // full_timeline eingebettet zu werden (siehe Graph::validate_timeline,
+  // docs/ux-workflow-notes.md Problem A) — full_timeline hat drei weitere
+  // Aufrufer (SceneContextRail, CharactersPage, CharacterPathTab), die keine
+  // Rückgabeform-Änderung brauchen, um diese Warnung zu bekommen. Ein
+  // fehlgeschlagener Issues-Aufruf blockiert die Timeline selbst nicht — sie
+  // bleibt nutzbar, nur ohne die Warnzeile.
   const load = useCallback(() => {
     setError(null);
     invoke<TimelineItem[]>("full_timeline", { path: storyPath })
       .then(setItems)
       .catch((e) => setError(String(e)));
+    invoke<TimelineIssue[]>("timeline_issues", { path: storyPath })
+      .then(setIssues)
+      .catch(() => setIssues([]));
   }, [storyPath]);
 
   useEffect(() => {
@@ -485,6 +501,16 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, bo
           <AlertCircle size={14} />
           {error}
         </div>
+      )}
+
+      {issues.length > 0 && (
+        <TimelineIssuesBanner
+          issues={issues}
+          open={issuesOpen}
+          onToggleOpen={() => setIssuesOpen((o) => !o)}
+          entityById={entityById}
+          onJumpTo={(id) => setPendingScrollId(id)}
+        />
       )}
 
       {eventItems.length === 0 && !unassigned && (
@@ -904,6 +930,94 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, bo
           scenes={entities.filter((e) => e.type === "scene")}
           initialEvent={createSceneForEvent}
         />
+      )}
+    </div>
+  );
+}
+
+// Zeigt an, wo full_timeline() heute schweigend eine Entscheidung trifft, die
+// eigentlich dem Nutzer gehört (siehe Graph::validate_timeline,
+// docs/ux-workflow-notes.md Problem A). Zwei Schweregrade: Fork/Dangling sind
+// aktiv gefährlich (können die angezeigte Reihenfolge tatsächlich verfälschen)
+// und treiben Titel + Aufklapp-Standard; Ineffective ist harmlose, aber
+// irreführende Altlast (das Feld sieht wirksam aus, ist es aber nicht) und
+// wird separat, ruhiger gruppiert.
+function TimelineIssuesBanner({
+  issues,
+  open,
+  onToggleOpen,
+  entityById,
+  onJumpTo,
+}: {
+  issues: TimelineIssue[];
+  open: boolean;
+  onToggleOpen: () => void;
+  entityById: Map<string, Entity>;
+  onJumpTo: (id: string) => void;
+}) {
+  const titleOf = (id: string) => entityById.get(id)?.title ?? id;
+  const severe = issues.filter((i) => i.kind !== "ineffective_predecessor");
+  const minor = issues.filter((i) => i.kind === "ineffective_predecessor");
+
+  function describe(issue: TimelineIssue): string {
+    if (issue.kind === "fork") {
+      const others = (issue.conflicts_with ?? []).map(titleOf).join(", ");
+      return `beansprucht denselben Vorgänger („${titleOf(issue.predecessor_id)}") wie: ${others}`;
+    }
+    if (issue.kind === "dangling_predecessor") {
+      return `verweist auf einen nicht (mehr) existierenden Vorgänger („${issue.predecessor_id}")`;
+    }
+    return `„Nach: ${titleOf(issue.predecessor_id)}" wird ignoriert — gehört zu einem anderen Event, die echte Position kommt von dessen eigener Kette`;
+  }
+
+  return (
+    <div className="mb-4 border border-amber-900/50 bg-amber-950/20 rounded overflow-hidden">
+      <button
+        onClick={onToggleOpen}
+        className="w-full flex items-center gap-2 px-3 py-2 text-sm text-amber-300 hover:bg-amber-950/30 text-left"
+      >
+        {open ? <ChevronDown size={14} className="shrink-0" /> : <ChevronRight size={14} className="shrink-0" />}
+        <AlertTriangle size={14} className="shrink-0" />
+        <span className="flex-1">
+          {severe.length > 0
+            ? `${severe.length} mehrdeutige Reihenfolge${severe.length === 1 ? "" : "n"} erkannt`
+            : `${minor.length} unwirksame Vorgänger-Angabe${minor.length === 1 ? "" : "n"}`}
+          {severe.length > 0 && minor.length > 0 && ` + ${minor.length} unwirksame Vorgänger-Angabe${minor.length === 1 ? "" : "n"}`}
+        </span>
+      </button>
+      {open && (
+        <div className="px-3 pb-3 space-y-3 text-xs">
+          {severe.length > 0 && (
+            <div className="space-y-1.5">
+              {severe.map((issue, i) => (
+                <div key={`${issue.node_id}-${i}`} className="flex items-start gap-1.5">
+                  <AlertTriangle size={11} className="text-amber-400 shrink-0 mt-0.5" />
+                  <span className="flex-1 text-ink-secondary">
+                    <button onClick={() => onJumpTo(issue.node_id)} className="text-amber-300 hover:underline font-medium">
+                      {titleOf(issue.node_id)}
+                    </button>{" "}
+                    {describe(issue)}.
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+          {minor.length > 0 && (
+            <div className="space-y-1.5 pt-1.5 border-t border-amber-900/30">
+              {minor.map((issue, i) => (
+                <div key={`${issue.node_id}-${i}`} className="flex items-start gap-1.5">
+                  <Info size={11} className="text-ink-faint shrink-0 mt-0.5" />
+                  <span className="flex-1 text-ink-muted">
+                    <button onClick={() => onJumpTo(issue.node_id)} className="text-ink-secondary hover:underline font-medium">
+                      {titleOf(issue.node_id)}
+                    </button>
+                    : {describe(issue)}.
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

@@ -93,6 +93,92 @@ pub struct SceneStub {
     pub date: String,
 }
 
+// Ein erkanntes Problem in der relativen "timeline-after"-Verkettung (siehe
+// Graph::validate_timeline). Rein diagnostisch — ändert nichts an den
+// Dateien, zeigt nur an, wo `full_timeline()` heute schweigend eine
+// Entscheidung trifft, die eigentlich dem Nutzer gehört.
+//
+// Zwei Schweregrade, bewusst unterschieden (siehe reale Daten beim Bauen
+// dieser Funktion): `DanglingPredecessor` zeigt auf eine ID, die nirgendwo
+// mehr existiert — akut, kann die Sortierung tatsächlich verfälschen.
+// `IneffectivePredecessor` zeigt auf eine echte, existierende Entität, die in
+// diesem Ordnungskontext nur nicht zählt (z.B. eine Szene mit `event:`, deren
+// `timeline-after` auf eine Szene eines ANDEREN Events zeigt) — harmlos für
+// die heutige Sortierung (das jeweilige Event hat seine eigene, korrekte
+// Kette), aber irreführende Altlast: das UI-Feld sieht gesetzt/wirksam aus,
+// ist es aber nicht.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum TimelineIssueKind {
+    Fork,
+    DanglingPredecessor,
+    IneffectivePredecessor,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TimelineIssue {
+    pub node_id: String,
+    pub node_title: String,
+    pub kind: TimelineIssueKind,
+    pub predecessor_id: String,
+    // Nur bei Fork: die anderen Knoten-IDs, die denselben Vorgänger
+    // beanspruchen — damit die UI alle Beteiligten auf einmal zeigen kann.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub conflicts_with: Vec<String>,
+}
+
+// Gemeinsame Prüfung für einen Ordnungskontext (siehe validate_timeline):
+// `nodes` sind (id, title, timeline_after)-Tripel, `valid_ids` die Menge der
+// IDs, die in DIESEM Kontext als Vorgänger zählen (z.B. nur Geschwister-
+// Szenen desselben Events, oder nur Events + eigenständige Szenen). `all_ids`
+// sind ALLE Entitäts-IDs im Graphen — unterscheidet "existiert nirgendwo"
+// (Dangling) von "existiert, zählt hier nur nicht" (Ineffective).
+fn collect_chain_issues(
+    nodes: &[(String, String, Option<String>)],
+    valid_ids: &std::collections::HashSet<String>,
+    all_ids: &std::collections::HashSet<String>,
+    issues: &mut Vec<TimelineIssue>,
+) {
+    let mut children_by_pred: HashMap<String, Vec<(String, String)>> = HashMap::new();
+    for (id, title, pred) in nodes {
+        let Some(pred) = pred else { continue };
+        if pred == id || !valid_ids.contains(pred) {
+            let kind = if pred != id && all_ids.contains(pred) {
+                TimelineIssueKind::IneffectivePredecessor
+            } else {
+                TimelineIssueKind::DanglingPredecessor
+            };
+            issues.push(TimelineIssue {
+                node_id: id.clone(),
+                node_title: title.clone(),
+                kind,
+                predecessor_id: pred.clone(),
+                conflicts_with: vec![],
+            });
+            continue;
+        }
+        children_by_pred
+            .entry(pred.clone())
+            .or_default()
+            .push((id.clone(), title.clone()));
+    }
+    for (pred, children) in &children_by_pred {
+        if children.len() < 2 {
+            continue;
+        }
+        let ids: Vec<String> = children.iter().map(|(id, _)| id.clone()).collect();
+        for (id, title) in children {
+            issues.push(TimelineIssue {
+                node_id: id.clone(),
+                node_title: title.clone(),
+                kind: TimelineIssueKind::Fork,
+                predecessor_id: pred.clone(),
+                conflicts_with: ids.iter().filter(|other| *other != id).cloned().collect(),
+            });
+        }
+    }
+}
+
 impl Graph {
     // Löst eine ID zu einer Entität auf. None, wenn die ID nicht existiert.
     // Das kapselt den HashMap-Lookup, damit Aufrufer nicht selbst suchen müssen.
@@ -170,6 +256,86 @@ impl Graph {
             .iter()
             .find(|e| e.from == id && e.kind == EdgeKind::TimelineAfter)
             .map(|e| e.to.as_str())
+    }
+
+    // Validiert die relative "timeline-after"-Verkettung, die full_timeline()
+    // unten aufbaut (siehe docs/ux-workflow-notes.md, Problem A). Zwei stille
+    // Fehlerquellen, beide gegen echten, erlebten Schaden bestätigt
+    // (Hand-Umsortieren hat die Reihenfolge einmal so beschädigt, dass eine
+    // Git-History-Wiederherstellung nötig war):
+    //
+    //   - Fork: zwei (oder mehr) Knoten beanspruchen denselben Vorgänger.
+    //     full_timeline löst das über Iterations-/Datums-Reihenfolge auf —
+    //     eine Entscheidung, die niemand bewusst getroffen hat.
+    //   - IneffectivePredecessor: `timeline-after` zeigt auf eine ID, die in
+    //     diesem Ordnungskontext gar nicht zählt — existiert nicht (mehr),
+    //     oder gehört (bei einer Event-Szene) zu einem anderen Event.
+    //     full_timeline ignoriert das schweigend; die Szene/das Event rutscht
+    //     kommentarlos an eine andere Position, ohne dass irgendwo sichtbar
+    //     wird, dass die eigentlich gesetzte Reihenfolge verloren ging.
+    //
+    // Bewusst rein lesend/zusätzlich: keine Modell- oder Speicher-Änderung,
+    // keine Migration bestehender Dateien — die Entscheidung war "was fehlt,
+    // ist Validierung, nicht eine andere Repräsentation".
+    pub fn validate_timeline(&self) -> Vec<TimelineIssue> {
+        let mut issues = Vec::new();
+        let all_ids: std::collections::HashSet<String> =
+            self.entities.iter().map(|e| e.id().to_string()).collect();
+
+        // ---- Kontext 1: Events + eigenständige (event-lose) Szenen — dieselbe
+        // Knotenmenge wie `all_node_ids` in full_timeline. ----
+        let mut top_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for e in &self.entities {
+            match e {
+                Entity::Event(ev) => {
+                    top_ids.insert(ev.common.id.clone());
+                }
+                Entity::Scene(s) if s.event.is_none() => {
+                    top_ids.insert(s.common.id.clone());
+                }
+                _ => {}
+            }
+        }
+        let mut top_nodes: Vec<(String, String, Option<String>)> = Vec::new();
+        for e in &self.entities {
+            match e {
+                Entity::Event(ev) => top_nodes.push((
+                    ev.common.id.clone(),
+                    ev.common.title.clone(),
+                    ev.timeline_after.clone(),
+                )),
+                Entity::Scene(s) if s.event.is_none() => top_nodes.push((
+                    s.common.id.clone(),
+                    s.common.title.clone(),
+                    s.timeline_after.clone(),
+                )),
+                _ => {}
+            }
+        }
+        collect_chain_issues(&top_nodes, &top_ids, &all_ids, &mut issues);
+
+        // ---- Kontext 2: Szenen innerhalb desselben Events — eigene
+        // Unterkette, unabhängig von Kontext 1 (siehe full_timeline). ----
+        let mut scenes_by_event: HashMap<String, Vec<(String, String, Option<String>)>> =
+            HashMap::new();
+        for e in &self.entities {
+            if let Entity::Scene(s) = e {
+                if let Some(event_id) = &s.event {
+                    scenes_by_event.entry(event_id.clone()).or_default().push((
+                        s.common.id.clone(),
+                        s.common.title.clone(),
+                        s.timeline_after.clone(),
+                    ));
+                }
+            }
+        }
+        for scenes in scenes_by_event.values() {
+            let ids_in_group: std::collections::HashSet<String> =
+                scenes.iter().map(|(id, _, _)| id.clone()).collect();
+            collect_chain_issues(scenes, &ids_in_group, &all_ids, &mut issues);
+        }
+
+        issues
     }
 
     // Die Timeline: Events sind die primären Zeit-Knoten. Jede Szene hängt an
@@ -1077,5 +1243,102 @@ mod tests {
 
         let sorted = graph.chapters_sorted();
         assert_eq!(sorted, vec!["chap-a", "chap-b"]);
+    }
+
+    // ============ validate_timeline ============
+
+    #[test]
+    fn validate_timeline_saubere_kette_hat_keine_probleme() {
+        let g = graph_from(&[
+            "type: event\nid: ev-1\ntitle: Erstes Event\n",
+            "type: event\nid: ev-2\ntitle: Zweites Event\ntimeline-after: ev-1\n",
+        ]);
+        assert!(g.validate_timeline().is_empty());
+    }
+
+    #[test]
+    fn validate_timeline_erkennt_fork_zwischen_events() {
+        // ev-2 UND ev-3 beanspruchen beide ev-1 als direkten Vorgänger.
+        let g = graph_from(&[
+            "type: event\nid: ev-1\ntitle: Erstes Event\n",
+            "type: event\nid: ev-2\ntitle: Zweites Event\ntimeline-after: ev-1\n",
+            "type: event\nid: ev-3\ntitle: Drittes Event\ntimeline-after: ev-1\n",
+        ]);
+        let issues = g.validate_timeline();
+        assert_eq!(issues.len(), 2);
+        for issue in &issues {
+            assert_eq!(issue.kind, TimelineIssueKind::Fork);
+            assert_eq!(issue.predecessor_id, "ev-1");
+        }
+        let flagged: std::collections::HashSet<&str> =
+            issues.iter().map(|i| i.node_id.as_str()).collect();
+        assert_eq!(flagged, ["ev-2", "ev-3"].into_iter().collect());
+        // Jede Seite kennt die andere als Konflikt-Partner.
+        let ev2 = issues.iter().find(|i| i.node_id == "ev-2").unwrap();
+        assert_eq!(ev2.conflicts_with, vec!["ev-3".to_string()]);
+    }
+
+    #[test]
+    fn validate_timeline_erkennt_dangling_predecessor() {
+        // ev-1 zeigt auf eine ID, die nirgendwo existiert.
+        let g = graph_from(&["type: event\nid: ev-1\ntitle: Event\ntimeline-after: geistev\n"]);
+        let issues = g.validate_timeline();
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].kind, TimelineIssueKind::DanglingPredecessor);
+        assert_eq!(issues[0].node_id, "ev-1");
+        assert_eq!(issues[0].predecessor_id, "geistev");
+    }
+
+    #[test]
+    fn validate_timeline_erkennt_ineffective_predecessor_ueber_event_grenze() {
+        // scene-b gehört zu ev-2, ihr timeline-after zeigt aber auf scene-a,
+        // die zu ev-1 gehört — existiert, zählt aber nicht in scene-bs
+        // eigenem Ordnungskontext (nur Geschwister desselben Events).
+        let g = graph_from(&[
+            "type: event\nid: ev-1\ntitle: Event 1\n",
+            "type: event\nid: ev-2\ntitle: Event 2\n",
+            "type: scene\nid: scene-a\ntitle: Szene A\nevent: ev-1\n",
+            "type: scene\nid: scene-b\ntitle: Szene B\nevent: ev-2\ntimeline-after: scene-a\n",
+        ]);
+        let issues = g.validate_timeline();
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].kind, TimelineIssueKind::IneffectivePredecessor);
+        assert_eq!(issues[0].node_id, "scene-b");
+        assert_eq!(issues[0].predecessor_id, "scene-a");
+    }
+
+    #[test]
+    fn validate_timeline_erlaubt_ordnung_zwischen_geschwister_szenen() {
+        // scene-a und scene-b gehören zum selben Event, scene-b kommt nach
+        // scene-a — gültige, nicht flaggenswerte Verkettung.
+        let g = graph_from(&[
+            "type: event\nid: ev-1\ntitle: Event\n",
+            "type: scene\nid: scene-a\ntitle: Szene A\nevent: ev-1\n",
+            "type: scene\nid: scene-b\ntitle: Szene B\nevent: ev-1\ntimeline-after: scene-a\n",
+        ]);
+        assert!(g.validate_timeline().is_empty());
+    }
+
+    #[test]
+    fn validate_timeline_erkennt_fork_innerhalb_eines_events() {
+        // scene-b UND scene-c beanspruchen beide scene-a als Vorgänger,
+        // innerhalb desselben Events.
+        let g = graph_from(&[
+            "type: event\nid: ev-1\ntitle: Event\n",
+            "type: scene\nid: scene-a\ntitle: Szene A\nevent: ev-1\n",
+            "type: scene\nid: scene-b\ntitle: Szene B\nevent: ev-1\ntimeline-after: scene-a\n",
+            "type: scene\nid: scene-c\ntitle: Szene C\nevent: ev-1\ntimeline-after: scene-a\n",
+        ]);
+        let issues = g.validate_timeline();
+        assert_eq!(issues.len(), 2);
+        assert!(issues.iter().all(|i| i.kind == TimelineIssueKind::Fork));
+    }
+
+    #[test]
+    fn validate_timeline_selbstreferenz_ist_dangling() {
+        let g = graph_from(&["type: event\nid: ev-1\ntitle: Event\ntimeline-after: ev-1\n"]);
+        let issues = g.validate_timeline();
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].kind, TimelineIssueKind::DanglingPredecessor);
     }
 }

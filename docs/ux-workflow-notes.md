@@ -623,6 +623,60 @@ ordering." Both proposals above were rejected; no replacement has been
 designed yet. This needs a real design pass, not a rushed implementation —
 mistakes here risk further real corruption of existing story data.
 
+**Update (2026-09-11) — validation shipped, no storage change needed.** The
+"not yet solved" line above was about representation; the actual agreed fix
+("what's missing isn't a different representation, it's validation") didn't
+need one, so this landed as a small, additive, purely-diagnostic feature
+rather than the big redesign the "don't rush into code" warning was guarding
+against.
+
+**What shipped:** `Graph::validate_timeline()`
+([graph.rs](../src/graph.rs)), a read-only check alongside `full_timeline()`
+that walks the same `timeline-after` chains and flags two failure modes,
+split by real severity (found by running it against the actual story data
+before deciding how to grade them — same approach as every other decision in
+this doc):
+
+- **Fork** — two+ nodes claim the same direct predecessor. Detected in
+  *both* ordering contexts `full_timeline()` actually uses: the top-level
+  chain (events + event-less scenes) and each event's own scene sub-chain
+  independently, since they're separate Kahn sorts today.
+- **DanglingPredecessor** — `timeline-after` points at an ID that doesn't
+  exist anywhere (typo, or the target was since deleted). Self-references
+  count as this too.
+- **IneffectivePredecessor** — `timeline-after` points at a real entity that
+  just doesn't count in *this* node's ordering context — concretely, a scene
+  with an `event:` whose `timeline-after` names a scene under a *different*
+  event. Split out as its own, lower-severity kind after running this
+  against the real Beispielstory data turned up **23** of these (and zero
+  Forks, zero Dangling) — all harmless today (each event has its own correct
+  chain driving real ordering) but silently-ignored, misleading leftover
+  data from before `event:` existed on those scenes. Lumping this in with
+  Fork/Dangling would have cried wolf on every open.
+- Backed by 8 unit tests (`validate_timeline_*` in `graph.rs`) covering a
+  clean chain, both Fork contexts, dangling/self-reference, valid
+  same-event ordering, and the cross-event Ineffective case.
+
+**Exposed as a new, separate Tauri command** (`timeline_issues`) rather than
+folded into `full_timeline`'s return shape — `full_timeline` has three other
+callers (`SceneContextRail`, `CharactersPage`, `CharacterPathTab` via
+`characterPath.ts`) that have no use for this and would've needed an
+unrelated destructuring change. Only `TimelinePage` calls it, since ordering
+is the one thing that view is actually about.
+
+**Surfaced in `TimelinePage`** as a collapsible amber banner (new
+`TimelineIssuesBanner`) above the axis: header line counts Fork+Dangling
+prominently ("N mehrdeutige Reihenfolgen erkannt") with the Ineffective count
+folded in more quietly ("+ N unwirksame Vorgänger-Angaben"); expanded, each
+line names the affected node, describes the conflict (Fork names who it's
+fighting with; Dangling/Ineffective name the bad predecessor), and is
+clickable to scroll straight to that node via the existing
+`pendingScrollId`/`nodeRefs` mechanism the focus-request flow already uses —
+no new navigation primitive.
+
+**No data-model or file-format change, no migration** — exactly the shape
+the doc predicted: validation added on top of the existing representation,
+not a replacement for it.
 ### Problem B — one data-modeling habit, several symptoms
 
 The recurring shape: an important fact represented in more than one place,
