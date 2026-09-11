@@ -26,9 +26,11 @@ import {
   Edit3,
   ExternalLink,
   CalendarClock,
+  ChevronLeft,
+  ChevronRight,
   type LucideIcon,
 } from "lucide-react";
-import type { Entity } from "../types";
+import type { Entity, TimelineItem } from "../types";
 import ImagesSection from "./ImagesSection";
 import EntityListColumn from "./shared/EntityListColumn";
 import SceneFilter, { EMPTY_SCENE_FILTER, type SceneFilterState } from "./SceneFilter";
@@ -42,6 +44,7 @@ import Dropdown from "./Dropdown";
 import { renderMarkdown } from "../lib/markdown";
 import { STATUS_DROPDOWN_OPTIONS, statusStage } from "../lib/statusMeta";
 import { extractBeats, extractProse, extractNotes } from "../lib/sceneVersion";
+import { flattenTimeline } from "../lib/characterPath";
 import { useEscapeKey } from "../hooks/useEscapeKey";
 
 interface Props {
@@ -127,6 +130,47 @@ export default function ScenesView({
   const [sceneFilter, setSceneFilter] = useState<SceneFilterState>(EMPTY_SCENE_FILTER);
 
   const selected = scenes.find((s) => s.id === selectedId) ?? null;
+
+  // "Vorherige/Nächste Szene"-Sprung (chronologisch UND kapitelweise) — löst
+  // einen konkreten Alltagsfall, den Filter/Suche nicht abdecken können: "ich
+  // arbeite an Szene X, will die davor bearbeiten" braucht keinen Suchbegriff,
+  // sondern eine reine Positionsangabe. Chronologie kommt aus `full_timeline`
+  // (dieselbe Quelle wie Timeline/Pfad-Tab, keine zweite Sortierlogik, siehe
+  // docs/ux-workflow-notes.md) statt aus der rohen `entities`-Reihenfolge, die
+  // keine verlässliche Ordnung hat. `entities` steht bewusst in der
+  // Abhängigkeitsliste, obwohl der Effekt selbst nichts daraus liest — sonst
+  // bliebe `timeline` nach einem Reload stehen (derselbe Fehler wie eben erst
+  // in CharactersPage/SceneContextRail behoben).
+  const [timeline, setTimeline] = useState<TimelineItem[] | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    invoke<TimelineItem[]>("full_timeline", { path: storyPath })
+      .then((items) => {
+        if (!cancelled) setTimeline(items);
+      })
+      .catch(() => {
+        if (!cancelled) setTimeline(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storyPath, entities]);
+
+  const chronoOrder = useMemo(() => (timeline ? flattenTimeline(timeline) : []), [timeline]);
+  const chronoIndex = selected ? chronoOrder.indexOf(selected.id) : -1;
+  const prevChronoId = chronoIndex > 0 ? chronoOrder[chronoIndex - 1] : null;
+  const nextChronoId =
+    chronoIndex >= 0 && chronoIndex < chronoOrder.length - 1 ? chronoOrder[chronoIndex + 1] : null;
+
+  const currentChapter = selected?.chapter ? chapters.find((c) => c.id === selected.chapter) : null;
+  const chapterOrder = currentChapter?.order ?? [];
+  const chapterIndex = selected ? chapterOrder.indexOf(selected.id) : -1;
+  const prevChapterId = chapterIndex > 0 ? chapterOrder[chapterIndex - 1] : null;
+  const nextChapterId =
+    chapterIndex >= 0 && chapterIndex < chapterOrder.length - 1 ? chapterOrder[chapterIndex + 1] : null;
+
+  const sceneTitle = (id: string | null) => (id ? scenes.find((s) => s.id === id)?.title ?? id : "");
 
   const sceneVersions = selected
     ? versions.filter((v) => v.scene === selected.id)
@@ -397,6 +441,57 @@ export default function ScenesView({
           <p className="text-ink-muted">Wähle oder lege eine Szene an.</p>
         ) : (
           <div className="max-w-3xl">
+            {/* Sprung zur vorherigen/nächsten Szene — chronologisch UND
+                kapitelweise, weil beide Reihenfolgen legitim divergieren
+                können (Kapitel-Lesereihenfolge ist eine Autoren-Entscheidung,
+                nicht zwingend die Story-Chronologie). Deckt den Alltagsfall
+                "ich arbeite an dieser Szene, will die davor bearbeiten", für
+                den man weder Titel noch Fokus-Charakter der Zielszene kennen
+                muss — Filter/Suche helfen hier nicht, eine reine
+                Positionsangabe schon. */}
+            <div className="flex items-center gap-4 mb-3 text-xs flex-wrap">
+              <div className="flex items-center gap-1">
+                <span className="text-ink-muted">Chronologisch:</span>
+                <button
+                  onClick={() => prevChronoId && selectScene(prevChronoId)}
+                  disabled={!prevChronoId}
+                  title={prevChronoId ? `Vorherige: ${sceneTitle(prevChronoId)}` : "Keine vorherige Szene"}
+                  className="text-ink-secondary hover:text-ink disabled:opacity-30 disabled:hover:text-ink-secondary p-1 rounded hover:bg-surface-1"
+                >
+                  <ChevronLeft size={14} />
+                </button>
+                <button
+                  onClick={() => nextChronoId && selectScene(nextChronoId)}
+                  disabled={!nextChronoId}
+                  title={nextChronoId ? `Nächste: ${sceneTitle(nextChronoId)}` : "Keine nächste Szene"}
+                  className="text-ink-secondary hover:text-ink disabled:opacity-30 disabled:hover:text-ink-secondary p-1 rounded hover:bg-surface-1"
+                >
+                  <ChevronRight size={14} />
+                </button>
+              </div>
+              {currentChapter && (
+                <div className="flex items-center gap-1">
+                  <span className="text-ink-muted">Im Kapitel:</span>
+                  <button
+                    onClick={() => prevChapterId && selectScene(prevChapterId)}
+                    disabled={!prevChapterId}
+                    title={prevChapterId ? `Vorherige: ${sceneTitle(prevChapterId)}` : "Erste Szene im Kapitel"}
+                    className="text-ink-secondary hover:text-ink disabled:opacity-30 disabled:hover:text-ink-secondary p-1 rounded hover:bg-surface-1"
+                  >
+                    <ChevronLeft size={14} />
+                  </button>
+                  <button
+                    onClick={() => nextChapterId && selectScene(nextChapterId)}
+                    disabled={!nextChapterId}
+                    title={nextChapterId ? `Nächste: ${sceneTitle(nextChapterId)}` : "Letzte Szene im Kapitel"}
+                    className="text-ink-secondary hover:text-ink disabled:opacity-30 disabled:hover:text-ink-secondary p-1 rounded hover:bg-surface-1"
+                  >
+                    <ChevronRight size={14} />
+                  </button>
+                </div>
+              )}
+            </div>
+
             {/* Kopf: Cover/Galerie-Streifen + Titel/Aktionen/Metadaten */}
             <div className="flex items-start gap-4">
               <ImagesSection

@@ -856,6 +856,32 @@ work, and switching between Chapters' and the editor's own SidePanel tabs
   still a separate product decision from the editing-mechanics work done
   here.
 
+**Update (2026-09-11) — item #1 needed one more piece, not a rebuild.** The
+"No search/filter over Scenes" gap had, by this point in the project,
+already been substantially closed elsewhere (`SceneFilter.tsx` — status/
+chapter/POV filters) without a dedicated update note here. But real usage
+surfaced a case filtering genuinely can't cover: "I'm working on scene X,
+I want to edit the one right before it — chronologically or in the chapter's
+reading order — without knowing its title or focus character." That's a
+*positional* question, not a search query, so no filter/search UI could ever
+answer it.
+
+**What shipped:** `ScenesView.tsx` now fetches `full_timeline` itself
+(same staleness-safe pattern just learned above — the effect depends on
+`entities`, even though it doesn't read it, so it refetches on reload) and
+flattens it via the newly-exported `flattenTimeline` (moved from
+`characterPath.ts`, now shared rather than duplicated — same "reuse
+full_timeline, don't reimplement ordering" principle as everywhere else in
+this doc). Two independent prev/next control pairs sit above the scene
+header: **Chronologisch** (from the flattened timeline order) and **Im
+Kapitel** (from that chapter's own `order` array) — kept separate rather
+than merged into one, since a chapter's reading order is a deliberate
+authorial choice and can legitimately diverge from story chronology. Each
+button is disabled with a specific tooltip ("Keine vorherige Szene" /
+"Erste Szene im Kapitel", etc.) rather than just vanishing, and clicking
+reuses the existing `selectScene` — no new navigation primitive, no page
+change, just re-selecting within the same master-detail view.
+
 ### What NOT to do next
 
 - **Don't add another view/lens over the existing graph and call it a fix.**

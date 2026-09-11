@@ -25,7 +25,7 @@ export interface PathStop {
 // geordnete Liste von Szenen-IDs (Events -> ihre Szenen-Stubs, dann
 // Standalone-Szenen, dann der Unassigned-Bucket ganz am Ende — dieselbe
 // Reihenfolge, in der TimelinePage sie rendert).
-function flattenTimeline(items: TimelineItem[]): string[] {
+export function flattenTimeline(items: TimelineItem[]): string[] {
   const ids: string[] = [];
   for (const item of items) {
     if (item.type === "event") {
