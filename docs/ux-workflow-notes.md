@@ -1163,3 +1163,58 @@ restarts.
 3. Whether the transient "4 of 9" during the freeze is reproducible enough to
    confirm it's the same stale-`timeline`-momentarily-before-first-resolve
    state, rather than a distinct bug.
+
+---
+
+## Known dead code — the modal-based MarkdownEditor path (2026-09-11)
+
+**What it is:** `MarkdownEditor.tsx`, a full-screen modal editor, predates
+`EditorView`/`CodeMirrorEditor`. Four asset pages
+(`CharactersPage`/`LocationsPage`/`ConceptsPage`/`ChaptersPage`) still get an
+`editorOpen`/`setEditorOpen` boolean from the shared `useEntityCrud` hook and
+render `{editorOpen && selected && <MarkdownEditor .../>}` — but grepped
+across all of `ui/src`, **`setEditorOpen(true)` is never called anywhere**.
+Their actual "edit the long body" affordance is a different, working button
+that calls `onOpenEditor?.(selected.id)` and navigates to the full
+`EditorView` instead — that's the real, live path; the modal is unreachable.
+
+`StoryPage.tsx` has its own separate, parallel instance of the same
+dead-end: `storyBodyEditorOpen`/`setStoryBodyEditorOpen` plus its own
+`<MarkdownEditor>` block for the Story's own Beschreibung — also never
+triggered (its "Bearbeiten" button also calls `onOpenEditor`, not
+`setStoryBodyEditorOpen(true)`). **Not** dead, and must stay: StoryPage's
+`editingDoc`/`setEditingDoc` state, which genuinely opens `MarkdownEditor`
+for World-Lore/Guidelines documents via `DocSection`'s "Öffnen" button — a
+real, working call site. So `MarkdownEditor.tsx` the component stays either
+way; only the four-asset-page path plus StoryPage's story-body instance are
+dead.
+
+**Effort to remove, if we do it:** small and mechanically safe — no backend
+changes, no data-model changes, no test-suite impact, pure deletion of
+unreachable frontend code, one repeated pattern across 6 spots:
+
+- `hooks/useEntityCrud.ts`: drop the `editorOpen` state + its one reset call
+  + its two return-object entries (`saveBody` itself stays — ChaptersPage's
+  new Notizen rail tab, see above, genuinely depends on it).
+- `CharactersPage.tsx` / `LocationsPage.tsx` / `ConceptsPage.tsx`: each
+  drops the same ~8-line modal block + the `editorOpen`/`setEditorOpen`
+  destructure entries + the now-fully-unused `saveBody` destructure entry
+  (it's used nowhere else in these three files) + the now-unused
+  `MarkdownEditor` import.
+- `ChaptersPage.tsx`: same modal-block + `editorOpen` removal, but keep
+  `saveBody` (still used by the Notizen rail tab) and keep checking whether
+  `MarkdownEditor` is still imported for any other reason (it isn't, so drop
+  that import too).
+- `StoryPage.tsx`: drop `storyBodyEditorOpen`/`setStoryBodyEditorOpen` + its
+  own ~8-line dead modal block. Keep the `MarkdownEditor` import and
+  `editingDoc`/`setEditingDoc` — still live for World-Lore/Guidelines.
+
+Roughly 60-65 lines removed total across 6 files, zero lines added.
+`noUnusedLocals`/`noUnusedParameters` are already on in `tsconfig.json`, so
+`tsc --noEmit` will immediately flag anything left dangling (e.g. `saveBody`
+destructured but unused) — a strong, cheap safety net for a change that's
+otherwise easy to eyeball-verify. Realistically a 15-20 minute change
+including a live click-through of each page's actual (`onOpenEditor`-based)
+edit flow to confirm nothing but dead code was touched.
+
+**Not done yet — logged as a candidate, not scheduled.**
