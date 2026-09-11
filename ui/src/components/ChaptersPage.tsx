@@ -6,10 +6,10 @@
  *  spezifisch: sie berührt mehrere Entitäten pro Änderung (Chapter.order +
  *  scene.chapter) und passt nicht in die generische Einzel-Entity-CRUD. */
 
-import { useEffect, useRef, useState, type MutableRefObject, type UIEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type MutableRefObject, type UIEvent } from "react";
 import { invoke } from "../runtime/tauri";
 import { BookOpen, ExternalLink, ChevronUp, ChevronDown, ChevronsUp, ChevronsDown, ChevronRight, X, Star, AlertTriangle, Edit3, ListOrdered, Pencil } from "lucide-react";
-import type { Entity } from "../types";
+import type { Entity, TimelineItem } from "../types";
 import MarkdownEditor from "./MarkdownEditor";
 import ImagesSection from "./ImagesSection";
 import Dropdown from "./Dropdown";
@@ -17,6 +17,8 @@ import CodeMirrorEditor from "./CodeMirrorEditor";
 import InlineField from "./shared/InlineField";
 import EntityListColumn from "./shared/EntityListColumn";
 import EntityDetailHeader from "./shared/EntityDetailHeader";
+import EntityPickerField from "./shared/EntityPickerField";
+import { flattenTimeline } from "../lib/characterPath";
 import { useEntityCrud } from "../hooks/useEntityCrud";
 import { renderMarkdown } from "../lib/markdown";
 import { statusStage } from "../lib/statusMeta";
@@ -150,6 +152,71 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
   // auftauchen, obwohl sie bereits im Kapitel ist.
   const unassignedScenes = allScenes.filter((s) => !s.chapter);
 
+  // Chronologische Sortierung + Fokus/Status als Zeilen-Untertitel für die
+  // "Szene hinzufügen"-Auswahl (siehe docs/ux-workflow-notes.md, Scene-
+  // Picker-Verbesserung): der Titel allein sagt oft nicht, welche Szene das
+  // ist — "wer/wann" hilft mehr als Suche nach einem Namen, den man gerade
+  // nicht weiß. Reihenfolge kommt aus `full_timeline` (dieselbe Quelle wie
+  // ScenesView/TimelinePage, keine zweite Sortierlogik). `entities` steht
+  // bewusst in der Abhängigkeitsliste, obwohl der Effekt selbst nichts
+  // daraus liest — reines "Story neu geladen"-Signal (siehe ScenesView).
+  const [timeline, setTimeline] = useState<TimelineItem[] | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    invoke<TimelineItem[]>("full_timeline", { path: storyPath })
+      .then((items) => {
+        if (!cancelled) setTimeline(items);
+      })
+      .catch(() => {
+        if (!cancelled) setTimeline(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storyPath, entities]);
+
+  const chronoIndex = useMemo(() => {
+    const map = new Map<string, number>();
+    (timeline ? flattenTimeline(timeline) : []).forEach((id, i) => map.set(id, i));
+    return map;
+  }, [timeline]);
+
+  const addSceneOptions = useMemo(() => {
+    return [...unassignedScenes]
+      .sort((a, b) => {
+        const ia = chronoIndex.get(a.id) ?? Number.MAX_SAFE_INTEGER;
+        const ib = chronoIndex.get(b.id) ?? Number.MAX_SAFE_INTEGER;
+        return ia - ib;
+      })
+      .map((s) => {
+        const focus = s.focus ? charName(s.focus) : "";
+        const stage = statusStage(s.status);
+        const hasSubtitle = !!focus || stage.key !== "";
+        return {
+          id: s.id,
+          title: s.title || s.id,
+          subtitle: hasSubtitle ? (
+            <span className="inline-flex items-center gap-1.5">
+              {focus && (
+                <span className="inline-flex items-center gap-0.5">
+                  <Star size={9} className="text-amber-400 shrink-0" />
+                  {focus}
+                </span>
+              )}
+              {stage.key !== "" && (
+                <span className="inline-flex items-center gap-1">
+                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${stage.dotClass}`} />
+                  {stage.label}
+                </span>
+              )}
+            </span>
+          ) : undefined,
+        };
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unassignedScenes, chronoIndex]);
+
   // Das Manuskript: für jede Szene die effektive Version (die ausgewählte,
   // sonst die erste vorhandene als Fallback — damit das Kapitel trotzdem
   // durchgängig lesbar bleibt) + deren Ausformulierung + Wortzahl. Einmal
@@ -243,13 +310,13 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
           render: () => (
             <div className="flex-1 min-h-0 flex flex-col">
               <div className="p-2.5 border-b border-line shrink-0">
-                <Dropdown
+                <EntityPickerField
                   value=""
-                  options={unassignedScenes.map((s) => ({ value: s.id, label: s.title || s.id }))}
-                  onChange={(id) => addScene(id)}
+                  options={addSceneOptions}
+                  editing
                   placeholder="Szene hinzufügen…"
-                  showEmptyOption={false}
-                  className="w-full"
+                  onChange={(id) => addScene(id)}
+                  showClearOption={false}
                 />
               </div>
               <div className="flex-1 min-h-0 overflow-auto p-2.5 space-y-1.5">

@@ -807,6 +807,44 @@ mechanism, but the mock backend's single-chapter/single-scene fixture has no
 scrollable overflow to actually exercise it — worth confirming feel with a
 longer real chapter.
 
+**Update (2026-09-11) — item #6 (unsearchable scene-add dropdown), reworked
+after pushback on the first proposal.** Original plan was to add a search
+box to the generic `Dropdown` component. User pushed back: search only
+helps if you already remember the scene's title — the actual problem is
+identifying *which* scene an entry is, the same lesson already learned from
+the prev/next feature above (people think positionally/by-character, not by
+title). Chosen fix instead: sort by chronological position (reuse
+`chronoOrder`, same `full_timeline` principle as everywhere else) and show
+Fokus-Charakter + Status as a subtitle per option — the identifying
+information, not a way to type around not having it.
+
+**What shipped:** rather than inventing a third picker pattern, generalized
+the already-existing `EntityPickerField` (searchable, previously used only
+as a labeled form field for Fokus/Ort/Event in Scenes' edit mode):
+`PickerOption` gained an optional `subtitle` (ReactNode, rendered as a second
+line per entry), `label` became optional (omit it for a bare trigger button
+instead of a "Label: Value" row), and a new `showClearOption` (default
+`true`) suppresses the "leeren"/clear entry for pure add-triggers that have
+no persistent selection to clear. `ChaptersPage`'s "Szene hinzufügen…" now
+uses this instead of the plain `Dropdown`, fetching `full_timeline` itself
+(same staleness-safe `entities`-in-deps pattern used throughout) to sort
+`unassignedScenes` and building each subtitle from the same Fokus/Status
+fields the Scenes master list and Manuskript cards already show — no new
+data, just reused in one more place. The search box that was already part
+of `EntityPickerField` stays as a secondary aid, not the primary fix.
+
+Scope deliberately narrow: only the ChaptersPage picker, not the other three
+`Dropdown` sites that list scenes/events (`ScenesView` CreateSceneModal
+"Nach", `EventModal` "Nach welchem Element?", `TimelinePage`'s per-scene
+event-assign) — those still use the plain, unsearchable `Dropdown`, on
+purpose, pending a decision on whether they need the same treatment.
+
+Verified live: added a fixture unassigned scene to `mockBackend.ts`
+("Felix' Hinweis", `timeline-after: scene-104`, no chapter) to actually
+exercise this — confirmed the picker shows it with a "⭐ Felix" subtitle,
+adding and removing it round-trips correctly, and the picker resets to the
+placeholder afterward rather than sticking on the last pick.
+
 ### Emerging direction (not designed yet) — the manuscript-first chapter view
 
 From a "blank screen, what should actually be here" exercise: re-center

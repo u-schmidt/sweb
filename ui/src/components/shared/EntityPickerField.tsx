@@ -5,21 +5,35 @@
  *  der Ziel-Entität kennen und tippen, ein Tippfehler erzeugte still eine
  *  hängende Referenz. */
 
+import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronsUpDown, X } from "lucide-react";
 
 export interface PickerOption {
   id: string;
   title: string;
+  // Zweite Zeile pro Listeneintrag (z.B. Fokus-Charakter + Status) — hilft,
+  // wenn der Titel allein eine Entität nicht eindeutig identifiziert (siehe
+  // docs/ux-workflow-notes.md, Scene-Picker-Verbesserung: "wer/was ist das"
+  // statt nur "wie heißt es").
+  subtitle?: ReactNode;
 }
 
 interface Props {
-  label: string;
+  // Optional: ohne Label wird kein "Label: Wert"-Feld gerendert, sondern nur
+  // der bloße Auswahl-Button — für reine Aktions-Trigger (z.B. "Szene
+  // hinzufügen…" in ChaptersPage) statt eines Formularfelds.
+  label?: string;
   value: string; // aktuelle ID, "" = keine Auswahl
   options: PickerOption[];
   editing: boolean;
   placeholder?: string;
   onChange: (id: string) => void;
+  // Der "leeren"-Eintrag im Panel (onChange("")) ergibt nur Sinn, wenn es
+  // eine bestehende Auswahl gibt, die man löschen könnte. Bei reinen
+  // "Hinzufügen"-Triggern (value ist immer "") gibt es nichts zu leeren —
+  // Default true erhält das bisherige Verhalten für Feld-Editier-Fälle.
+  showClearOption?: boolean;
 }
 
 export default function EntityPickerField({
@@ -29,6 +43,7 @@ export default function EntityPickerField({
   editing,
   placeholder = "Keine",
   onChange,
+  showClearOption = true,
 }: Props) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -57,16 +72,16 @@ export default function EntityPickerField({
   if (!editing) {
     return (
       <div className="flex items-center gap-2 text-sm">
-        <span className="text-ink-muted w-24 shrink-0">{label}:</span>
+        {label && <span className="text-ink-muted w-24 shrink-0">{label}:</span>}
         <span className="text-ink-secondary">{selectedTitle || "—"}</span>
       </div>
     );
   }
 
   return (
-    <div className="flex items-center gap-2 text-sm" ref={rootRef}>
-      <span className="text-ink-muted w-24 shrink-0">{label}:</span>
-      <div className="flex-1 relative">
+    <div className={label ? "flex items-center gap-2 text-sm" : "text-sm"} ref={rootRef}>
+      {label && <span className="text-ink-muted w-24 shrink-0">{label}:</span>}
+      <div className={label ? "flex-1 relative" : "relative"}>
         <button
           type="button"
           onClick={() => {
@@ -91,17 +106,19 @@ export default function EntityPickerField({
               className="w-full bg-surface-0 border-b border-line px-2 py-1.5 text-xs text-ink placeholder:text-ink-faint outline-none"
             />
             <div className="max-h-48 overflow-auto">
-              <button
-                type="button"
-                onClick={() => {
-                  onChange("");
-                  setOpen(false);
-                }}
-                className="w-full text-left px-2 py-1.5 text-xs text-ink-muted hover:bg-surface-2 flex items-center gap-1.5"
-              >
-                <X size={11} />
-                {placeholder}
-              </button>
+              {showClearOption && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChange("");
+                    setOpen(false);
+                  }}
+                  className="w-full text-left px-2 py-1.5 text-xs text-ink-muted hover:bg-surface-2 flex items-center gap-1.5"
+                >
+                  <X size={11} />
+                  {placeholder}
+                </button>
+              )}
               {filtered.length === 0 && (
                 <p className="px-2 py-1.5 text-xs text-ink-faint">Keine Treffer.</p>
               )}
@@ -113,12 +130,17 @@ export default function EntityPickerField({
                     onChange(o.id);
                     setOpen(false);
                   }}
-                  className={`w-full text-left px-2 py-1.5 text-xs flex items-center gap-1.5 hover:bg-surface-2 ${
+                  className={`w-full text-left px-2 py-1.5 text-xs flex items-start gap-1.5 hover:bg-surface-2 ${
                     o.id === value ? "text-ink" : "text-ink-secondary"
                   }`}
                 >
-                  <Check size={11} className={o.id === value ? "opacity-100" : "opacity-0"} />
-                  {o.title}
+                  <Check size={11} className={`shrink-0 mt-0.5 ${o.id === value ? "opacity-100" : "opacity-0"}`} />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate">{o.title}</div>
+                    {o.subtitle && (
+                      <div className="text-[10px] text-ink-faint truncate mt-0.5">{o.subtitle}</div>
+                    )}
+                  </div>
                 </button>
               ))}
             </div>
