@@ -16,7 +16,6 @@ import ConceptsPage from "./components/ConceptsPage";
 import SettingsPage from "./components/SettingsPage";
 import GraphView from "./components/graph/GraphView";
 import EditorView from "./components/EditorView";
-import CharacterPathView from "./components/CharacterPathView";
 import type { Selection } from "./components/CodeMirrorEditor";
 import type { StoryData } from "./types";
 
@@ -32,7 +31,6 @@ const VIEW_LABELS: Record<string, string> = {
   locations: "Orte",
   characters: "Charaktere",
   concepts: "Konzepte",
-  characterPath: "Charakter-Pfad",
   settings: "Einstellungen",
 };
 
@@ -146,17 +144,6 @@ function App() {
     setNavStack((prev) => [...prev, { view: currentView, entityId: currentEntityId() }]);
     setEditorEntityId(entityId);
     setCurrentView("editor");
-  }
-
-  // Öffnet die Pfad-Ansicht für einen Charakter (siehe CharacterPathView,
-  // docs/ux-workflow-notes.md Problem 3). Anders als openEditor keine eigene
-  // editorEntityId-artige Variable nötig: die Charakter-Identität liegt in
-  // lastSelectedByView (wie bei jeder anderen Liste-Sicht auch), deshalb
-  // funktionieren goBack/goToRoot dafür ohne Sonderfall.
-  function openCharacterPath(characterId: string) {
-    setNavStack((prev) => [...prev, { view: currentView, entityId: currentEntityId() }]);
-    setLastSelectedByView((prev) => ({ ...prev, characterPath: characterId }));
-    setCurrentView("characterPath");
   }
 
   // Zurück: poppt den letzten Stack-Eintrag und stellt ihn wieder her — View
@@ -555,17 +542,7 @@ function App() {
           )}
 
           {story && currentView === "characters" && entityViewProps && (
-            <CharactersPage {...entityViewProps} storySlug={storySlug} edges={story.edges} onShowPath={openCharacterPath} />
-          )}
-
-          {story && currentView === "characterPath" && (
-            <CharacterPathView
-              characterId={lastSelectedByView.characterPath ?? null}
-              entities={story.entities}
-              edges={story.edges}
-              storyPath={storyPath ?? ""}
-              onNavigateToEntity={goToEntity}
-            />
+            <CharactersPage {...entityViewProps} storySlug={storySlug} edges={story.edges} />
           )}
 
           {story && currentView === "locations" && entityViewProps && (
@@ -592,7 +569,6 @@ function App() {
               onBack={goBack}
               onToRoot={goToRoot}
               onNavigateToEntity={goToEntity}
-              onShowPath={openCharacterPath}
               initialScrollTop={editorScrollRef.current[editorEntityId]}
               onScrollChange={(top) => {
                 editorScrollRef.current[editorEntityId] = top;
@@ -606,7 +582,7 @@ function App() {
 
           {currentView === "settings" && <SettingsPage />}
 
-          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "graph" && currentView !== "scenes" && currentView !== "characters" && currentView !== "locations" && currentView !== "chapters" && currentView !== "concepts" && currentView !== "settings" && currentView !== "editor" && currentView !== "characterPath" && (
+          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "graph" && currentView !== "scenes" && currentView !== "characters" && currentView !== "locations" && currentView !== "chapters" && currentView !== "concepts" && currentView !== "settings" && currentView !== "editor" && (
             <div className="p-6 text-ink-muted">
               Sicht "{currentView}" kommt noch.
             </div>

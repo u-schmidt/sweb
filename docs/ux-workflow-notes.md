@@ -492,14 +492,26 @@ rework of the existing Problem 3 data path.
   a product decision, not an implementation default — flagging rather than
   guessing.
 
-**Decided — fate of the standalone `CharacterPathView` page and its two entry
-points** (`CharactersPage`'s "Pfad anzeigen" button, the Route-icon shortcut
-in `SceneContextRail`): same call as Storylines above — **keep it as-is for
-now**, don't retire yet. Revisit once Tab B is built and has actually proven
-itself as the better way to ask "where has this character been," the same
-way Storylines' fate waits on Problem 3/4 proving themselves.
+**Decided (2026-09-10) — fate of the standalone `CharacterPathView` page and
+its two entry points** (`CharactersPage`'s "Pfad anzeigen" button, the
+Route-icon shortcut in `SceneContextRail`): same call as Storylines above —
+**keep it as-is for now**, don't retire yet. Revisit once Tab B is built and
+has actually proven itself as the better way to ask "where has this
+character been," the same way Storylines' fate waits on Problem 3/4 proving
+themselves.
 
-**Status: spec'd, not built.**
+**Status: built, then retired (2026-09-11).** Tab B shipped as
+`CharacterPathTab.tsx` (this session, see also its second tenant added to
+`CharactersPage` under item c). With that revisit condition met — the vertical
+rail path is reachable from both places that used to link to the full page,
+same underlying `buildCharacterPath()` data, no gap in capability — the
+retire call the note above was waiting on: `CharacterPathView.tsx` deleted,
+`CharactersPage`'s "Pfad anzeigen" button and `SceneContextRail`'s Route-icon
+shortcut removed along with the now-dead `onShowPath` plumbing through
+`EditorView`/`App.tsx`. Exactly the pattern Storylines went through earlier —
+this was the second view in this project retired for the same reason: it
+stopped earning its place once a better-placed answer to the same question
+existed.
 
 ---
 

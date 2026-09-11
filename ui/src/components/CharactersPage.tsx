@@ -34,13 +34,12 @@ interface Props {
   onFocusChange?: (id: string | null) => void;
   onNavigateToEntity?: (view: string, id: string) => void;
   onOpenEditor?: (id: string) => void;
-  onShowPath?: (id: string) => void;
   focusRequestId?: string | null;
   onConsumeFocusRequest?: () => void;
   initialSelectedId?: string | null;
 }
 
-export default function CharactersPage({ entities, edges, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, onNavigateToEntity, onOpenEditor, onShowPath, focusRequestId, onConsumeFocusRequest, initialSelectedId }: Props) {
+export default function CharactersPage({ entities, edges, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, onNavigateToEntity, onOpenEditor, focusRequestId, onConsumeFocusRequest, initialSelectedId }: Props) {
   const {
     items: characters,
     selected,
@@ -204,8 +203,8 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
   // Editor-Rail, hier für den gerade gewählten Charakter statt für den
   // Fokus-Charakter einer Szene. `full_timeline` wird nur geladen, wenn
   // überhaupt ein Charakter gewählt ist (nicht bei jedem Seitenaufruf ohne
-  // Auswahl) — dieselbe Quelle wie CharacterPathView/SceneContextRail, kein
-  // zweiter eigener chronologischer Aufbau.
+  // Auswahl) — dieselbe Quelle wie SceneContextRail, kein zweiter eigener
+  // chronologischer Aufbau.
   const [timeline, setTimeline] = useState<TimelineItem[] | null>(null);
   const [timelineError, setTimelineError] = useState<string | null>(null);
   const characterColors = useCharacterColors(entities, edges);
@@ -460,13 +459,6 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
                 >
                   <ExternalLink size={11} />
                   Im Editor öffnen
-                </button>
-                <button
-                  onClick={() => onShowPath?.(selected.id)}
-                  className="text-[11px] text-ink-muted hover:text-ink-secondary inline-flex items-center gap-1"
-                >
-                  <Route size={11} />
-                  Pfad anzeigen
                 </button>
               </div>
               <div className="border border-line rounded-lg p-4 min-h-[8rem]">

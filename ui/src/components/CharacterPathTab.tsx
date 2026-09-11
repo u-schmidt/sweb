@@ -11,9 +11,10 @@
  *  "zurück zu jetzt"-Leiste) — CharactersPage hat keine aktuelle Szene,
  *  zeigt also einfach den ganzen Pfad ohne Jetzt-Markierung.
  *
- *  Ersetzt NICHT die volle CharacterPathView (horizontale "U-Bahn-Linie",
- *  eigene Seite) — die bleibt für den bewussten Ausflug "zeig mir den ganzen
- *  Bogen groß" erhalten (Entscheidung: nebeneinander stehen lassen). */
+ *  Ehemals gab es daneben noch CharacterPathView (horizontale "U-Bahn-
+ *  Linie", eigene Seite) — inzwischen entfernt: mit zwei Tenants, die diesen
+ *  Tab jederzeit erreichbar machen, trug die separate Seite ihr Gewicht
+ *  nicht mehr (siehe docs/ux-workflow-notes.md). */
 
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Crosshair, MapPin } from "lucide-react";

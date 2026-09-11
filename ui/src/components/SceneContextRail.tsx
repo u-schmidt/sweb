@@ -5,8 +5,8 @@
  *  Karten mit Direkt-Bearbeitung (Status/Rolle/Kurzfassung der
  *  Beschreibung), damit ein Charakter/Ort nicht mehr "aus den Augen, aus
  *  dem Sinn" gerät, nur weil ihn zu aktualisieren bisher bedeutete, die
- *  Szene zu verlassen. "Pfad" zeigt denselben Charakter-Pfad wie
- *  CharacterPathView, nur vertikal und für den aktuellen Fokus-Charakter.
+ *  Szene zu verlassen. "Pfad" (siehe CharacterPathTab.tsx) zeigt den
+ *  vertikalen Charakter-Pfad für den aktuellen Fokus-Charakter.
  *
  *  War früher eine eigene, fest in EditorView verdrahtete Panel-Komponente
  *  mit eigenem Resize/Einklappen — das ist jetzt Aufgabe des generischen
@@ -43,10 +43,6 @@ interface RailArgs {
   storyPath: string;
   onReload: () => Promise<void>;
   onNavigateToEntity?: (view: string, id: string) => void;
-  // Sprung in die Pfad-Ansicht (siehe CharacterPathView, Problem 3) für den
-  // Charakter der Karte — nur Charaktere haben einen Pfad, EntityQuickCard
-  // blendet den Button für Orte selbst aus.
-  onShowPath?: (characterId: string) => void;
 }
 
 export function useSceneContextRailTabs({
@@ -57,7 +53,6 @@ export function useSceneContextRailTabs({
   storyPath,
   onReload,
   onNavigateToEntity,
-  onShowPath,
 }: RailArgs): SidePanelTab[] {
   // Welche "weiteren Anwesenden" gerade zur vollen Karte aufgeklappt sind
   // (nicht standardmäßig alle offen — sonst bläst eine Szene mit 4-5
@@ -83,7 +78,7 @@ export function useSceneContextRailTabs({
     setPathSubjectId(null);
   }, [sceneId]);
 
-  // Dieselbe Quelle wie CharacterPathView (siehe characterPath.ts) — ein
+  // Dieselbe Quelle wie CharactersPage (siehe lib/characterPath.ts) — ein
   // einziger full_timeline-Aufruf pro Story statt einer zweiten,
   // selbstgebauten chronologischen Sortierung. Nur laden, wenn tatsächlich
   // eine Scene-Version offen ist — sonst unnötiger Aufruf bei jedem
@@ -142,7 +137,6 @@ export function useSceneContextRailTabs({
                 storyPath={storyPath}
                 onReload={onReload}
                 onNavigateToEntity={onNavigateToEntity}
-                onShowPath={onShowPath}
               />
             )}
 
@@ -153,7 +147,6 @@ export function useSceneContextRailTabs({
                 storyPath={storyPath}
                 onReload={onReload}
                 onNavigateToEntity={onNavigateToEntity}
-                onShowPath={onShowPath}
               />
             )}
 
@@ -187,7 +180,6 @@ export function useSceneContextRailTabs({
                       storyPath={storyPath}
                       onReload={onReload}
                       onNavigateToEntity={onNavigateToEntity}
-                      onShowPath={onShowPath}
                     />
                   ))}
               </div>
@@ -224,7 +216,6 @@ export function useSceneContextRailTabs({
     storyPath,
     onReload,
     onNavigateToEntity,
-    onShowPath,
     pathSubjectIdEffective,
     timeline,
     timelineError,
@@ -243,7 +234,6 @@ interface CardProps {
   storyPath: string;
   onReload: () => Promise<void>;
   onNavigateToEntity?: (view: string, id: string) => void;
-  onShowPath?: (characterId: string) => void;
 }
 
 // Kompakte Karte für einen Charakter/Ort. Zweiter Anlauf nach Nutzer-Feedback
@@ -274,7 +264,7 @@ interface CardProps {
 // `update_entity` — kein expliziter Edit-Modus wie auf den Asset-Seiten:
 // jede Änderung speichert selbst (debounced bei Text, sofort bei der
 // Status-Auswahl).
-function EntityQuickCard({ entity, badge, body, storyPath, onReload, onNavigateToEntity, onShowPath }: CardProps) {
+function EntityQuickCard({ entity, badge, body, storyPath, onReload, onNavigateToEntity }: CardProps) {
   const meta = ENTITY_TYPE_META[entity.type];
   const Icon = meta?.icon;
   const isCharacter = entity.type === "character";
@@ -378,16 +368,6 @@ function EntityQuickCard({ entity, badge, body, storyPath, onReload, onNavigateT
             </div>
           )}
         </div>
-
-        {isCharacter && (
-          <button
-            onClick={() => onShowPath?.(entity.id)}
-            title="Pfad anzeigen"
-            className="text-ink-faint hover:text-ink-secondary shrink-0"
-          >
-            <Route size={12} />
-          </button>
-        )}
 
         <button
           onClick={() => onNavigateToEntity?.(meta?.view ?? entity.type, entity.id)}
