@@ -13,12 +13,12 @@ type NavItem = {
 
 const NAV_ITEMS: NavItem[] = [
   { icon: Home, label: "Story", view: "story" },
+  { icon: Layers, label: "Kapitel", view: "chapters" },
   { icon: BookOpen, label: "Szenen", view: "scenes" },
   { icon: Map, label: "Timeline", view: "timeline" },
   { icon: Network, label: "Graph", view: "graph" },
-  { icon: Layers, label: "Kapitel", view: "chapters" },
-  { icon: MapPin, label: "Orte", view: "locations" },
   { icon: Users, label: "Charaktere", view: "characters" },
+  { icon: MapPin, label: "Orte", view: "locations" },
   { icon: Lightbulb, label: "Konzepte", view: "concepts" },
 ];
 
