@@ -468,10 +468,13 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
                       />
                     </div>
                   ) : (
-                    <div className="text-xs text-ink-muted">
-                      {selected.after
-                        ? <>Nach: <span className="text-ink-secondary">{chapters.find((c) => c.id === selected.after)?.title ?? selected.after}</span></>
-                        : "Anfang (vor allem)"}
+                    <div className="flex items-center gap-2 text-sm">
+                      <span className="text-ink-muted w-24 shrink-0">Nach:</span>
+                      <span className="text-ink-secondary">
+                        {selected.after
+                          ? chapters.find((c) => c.id === selected.after)?.title ?? selected.after
+                          : "Anfang (vor allem)"}
+                      </span>
                     </div>
                   )}
                 </div>
