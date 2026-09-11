@@ -974,3 +974,41 @@ Retracting point 3 above as the "longer-term fix to consider" — it's done,
 and it was simpler than framed: not a cross-view architecture problem, just
 two effects missing the dependencies that would have made their staleness
 impossible in the first place.
+
+---
+
+## Known watch-item — one-time freeze + wrong scene count in the real app (2026-09-11)
+
+**Symptom:** in the real Tauri desktop app (not the browser/mock preview),
+right after the `entities`/`edges` dependency fix above, clicking into
+Charaktere froze the app briefly; once it unfroze, Tom's Pfad tab showed 4
+of 9 scenes again. Restarting the app a third time made it work correctly
+and it hasn't recurred since.
+
+**Not chased further** — a one-time, non-reproducing freeze in the real
+desktop app is something this session can't investigate directly (agent
+sessions only reach the mock backend via the browser preview, never the real
+Tauri window). Logged here instead of guessed at.
+
+**Best current guess, unconfirmed:** cold-disk-I/O on the very first
+`load_story`/`full_timeline` read of the session — e.g. if the story folder
+sits on a network/cloud-synced volume (iCloud Drive, etc.) whose files
+weren't yet materialized locally. `load_story` already does the same kind of
+full-folder synchronous read elsewhere without a known freeze issue, so this
+doesn't look like a newly-introduced blocking bug from the dependency-array
+fix — restarting wouldn't "fix" a logic bug, but would leave a warmer OS file
+cache behind, which fits a story that got fast again after repeated
+restarts.
+
+**If this recurs, check:**
+1. Does it reproduce on a *cold* app start every time, or only intermittently?
+   Consistent-on-cold-start would confirm the disk-I/O theory; intermittent
+   would point elsewhere (e.g. a real race between overlapping `invoke`
+   calls — the `cancelled`-flag guard in the `timeline` effects protects
+   against a stale response winning, but only if React's cleanup actually
+   ran between two effect firings; worth instrumenting if this comes back).
+2. Does the freeze duration track story/folder size, or the story folder's
+   storage location (local disk vs. cloud-synced)?
+3. Whether the transient "4 of 9" during the freeze is reproducible enough to
+   confirm it's the same stale-`timeline`-momentarily-before-first-resolve
+   state, rather than a distinct bug.
