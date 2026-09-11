@@ -743,6 +743,53 @@ manuscript view become the actual entry point on opening a story, or does a
 distinct landing screen stay the entry point with the manuscript view one
 click away?
 
+**Update (2026-09-11) — item f), first slice shipped: edit-in-place +
+ordering moved to the SidePanel.** Scoped deliberately narrower than the
+full vision above — see what's still open at the end of this note.
+
+**What shipped**, both in [ChaptersPage.tsx](../ui/src/components/ChaptersPage.tsx):
+
+1. **Edit-in-place for scene prose.** The manuscript's "Ausformulierung" per
+   scene (new `ManuscriptSceneCard` component) is now a click target: click
+   the rendered text, it becomes a `CodeMirrorEditor` box with debounced
+   autosave (same 800ms pattern as `EntityQuickCard`'s mini-editor from item
+   c), click "Fertig" (or just leave it — the debounce isn't blur-gated,
+   same as `EntityQuickCard`) to go back to reading. This directly resolves
+   Problem C's #11 (seven steps to fix a typo → click, fix, done) and #2
+   (peek at a scene without navigating away). Saves via the existing
+   `splitSceneVersionBody`/`joinSceneVersionBody` round-trip (only the prose
+   section is replaced, Beats/Notizen untouched) — when a version's body
+   doesn't conform to that convention (`splitSceneVersionBody` returns
+   `null`), the card falls back to read-only with a link into the full
+   `EditorView`, same defensive fallback `EditorView` itself already uses,
+   rather than guessing at a body it can't parse safely. Beats/Notizen
+   editing still goes through the full `EditorView` (an `Edit3` icon per
+   scene card) — a continuous-scroll reading surface is the wrong shape for
+   those two, they stay a deliberate side-trip.
+2. **Reorder/add/remove moved into the SidePanel** as a new "Reihenfolge" tab
+   (second tenant to reuse the mechanism from item c, after
+   `CharactersPage`) — `usePublishSidePanelTabs("chapters-page", ...)`. The
+   main column lost its move-up/down/remove buttons and the "Szene
+   hinzufügen" dropdown entirely; it's now just the continuous read (+ inline
+   edit), with chapter-structure editing a tab-click away instead of
+   competing for the same vertical space.
+
+**Verified live** (browser preview against the mock backend, real Tauri
+desktop app not exercised this round): click-to-edit enters/exits cleanly,
+autosave word-count updates live, the Reihenfolge tab's add/move/remove all
+work, and switching between Chapters' and the editor's own SidePanel tabs
+(different owner ids) hands off correctly.
+
+**Deliberately deferred, not forgotten:**
+- **Continuous scroll across multiple chapters** — still one chapter at a
+  time via the left list. The full-book scroll-performance question flagged
+  above is still "believed fine, not confirmed by building anything" —
+  unchanged by this pass, on purpose, so this shipped slice didn't have to
+  bet on an unverified assumption to land.
+- **Whether the manuscript view becomes the landing page** — still open,
+  still a separate product decision from the editing-mechanics work done
+  here.
+
 ### What NOT to do next
 
 - **Don't add another view/lens over the existing graph and call it a fix.**
