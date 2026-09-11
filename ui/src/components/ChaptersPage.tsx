@@ -6,7 +6,7 @@
  *  spezifisch: sie berührt mehrere Entitäten pro Änderung (Chapter.order +
  *  scene.chapter) und passt nicht in die generische Einzel-Entity-CRUD. */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MutableRefObject, type UIEvent } from "react";
 import { invoke } from "../runtime/tauri";
 import { BookOpen, ExternalLink, ChevronUp, ChevronDown, ChevronsUp, ChevronsDown, ChevronRight, X, Star, AlertTriangle, Edit3, ListOrdered, Pencil } from "lucide-react";
 import type { Entity } from "../types";
@@ -37,9 +37,16 @@ interface Props {
   onNavigateToEntity?: (view: string, id: string) => void;
   onOpenEditor?: (id: string) => void;
   initialSelectedId?: string | null;
+  // Von App.tsx gehaltene Refs, die den Unmount/Remount dieser Seite beim
+  // Sicht-Wechsel überleben (siehe editorScrollRef-Muster in App.tsx) — lösen
+  // Problem C #9 (Collapse-Zustand geht beim Sicht-Wechsel verloren) und #10
+  // (Scroll-Position im Manuskript nicht gemerkt), siehe
+  // docs/ux-workflow-notes.md.
+  scrollPositionsRef?: MutableRefObject<Record<string, number>>;
+  collapsedScenesRef?: MutableRefObject<Set<string>>;
 }
 
-export default function ChaptersPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, onNavigateToEntity, onOpenEditor, initialSelectedId }: Props) {
+export default function ChaptersPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, onNavigateToEntity, onOpenEditor, initialSelectedId, scrollPositionsRef, collapsedScenesRef }: Props) {
   const {
     items: chapters,
     selected,
@@ -77,17 +84,39 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
   });
 
   // Welche Szenen im Manuskript eingeklappt sind (nur die Ausformulierung
-  // wird versteckt, die Kopfzeile mit Version/Status/Wortzahl bleibt sichtbar)
-  // — rein UI-Zustand, nicht persistiert, damit lange Kapitel überflogen
-  // werden können ohne den ganzen Text zu scrollen.
-  const [collapsedScenes, setCollapsedScenes] = useState<Set<string>>(new Set());
+  // wird versteckt, die Kopfzeile mit Version/Status/Wortzahl bleibt sichtbar).
+  // Seedet aus `collapsedScenesRef` (App.tsx, überlebt Unmount/Remount beim
+  // Sicht-Wechsel) und schreibt bei jeder Änderung zurück — Szenen-IDs sind
+  // global eindeutig (eine Szene gehört zu höchstens einem Kapitel), ein
+  // flaches Set reicht also ohne Kapitel-Schlüsselung.
+  const [collapsedScenes, setCollapsedScenesState] = useState<Set<string>>(
+    () => new Set(collapsedScenesRef?.current ?? [])
+  );
+  function setCollapsedScenes(next: Set<string>) {
+    if (collapsedScenesRef) collapsedScenesRef.current = next;
+    setCollapsedScenesState(next);
+  }
   function toggleCollapsed(sceneId: string) {
-    setCollapsedScenes((prev) => {
-      const next = new Set(prev);
-      if (next.has(sceneId)) next.delete(sceneId);
-      else next.add(sceneId);
-      return next;
-    });
+    const next = new Set(collapsedScenes);
+    if (next.has(sceneId)) next.delete(sceneId);
+    else next.add(sceneId);
+    setCollapsedScenes(next);
+  }
+
+  // Scroll-Position der rechten Spalte, je Kapitel gemerkt (in
+  // `scrollPositionsRef`, App.tsx — überlebt Unmount/Remount beim
+  // Sicht-Wechsel). Beim Kapitel-Wechsel INNERHALB dieser Seite bleibt die
+  // Komponente gemountet, daher hier aktiv restaurieren statt nur beim Mount.
+  const detailScrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = detailScrollRef.current;
+    if (!el) return;
+    el.scrollTop = selectedId ? scrollPositionsRef?.current[selectedId] ?? 0 : 0;
+  }, [selectedId, scrollPositionsRef]);
+  function handleDetailScroll(e: UIEvent<HTMLDivElement>) {
+    if (selectedId && scrollPositionsRef) {
+      scrollPositionsRef.current[selectedId] = e.currentTarget.scrollTop;
+    }
   }
 
   // Alle Szenen der Story (für das Hinzufügen-Dropdown).
@@ -300,7 +329,7 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
       />
 
       {/* Rechte Spalte: Detail + Szenen */}
-      <div className="flex-1 overflow-auto p-6">
+      <div ref={detailScrollRef} onScroll={handleDetailScroll} className="flex-1 overflow-auto p-6">
         {!selected ? (
           <p className="text-ink-muted text-sm">Wähle ein Kapitel.</p>
         ) : (

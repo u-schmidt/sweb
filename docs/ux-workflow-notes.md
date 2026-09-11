@@ -776,6 +776,37 @@ No entity merge, no migration, no change to `SceneVersion`'s data model —
 purely a display-layer simplification, same category of fix as Problem 1's
 "ship narrow, stay reversible."
 
+**Update (2026-09-11) — items #9 and #10 resolved (collapse-state +
+scroll position survive leaving Chapters).** Root cause for both: `App.tsx`
+mounts exactly one view at a time (`{story && currentView === "chapters" &&
+<ChaptersPage .../>}`, same pattern for every other view) — navigating away
+fully unmounts `ChaptersPage`, tearing down all its component state,
+including `collapsedScenes` (a plain `useState`). So it wasn't "remembered
+but only per-chapter" as originally written above — it was never remembered
+across a real view switch at all, only within a single mounted session.
+
+**What shipped:** applied the exact pattern already proven for the editor
+(`editorScrollRef`/`editorSelectionRef` in `App.tsx`) instead of inventing a
+new one — two `useRef`s owned by `App.tsx` (`chaptersScrollRef: Record<string,
+number>`, `chaptersCollapsedRef: Set<string>`), which survive
+`ChaptersPage` unmounting because the ref lives one level up, in the parent
+that stays mounted. Passed down as `scrollPositionsRef`/`collapsedScenesRef`
+props. `ChaptersPage` seeds its local state from these refs on mount and
+writes back into them on every change, so React state stays the source of
+truth for rendering while the ref is purely the durable backing store.
+Scroll position is keyed by chapter id (mirrors the editor's per-entity
+keying) via a manual `onScroll` handler + a restore `useEffect` on
+`selectedId` change, since the detail column is a plain `overflow-auto` div,
+not `CodeMirrorEditor` (which already has this built in). Collapse-state
+stays a flat `Set<string>` of scene ids — scenes belong to at most one
+chapter, so no chapter-keying is needed there.
+
+Verified live: collapsed a scene in Kapitel 1, switched to Story and back —
+scene stayed collapsed. Scroll-position restore uses the identical
+mechanism, but the mock backend's single-chapter/single-scene fixture has no
+scrollable overflow to actually exercise it — worth confirming feel with a
+longer real chapter.
+
 ### Emerging direction (not designed yet) — the manuscript-first chapter view
 
 From a "blank screen, what should actually be here" exercise: re-center

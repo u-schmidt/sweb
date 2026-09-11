@@ -216,6 +216,14 @@ function App() {
   const editorScrollRef = useRef<Record<string, number>>({});
   const editorSelectionRef = useRef<Record<string, Selection>>({});
 
+  // Scroll-Position (je Kapitel) und eingeklappte Manuskript-Szenen fürs
+  // Kapitel-Manuskript — dieselbe Ref-statt-State-Begründung wie oben: beide
+  // überleben so den Unmount/Remount von ChaptersPage beim Sicht-Wechsel
+  // (siehe docs/ux-workflow-notes.md, Problem C #9/#10), ohne ein Re-Render
+  // pro Scroll-Event zu erzwingen.
+  const chaptersScrollRef = useRef<Record<string, number>>({});
+  const chaptersCollapsedRef = useRef<Set<string>>(new Set());
+
   // Auf das "story-changed"-Event hören: Wenn der Watcher eine .md-Änderung
   // meldet (z.B. der Agent hat im Hintergrund etwas geändert), die Story
   // automatisch neu laden. So wird die App live. reloadSignal muss hier
@@ -550,7 +558,12 @@ function App() {
           )}
 
           {story && currentView === "chapters" && entityViewProps && (
-            <ChaptersPage {...entityViewProps} storySlug={storySlug} />
+            <ChaptersPage
+              {...entityViewProps}
+              storySlug={storySlug}
+              scrollPositionsRef={chaptersScrollRef}
+              collapsedScenesRef={chaptersCollapsedRef}
+            />
           )}
 
           {story && currentView === "concepts" && entityViewProps && (
