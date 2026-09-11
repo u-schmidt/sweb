@@ -29,6 +29,12 @@ function freshEntities(): AnyEntity[] {
     { type: "location", id: "hafenbar", title: "Hafenbar", parent: undefined, images: [] },
     { type: "location", id: "lager", title: "Bibliothek", parent: "hafenbar", images: [] },
     { type: "chapter", id: "kap-1", title: "Kapitel 1 — Anfang", order: ["scene-104"], images: [] },
+    // Zweites Kapitel — testet Kapitel-Wechsel INNERHALB von ChaptersPage
+    // (kein Unmount, siehe collapseAll/expandAll-Fix in docs/ux-workflow-
+    // notes.md: die frühere Implementierung ersetzte das kapitelübergreifende
+    // collapsedScenes-Set komplett statt nur die aktuelle Kapitel-Auswahl zu
+    // verändern, was das jeweils andere Kapitel unsichtbar zurücksetzte).
+    { type: "chapter", id: "kap-2", title: "Kapitel 2 — Streit", order: ["scene-106"], after: "kap-1", images: [] },
     { type: "event", id: "raid", title: "Marktfest", description: "Der Stadtrat durchsucht das Viertel.", date: "2024-05-01", timeline_after: undefined, images: [] },
     { type: "event", id: "stadtrat-treffen", title: "Treffen", description: "Tom wird vom Stadtrat kontaktiert.", date: "2024-05-04", timeline_after: "raid", images: [] },
     {
@@ -48,6 +54,13 @@ function freshEntities(): AnyEntity[] {
       status: "reviewed", images: [], date: "",
     },
     { type: "scene-version", id: "v1", title: "", scene: "scene-105", label: "Entwurf", status: "reviewed" },
+    {
+      type: "scene", id: "scene-106", title: "Der Streit",
+      focus: "tom", characters: ["tom"], location: "hafenbar",
+      chapter: "kap-2", "timeline-after": "scene-105", event: undefined,
+      status: "new", images: [], date: "",
+    },
+    { type: "scene-version", id: "v1", title: "", scene: "scene-106", label: "Erster Entwurf", status: "new" },
     { type: "concept", id: "concept-vereinigung", title: "Die Vereinigung", kind: "faction", images: [] },
   ];
 }
@@ -60,10 +73,13 @@ function freshBodies(): Record<string, string> {
     "hafenbar": "\n# Hafenbar\n\nEine heruntergekommene Hafenbar, Treffpunkt der Szene.\n",
     lager: "",
     "kap-1": "\n# Kapitel 1\n\nDer Anfang in der Stadt.\n",
+    "kap-2": "\n# Kapitel 2\n\nTom erfährt die Wahrheit.\n",
     "scene-104": "\n# Treffen in der Hafenbar\n\nNotiz direkt am Szenen-Node (nicht an der Version) — darf beim Umhängen auf ein anderes Event nicht verloren gehen.\n",
     "scene-104::v1": "\n# Version v1\n\n## Beats\n\n1. Tom betritt den Hafenbar.\n2. Felix warnt ihn.\n3. Der Stadtrat greift zu.\n\n## Ausformulierung\n\nDer Rauch hing tief über der Theke, als Tom die Tür aufstieß.\n",
     "scene-105": "",
     "scene-105::v1": "\n# Version v1\n\n## Beats\n\n1. Felix warnt Tom vor der Vereinigung.\n\n## Ausformulierung\n\nFelix' Stimme war leiser als sonst.\n",
+    "scene-106": "",
+    "scene-106::v1": "\n# Version v1\n\n## Beats\n\n1. Tom findet die Beweise.\n\n## Ausformulierung\n\nDas Foto zeigte, was er nicht sehen wollte.\n",
     "tom-arc": "\n# Tom-Arc\n\nVom ahnungslosen Zivilisten zum Mitwisser.\n",
     "concept-vereinigung": "\n# Die Vereinigung\n\nOperiert seit Jahrzehnten im Verborgenen.\n",
   };
@@ -81,10 +97,13 @@ function freshFrontmatterLines(): Record<string, number> {
     "hafenbar": 7,
     lager: 8,
     "kap-1": 8,
+    "kap-2": 8,
     "scene-104": 16,
     "scene-104::v1": 8,
     "scene-105": 6,
     "scene-105::v1": 8,
+    "scene-106": 16,
+    "scene-106::v1": 8,
     "tom-arc": 10,
     "concept-vereinigung": 7,
   };

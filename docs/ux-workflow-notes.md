@@ -807,6 +807,33 @@ mechanism, but the mock backend's single-chapter/single-scene fixture has no
 scrollable overflow to actually exercise it — worth confirming feel with a
 longer real chapter.
 
+**Update (2026-09-11) — found in the real app: collapse-state also broke
+across chapters, not just across views.** After restarting the real Tauri
+app, the user reported collapse-state still not surviving a plain switch
+between two chapters (not a view change) — a scenario the mock's
+single-chapter fixture had never been able to exercise, so the fix above was
+never actually tested against it. Root cause: "Alle Szenen
+einklappen"/"ausklappen" (collapse-all/expand-all) called
+`setCollapsedScenes(new Set(scenes.map(...)))` / `setCollapsedScenes(new
+Set())` — a full REPLACE of the entire cross-chapter `collapsedScenes` Set,
+not an update scoped to the currently-viewed chapter's scenes. Since that
+Set is deliberately flat/global (scene ids are unique across chapters, see
+above), clicking either button in Chapter B silently wiped out whatever
+Chapter A had remembered — invisibly, since Chapter A wasn't even on screen
+at the time.
+
+**Fix:** replaced both handlers with `collapseAll`/`expandAll` that add/
+remove only the given chapter's scene ids into/from the *existing* Set,
+leaving every other chapter's entries untouched, in
+[ChaptersPage.tsx](../ui/src/components/ChaptersPage.tsx). Added a second
+chapter fixture (`kap-2`, plus a third scene `scene-106`) to
+`mockBackend.ts` specifically so this cross-chapter scenario is actually
+testable going forward — the original single-chapter fixture structurally
+could not have caught this. Verified live: collapsed a scene in Kapitel 1,
+then clicked "Alle Szenen einklappen" *and* "Alle Szenen ausklappen" in
+Kapitel 2, switched back to Kapitel 1 each time — its scene stayed collapsed
+throughout, where before either button in Kapitel 2 would have reset it.
+
 **Update (2026-09-11) — item #6 (unsearchable scene-add dropdown), reworked
 after pushback on the first proposal.** Original plan was to add a search
 box to the generic `Dropdown` component. User pushed back: search only

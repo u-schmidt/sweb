@@ -12,7 +12,7 @@
  *  als gerenderte Markdown-Karte, Verknüpfungen als klickbare Chips.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "../runtime/tauri";
 import {
   BookOpen,
@@ -28,6 +28,9 @@ import {
   CalendarClock,
   ChevronLeft,
   ChevronRight,
+  Eye,
+  Pencil,
+  StickyNote,
   type LucideIcon,
 } from "lucide-react";
 import type { Entity, TimelineItem } from "../types";
@@ -41,11 +44,13 @@ import MultiEntityPickerField from "./shared/MultiEntityPickerField";
 import RelationRow from "./shared/RelationRow";
 import ConfirmDeleteInline from "./shared/ConfirmDeleteInline";
 import Dropdown from "./Dropdown";
+import CodeMirrorEditor from "./CodeMirrorEditor";
 import { renderMarkdown } from "../lib/markdown";
 import { STATUS_DROPDOWN_OPTIONS, statusStage } from "../lib/statusMeta";
-import { extractBeats, extractProse, extractNotes } from "../lib/sceneVersion";
+import { extractBeats, extractProse, extractNotes, splitSceneVersionBody, joinSceneVersionBody } from "../lib/sceneVersion";
 import { flattenTimeline } from "../lib/characterPath";
 import { useEscapeKey } from "../hooks/useEscapeKey";
+import { usePublishSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
 
 interface Props {
   entities: Entity[];
@@ -232,7 +237,32 @@ export default function ScenesView({
 
   const beats = extractBeats(versionBody);
   const prose = extractProse(versionBody);
-  const notes = extractNotes(versionBody);
+
+  // Notizen (Arbeitsmaterial aus der AI-Zusammenarbeit, keine Beats, fließt
+  // nicht in die Kapitel-Ausformulierung ein) wandert in den globalen
+  // SidePanel — analog zu ChaptersPage' Notizen-Tab, siehe
+  // docs/ux-workflow-notes.md. Dort auch direkt editierbar (Pencil/Eye-
+  // Umschalter, dasselbe Muster wie EntityQuickCard in SceneContextRail),
+  // statt wie bisher nur lesend am Ende der Hauptspalte.
+  const sidePanelTabs: SidePanelTab[] = selected
+    ? [
+        {
+          id: "notes",
+          label: "Notizen",
+          icon: StickyNote,
+          render: () => (
+            <SceneNotesCard
+              sceneId={selected.id}
+              effectiveVersion={effectiveVersion}
+              rawBody={versionBody}
+              storyPath={storyPath}
+              onReload={onReload}
+            />
+          ),
+        },
+      ]
+    : [];
+  usePublishSidePanelTabs("scenes-page", sidePanelTabs);
 
   // ───────────────────────── Speichern
 
@@ -742,15 +772,6 @@ export default function ScenesView({
                   </div>
                 )}
 
-                {/* Notizen — Arbeitsmaterial aus der AI-Zusammenarbeit (Details,
-                    Formulierungen, Hintergrundinfos), das KEINE Beats sind und
-                    nicht in die Kapitel-Ausformulierung einfließt. */}
-                {notes && (
-                  <div className="mt-4 border-t border-line pt-3">
-                    <h3 className="text-xs text-ink-muted uppercase tracking-wide mb-2">Notizen</h3>
-                    <div className="text-sm text-ink-muted leading-relaxed">{renderMarkdown(notes)}</div>
-                  </div>
-                )}
               </div>
             )}
           </div>
@@ -780,6 +801,117 @@ export default function ScenesView({
 }
 
 // ───────────────────────── Hilfskomponenten
+
+const NOTES_AUTOSAVE_DELAY_MS = 800;
+
+// SceneNotesCard — der "Notizen"-Tab im globalen SidePanel (siehe
+// sidePanelTabs oben). Direkt editierbar, dasselbe Pencil/Eye-Umschalter-
+// Muster wie EntityQuickCard in SceneContextRail (auf Nutzer-Wunsch bewusst
+// wiederverwendet statt des Klick-auf-Text-Musters aus ChaptersPage'
+// ManuscriptSceneCard — beide Muster existierten schon, dies hier ist der
+// Rail-Kontext, dafür ist EntityQuickCard das etablierte Vorbild).
+// Speichert nur den Notizen-Abschnitt über splitSceneVersionBody/
+// joinSceneVersionBody (Beats/Ausformulierung bleiben unangetastet) — folgt
+// nicht der Konvention (z.B. ältere Dateien), bleibt es lesend (extractNotes
+// als Fallback), wie ManuscriptSceneCard es für die Ausformulierung schon vormacht.
+function SceneNotesCard({
+  sceneId,
+  effectiveVersion,
+  rawBody,
+  storyPath,
+  onReload,
+}: {
+  sceneId: string;
+  effectiveVersion: Entity | null;
+  rawBody: string;
+  storyPath: string;
+  onReload: () => Promise<void>;
+}) {
+  const parts = effectiveVersion ? splitSceneVersionBody(rawBody) : null;
+  const canEditInline = !!parts;
+  const staticNotes = parts ? parts.notes : extractNotes(rawBody);
+
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(staticNotes);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Nur bei Szenen-/Versionswechsel reseeden (nicht bei jedem Reload nach dem
+  // eigenen Autosave) — dasselbe Muster wie EntityQuickCard/ManuscriptSceneCard.
+  useEffect(() => {
+    setDraft(staticNotes);
+    setEditing(false);
+    setError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sceneId, effectiveVersion?.id]);
+
+  async function save(nextNotes: string) {
+    if (!effectiveVersion || !parts) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await invoke("update_entity", {
+        path: storyPath,
+        entity: { ...effectiveVersion, type: "scene-version" },
+        body: joinSceneVersionBody({ ...parts, notes: nextNotes }),
+      });
+      await onReload();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function handleChange(value: string) {
+    setDraft(value);
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => save(value), NOTES_AUTOSAVE_DELAY_MS);
+  }
+
+  if (!effectiveVersion) {
+    return <p className="p-2.5 text-xs text-ink-faint">Keine Version vorhanden.</p>;
+  }
+
+  return (
+    <div className="flex-1 min-h-0 flex flex-col p-2.5">
+      <div className="flex items-center justify-between mb-1.5">
+        <span className="text-[10px] uppercase tracking-wide text-ink-faint">Notizen</span>
+        {canEditInline && (
+          <button
+            onClick={() => setEditing((e) => !e)}
+            title={editing ? "Vorschau" : "Bearbeiten"}
+            className="text-ink-faint hover:text-ink-muted p-0.5"
+          >
+            {editing ? <Eye size={12} /> : <Pencil size={12} />}
+          </button>
+        )}
+      </div>
+      <div className="flex-1 min-h-0 overflow-auto">
+        {editing ? (
+          <CodeMirrorEditor
+            compact
+            value={draft}
+            onChange={handleChange}
+            autoFocus
+            className="h-full w-full text-xs"
+          />
+        ) : draft.trim() ? (
+          <div className="text-xs text-ink-secondary leading-relaxed">{renderMarkdown(draft)}</div>
+        ) : canEditInline ? (
+          <p className="text-xs text-ink-faint italic">Keine Notizen.</p>
+        ) : (
+          <p className="text-xs text-ink-faint italic">
+            Body-Format hier nicht editierbar — im vollen Editor bearbeiten.
+          </p>
+        )}
+      </div>
+      {saving && <p className="text-[10px] text-ink-faint mt-1">Speichert…</p>}
+      {error && <p className="text-[10px] text-red-400 mt-1">{error}</p>}
+    </div>
+  );
+}
 
 // Einzelnes Verknüpfungs-Feld (lesend): Label + klickbarer Chip statt reinem
 // Text — macht die Ziel-Entität direkt erreichbar (analog zu den

@@ -8,7 +8,7 @@
 
 import { useEffect, useMemo, useRef, useState, type MutableRefObject, type UIEvent } from "react";
 import { invoke } from "../runtime/tauri";
-import { BookOpen, ExternalLink, ChevronUp, ChevronDown, ChevronsUp, ChevronsDown, ChevronRight, X, Star, AlertTriangle, Edit3, ListOrdered, Pencil } from "lucide-react";
+import { BookOpen, ChevronUp, ChevronDown, ChevronsUp, ChevronsDown, ChevronRight, X, Star, AlertTriangle, Edit3, ListOrdered, Pencil, Eye, StickyNote } from "lucide-react";
 import type { Entity, TimelineItem } from "../types";
 import MarkdownEditor from "./MarkdownEditor";
 import ImagesSection from "./ImagesSection";
@@ -102,6 +102,23 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
     const next = new Set(collapsedScenes);
     if (next.has(sceneId)) next.delete(sceneId);
     else next.add(sceneId);
+    setCollapsedScenes(next);
+  }
+  // "Alle einklappen/ausklappen" darf nur die Szenen des GERADE gezeigten
+  // Kapitels betreffen — `collapsedScenes` ist absichtlich ein einziges,
+  // kapitelübergreifendes Set (siehe oben), ein voller Ersatz (`new Set(...)`
+  // statt Hinzufügen/Entfernen) hätte sonst beim Klick in Kapitel B still
+  // das für Kapitel A gemerkte Eingeklappt/Ausgeklappt-Ergebnis mit
+  // gelöscht — genau der Bug, der als "Zustand geht beim Kapitel-Wechsel
+  // verloren" gemeldet wurde.
+  function collapseAll(sceneIds: string[]) {
+    const next = new Set(collapsedScenes);
+    sceneIds.forEach((id) => next.add(id));
+    setCollapsedScenes(next);
+  }
+  function expandAll(sceneIds: string[]) {
+    const next = new Set(collapsedScenes);
+    sceneIds.forEach((id) => next.delete(id));
     setCollapsedScenes(next);
   }
 
@@ -359,6 +376,14 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
             </div>
           ),
         },
+        {
+          id: "notes",
+          label: "Notizen",
+          icon: StickyNote,
+          render: () => (
+            <ChapterNotesCard chapterId={selected.id} body={body} onSave={saveBody} />
+          ),
+        },
       ]
     : [];
   usePublishSidePanelTabs("chapters-page", sidePanelTabs);
@@ -476,7 +501,7 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
                 {scenes.length > 0 && (
                   <div className="flex items-center gap-0.5">
                     <button
-                      onClick={() => setCollapsedScenes(new Set(scenes.map((s) => s.id)))}
+                      onClick={() => collapseAll(scenes.map((s) => s.id))}
                       disabled={saving}
                       title="Alle Szenen einklappen"
                       aria-label="Alle Szenen einklappen"
@@ -485,7 +510,7 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
                       <ChevronsUp size={14} />
                     </button>
                     <button
-                      onClick={() => setCollapsedScenes(new Set())}
+                      onClick={() => expandAll(scenes.map((s) => s.id))}
                       disabled={saving}
                       title="Alle Szenen ausklappen"
                       aria-label="Alle Szenen ausklappen"
@@ -532,28 +557,6 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
                 </div>
               )}
             </div>
-
-            {/* Notizen — freie Autoren-Notizen (z.B. Kontinuität, TODOs), nicht
-                der eigentliche Kapitelinhalt (das ist das Manuskript oben). */}
-            <div className="mt-6">
-              <div className="flex items-center gap-2 mb-2">
-                <h2 className="text-sm font-semibold text-ink-secondary">Notizen</h2>
-                <button
-                  onClick={() => onOpenEditor?.(selected.id)}
-                  className="text-[11px] text-ink-muted hover:text-ink-secondary inline-flex items-center gap-1"
-                >
-                  <ExternalLink size={11} />
-                  Im Editor öffnen
-                </button>
-              </div>
-              <div className="border border-line rounded-lg p-4 min-h-[8rem]">
-                {body.trim() ? (
-                  renderMarkdown(body)
-                ) : (
-                  <p className="text-sm text-ink-faint">Keine Notizen.</p>
-                )}
-              </div>
-            </div>
           </div>
         )}
       </div>
@@ -581,6 +584,88 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
           onClose={() => setCreateOpen(false)}
         />
       )}
+    </div>
+  );
+}
+
+const NOTES_AUTOSAVE_DELAY_MS = 800;
+
+// ChapterNotesCard — der "Notizen"-Tab im globalen SidePanel (siehe
+// sidePanelTabs oben; früher ein Block am Ende der Hauptspalte, siehe
+// docs/ux-workflow-notes.md). Direkt editierbar über dasselbe Pencil/Eye-
+// Umschalter-Muster wie EntityQuickCard in SceneContextRail (auf Nutzer-
+// Wunsch bewusst dieses Rail-Muster wiederverwendet statt eines neuen).
+function ChapterNotesCard({
+  chapterId,
+  body,
+  onSave,
+}: {
+  chapterId: string;
+  body: string;
+  onSave: (body: string) => Promise<void>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(body);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Nur bei Kapitel-Wechsel reseeden (nicht bei jedem Reload nach dem eigenen
+  // Autosave) — dasselbe Muster wie EntityQuickCard/ManuscriptSceneCard.
+  useEffect(() => {
+    setDraft(body);
+    setEditing(false);
+    setError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chapterId]);
+
+  async function save(value: string) {
+    setSaving(true);
+    setError(null);
+    try {
+      await onSave(value);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function handleChange(value: string) {
+    setDraft(value);
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => save(value), NOTES_AUTOSAVE_DELAY_MS);
+  }
+
+  return (
+    <div className="flex-1 min-h-0 flex flex-col p-2.5">
+      <div className="flex items-center justify-between mb-1.5">
+        <span className="text-[10px] uppercase tracking-wide text-ink-faint">Notizen</span>
+        <button
+          onClick={() => setEditing((e) => !e)}
+          title={editing ? "Vorschau" : "Bearbeiten"}
+          className="text-ink-faint hover:text-ink-muted p-0.5"
+        >
+          {editing ? <Eye size={12} /> : <Pencil size={12} />}
+        </button>
+      </div>
+      <div className="flex-1 min-h-0 overflow-auto">
+        {editing ? (
+          <CodeMirrorEditor
+            compact
+            value={draft}
+            onChange={handleChange}
+            autoFocus
+            className="h-full w-full text-xs"
+          />
+        ) : draft.trim() ? (
+          <div className="text-xs text-ink-secondary leading-relaxed">{renderMarkdown(draft)}</div>
+        ) : (
+          <p className="text-xs text-ink-faint italic">Keine Notizen.</p>
+        )}
+      </div>
+      {saving && <p className="text-[10px] text-ink-faint mt-1">Speichert…</p>}
+      {error && <p className="text-[10px] text-red-400 mt-1">{error}</p>}
     </div>
   );
 }
