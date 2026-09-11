@@ -1,27 +1,26 @@
-/** SceneContextRail — docked, persistent Panel neben dem Scene-Editor
- *  (siehe EditorView), das die Entitäten zeigt, die die gerade geöffnete
- *  Scene referenziert (Fokus-Charakter, Ort, weitere Anwesende) — als
- *  kompakte Karten mit Direkt-Bearbeitung (Status/Rolle/Kurzfassung der
+/** SceneContextRail — liefert die Tab-Inhalte für den globalen SidePanel
+ *  (siehe SidePanel.tsx, lib/sidePanel.ts), solange EditorView eine
+ *  Scene-Version bearbeitet: "Kontext" zeigt die Entitäten, die die Szene
+ *  referenziert (Fokus-Charakter, Ort, weitere Anwesende) als kompakte
+ *  Karten mit Direkt-Bearbeitung (Status/Rolle/Kurzfassung der
  *  Beschreibung), damit ein Charakter/Ort nicht mehr "aus den Augen, aus
  *  dem Sinn" gerät, nur weil ihn zu aktualisieren bisher bedeutete, die
- *  Szene zu verlassen.
+ *  Szene zu verlassen. "Pfad" zeigt denselben Charakter-Pfad wie
+ *  CharacterPathView, nur vertikal und für den aktuellen Fokus-Charakter.
+ *
+ *  War früher eine eigene, fest in EditorView verdrahtete Panel-Komponente
+ *  mit eigenem Resize/Einklappen — das ist jetzt Aufgabe des generischen
+ *  SidePanel; dieses Modul liefert nur noch die beiden Tab-Beschreibungen
+ *  (useSceneContextRailTabs), die EditorView per usePublishSidePanelTabs
+ *  einreicht.
  *
  *  Datenquelle: `story.edges` (siehe getSceneContext/graph.rs) statt
  *  händisch gelesener Scene-Felder — funktioniert dadurch typ-generisch statt
- *  Scene-spezifisch, siehe docs/ux-workflow-notes.md (Problem 1).
- *
- *  Resize/Einklappen ist bewusst 1:1 vom ChatPanel übernommen (eigene
- *  localStorage-Keys, sonst identisches Verhalten) — dieselbe Geste, die der
- *  Nutzer für Chat schon kennt, statt eine neue Interaktion einzuführen. Rail
- *  und Chat werden NICHT verzahnt (kein gemeinsamer Tab-Zustand): beide
- *  sollen gleichzeitig offen sein können (Charakter im Chat besprechen UND
- *  seine Karte direkt danebenhaben). */
+ *  Scene-spezifisch, siehe docs/ux-workflow-notes.md (Problem 1). */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   ChevronUp,
   Crosshair,
   ExternalLink,
@@ -38,24 +37,16 @@ import { useCharacterColors } from "../lib/characterColors";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
 import { STATUS_STAGES, statusStage } from "../lib/statusMeta";
 import { renderMarkdown } from "../lib/markdown";
+import type { SidePanelTab } from "../lib/sidePanel";
 import CodeMirrorEditor from "./CodeMirrorEditor";
 import type { Entity, Edge, TimelineItem } from "../types";
 
-const DEFAULT_WIDTH = 300;
-const MIN_WIDTH = 240;
-const MAX_WIDTH = 480;
-const COLLAPSED_WIDTH = 44;
-const WIDTH_STORAGE_KEY = "sweb.contextRailWidth";
-const COLLAPSED_STORAGE_KEY = "sweb.contextRailCollapsed";
 const AUTOSAVE_DELAY_MS = 800;
 
-function loadStoredWidth(): number {
-  const raw = Number(window.localStorage.getItem(WIDTH_STORAGE_KEY));
-  return raw >= MIN_WIDTH && raw <= MAX_WIDTH ? raw : DEFAULT_WIDTH;
-}
-
-interface Props {
-  sceneId: string;
+interface RailArgs {
+  // null = keine Scene-Version offen (z.B. Character/Location/Chapter-Body
+  // wird gerade bearbeitet) — liefert dann bewusst keine Tabs (siehe unten).
+  sceneId: string | null;
   entities: Entity[];
   edges: Edge[];
   bodies: Record<string, string>;
@@ -68,15 +59,19 @@ interface Props {
   onShowPath?: (characterId: string) => void;
 }
 
-export default function SceneContextRail({ sceneId, entities, edges, bodies, storyPath, onReload, onNavigateToEntity, onShowPath }: Props) {
-  const [width, setWidth] = useState<number>(loadStoredWidth);
-  const [collapsed, setCollapsed] = useState<boolean>(
-    () => window.localStorage.getItem(COLLAPSED_STORAGE_KEY) === "1"
-  );
-  const [resizing, setResizing] = useState(false);
+export function useSceneContextRailTabs({
+  sceneId,
+  entities,
+  edges,
+  bodies,
+  storyPath,
+  onReload,
+  onNavigateToEntity,
+  onShowPath,
+}: RailArgs): SidePanelTab[] {
   // Welche "weiteren Anwesenden" gerade zur vollen Karte aufgeklappt sind
   // (nicht standardmäßig alle offen — sonst bläst eine Szene mit 4-5
-  // Anwesenden den Rail sofort auf).
+  // Anwesenden die Seitenleiste sofort auf).
   const [expandedOthers, setExpandedOthers] = useState<Set<string>>(new Set());
 
   // Tab B (siehe docs/ux-workflow-notes.md Problem 4): derselbe Rail, aber
@@ -87,18 +82,11 @@ export default function SceneContextRail({ sceneId, entities, edges, bodies, sto
   // Fokus, statt ein einmal gewähltes Subjekt über Szenen hinweg
   // mitzuschleppen — das deckt den Alltagsfall ("wer war hier gerade?") ohne
   // zusätzlichen Zustand, den man sonst manuell wieder zurücksetzen müsste.
-  const [activeTab, setActiveTab] = useState<"context" | "path">("context");
   const [pathSubjectId, setPathSubjectId] = useState<string | null>(null);
   const [timeline, setTimeline] = useState<TimelineItem[] | null>(null);
   const [timelineError, setTimelineError] = useState<string | null>(null);
   const characterColors = useCharacterColors(entities, edges);
 
-  useEffect(() => {
-    window.localStorage.setItem(WIDTH_STORAGE_KEY, String(width));
-  }, [width]);
-  useEffect(() => {
-    window.localStorage.setItem(COLLAPSED_STORAGE_KEY, collapsed ? "1" : "0");
-  }, [collapsed]);
   // Aufklapp-Zustand hängt an der Szene, nicht an der App-Lebensdauer.
   useEffect(() => {
     setExpandedOthers(new Set());
@@ -107,8 +95,11 @@ export default function SceneContextRail({ sceneId, entities, edges, bodies, sto
 
   // Dieselbe Quelle wie CharacterPathView (siehe characterPath.ts) — ein
   // einziger full_timeline-Aufruf pro Story statt einer zweiten,
-  // selbstgebauten chronologischen Sortierung.
+  // selbstgebauten chronologischen Sortierung. Nur laden, wenn tatsächlich
+  // eine Scene-Version offen ist — sonst unnötiger Aufruf bei jedem
+  // Character/Location/Chapter-Edit.
   useEffect(() => {
+    if (!sceneId) return;
     let cancelled = false;
     invoke<TimelineItem[]>("full_timeline", { path: storyPath })
       .then((items) => {
@@ -120,7 +111,7 @@ export default function SceneContextRail({ sceneId, entities, edges, bodies, sto
     return () => {
       cancelled = true;
     };
-  }, [storyPath]);
+  }, [storyPath, sceneId]);
 
   function toggleOther(id: string) {
     setExpandedOthers((prev) => {
@@ -131,178 +122,126 @@ export default function SceneContextRail({ sceneId, entities, edges, bodies, sto
     });
   }
 
-  // Drag-Resize über den linken Rand — siehe ChatPanel.tsx für dasselbe Muster.
-  function onResizeMouseDown(e: React.MouseEvent) {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startWidth = width;
-    setResizing(true);
-    document.body.style.cursor = "col-resize";
-    document.body.style.userSelect = "none";
-
-    function handleMove(ev: MouseEvent) {
-      const delta = startX - ev.clientX; // nach links ziehen = breiter
-      setWidth(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, startWidth + delta)));
-    }
-    function handleUp() {
-      setResizing(false);
-      document.body.style.cursor = "";
-      document.body.style.userSelect = "";
-      window.removeEventListener("mousemove", handleMove);
-      window.removeEventListener("mouseup", handleUp);
-    }
-    window.addEventListener("mousemove", handleMove);
-    window.addEventListener("mouseup", handleUp);
-  }
-
-  if (collapsed) {
-    return (
-      <aside
-        className="shrink-0 border-l border-line bg-surface-0 flex flex-col items-center py-3 gap-3"
-        style={{ width: COLLAPSED_WIDTH }}
-      >
-        <button
-          onClick={() => setCollapsed(false)}
-          title="Kontext einblenden"
-          className="text-ink-muted hover:text-ink p-1.5 rounded hover:bg-surface-1"
-        >
-          <ChevronLeft size={16} />
-        </button>
-        <Layers size={15} className="text-ink-faint" />
-      </aside>
-    );
-  }
-
-  const context = getSceneContext(sceneId, entities, edges);
-  const isEmpty = !context.focus && !context.location && context.others.length === 0;
+  const context = sceneId ? getSceneContext(sceneId, entities, edges) : null;
+  const isEmpty = !context || (!context.focus && !context.location && context.others.length === 0);
   // Default-Subjekt für Tab B: der Fokus-Charakter, sonst der erste
   // Anwesende (nicht jede Szene hat einen Fokus) — überschreibbar per Klick
   // auf einen Begleiter-Chip im Pfad selbst (siehe pathSubjectId oben).
-  const pathSubjectIdEffective = pathSubjectId ?? context.focus?.id ?? context.others[0]?.id ?? null;
+  const pathSubjectIdEffective = pathSubjectId ?? context?.focus?.id ?? context?.others[0]?.id ?? null;
 
-  return (
-    <aside
-      className="relative shrink-0 border-l border-line flex flex-col min-h-0 bg-surface-0"
-      style={{ width }}
-    >
-      <div
-        onMouseDown={onResizeMouseDown}
-        onDoubleClick={() => setWidth(DEFAULT_WIDTH)}
-        title="Breite ziehen (Doppelklick: zurücksetzen)"
-        className="absolute -left-1 top-0 bottom-0 w-2 cursor-col-resize z-10 group"
-      >
-        <div
-          className={`w-px h-full mx-auto transition-colors ${
-            resizing ? "bg-ink-secondary" : "bg-transparent group-hover:bg-ink-faint"
-          }`}
-        />
-      </div>
+  return useMemo(() => {
+    if (!sceneId || !context) return [];
+    return [
+      {
+        id: "context",
+        label: "Kontext",
+        icon: Layers,
+        render: () => (
+          <div className="flex-1 min-h-0 overflow-auto p-3 space-y-3">
+            {isEmpty && (
+              <p className="text-xs text-ink-faint">
+                Diese Szene hat noch keine verknüpften Charaktere oder Orte.
+              </p>
+            )}
 
-      <div className="px-2 py-2 border-b border-line flex items-center gap-1 shrink-0">
-        <TabButton
-          icon={<Layers size={12} />}
-          label="Kontext"
-          active={activeTab === "context"}
-          onClick={() => setActiveTab("context")}
-        />
-        <TabButton
-          icon={<Route size={12} />}
-          label="Pfad"
-          active={activeTab === "path"}
-          onClick={() => setActiveTab("path")}
-        />
-        <div className="flex-1" />
-        <button
-          onClick={() => setCollapsed(true)}
-          title="Kontext einklappen"
-          className="text-ink-muted hover:text-ink p-1 rounded hover:bg-surface-1 shrink-0"
-        >
-          <ChevronRight size={15} />
-        </button>
-      </div>
+            {context.focus && (
+              <EntityQuickCard
+                entity={context.focus}
+                badge="Fokus"
+                body={bodies[context.focus.id] ?? ""}
+                storyPath={storyPath}
+                onReload={onReload}
+                onNavigateToEntity={onNavigateToEntity}
+                onShowPath={onShowPath}
+              />
+            )}
 
-      {activeTab === "context" ? (
-        <div className="flex-1 min-h-0 overflow-auto p-3 space-y-3">
-          {isEmpty && (
-            <p className="text-xs text-ink-faint">
-              Diese Szene hat noch keine verknüpften Charaktere oder Orte.
-            </p>
-          )}
+            {context.location && (
+              <EntityQuickCard
+                entity={context.location}
+                body={bodies[context.location.id] ?? ""}
+                storyPath={storyPath}
+                onReload={onReload}
+                onNavigateToEntity={onNavigateToEntity}
+                onShowPath={onShowPath}
+              />
+            )}
 
-          {context.focus && (
-            <EntityQuickCard
-              entity={context.focus}
-              badge="Fokus"
-              body={bodies[context.focus.id] ?? ""}
-              storyPath={storyPath}
-              onReload={onReload}
-              onNavigateToEntity={onNavigateToEntity}
-              onShowPath={onShowPath}
-            />
-          )}
-
-          {context.location && (
-            <EntityQuickCard
-              entity={context.location}
-              body={bodies[context.location.id] ?? ""}
-              storyPath={storyPath}
-              onReload={onReload}
-              onNavigateToEntity={onNavigateToEntity}
-              onShowPath={onShowPath}
-            />
-          )}
-
-          {context.others.length > 0 && (
-            <div className="space-y-2">
-              <h4 className="text-[11px] text-ink-muted uppercase tracking-wide px-0.5">
-                Weitere Anwesende
-              </h4>
-              <div className="flex flex-wrap gap-1.5">
-                {context.others.map((other) => (
-                  <button
-                    key={other.id}
-                    onClick={() => toggleOther(other.id)}
-                    className={`text-xs px-2 py-1 rounded-full border transition-colors ${
-                      expandedOthers.has(other.id)
-                        ? "border-ink-muted bg-surface-2 text-ink"
-                        : "border-line bg-surface-1 text-ink-secondary hover:border-ink-muted"
-                    }`}
-                  >
-                    {other.title}
-                  </button>
-                ))}
+            {context.others.length > 0 && (
+              <div className="space-y-2">
+                <h4 className="text-[11px] text-ink-muted uppercase tracking-wide px-0.5">
+                  Weitere Anwesende
+                </h4>
+                <div className="flex flex-wrap gap-1.5">
+                  {context.others.map((other) => (
+                    <button
+                      key={other.id}
+                      onClick={() => toggleOther(other.id)}
+                      className={`text-xs px-2 py-1 rounded-full border transition-colors ${
+                        expandedOthers.has(other.id)
+                          ? "border-ink-muted bg-surface-2 text-ink"
+                          : "border-line bg-surface-1 text-ink-secondary hover:border-ink-muted"
+                      }`}
+                    >
+                      {other.title}
+                    </button>
+                  ))}
+                </div>
+                {context.others
+                  .filter((other) => expandedOthers.has(other.id))
+                  .map((other) => (
+                    <EntityQuickCard
+                      key={other.id}
+                      entity={other}
+                      body={bodies[other.id] ?? ""}
+                      storyPath={storyPath}
+                      onReload={onReload}
+                      onNavigateToEntity={onNavigateToEntity}
+                      onShowPath={onShowPath}
+                    />
+                  ))}
               </div>
-              {context.others
-                .filter((other) => expandedOthers.has(other.id))
-                .map((other) => (
-                  <EntityQuickCard
-                    key={other.id}
-                    entity={other}
-                    body={bodies[other.id] ?? ""}
-                    storyPath={storyPath}
-                    onReload={onReload}
-                    onNavigateToEntity={onNavigateToEntity}
-                    onShowPath={onShowPath}
-                  />
-                ))}
-            </div>
-          )}
-        </div>
-      ) : (
-        <PathTab
-          subjectId={pathSubjectIdEffective}
-          sceneId={sceneId}
-          timeline={timeline}
-          timelineError={timelineError}
-          entities={entities}
-          edges={edges}
-          colorMap={characterColors}
-          onSelectSubject={setPathSubjectId}
-          onNavigateToEntity={onNavigateToEntity}
-        />
-      )}
-    </aside>
-  );
+            )}
+          </div>
+        ),
+      },
+      {
+        id: "path",
+        label: "Pfad",
+        icon: Route,
+        render: () => (
+          <PathTab
+            subjectId={pathSubjectIdEffective}
+            sceneId={sceneId}
+            timeline={timeline}
+            timelineError={timelineError}
+            entities={entities}
+            edges={edges}
+            colorMap={characterColors}
+            onSelectSubject={setPathSubjectId}
+            onNavigateToEntity={onNavigateToEntity}
+          />
+        ),
+      },
+    ];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    sceneId,
+    context,
+    isEmpty,
+    expandedOthers,
+    bodies,
+    storyPath,
+    onReload,
+    onNavigateToEntity,
+    onShowPath,
+    pathSubjectIdEffective,
+    timeline,
+    timelineError,
+    entities,
+    edges,
+    characterColors,
+  ]);
 }
 
 // ───────────────────────── EntityQuickCard
@@ -521,22 +460,6 @@ function EntityQuickCard({ entity, badge, body, storyPath, onReload, onNavigateT
       {saving && <p className="text-[10px] text-ink-faint">Speichert…</p>}
       {error && <p className="text-[10px] text-red-400">{error}</p>}
     </div>
-  );
-}
-
-// ───────────────────────── Tab-Leiste
-
-function TabButton({ icon, label, active, onClick }: { icon: React.ReactNode; label: string; active: boolean; onClick: () => void }) {
-  return (
-    <button
-      onClick={onClick}
-      className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium transition-colors ${
-        active ? "bg-surface-2 text-ink" : "text-ink-muted hover:text-ink-secondary hover:bg-surface-1"
-      }`}
-    >
-      {icon}
-      {label}
-    </button>
   );
 }
 

@@ -83,6 +83,25 @@ but land the UI only in `EditorView` for this pass.** Whether to later swap
 the other pages' bespoke chip-rows for the same rail component is a separate,
 smaller follow-up decision once this version has proven itself.
 
+**Update (2026-09-11) — the "later" arrived.** Built as part of a broader
+decision: a global, app-level side panel next to Chat
+([`SidePanel.tsx`](../ui/src/components/SidePanel.tsx)), independently
+toggleable via a header button, persisted open/collapsed/width across
+sessions. Any view can contribute tabs to it via a small external-store
+registration hook
+([`usePublishSidePanelTabs`](../ui/src/lib/sidePanel.ts)) — deliberately a
+plain pub/sub store rather than React context state, since context state
+living above every view would re-render the contributing view on its own
+publish and risk a loop with an unmemoized tabs array. Multiple contributed
+tabs get a tab bar; a single tab shows without one. First (and so far only)
+tenant: `EditorView`'s Kontext/Pfad tabs, migrated out of the old
+editor-only `SceneContextRail` (which used to render its own resizable
+`<aside>` with its own tab bar) into
+[`useSceneContextRailTabs`](../ui/src/components/SceneContextRail.tsx), a
+hook that just returns tab descriptors. No other view contributes tabs yet —
+adding one (e.g. a "Notizen" tab from `ChaptersPage`) is now a matter of
+calling the same hook, not building new panel chrome.
+
 **Data source — edges, not raw `Scene` fields.** The backend already computes
 exactly the relationships needed, as `Edge`s in
 [`graph.rs`](../src/graph.rs), sent to the frontend as `story.edges` and

@@ -22,7 +22,8 @@ import { resolveEditorEntity } from "../lib/editorEntity";
 import { splitSceneVersionBody } from "../lib/sceneVersion";
 import CodeMirrorEditor, { type Selection } from "./CodeMirrorEditor";
 import SceneVersionFields from "./SceneVersionFields";
-import SceneContextRail from "./SceneContextRail";
+import { useSceneContextRailTabs } from "./SceneContextRail";
+import { usePublishSidePanelTabs } from "../lib/sidePanel";
 import type { Entity, Edge } from "../types";
 
 interface Props {
@@ -249,6 +250,23 @@ export default function EditorView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [structuredResetKey, entity?.type]);
 
+  // Seitenleisten-Tabs (Kontext/Pfad) nur bei einer Scene-Version mit
+  // erkannter Struktur — siehe docs/ux-workflow-notes.md (Problem 1). Beide
+  // Hooks müssen unbedingt (vor jedem Return) aufgerufen werden; `sceneId:
+  // null` lässt useSceneContextRailTabs bewusst leer zurückkehren.
+  const contextSceneId = sceneVersionParts && entity?.scene ? entity.scene : null;
+  const railTabs = useSceneContextRailTabs({
+    sceneId: contextSceneId,
+    entities,
+    edges,
+    bodies,
+    storyPath,
+    onReload,
+    onNavigateToEntity,
+    onShowPath,
+  });
+  usePublishSidePanelTabs("editor-scene-context", railTabs);
+
   if (!entity) {
     return (
       <div className="flex-1 min-h-0 p-6 text-ink-muted text-sm">
@@ -377,22 +395,6 @@ export default function EditorView({
               )}
             </div>
           </div>
-          {/* Kontext-Rail nur bei Scene-Versionen mit erkannter Struktur —
-              siehe docs/ux-workflow-notes.md (Problem 1). Sitzt zwischen
-              Schreib-Spalte und Chat-Panel (das App.tsx als Geschwister
-              dieser ganzen EditorView rendert), nicht mit Chat verzahnt. */}
-          {sceneVersionParts && entity.scene && (
-            <SceneContextRail
-              sceneId={entity.scene}
-              entities={entities}
-              edges={edges}
-              bodies={bodies}
-              storyPath={storyPath}
-              onReload={onReload}
-              onNavigateToEntity={onNavigateToEntity}
-              onShowPath={onShowPath}
-            />
-          )}
         </div>
       ) : (
         <div className="flex-1 w-full overflow-auto bg-surface-0 p-6 text-sm text-ink-secondary">

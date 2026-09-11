@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { invoke, listen, isMacTauriWindow } from "./runtime/tauri";
 import { applyTheme } from "./lib/theme";
 import { resolveEditorEntity } from "./lib/editorEntity";
-import { ArrowLeft, FolderOpen, Plus, Loader2, RefreshCw, X, MessageSquare } from "lucide-react";
+import { ArrowLeft, FolderOpen, Plus, Loader2, RefreshCw, X, MessageSquare, PanelRight } from "lucide-react";
 import Sidebar from "./components/Sidebar";
 import ChatPanel from "./components/ChatPanel";
+import SidePanel from "./components/SidePanel";
 import StoryPage from "./components/StoryPage";
 import TimelinePage from "./components/TimelinePage";
 import ScenesView from "./components/ScenesView";
@@ -81,6 +82,21 @@ function App() {
   const [newStoryOpen, setNewStoryOpen] = useState(false);
   // Chat-Sidepanel sichtbar? (global, in allen Sichten)
   const [chatOpen, setChatOpen] = useState(false);
+  // Globale Seitenleiste (siehe SidePanel.tsx, lib/sidePanel.ts) sichtbar?
+  // Anders als Chat über Sitzungen hinweg gespeichert (localStorage) und
+  // standardmäßig an — als "immer im Blickfeld" gedacht (siehe
+  // docs/ux-workflow-notes.md, Problem 1), nicht wie Chat etwas, das man
+  // bewusst pro Sitzung öffnet.
+  const [railOpen, setRailOpen] = useState<boolean>(
+    () => window.localStorage.getItem("sweb.sidePanelOpen") !== "0"
+  );
+  function toggleRailOpen() {
+    setRailOpen((prev) => {
+      const next = !prev;
+      window.localStorage.setItem("sweb.sidePanelOpen", next ? "1" : "0");
+      return next;
+    });
+  }
   // Chat-Sessions (Verlauf, Umschalten, Persistenz) leben vollständig in
   // ChatPanel selbst — pro Story gespeichert (siehe list_chat_sessions in
   // src-tauri/src/lib.rs), braucht deshalb keinen Zustand mehr hier oben.
@@ -461,6 +477,16 @@ function App() {
           </button>
         )}
         <button
+          title="Seitenleiste ein-/ausblenden"
+          aria-label="Seitenleiste"
+          className={`w-7 h-7 rounded inline-flex items-center justify-center ${
+            railOpen ? "text-ink bg-surface-1" : "text-ink-muted hover:text-ink hover:bg-surface-1"
+          }`}
+          onClick={toggleRailOpen}
+        >
+          <PanelRight size={14} />
+        </button>
+        <button
           title="Chat"
           aria-label="Chat"
           className={`w-7 h-7 rounded inline-flex items-center justify-center ${
@@ -586,6 +612,12 @@ function App() {
             </div>
           )}
         </div>
+
+        {/* Globale Seitenleiste (siehe SidePanel.tsx) — zwischen Hauptbereich
+            und Chat, Inhalt kommt von der jeweils aktiven Sicht (siehe
+            lib/sidePanel.ts). Nicht mit Chat verzahnt: beide sollen
+            gleichzeitig offen sein können. */}
+        {railOpen && <SidePanel onClose={toggleRailOpen} />}
 
         {/* Chat-Sidepanel (global, in allen Sichten) */}
         {chatOpen && (
