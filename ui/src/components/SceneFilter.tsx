@@ -1,10 +1,9 @@
 /** SceneFilter — Filter-Popover für die Szenen-Liste.
  *
- *  Szenen sind über die `timeline-after`-Kette sortiert (singly linked list),
- *  deshalb hat die Szenen-Liste bewusst KEINEN Titel-/Erstellt-Sort — ein
- *  generischer Sort würde die Timeline-Reihenfolge zerstören (siehe
- *  references/entity-list-compact-controls.md). Was Szenen aber brauchen, ist
- *  das Filtern, weil die Liste mit der Story wächst.
+ *  Sortierung der Liste selbst sitzt in EntityListColumn (showSort,
+ *  defaultSortKey="chain" mit vorsortierten chronologischen Items aus
+ *  ScenesView, siehe dort) — hier geht es nur ums Filtern, weil die Liste mit
+ *  der Story wächst.
  *
  *  Drei unabhängige, einzeln schaltbare Filterdimensionen (aus dem
  *  Scene-Frontmatter):

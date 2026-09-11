@@ -48,9 +48,15 @@ interface Props {
   showSort?: boolean;
   showStatusFilter?: boolean;
   showStatusDot?: boolean;
-  // Start-Sortierkey. Default "title". Für Kapitel "chain" (Kapitelreihenfolge
-  // aus der after:-Kette, die das Backend bereits sortiert geliefert hat).
+  // Start-Sortierkey. Default "title". "chain" heißt: `items` kommt bereits in
+  // der gewünschten Reihenfolge an (Aufrufer hat schon sortiert) — hier nur
+  // stabil halten, nicht neu sortieren. Was diese Reihenfolge bedeutet,
+  // variiert je nach Seite (Kapitel: after:-Kette; Szenen: Timeline-Position)
+  // und wird über `chainLabel` benannt.
   defaultSortKey?: SortKey;
+  // Anzeigename für die "chain"-Option in Tooltip/Popover. Default
+  // "Kapitelreihenfolge" (Kapitel-Seite). Szenen setzen "Chronologisch".
+  chainLabel?: string;
 
   // Optionaler Slot in der Kopfzeile (vor dem "+"-Button) für seiten-spezifische
   // Steuerelemente, die die Liste betreffen (z.B. ScenesView-Filter-Popover).
@@ -73,6 +79,7 @@ export default function EntityListColumn({
   showStatusFilter = false,
   showStatusDot = false,
   defaultSortKey = "title",
+  chainLabel = "Kapitelreihenfolge",
   headerActions,
 }: Props) {
   const [query, setQuery] = useState("");
@@ -148,7 +155,7 @@ export default function EntityListColumn({
           <div className="relative" ref={sortPopoverRef}>
             <button
               onClick={() => setSortOpen((o) => !o)}
-              title={`Sortieren: ${sortKey === "title" ? "Titel (A–Z)" : sortKey === "created" ? "Erstellt (neueste zuerst)" : "Kapitelreihenfolge"}`}
+              title={`Sortieren: ${sortKey === "title" ? "Titel (A–Z)" : sortKey === "created" ? "Erstellt (neueste zuerst)" : chainLabel}`}
               aria-label="Sortierung"
               className={`p-1 rounded transition-colors ${
                 sortOpen
@@ -169,7 +176,7 @@ export default function EntityListColumn({
                         : "text-ink-secondary hover:bg-surface-2 hover:text-ink"
                     }`}
                   >
-                    Kapitelreihenfolge
+                    {chainLabel}
                   </button>
                 )}
                 <button

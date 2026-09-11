@@ -882,6 +882,35 @@ button is disabled with a specific tooltip ("Keine vorherige Szene" /
 reuses the existing `selectScene` — no new navigation primitive, no page
 change, just re-selecting within the same master-detail view.
 
+**Update (2026-09-11) — the Scenes list itself had no real order.** User
+noticed the master list has no sort control and asked how it's ordered
+today. Traced the whole load path (`parser.rs::collect_md_files` →
+`load_entities` → `graph::build_graph` → `lib.rs::load_story`): the one
+`sort_by_key` in that chain only repositions `Entity::Chapter` items; every
+scene keeps `usize::MAX` as its key, so — being a stable sort — scenes just
+retain whatever order `std::fs::read_dir` happened to return, which Rust's
+own docs call platform/filesystem-dependent. The comment that used to sit in
+`SceneFilter.tsx` claiming scenes were "already sorted via the
+`timeline-after` chain" was simply wrong — no code anywhere ever applied
+that. Not a data-corruption risk (it's the same silent-fallback flavor as
+Problem A, just cosmetic instead of structural), but a real, user-visible gap.
+
+**What shipped:** rather than inventing a new sort primitive, reused
+`EntityListColumn`'s existing `showSort`/`defaultSortKey="chain"` mechanism
+(the same one `ChaptersPage` already uses) plus the `chronoOrder` array this
+component already computes for the prev/next buttons above. `ScenesView`
+now pre-sorts `filteredScenes` by chronological position before handing them
+to `EntityListColumn` as `items`; the column's own "chain" sort key means
+"keep arrival order, don't re-sort" — which now means chronological instead
+of arbitrary. Added a `chainLabel` prop to `EntityListColumn` (was hardcoded
+to "Kapitelreihenfolge") so the popover correctly reads "Chronologisch" for
+Scenes. "Titel (A–Z)" and "Erstellt (neueste zuerst)" come for free from the
+same component. Verified: `tsc --noEmit` clean, `npm run build` clean, sort
+popover confirmed live showing all three options with "Chronologisch"
+selected by default (mock backend's single-scene fixture couldn't exercise
+actual multi-scene reordering — worth a quick look in the real app with real
+data).
+
 ### What NOT to do next
 
 - **Don't add another view/lens over the existing graph and call it a fix.**

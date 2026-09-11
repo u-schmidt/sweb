@@ -125,8 +125,7 @@ export default function ScenesView({
   const [confirmDeleteScene, setConfirmDeleteScene] = useState(false);
   const [confirmDeleteVersion, setConfirmDeleteVersion] = useState(false);
 
-  // Szenen-Listen-Filter (Status/Kapitel/POV). Leere Sets = kein
-  // Filter. Sortierung bleibt bewusst die Timeline-Kette — kein Titel-Sort.
+  // Szenen-Listen-Filter (Status/Kapitel/POV). Leere Sets = kein Filter.
   const [sceneFilter, setSceneFilter] = useState<SceneFilterState>(EMPTY_SCENE_FILTER);
 
   const selected = scenes.find((s) => s.id === selectedId) ?? null;
@@ -203,8 +202,6 @@ export default function ScenesView({
     .filter((c) => scenes.some((s) => s.focus === c.id))
     .map((c) => ({ id: c.id, title: c.title }));
 
-  // Gefilterte Szenen — Reihenfolge bleibt die `scenes`-Reihenfolge
-  // (Timeline-Kette), nur eingeschränkt.
   const filteredScenes = useMemo(() => {
     return scenes.filter((s) => {
       if (sceneFilter.statuses.size > 0 && !sceneFilter.statuses.has(s.status ?? "")) return false;
@@ -213,6 +210,25 @@ export default function ScenesView({
       return true;
     });
   }, [scenes, sceneFilter]);
+
+  // Voreinstellung der Listen-Sortierung: chronologisch (`chronoOrder`, aus
+  // `full_timeline` — dieselbe Quelle wie die Prev/Next-Navigation oben,
+  // keine zweite Sortierlogik). Rohe Ladereihenfolge (Dateisystem) hat sonst
+  // keine sinnvolle Bedeutung. `EntityListColumn` sortiert selbst nicht neu,
+  // wenn `sortKey === "chain"` — die Vorsortierung hier ist also die einzige,
+  // die für diese Option greift; "Titel (A–Z)" bleibt als Alternative wählbar.
+  const chronoIndex_ = useMemo(() => {
+    const map = new Map<string, number>();
+    chronoOrder.forEach((id, i) => map.set(id, i));
+    return map;
+  }, [chronoOrder]);
+  const chronoSortedScenes = useMemo(() => {
+    return [...filteredScenes].sort((a, b) => {
+      const ia = chronoIndex_.get(a.id) ?? Number.MAX_SAFE_INTEGER;
+      const ib = chronoIndex_.get(b.id) ?? Number.MAX_SAFE_INTEGER;
+      return ia - ib;
+    });
+  }, [filteredScenes, chronoIndex_]);
 
   const beats = extractBeats(versionBody);
   const prose = extractProse(versionBody);
@@ -406,11 +422,14 @@ export default function ScenesView({
       <EntityListColumn
         icon={<BookOpen size={14} className="text-ink-muted" />}
         label="Szenen"
-        items={filteredScenes}
+        items={chronoSortedScenes}
         selectedId={selectedId}
         onSelect={selectScene}
         onCreate={() => setCreateSceneOpen(true)}
         createTitle="Szene anlegen"
+        showSort
+        defaultSortKey="chain"
+        chainLabel="Chronologisch"
         emptyText={
           sceneFilter.statuses.size + sceneFilter.chapters.size + sceneFilter.povs.size > 0
             ? "Keine Szenen für diesen Filter."
