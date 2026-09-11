@@ -872,6 +872,25 @@ exercise this — confirmed the picker shows it with a "⭐ Felix" subtitle,
 adding and removing it round-trips correctly, and the picker resets to the
 placeholder afterward rather than sticking on the last pick.
 
+**Update (2026-09-11) — item #8 (Chat + Context Rail) discussed, deliberately
+parked.** Confirmed the two panels are duplicated, not just visually
+uncoordinated: two independent toggle buttons in `App.tsx`, two separately
+resizable panels (`SidePanel.tsx`/`ChatPanel.tsx`), each with its own
+drag-handle and localStorage width-persistence logic built at different
+times. Proposed direction: fold Chat into the same tab strip the context
+rail already uses (`SidePanelTab`), one shared resize/collapse instead of
+two. Real tradeoff surfaced immediately: on a small laptop screen only one
+panel is ever open anyway (space-constrained), but on a larger desktop
+monitor Chat stays open continuously — a single-tab-at-a-time model would
+cost that simultaneous chat+context view, unless done as a costlier
+split-within-one-panel instead (context tabs on top, chat pinned below).
+
+**Decision: don't design this yet.** Explicitly deferred at the user's
+request until there's been more real usage of the now-populated rail
+(Reihenfolge/Notizen tabs, etc. — all shipped this same session) to judge
+from actual behavior how often both panels are wanted open together, rather
+than guessing. Revisit once that experience accumulates.
+
 ### Emerging direction (not designed yet) — the manuscript-first chapter view
 
 From a "blank screen, what should actually be here" exercise: re-center
