@@ -677,6 +677,39 @@ built. Confirmed gaps, concretely:
     down to where you started). Real, lived evidence for the direction
     below, not a hypothetical.
 
+**Update (2026-09-11) — item #3 (scene → scene-version hop) resolved,
+Scene/scene-version split question answered without a merge.** Pulled the
+real distribution from the actual story data before deciding anything (same
+approach as the Storyline retirement): 35 of 40 scenes have exactly one
+version, 5 have exactly two, none have three or more. Given that, a
+structural merge would optimize for a case (multiple drafts) that barely
+occurs, while making the rare 5 scenes that *do* use it harder to model. The
+"much more transparent" half of the original ask was the right lever instead
+of the "merge" half.
+
+**What shipped:** in [ScenesView.tsx](../ui/src/components/ScenesView.tsx),
+the version-switcher row (pills + star "mark as final" + add/delete) now
+only renders when a scene has 2+ versions (real choice to make) or 0 (needs
+a first one). At exactly one version — the overwhelming common case — it's
+gone entirely: the version's content appears directly under a plain "Text"
+heading, with small `+`/trash icon buttons folded into that heading's action
+row as the escape hatch into multi-version mode. Creating a second version
+makes the full switcher reappear automatically (driven by `sceneVersions.length`,
+no separate mode flag).
+
+This also exposed a matching false-positive in `ChaptersPage.tsx`: the
+Manuskript view's "N Szenen ohne explizit ausgewählte Version" warning (and
+the per-scene "nicht ausgewählt" chip) fired for *every* unstarred
+single-version scene — i.e. almost always, on almost every scene, for a
+"decision" that was never actually ambiguous (`effectiveVersion` already
+falls back to the sole version). Both now gate on `sceneVersions.length > 1`
+instead of `> 0`, so the warning only appears for genuine multi-version
+ambiguity — which today means it essentially never fires, correctly.
+
+No entity merge, no migration, no change to `SceneVersion`'s data model —
+purely a display-layer simplification, same category of fix as Problem 1's
+"ship narrow, stay reversible."
+
 ### Emerging direction (not designed yet) — the manuscript-first chapter view
 
 From a "blank screen, what should actually be here" exercise: re-center

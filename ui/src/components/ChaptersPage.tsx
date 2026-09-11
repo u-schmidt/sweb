@@ -133,7 +133,11 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
     return { scene: s, sceneVersions, selectedVersion, effectiveVersion, prose, words: wordCount(prose) };
   });
   const totalWords = manuscript.reduce((sum, m) => sum + m.words, 0);
-  const missingSelectionCount = manuscript.filter((m) => m.sceneVersions.length > 0 && !m.selectedVersion).length;
+  // Nur bei echter Mehrdeutigkeit warnen (2+ Versionen, keine markiert) — bei
+  // genau einer Version ist der Fallback (sceneVersions[0]) keine Lücke,
+  // sondern die einzig mögliche Wahl (siehe ScenesView, dort entfällt die
+  // Auswahl-UI aus demselben Grund für den Regelfall).
+  const missingSelectionCount = manuscript.filter((m) => m.sceneVersions.length > 1 && !m.selectedVersion).length;
 
   // Schreibt die neue order-Liste ins Chapter UND hält scene.chapter synchron.
   // `order` ist die Wahrheit; scene.chapter wird als Cache mitgezogen, damit
@@ -395,7 +399,12 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
                               <span className="text-xs text-ink-muted truncate">
                                 {effectiveVersion.label || effectiveVersion.id}
                               </span>
-                              {!selectedVersion && (
+                              {/* Nur bei echter Mehrdeutigkeit warnen (2+
+                                  Versionen, keine markiert) — bei genau einer
+                                  Version ist der Fallback keine Lücke,
+                                  sondern die einzig mögliche Wahl (siehe
+                                  missingSelectionCount oben). */}
+                              {sceneVersions.length > 1 && !selectedVersion && (
                                 <span
                                   className="text-[10px] text-amber-400 shrink-0"
                                   title="Nicht explizit als finale Version markiert (siehe Szenen-Ansicht)"

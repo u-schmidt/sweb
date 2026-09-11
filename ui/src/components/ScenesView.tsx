@@ -476,75 +476,88 @@ export default function ScenesView({
               </div>
             </div>
 
-            {/* Versions-Tabs */}
-            <div className="mt-6 flex items-center gap-2 flex-wrap">
-              <span className="text-xs text-ink-muted uppercase tracking-wide mr-1">Versionen</span>
-              {sceneVersions.length === 0 ? (
-                <span className="text-xs text-ink-faint">Keine</span>
-              ) : (
-                sceneVersions.map((v) => {
-                  const isActive = effectiveVersion?.id === v.id;
-                  const isSelected = selected["selected-version"] === v.id;
-                  const stage = statusStage(v.status);
-                  return (
-                    <div key={v.id} className="inline-flex items-center gap-0.5">
-                      <button
-                        onClick={() => setActiveVersion(v.id)}
-                        className={`px-3 py-1.5 rounded text-xs font-medium border transition-colors inline-flex items-center gap-1.5 ${
-                          isActive
-                            ? "bg-surface-1 text-ink border-ink-secondary"
-                            : "bg-transparent text-ink-secondary border-line-strong hover:border-ink-muted"
-                        }`}
-                      >
-                        {stage.key !== "" && <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${stage.dotClass}`} />}
-                        {v.label || v.id}
-                      </button>
-                      <button
-                        onClick={() => setSelectedVersion(v.id)}
-                        title={isSelected ? "Als finale Version abwählen" : "Als finale Version für den Text markieren"}
-                        className={`p-1 rounded transition-colors ${
-                          isSelected ? "text-amber-400" : "text-ink-faint hover:text-amber-400"
-                        }`}
-                      >
-                        <Star size={13} fill={isSelected ? "currentColor" : "none"} />
-                      </button>
-                    </div>
-                  );
-                })
-              )}
-
-              <button
-                onClick={() => setCreateVersionOpen(true)}
-                className="px-2.5 py-1.5 rounded text-xs font-medium border border-dashed border-line-strong text-ink-secondary hover:border-ink-muted hover:text-ink inline-flex items-center gap-1"
-              >
-                <Plus size={12} /> Version
-              </button>
-
-              {effectiveVersion && (
-                confirmDeleteVersion ? (
-                  <ConfirmDeleteInline
-                    variant="text"
-                    onConfirm={deleteVersion}
-                    onCancel={() => setConfirmDeleteVersion(false)}
-                  />
+            {/* Versions-Umschalter — nur sichtbar, wenn es überhaupt eine Wahl
+                gibt (2+ Versionen) oder noch keine existiert (Erstanlage).
+                Der weit überwiegende Regelfall "genau eine Version" (~90% der
+                echten Szenen, siehe docs/ux-workflow-notes.md) braucht diesen
+                Auswahl-Zwischenschritt nicht — Version + Text erscheinen dann
+                direkt unten, siehe Versions-Body. */}
+            {sceneVersions.length !== 1 && (
+              <div className="mt-6 flex items-center gap-2 flex-wrap">
+                <span className="text-xs text-ink-muted uppercase tracking-wide mr-1">Versionen</span>
+                {sceneVersions.length === 0 ? (
+                  <span className="text-xs text-ink-faint">Keine</span>
                 ) : (
-                  <button
-                    onClick={() => setConfirmDeleteVersion(true)}
-                    title="Version löschen"
-                    className="text-ink-faint hover:text-red-400 transition-colors"
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                )
-              )}
-            </div>
+                  sceneVersions.map((v) => {
+                    const isActive = effectiveVersion?.id === v.id;
+                    const isSelected = selected["selected-version"] === v.id;
+                    const stage = statusStage(v.status);
+                    return (
+                      <div key={v.id} className="inline-flex items-center gap-0.5">
+                        <button
+                          onClick={() => setActiveVersion(v.id)}
+                          className={`px-3 py-1.5 rounded text-xs font-medium border transition-colors inline-flex items-center gap-1.5 ${
+                            isActive
+                              ? "bg-surface-1 text-ink border-ink-secondary"
+                              : "bg-transparent text-ink-secondary border-line-strong hover:border-ink-muted"
+                          }`}
+                        >
+                          {stage.key !== "" && <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${stage.dotClass}`} />}
+                          {v.label || v.id}
+                        </button>
+                        <button
+                          onClick={() => setSelectedVersion(v.id)}
+                          title={isSelected ? "Als finale Version abwählen" : "Als finale Version für den Text markieren"}
+                          className={`p-1 rounded transition-colors ${
+                            isSelected ? "text-amber-400" : "text-ink-faint hover:text-amber-400"
+                          }`}
+                        >
+                          <Star size={13} fill={isSelected ? "currentColor" : "none"} />
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
 
-            {/* Versions-Body (lesend) */}
+                <button
+                  onClick={() => setCreateVersionOpen(true)}
+                  className="px-2.5 py-1.5 rounded text-xs font-medium border border-dashed border-line-strong text-ink-secondary hover:border-ink-muted hover:text-ink inline-flex items-center gap-1"
+                >
+                  <Plus size={12} /> Version
+                </button>
+
+                {effectiveVersion && (
+                  confirmDeleteVersion ? (
+                    <ConfirmDeleteInline
+                      variant="text"
+                      onConfirm={deleteVersion}
+                      onCancel={() => setConfirmDeleteVersion(false)}
+                    />
+                  ) : (
+                    <button
+                      onClick={() => setConfirmDeleteVersion(true)}
+                      title="Version löschen"
+                      className="text-ink-faint hover:text-red-400 transition-colors"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  )
+                )}
+              </div>
+            )}
+
+            {/* Versions-Body (lesend). Bei genau einer Version heißt die
+                Überschrift schlicht "Text" statt "Version X" — es gibt hier
+                nichts zu unterscheiden, das Label würde nur eine Wahl
+                suggerieren, die gar nicht existiert. Anlegen/Löschen der
+                (einzigen) Version wandert dafür als kleine Icon-Buttons in
+                diese Kopfzeile, statt in der ausgeblendeten Umschalter-Zeile
+                oben zu verschwinden. */}
             {effectiveVersion && (
               <div className="mt-6">
                 <div className="flex items-center justify-between mb-2">
                   <h2 className="text-sm font-semibold text-ink-secondary uppercase tracking-wide">
-                    Version {effectiveVersion.label || effectiveVersion.id}
+                    {sceneVersions.length === 1 ? "Text" : `Version ${effectiveVersion.label || effectiveVersion.id}`}
                   </h2>
                   <div className="flex items-center gap-3">
                     <Dropdown
@@ -561,6 +574,32 @@ export default function ScenesView({
                       <Edit3 size={12} />
                       Bearbeiten
                     </button>
+                    {sceneVersions.length === 1 && (
+                      <>
+                        <button
+                          onClick={() => setCreateVersionOpen(true)}
+                          title="Weitere Version anlegen"
+                          className="text-ink-faint hover:text-ink-secondary transition-colors"
+                        >
+                          <Plus size={13} />
+                        </button>
+                        {confirmDeleteVersion ? (
+                          <ConfirmDeleteInline
+                            variant="text"
+                            onConfirm={deleteVersion}
+                            onCancel={() => setConfirmDeleteVersion(false)}
+                          />
+                        ) : (
+                          <button
+                            onClick={() => setConfirmDeleteVersion(true)}
+                            title="Version löschen"
+                            className="text-ink-faint hover:text-red-400 transition-colors"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        )}
+                      </>
+                    )}
                   </div>
                 </div>
 
