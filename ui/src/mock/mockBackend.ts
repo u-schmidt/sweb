@@ -45,7 +45,7 @@ function freshEntities(): AnyEntity[] {
       type: "scene", id: "scene-105", title: "Felix' Hinweis",
       focus: "felix", characters: ["felix"], location: "lager",
       chapter: undefined, "timeline-after": "scene-104", event: undefined,
-      images: [], date: "",
+      status: "reviewed", images: [], date: "",
     },
     { type: "scene-version", id: "v1", title: "", scene: "scene-105", label: "Entwurf", status: "reviewed" },
     { type: "concept", id: "concept-vereinigung", title: "Die Vereinigung", kind: "faction", images: [] },

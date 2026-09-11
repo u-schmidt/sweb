@@ -12,11 +12,15 @@ import { Check, ChevronsUpDown, X } from "lucide-react";
 export interface PickerOption {
   id: string;
   title: string;
-  // Zweite Zeile pro Listeneintrag (z.B. Fokus-Charakter + Status) — hilft,
-  // wenn der Titel allein eine Entität nicht eindeutig identifiziert (siehe
+  // Zweite Zeile pro Listeneintrag (z.B. Fokus-Charakter) — hilft, wenn der
+  // Titel allein eine Entität nicht eindeutig identifiziert (siehe
   // docs/ux-workflow-notes.md, Scene-Picker-Verbesserung: "wer/was ist das"
   // statt nur "wie heißt es").
   subtitle?: ReactNode;
+  // Farbpunkt direkt vor dem Titel (z.B. Status) — bewusst nur die Farbe,
+  // kein Label, um die Zeile kompakt zu halten (gleiche Sprache wie der
+  // Status-Punkt in den Listen-Zeilen andernorts, z.B. EntityListColumn).
+  titleDotClass?: string;
 }
 
 interface Props {
@@ -136,7 +140,12 @@ export default function EntityPickerField({
                 >
                   <Check size={11} className={`shrink-0 mt-0.5 ${o.id === value ? "opacity-100" : "opacity-0"}`} />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate">{o.title}</div>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {o.titleDotClass && (
+                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${o.titleDotClass}`} />
+                      )}
+                      <span className="truncate">{o.title}</span>
+                    </div>
                     {o.subtitle && (
                       <div className="text-[10px] text-ink-faint truncate mt-0.5">{o.subtitle}</div>
                     )}

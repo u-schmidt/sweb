@@ -192,24 +192,18 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
       .map((s) => {
         const focus = s.focus ? charName(s.focus) : "";
         const stage = statusStage(s.status);
-        const hasSubtitle = !!focus || stage.key !== "";
         return {
           id: s.id,
           title: s.title || s.id,
-          subtitle: hasSubtitle ? (
-            <span className="inline-flex items-center gap-1.5">
-              {focus && (
-                <span className="inline-flex items-center gap-0.5">
-                  <Star size={9} className="text-amber-400 shrink-0" />
-                  {focus}
-                </span>
-              )}
-              {stage.key !== "" && (
-                <span className="inline-flex items-center gap-1">
-                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${stage.dotClass}`} />
-                  {stage.label}
-                </span>
-              )}
+          // Status als reiner Farbpunkt vor dem Titel (siehe EntityPickerField)
+          // statt als Text im Untertitel — Status-Label wäre hier redundant,
+          // die Farbe allein reicht (gleiche Sprache wie der Status-Punkt in
+          // den Listen-Zeilen andernorts).
+          titleDotClass: stage.key !== "" ? stage.dotClass : undefined,
+          subtitle: focus ? (
+            <span className="inline-flex items-center gap-1">
+              <Star size={9} className="text-amber-400 shrink-0" />
+              {focus}
             </span>
           ) : undefined,
         };
