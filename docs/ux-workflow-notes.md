@@ -1603,3 +1603,30 @@ reverted (`bece3dc`) without further diagnosis of exactly what looked
 wrong. Worth a different approach if this comes back up rather than
 re-trying the same one — the scene-card chip version (this section, above)
 stayed and is confirmed working.
+
+**Update — root cause found, re-shipped as an avatar+status ring.**
+Follow-up feedback pinned it down: the plain status dot (2px) sitting right
+next to the bigger avatar (20px) read as two competing circles of
+mismatched weight, not one coherent element. Fix: combine them — the
+avatar now carries the status as a colored ring around it (like a
+messaging-app presence indicator) instead of a separate dot next to it;
+without an image, falls back to the plain dot exactly as before (still
+only one element either way, nothing to clash).
+
+Needed a real (not derived) `ringClass` per stage in
+[lib/statusMeta.tsx](../ui/src/lib/statusMeta.tsx) — tried deriving it at
+runtime from the existing `dotClass` (`"bg-amber-400".replace("bg-",
+"ring-")`) first, but Tailwind's build only generates CSS for class names
+it can find as literal strings during its source scan; a runtime-assembled
+class name would silently produce no CSS at all. Added `ringClass` as its
+own literal field per `StatusStage` instead (`ring-amber-400`, etc.) —
+confirmed the fix actually mattered by checking the built CSS grew by the
+expected amount after adding it.
+
+Verified live: no-image fallback (the real current state of all test data)
+unchanged; ring+avatar combination sanity-checked via the same synthetic-
+image DOM technique as before (still no real character images in the test
+data to exercise the true code path end-to-end) — reads as one coherent
+unit, no more competing shapes. `tsc --noEmit`/`npm run build` clean, and
+the built CSS size increase confirmed the new ring classes were actually
+picked up rather than silently dropped.
