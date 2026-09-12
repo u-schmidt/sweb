@@ -136,7 +136,10 @@ export default function ManuscriptView({
                   Diesem Kapitel sind noch keine Szenen zugeordnet.
                 </p>
               ) : (
-                <div className="space-y-3">
+                // Kein eigenes space-y hier — die Karte im readingMode
+                // bringt ihren Abstand/Trenner (border-t + pt-3) selbst mit,
+                // ein zusätzliches space-y würde sich damit aufaddieren.
+                <div>
                   {manuscript.map(({ scene: s, sceneVersions, selectedVersion, effectiveVersion }, index) => (
                     <ManuscriptSceneCard
                       key={s.id}
@@ -153,6 +156,7 @@ export default function ManuscriptView({
                       onReload={onReload}
                       onNavigateToEntity={onNavigateToEntity}
                       onOpenEditor={onOpenEditor}
+                      readingMode
                     />
                   ))}
                 </div>

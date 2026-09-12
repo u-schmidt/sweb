@@ -14,7 +14,19 @@
  *  Reorder/Hinzufügen/Entfernen sind NICHT Teil dieser Karte (siehe
  *  ChaptersPage's Reihenfolge-Tab) — diese Karte ist nur Lesen +
  *  Ausformulierung editieren; Beats/Notizen bleiben im vollen EditorView
- *  (onOpenEditor), der dafür besser passt als eine Inline-Box im Lesefluss. */
+ *  (onOpenEditor), der dafür besser passt als eine Inline-Box im Lesefluss.
+ *
+ *  `readingMode` (siehe docs/ux-workflow-notes.md, "Manuskript-Seite
+ *  nützlicher machen"): ManuscriptView nutzt dieselbe Karte für einen ganz
+ *  anderen Zweck als ChaptersPage — durchgehend LESEN statt eine Szene
+ *  verwalten. Die volle Kopfzeile (Versions-Label, Status-Pill,
+ *  Auswahl-Warnung, Wortzahl, umrandete Box) ist für "ein Kapitel
+ *  bearbeiten" richtig, aber Lärm für "ein ganzes Buch lesen". Statt zwei
+ *  Komponenten zu pflegen, schaltet dieses eine Flag zwischen einer vollen
+ *  Verwaltungs-Kopfzeile (Default, ChaptersPage unverändert) und einer
+ *  schlanken Lese-Kopfzeile (nur Klappen/Fokus/Titel + Edit-Icon nur bei
+ *  Hover) um — die eigentliche Editier-/Speicher-Logik bleibt in beiden
+ *  Fällen exakt dieselbe. */
 
 import { useEffect, useState, useRef } from "react";
 import { invoke } from "../runtime/tauri";
@@ -41,6 +53,7 @@ export default function ManuscriptSceneCard({
   onReload,
   onNavigateToEntity,
   onOpenEditor,
+  readingMode = false,
 }: {
   index: number;
   scene: Entity;
@@ -55,6 +68,10 @@ export default function ManuscriptSceneCard({
   onReload: () => Promise<void>;
   onNavigateToEntity?: (view: string, id: string) => void;
   onOpenEditor?: (id: string) => void;
+  // Schlanke Kopfzeile fürs durchgehende Lesen statt der vollen
+  // Verwaltungs-Kopfzeile (siehe Datei-Kommentar oben). Default false =
+  // ChaptersPage unverändert.
+  readingMode?: boolean;
 }) {
   const stage = statusStage(effectiveVersion?.status);
   // `null` = Body folgt nicht der Beats/Ausformulierung-Konvention (siehe
@@ -104,6 +121,104 @@ export default function ManuscriptSceneCard({
   }
 
   const words = wordCount(draft);
+
+  const proseBody = !effectiveVersion ? (
+    <p className="text-xs text-ink-faint italic">
+      {sceneVersions.length === 0 ? "Noch keine Version angelegt." : "Diese Version hat noch keine Ausformulierung."}
+    </p>
+  ) : canEditInline ? (
+    editing ? (
+      <>
+        <CodeMirrorEditor
+          compact
+          autoHeight
+          value={draft}
+          onChange={handleChange}
+          autoFocus
+          className="w-full text-sm"
+        />
+        <div className="flex items-center gap-2 mt-1.5">
+          {saving && <span className="text-[10px] text-ink-faint">Speichert…</span>}
+          {error && <span className="text-[10px] text-red-400">{error}</span>}
+          <button
+            onClick={() => setEditing(false)}
+            className="ml-auto text-[11px] text-ink-muted hover:text-ink-secondary"
+          >
+            Fertig
+          </button>
+        </div>
+      </>
+    ) : (
+      // Nur der Stift-Button ist der Klick-Ziel, nicht mehr der ganze
+      // Textblock (siehe docs/ux-workflow-notes.md) — sonst löst
+      // jeder Klick beim Lesen (Cursor setzen, Text markieren)
+      // versehentlich den Editier-Modus aus, und der Tooltip auf dem
+      // ganzen Block feuert schon beim bloßen Drüber-Hovern zum Lesen.
+      <div className="group relative -mx-1.5 -my-1 px-1.5 py-1 rounded">
+        <button
+          onClick={() => setEditing(true)}
+          title="Bearbeiten"
+          aria-label="Ausformulierung bearbeiten"
+          className="absolute top-0.5 right-0.5 text-ink-faint hover:text-ink-secondary opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded hover:bg-surface-2"
+        >
+          <Pencil size={11} />
+        </button>
+        {draft.trim() ? (
+          <div className="text-sm text-ink-secondary leading-relaxed">{renderMarkdown(draft)}</div>
+        ) : (
+          <p className="text-xs text-ink-faint italic">
+            Diese Version hat noch keine Ausformulierung — über das Stift-Symbol schreiben.
+          </p>
+        )}
+      </div>
+    )
+  ) : staticProse ? (
+    <div className="text-sm text-ink-secondary leading-relaxed">{renderMarkdown(staticProse)}</div>
+  ) : (
+    <p className="text-xs text-ink-faint italic">Diese Version hat noch keine Ausformulierung.</p>
+  );
+
+  if (readingMode) {
+    return (
+      <div className="border-t border-line/40 pt-3 first:border-t-0 first:pt-0">
+        <div className="group/header flex items-center gap-2 text-xs text-ink-faint mb-2">
+          <button
+            onClick={onToggleCollapsed}
+            title={isCollapsed ? "Ausformulierung einblenden" : "Ausformulierung ausblenden"}
+            className="text-ink-faint hover:text-ink-muted p-0.5 -ml-0.5 rounded hover:bg-surface-2 shrink-0"
+          >
+            {isCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+          </button>
+          {s.focus && (
+            <button
+              onClick={() => onNavigateToEntity?.("characters", s.focus!)}
+              title={`Fokus: ${focusName}`}
+              className="inline-flex items-center gap-1 hover:text-ink-secondary shrink-0"
+            >
+              <Star size={10} className="text-amber-400" />
+              {focusName}
+            </button>
+          )}
+          <button
+            onClick={() => onNavigateToEntity?.("scenes", s.id)}
+            className="font-medium text-ink-muted hover:text-ink-secondary hover:underline truncate"
+          >
+            {s.title}
+          </button>
+          {effectiveVersion && (
+            <button
+              onClick={() => onOpenEditor?.(`${s.id}::${effectiveVersion.id}`)}
+              title="Beats/Notizen im vollen Editor bearbeiten"
+              className="ml-auto opacity-0 group-hover/header:opacity-100 transition-opacity text-ink-faint hover:text-ink-secondary p-0.5 rounded hover:bg-surface-2 shrink-0"
+            >
+              <Edit3 size={12} />
+            </button>
+          )}
+        </div>
+        {!isCollapsed && <div className="pb-1">{proseBody}</div>}
+      </div>
+    );
+  }
 
   return (
     <div className="border border-line rounded-lg overflow-hidden">
@@ -184,65 +299,7 @@ export default function ManuscriptSceneCard({
       </div>
 
       {/* Ausformulierung der effektiven Version — anklickbar editierbar. */}
-      {!isCollapsed && (
-        <div className="px-4 py-3">
-          {!effectiveVersion ? (
-            <p className="text-xs text-ink-faint italic">
-              {sceneVersions.length === 0 ? "Noch keine Version angelegt." : "Diese Version hat noch keine Ausformulierung."}
-            </p>
-          ) : canEditInline ? (
-            editing ? (
-              <>
-                <CodeMirrorEditor
-                  compact
-                  autoHeight
-                  value={draft}
-                  onChange={handleChange}
-                  autoFocus
-                  className="w-full text-sm"
-                />
-                <div className="flex items-center gap-2 mt-1.5">
-                  {saving && <span className="text-[10px] text-ink-faint">Speichert…</span>}
-                  {error && <span className="text-[10px] text-red-400">{error}</span>}
-                  <button
-                    onClick={() => setEditing(false)}
-                    className="ml-auto text-[11px] text-ink-muted hover:text-ink-secondary"
-                  >
-                    Fertig
-                  </button>
-                </div>
-              </>
-            ) : (
-              // Nur der Stift-Button ist der Klick-Ziel, nicht mehr der ganze
-              // Textblock (siehe docs/ux-workflow-notes.md) — sonst löst
-              // jeder Klick beim Lesen (Cursor setzen, Text markieren)
-              // versehentlich den Editier-Modus aus, und der Tooltip auf dem
-              // ganzen Block feuert schon beim bloßen Drüber-Hovern zum Lesen.
-              <div className="group relative -mx-1.5 -my-1 px-1.5 py-1 rounded">
-                <button
-                  onClick={() => setEditing(true)}
-                  title="Bearbeiten"
-                  aria-label="Ausformulierung bearbeiten"
-                  className="absolute top-0.5 right-0.5 text-ink-faint hover:text-ink-secondary opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded hover:bg-surface-2"
-                >
-                  <Pencil size={11} />
-                </button>
-                {draft.trim() ? (
-                  <div className="text-sm text-ink-secondary leading-relaxed">{renderMarkdown(draft)}</div>
-                ) : (
-                  <p className="text-xs text-ink-faint italic">
-                    Diese Version hat noch keine Ausformulierung — über das Stift-Symbol schreiben.
-                  </p>
-                )}
-              </div>
-            )
-          ) : staticProse ? (
-            <div className="text-sm text-ink-secondary leading-relaxed">{renderMarkdown(staticProse)}</div>
-          ) : (
-            <p className="text-xs text-ink-faint italic">Diese Version hat noch keine Ausformulierung.</p>
-          )}
-        </div>
-      )}
+      {!isCollapsed && <div className="px-4 py-3">{proseBody}</div>}
     </div>
   );
 }

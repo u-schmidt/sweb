@@ -1736,3 +1736,54 @@ A per-image manual focal-point (click-to-mark-the-face, store as
 `object-position` percentages) would solve it precisely but needs real UI
 work and a data-model addition — worth it only if the lighter options
 above still don't feel right.
+
+---
+
+## Manuskript-Seite nützlicher machen (2026-09-13)
+
+User's blunt, accurate framing: ManuscriptView was "just the chapter view
+without its header (and all chapters at once)" — `ManuscriptSceneCard`
+(bordered box, status pill, version label, word count, edit icon) is a
+*management* card, stacked across every chapter with nothing shaped for
+continuous reading. Sorted four candidate fixes:
+
+1. Strip the management chrome while reading (identified as the one
+   actually driving the complaint — changes what the page *feels like*).
+2. Scene-level "where am I" while scrolling (needs a TOC concept).
+3. Full-text search across the whole book (new capability, not a feel fix).
+4. Jump-to-chapter affordance (same TOC concept as #2, different trigger).
+
+Agreed: do #1 now, since it's concrete and self-contained; revisit
+#2+#4 (one real "TOC" question, not two) once the reading experience
+itself feels right — easier to judge what navigation is actually missing
+once the page isn't cluttered. #3 stays parked as its own idea.
+
+**#1 — done.** Added a `readingMode` flag to
+[ManuscriptSceneCard.tsx](../ui/src/components/ManuscriptSceneCard.tsx)
+rather than forking the component — the editing/autosave logic is
+identical either way, only the surrounding chrome differs:
+- **Default (`false`), ChaptersPage unchanged**: exactly the same bordered
+  card, status pill, version label, "nicht ausgewählt" warning, word
+  count, and always-visible edit icon as before. Verified pixel-identical
+  live.
+- **`readingMode` (ManuscriptView only)**: no card border/background at
+  all — scenes are separated by a plain `border-t` divider instead of a
+  box. The header shrinks to just: collapse chevron, focus chip, scene
+  title (click → ScenesView, unchanged) — status pill, version label,
+  "nicht ausgewählt" warning, and word count are all gone. The Beats/
+  Notizen edit-icon (`onOpenEditor`) stays as an escape hatch but only
+  appears on hover, matching the same discreet pattern the prose-edit
+  pencil already used. Also dropped `ManuscriptView`'s outer `space-y-3`
+  spacing — the card's own `border-t + pt-3` now owns the gap between
+  scenes, so the two didn't stack into an oversized gap.
+
+**Verified live**: reading mode renders visibly lighter (no boxes, no
+badges) and reads much closer to an actual manuscript page; collapse
+toggle, hover-reveal edit icon, inline click-to-edit-and-save, and the
+scene-title navigation link all still work identically to before; switched
+back to ChaptersPage and confirmed its card is unchanged. `tsc --noEmit`/
+`npm run build` clean.
+
+**Next, not started**: shape the TOC concept (#2+#4) once there's been
+some real reading time in the lighter view to judge what's actually
+missing. #3 (full-text search) stays a separate, parked idea.
