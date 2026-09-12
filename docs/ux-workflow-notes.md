@@ -1594,3 +1594,12 @@ path) — layout held up, chip grew as expected without breaking anything
 around it. **Worth a deliberate look once real images are actually
 attached to characters**, to confirm the real `convertFileSrc(thumb_path)`
 resolution behaves as expected outside `ImagesSection`'s original context.
+
+**Update — extended to the Charaktere list row, then reverted.** Tried the
+same portrait treatment on `CharactersPage`'s `EntityListColumn` rows (via
+the existing `renderPrefix` slot, no shared-component changes needed).
+User tried it against real images in the real app: "not working visually,"
+reverted (`bece3dc`) without further diagnosis of exactly what looked
+wrong. Worth a different approach if this comes back up rather than
+re-trying the same one — the scene-card chip version (this section, above)
+stayed and is confirmed working.
