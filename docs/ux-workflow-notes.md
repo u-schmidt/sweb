@@ -1543,3 +1543,54 @@ above); whole-book expand-all (would defeat the performance point of
 defaulting to collapsed); any indication of whether ChaptersPage/ScenesView
 are still needed once this gets real usage — an open question left for
 later, same "prove it's dead before removing it" bar as Storylines.
+
+---
+
+## Item #5 from the brain-dump — focus-character avatar in scene cards (2026-09-12)
+
+"Use the images more" — user picked the most natural of the candidate spots
+discussed (focus-character chip, list rows, chapter-identity-from-scenes,
+picker options): swap the plain Star-icon chip for the focus character's
+actual portrait thumbnail, name kept alongside. Accepted upfront that the
+chip gets slightly bigger to fit a recognizable face.
+
+**Checked before building:** every entity already has `images: Vec<String>`
+(hash list, first = cover) and a real cached-thumbnail pipeline
+(`ensure_thumbnail` in `images.rs`) — small, cheap to render anywhere.
+The gap: resolving a hash into a displayable path needs the story's image
+pool (`list_story_images`/`list_images`), which was previously only ever
+fetched inside `ImagesSection` itself, per entity detail view — nothing
+shared existed for a second location to reuse.
+
+**What shipped:**
+- New [hooks/useImageResolver.ts](../ui/src/hooks/useImageResolver.ts):
+  extracts `ImagesSection`'s existing hash→thumbnail resolution logic
+  (story-local copy takes precedence over the external pool original, same
+  as there) into a small standalone hook returning `resolveThumb(hash)`,
+  for places that want to show an image WITHOUT the picker/gallery
+  machinery `ImagesSection` also carries. Includes the same
+  `image-pool-changed` live-refresh `ImagesSection` has.
+- `ManuscriptSceneCard` gets a new optional `focusAvatarSrc` prop: renders a
+  16px circular portrait in place of the Star icon when present, falls back
+  to the Star unchanged when absent (the actual case for every character in
+  the current test/mock data — no image workflow has touched them yet).
+- Both call sites (`ChaptersPage.tsx` and `ManuscriptView.tsx`, which share
+  this card) now call `useImageResolver(storyPath, imagePoolPath)` and
+  resolve the focus character's `images[0]` into that prop.
+  `ManuscriptView` needed `imagePoolPath` threaded in as a new prop (it
+  didn't need any image data before this).
+
+**Verification, honestly scoped:** confirmed live that the fallback path
+(no image — the real, current state of every character in the test data)
+still renders identically in both ChaptersPage and ManuscriptView, no
+console errors, `tsc --noEmit`/`npm run build` clean. Could NOT verify the
+actual-avatar path end-to-end — the mock backend's image pool is always
+empty and story-local image copies only populate by actually attaching a
+real file through the picker, which needs a real folder on disk this
+session's browser preview doesn't have. Sanity-checked the avatar's
+sizing/border-radius/spacing by swapping a synthetic data-URI image into
+the live DOM (visual-only, not exercising the real Tauri image-loading
+path) — layout held up, chip grew as expected without breaking anything
+around it. **Worth a deliberate look once real images are actually
+attached to characters**, to confirm the real `convertFileSrc(thumb_path)`
+resolution behaves as expected outside `ImagesSection`'s original context.

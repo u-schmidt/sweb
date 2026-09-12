@@ -36,6 +36,7 @@ export default function ManuscriptSceneCard({
   isCollapsed,
   onToggleCollapsed,
   focusName,
+  focusAvatarSrc,
   rawBody,
   storyPath,
   onReload,
@@ -50,6 +51,10 @@ export default function ManuscriptSceneCard({
   isCollapsed: boolean;
   onToggleCollapsed: () => void;
   focusName: string | null;
+  // Kleines Portrait-Thumbnail des Fokus-Charakters, falls vorhanden (siehe
+  // useImageResolver) — macht den Chip auf einen Blick wiedererkennbar statt
+  // nur den Namen zu lesen. Fällt auf den Stern zurück, wenn kein Bild da ist.
+  focusAvatarSrc?: string | null;
   rawBody: string;
   storyPath: string;
   onReload: () => Promise<void>;
@@ -126,9 +131,13 @@ export default function ManuscriptSceneCard({
           <button
             onClick={() => onNavigateToEntity?.("characters", s.focus!)}
             title={`Fokus: ${focusName}`}
-            className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-full border border-line-strong bg-surface-1/60 text-ink-secondary hover:text-ink hover:border-ink-muted shrink-0"
+            className="inline-flex items-center gap-1.5 text-[11px] pl-1 pr-1.5 py-0.5 rounded-full border border-line-strong bg-surface-1/60 text-ink-secondary hover:text-ink hover:border-ink-muted shrink-0"
           >
-            <Star size={10} className="text-amber-400" />
+            {focusAvatarSrc ? (
+              <img src={focusAvatarSrc} alt="" className="w-4 h-4 rounded-full object-cover shrink-0" />
+            ) : (
+              <Star size={10} className="text-amber-400 shrink-0" />
+            )}
             {focusName}
           </button>
         )}

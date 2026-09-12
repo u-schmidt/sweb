@@ -21,6 +21,7 @@ import ManuscriptSceneCard from "./ManuscriptSceneCard";
 import { flattenTimeline } from "../lib/characterPath";
 import { resolveChapterScenes, buildManuscript } from "../lib/manuscriptChapter";
 import { useEntityCrud } from "../hooks/useEntityCrud";
+import { useImageResolver } from "../hooks/useImageResolver";
 import { renderMarkdown } from "../lib/markdown";
 import { statusStage } from "../lib/statusMeta";
 import { useEscapeKey } from "../hooks/useEscapeKey";
@@ -138,11 +139,17 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
 
   // Alle Szenen der Story (für das Hinzufügen-Dropdown).
   const allScenes = entities.filter((e) => e.type === "scene");
-  // Charaktere der Story — für die Auflösung des Fokus (Slug → Titel).
+  // Charaktere der Story — für die Auflösung des Fokus (Slug → Titel/Bild).
   const allCharacters = entities.filter((e) => e.type === "character");
   // Löst einen Character-Slug in dessen Titel auf (Fallback: der Slug selbst).
   const charName = (slug?: string) =>
     slug ? (allCharacters.find((c) => c.id === slug)?.title ?? slug) : "";
+  // Portrait-Thumbnail des Fokus-Charakters für ManuscriptSceneCard's Chip
+  // (siehe docs/ux-workflow-notes.md, "Bilder mehr nutzen") — Fallback (kein
+  // Bild vorhanden) bleibt der Stern, siehe dort.
+  const { resolveThumb } = useImageResolver(storyPath, imagePoolPath);
+  const focusAvatar = (slug?: string) =>
+    slug ? resolveThumb(allCharacters.find((c) => c.id === slug)?.images?.[0]) : null;
 
   // Die Szenen dieses Kapitels in der Reihenfolge aus `order` (Wahrheit),
   // siehe resolveChapterScenes für die Konsistenz-Fallback-Logik.
@@ -529,6 +536,7 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
                       isCollapsed={collapsedScenes.has(s.id)}
                       onToggleCollapsed={() => toggleCollapsed(s.id)}
                       focusName={s.focus ? charName(s.focus) : null}
+                      focusAvatarSrc={focusAvatar(s.focus)}
                       rawBody={effectiveVersion ? bodies[`${s.id}::${effectiveVersion.id}`] ?? "" : ""}
                       storyPath={storyPath}
                       onReload={onReload}
