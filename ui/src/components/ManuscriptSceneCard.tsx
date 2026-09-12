@@ -134,7 +134,7 @@ export default function ManuscriptSceneCard({
             className="inline-flex items-center gap-1.5 text-[11px] pl-1 pr-1.5 py-0.5 rounded-full border border-line-strong bg-surface-1/60 text-ink-secondary hover:text-ink hover:border-ink-muted shrink-0"
           >
             {focusAvatarSrc ? (
-              <img src={focusAvatarSrc} alt="" className="w-4 h-4 rounded-full object-cover shrink-0" />
+              <img src={focusAvatarSrc} alt="" className="w-5 h-5 rounded-full object-cover shrink-0" />
             ) : (
               <Star size={10} className="text-amber-400 shrink-0" />
             )}
