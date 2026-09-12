@@ -682,8 +682,9 @@ not a replacement for it.
 The recurring shape: an important fact represented in more than one place,
 with nothing designating which one is authoritative.
 
-- **Storylines** — still no defined job (see Problem 3 above: "confirmed
-  dead in practice"). Undecided: give it one, or retire it.
+- **Storylines** — resolved, see Problem 3 above: confirmed fully dead
+  against real data and retired (entity, view, field, all plumbing removed)
+  on 2026-09-11.
 - **Chapter/scene** — checked directly in `ChaptersPage.tsx` (`saveOrder`,
   around line 138-160): this is **already handled correctly**.
   `Chapter.order` is authoritative ("die Wahrheit" per the code's own
@@ -1043,9 +1044,9 @@ data).
 
 - Design (not implement) the validated relative-ordering mechanism for
   Problem A — the one piece of real, un-resolved design debt.
-- Decide Storylines' fate and the scene/scene-version split question — both
-  are product decisions, not technical unknowns, and both are cheap once
-  decided.
+- Decide the scene/scene-version split question (Storylines' fate is already
+  resolved — retired, see Problem 3/B above) — a product decision, not a
+  technical unknown, and cheap once decided.
 - Small, bounded, independent UX fixes: search/filter over Scenes; reuse
   that same search for a real scene-picker in Chapters (replacing the
   unsearchable dropdown); `ChaptersPage` collapse-state keyed per-chapter;
