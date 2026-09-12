@@ -1697,3 +1697,42 @@ real, mostly-identical statuses to become visible at all. Both only showed
 up once tested against the real story. Small mock fixtures are good for
 verifying a feature *works*; they systematically under-represent problems
 that only emerge at real-world scale or variety.
+
+**Update — the real root cause, and a full revert (2026-09-13).** One more
+round of real feedback surfaced the actual problem underneath all of the
+above: it was never really about size or status-color noise. The story's
+character images are generated at roughly 3:2, and every avatar treatment
+this whole thread tried forced them into a 1:1 circular crop
+(`rounded-full` + `object-cover`) — which reliably crops heads out of
+images that were never composed for a square crop. No amount of resizing,
+ringing, or de-ringing could have fixed that; it was a structural mismatch
+between the feature's assumed image shape and the story's actual asset
+shape, present from the very first commit (`0a662dd`). This is why five
+rounds of adjustment felt like they weren't converging — they were all
+optimizing around a problem that isn't fixable by tuning a circle.
+
+**Fully reverted** (`git checkout` of `App.tsx`, `ChaptersPage.tsx`,
+`CharactersPage.tsx`, `ManuscriptSceneCard.tsx`, `ManuscriptView.tsx` back
+to their state at `c626ae6`, plus deleting `hooks/useImageResolver.ts`) —
+confirmed the rebuilt bundle hash matches exactly what it was right after
+the ManuscriptView commit, i.e. genuinely back to before any of this
+"images more" work started, not just visually similar. `ManuscriptView`
+itself (unrelated feature, same commit range) is untouched.
+
+**If this comes back up later, don't retry a forced circular crop.**
+Two real options were identified, neither requiring the user to manually
+re-crop every existing image:
+- **Bias the crop point instead of centering it** — `object-position: 50%
+  20%` (or similar) on a still-cropped thumbnail assumes the subject's face
+  sits in the upper portion of a 3:2 image (a common convention for this
+  kind of generated portrait/full-body shot) — zero data changes needed,
+  but a heuristic, not a guarantee, for any given image.
+- **Don't force a square/circle at all** — a small rounded-*rectangle*
+  thumbnail in (or close to) the image's native aspect ratio shows the
+  whole composed image without guessing at a crop, at the cost of not
+  being a tidy circle "avatar" anymore — a real shape/space trade-off to
+  weigh against whatever list this gets tried in next.
+A per-image manual focal-point (click-to-mark-the-face, store as
+`object-position` percentages) would solve it precisely but needs real UI
+work and a data-model addition — worth it only if the lighter options
+above still don't feel right.

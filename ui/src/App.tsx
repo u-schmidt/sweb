@@ -612,7 +612,6 @@ function App() {
               entities={story.entities}
               bodies={story.bodies}
               storyPath={storyPath ?? ""}
-              imagePoolPath={imagePoolPath}
               onReload={() => loadStory(storyPath ?? "")}
               onNavigateToEntity={goToEntity}
               onOpenEditor={openEditor}

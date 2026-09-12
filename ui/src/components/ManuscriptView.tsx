@@ -22,13 +22,11 @@ import { useMemo, useRef, useState, type MutableRefObject, type UIEvent } from "
 import type { Entity } from "../types";
 import ManuscriptSceneCard from "./ManuscriptSceneCard";
 import { resolveChapterScenes, buildManuscript } from "../lib/manuscriptChapter";
-import { useImageResolver } from "../hooks/useImageResolver";
 
 interface Props {
   entities: Entity[];
   bodies: Record<string, string>;
   storyPath: string;
-  imagePoolPath: string;
   onReload: () => Promise<void>;
   onNavigateToEntity?: (view: string, id: string) => void;
   onOpenEditor?: (id: string) => void;
@@ -44,7 +42,6 @@ export default function ManuscriptView({
   entities,
   bodies,
   storyPath,
-  imagePoolPath,
   onReload,
   onNavigateToEntity,
   onOpenEditor,
@@ -57,12 +54,6 @@ export default function ManuscriptView({
   const allCharacters = useMemo(() => entities.filter((e) => e.type === "character"), [entities]);
   const charName = (slug?: string) =>
     slug ? allCharacters.find((c) => c.id === slug)?.title ?? slug : "";
-  // Portrait-Thumbnail des Fokus-Charakters für den Chip (siehe
-  // docs/ux-workflow-notes.md, "Bilder mehr nutzen") — Fallback bleibt der
-  // Stern, siehe ManuscriptSceneCard.
-  const { resolveThumb } = useImageResolver(storyPath, imagePoolPath);
-  const focusAvatar = (slug?: string) =>
-    slug ? resolveThumb(allCharacters.find((c) => c.id === slug)?.images?.[0]) : null;
 
   const chapterManuscripts = useMemo(
     () =>
@@ -157,7 +148,6 @@ export default function ManuscriptView({
                       isCollapsed={!expandedScenes.has(s.id)}
                       onToggleCollapsed={() => toggleExpanded(s.id)}
                       focusName={s.focus ? charName(s.focus) : null}
-                      focusAvatarSrc={focusAvatar(s.focus)}
                       rawBody={effectiveVersion ? bodies[`${s.id}::${effectiveVersion.id}`] ?? "" : ""}
                       storyPath={storyPath}
                       onReload={onReload}
