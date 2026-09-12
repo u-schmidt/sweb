@@ -1650,3 +1650,50 @@ Still open from that feedback message: "the color... I don't know" —
 unclear yet whether this is about the amber ring specifically, the neutral
 `ring-ink-muted` used for "Neu" status, or something else. Asked the user
 to clarify rather than guessing at another color change.
+
+**Update — clarified with a real screenshot, and simplified all the way
+down to a plain avatar, no status indicator.** The real story's actual
+Charaktere list showed the real problem: nearly every character is
+"Entwurf" (draft, the default/most common status), so nearly every row got
+the same bold amber ring — 15+ real photographic portraits all ringed in
+the same "caution"-coded color reads as noise, not signal, once you're
+looking at real data instead of 2 mock characters. On top of that: "it's
+not only the color, it's the size and weight of everything" (the whole
+avatar+ring treatment too heavy for a compact list line), and changing the
+*shared* status color scheme itself was correctly flagged as out of
+proportion for this one experimental spot — it's used nearly everywhere in
+the app.
+
+**Decision: drop the status indicator from the list-row avatar entirely.**
+Not muted, not thinned, not made conditional on status — just gone. Status
+stays reachable via the existing filter dots + detail-view pill, unchanged;
+the list row shows a plain 16px portrait and nothing else, sized down from
+20px to actually sit inside the line instead of dominating it.
+
+**Reverted along with it, since their only reason no longer existed:**
+- `ringClass` field on `StatusStage` ([lib/statusMeta.tsx](../ui/src/lib/statusMeta.tsx)) — was
+  only ever consumed by the now-gone ring.
+- The `mb-1.5` spacing fix on
+  [EntityListColumn.tsx](../ui/src/components/shared/EntityListColumn.tsx)'s title
+  row — existed solely to give the ring's box-shadow bleed room to clear
+  the subtitle line; a plain `<img>` has no box-shadow overflow, so the
+  bug it fixed no longer exists for this usage.
+
+Net result for `CharactersPage.tsx`: `renderPrefix` now does one thing —
+return a plain 16px circular portrait if the character has an image,
+`null` otherwise, no status coupling at all. Verified live: no-image case
+unchanged (no visual regression), plain-avatar case sanity-checked via the
+same synthetic-image DOM technique as every prior round (still no real
+images in the mock/test data) — sits cleanly in the line, no overlap, no
+extra visual weight. Built CSS size dropped back to its pre-ring size,
+confirming the `ring-*` utility classes are actually gone from the bundle,
+not just unused in source. `tsc --noEmit`/`npm run build` clean.
+
+**Lesson for next time an idea like this comes up:** the mock/test data
+(2 characters, no images) couldn't have caught either failure mode here —
+the ring-overlap bug needed a 20px+ element to manifest, and the "every row
+looks the same" noise problem needed a real list of 15+ characters with
+real, mostly-identical statuses to become visible at all. Both only showed
+up once tested against the real story. Small mock fixtures are good for
+verifying a feature *works*; they systematically under-represent problems
+that only emerge at real-world scale or variety.

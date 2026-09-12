@@ -18,7 +18,6 @@ import { CharacterPathTab } from "./CharacterPathTab";
 import { useEntityCrud } from "../hooks/useEntityCrud";
 import { useImageResolver } from "../hooks/useImageResolver";
 import { renderMarkdown } from "../lib/markdown";
-import { statusStage } from "../lib/statusMeta";
 import { useCharacterColors } from "../lib/characterColors";
 import { usePublishSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
 
@@ -90,11 +89,15 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
   });
 
   // Portrait-Thumbnail je Zeile in der Charaktere-Liste (siehe
-  // docs/ux-workflow-notes.md, "Bilder mehr nutzen"). Erster Versuch zeigte
-  // Avatar UND separaten Status-Punkt nebeneinander — zwei unterschiedlich
-  // große Kreise sahen uneinheitlich aus. Jetzt stattdessen EIN Element: der
-  // Status als farbiger Ring UM das Avatar, ohne Avatar ein normaler Punkt
-  // wie vorher (kein zweites Element, das konkurrieren könnte).
+  // docs/ux-workflow-notes.md, "Bilder mehr nutzen"). Zwei vorige Versuche
+  // verworfen: Avatar + separater Status-Punkt nebeneinander (zwei
+  // unterschiedlich große Kreise wirkten uneinheitlich), dann ein Status-Ring
+  // ums Avatar (gegen echte Fotos in einer langen Liste zu schwer/laut — bei
+  // überwiegend gleichem Status wie "Entwurf" nur noch Rauschen, plus
+  // Kopplung an die Status-Farbwelt für eine Stelle, die das nicht braucht).
+  // Jetzt bewusst minimal: nur das reine Portrait, klein, ohne jeden
+  // Status-Indikator — Status bleibt über Filter-Punkte + Detailansicht
+  // erreichbar, kein zweites System dafür in der Liste.
   const { resolveThumb } = useImageResolver(storyPath, imagePoolPath);
 
   // Alle Szenen, in denen der Charakter vorkommt (als Fokus ODER anwesend).
@@ -418,23 +421,9 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
         renderSubtitle={(c) => c.role ? <div className="text-xs text-ink-muted truncate">{c.role}</div> : null}
         renderPrefix={(c) => {
           const avatarSrc = resolveThumb(c.images?.[0]);
-          const stage = statusStage(c.status ?? "");
-          if (!avatarSrc) {
-            return (
-              <span
-                title={`Status: ${stage.label}`}
-                className={`w-2 h-2 rounded-full shrink-0 ${stage.dotClass}`}
-              />
-            );
-          }
-          return (
-            <img
-              src={avatarSrc}
-              alt=""
-              title={`Status: ${stage.label}`}
-              className={`w-5 h-5 rounded-full object-cover shrink-0 ring-2 ring-offset-1 ring-offset-surface-0 ${stage.ringClass}`}
-            />
-          );
+          return avatarSrc ? (
+            <img src={avatarSrc} alt="" className="w-4 h-4 rounded-full object-cover shrink-0" />
+          ) : null;
         }}
         showSort
         showStatusFilter

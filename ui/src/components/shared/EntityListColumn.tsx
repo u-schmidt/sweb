@@ -280,13 +280,7 @@ export default function EntityListColumn({
                   : "text-ink-secondary hover:bg-surface-1/50 hover:text-ink"
               }`}
             >
-              {/* mb-1: Abstand zur Subtitle-Zeile darunter. Ohne den lagen beide
-                  Zeilen bündig aneinander — für einen reinen 2px-Punkt egal,
-                  aber ein Avatar-Ring (Box-Shadow, nimmt keinen Platz im
-                  Layout ein) reicht optisch über sein eigenes Element hinaus
-                  und überlappte dadurch die Subtitle-Zeile darunter, siehe
-                  docs/ux-workflow-notes.md. */}
-              <div className="flex items-center gap-2 mb-1.5">
+              <div className="flex items-center gap-2">
                 {showStatusDot && stage && (
                   <span
                     title={`Status: ${stage.label}`}
