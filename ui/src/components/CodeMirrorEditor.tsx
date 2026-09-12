@@ -33,6 +33,13 @@ interface Props {
   // Flächen (z.B. SceneContextRail), wo eine Gutter-Spalte für 2-3 Sätze
   // Beschreibungstext nur Platz frisst, ohne einen Vorteil zu bringen.
   compact?: boolean;
+  // Wächst mit dem Inhalt statt eine feste/vererbte Höhe mit eigenem
+  // Innen-Scrollbalken zu füllen — für Stellen, die click-to-edit direkt in
+  // einem Lesefluss anbieten (z.B. ManuscriptSceneCard), wo ein abrupter
+  // Sprung in eine kleine Scrollbox beim Editieren den Lesefluss bricht.
+  // Alle anderen Stellen nutzen weiterhin eine feste/vererbte Höhe (className
+  // mit h-full o.ä.) und bleiben unverändert.
+  autoHeight?: boolean;
   // Scroll-Position beim Mount wiederherstellen bzw. bei jeder Änderung nach
   // außen melden — z.B. damit EditorView sie über einen Unmount hinweg retten
   // kann (Sidebar-Sprung weg vom Editor und zurück).
@@ -60,6 +67,7 @@ export default function CodeMirrorEditor({
   autoFocus,
   className,
   compact = false,
+  autoHeight = false,
   initialScrollTop,
   onScrollChange,
   initialSelection,
@@ -109,8 +117,11 @@ export default function CodeMirrorEditor({
         EditorView.lineWrapping,
         // Erlaubt, über das Dateiende hinaus zu scrollen (wie VS Codes
         // "editor.scrollBeyondLastLine") -- ohne das lag der letzte Absatz
-        // beim Weiterschreiben immer ganz unten am Fensterrand.
-        scrollPastEnd(),
+        // beim Weiterschreiben immer ganz unten am Fensterrand. Ergibt bei
+        // autoHeight keinen Sinn (es gibt keinen festen Viewport, über dessen
+        // Ende hinaus man scrollen könnte) und würde dort nur unten
+        // zusätzlichen Leerraum in Höhe des aktuellen Inhalts anhängen.
+        ...(autoHeight ? [] : [scrollPastEnd()]),
         ...(placeholder ? [placeholderExt(placeholder)] : []),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
@@ -127,9 +138,17 @@ export default function CodeMirrorEditor({
           },
         }),
         EditorView.theme({
-          "&": { height: "100%", fontSize: "0.875rem", backgroundColor: "var(--surface-0)" },
+          "&": {
+            height: autoHeight ? "auto" : "100%",
+            fontSize: "0.875rem",
+            backgroundColor: "var(--surface-0)",
+          },
           "&.cm-focused": { outline: "none" },
-          ".cm-scroller": { fontFamily: "inherit", lineHeight: "1.625", overflow: "auto" },
+          ".cm-scroller": {
+            fontFamily: "inherit",
+            lineHeight: "1.625",
+            overflow: autoHeight ? "visible" : "auto",
+          },
           ".cm-content": compact
             ? { padding: "0.5rem", caretColor: "var(--ink)", color: "var(--ink)" }
             : { padding: "1rem 1rem 1rem 0", caretColor: "var(--ink)", color: "var(--ink)" },

@@ -1302,3 +1302,99 @@ confirmed the edit was present and marked "Gespeichert" after landing back
 on Characters — proving the flush-before-navigate ordering holds through the
 new generic path. Single-step "Zurück" from the Editor also verified.
 `tsc --noEmit` and `npm run build` both clean.
+
+---
+
+## Chapter-page "doesn't feel 100%" — brain-dump session (2026-09-12)
+
+User confirmed the landing-page feeling on Story open is good, don't touch
+it — but ChaptersPage still feels off in a way that was hard to articulate
+up front. My own first-pass hypotheses (chapter-level Status duplicating
+per-scene-version status; the cover-image picker not mapping to anything
+meaningful for a chapter) were valid observations but explicitly **not**
+the main thing. Asking for a plain, unsorted brain-dump instead worked much
+better — recorded here even for the parts not acted on now, since the user
+was explicit these aren't necessarily all worth doing, just worth having on
+the table for direction-finding.
+
+**The list, as given:**
+1. The Kapitel master-list (left column) and the Reihenfolge SidePanel tab
+   both feel like "a table of contents" — one for chapters, one for scenes
+   — competing rather than being clearly different jobs.
+2. Click-to-edit on manuscript prose has 3 states in practice (read / inline
+   edit / full EditorView for Beats-Notizen), the inline edit box resized to
+   a fixed height with its own scrollbar (visually distinct from the read
+   flow), it triggered accidentally from ordinary clicks while reading, and
+   the "Klicken zum Bearbeiten" tooltip fired just from hovering to read.
+3. Loses sense of place while reading — unclear which scene you're
+   currently in while scrolling the manuscript.
+4. A chapter doesn't feel like "a real thing" — a wrapper/grouping with no
+   content of its own, yet it gets full entity treatment (header, cover
+   image, status) like a Character or Location. Raised idea: maybe a
+   chapter's visual identity should be composed from what it *contains*
+   (its scenes' images) rather than have its own separate image slot.
+5. Images across the app (per-entity cover/portrait pictures) are rarely
+   reused anywhere outside that entity's own detail view — untapped
+   potential for using them to make things more identifiable elsewhere
+   (e.g. chapter/scene lists). Cross-cutting, not chapter-specific.
+
+**Two more, explicitly unrelated to Chapters, flagged as "worth remembering"
+for later:**
+6. A statistics/activity view — a GitHub-style contribution calendar (which
+   days had how much writing activity) plus richer "what changed recently"
+   metadata, extending the Story landing page's already-valued "5 last
+   edited items."
+7. The diff view: currently line-based and (mostly) agent-change-only. Since
+   manual line breaks are rarely used in the real prose, most paragraphs are
+   one long line — so line-based diffing shows little useful granularity
+   within a paragraph. Also wanted for the user's own manual edits, not only
+   agent-made changes.
+
+**Sorting pass on 1/3/4 — they collapse into one root cause:** chapters
+currently live as separate one-at-a-time pages (master-detail, full entity
+chrome) with the manuscript merely embedded inside. If reading became one
+continuous scroll across chapters (sticky "Kapitel N" headers as you pass
+into each one), #1 resolves as a side effect (master-list becomes a
+jump-to-chapter spine, Reihenfolge goes back to being purely about
+reordering, not also navigation), #3 resolves the same way ("you are here"
+via the sticky header), and #4 dissolves (a chapter stops needing its own
+detail-page-with-cover-and-status once it's a section divider in a
+continuous read, not a page). This matches the doc's own previously-deferred
+"continuous scroll across multiple chapters" idea (see Problem C's
+Emerging-direction section above) — the brain-dump landed on the same spot
+independently.
+
+**Important refinement — NOT a ChaptersPage rework.** User does not want to
+turn the existing Chapters view into the manuscript (no problem with
+one-chapter-at-a-time + one-click switching, which already works). Instead:
+a **new, separate Manuscript view** that combines Chapter + Scene content
+into one continuous read/write surface, coexisting with the current
+Chapters and Scenes pages — built additively, not as a replacement. Whether
+Chapters/Scenes stay relevant once it exists is an explicitly open question
+for later, decided by real usage (same "prove it's dead before removing it"
+bar Storylines was held to), not decided now. **Status: idea on the table,
+not designed, not scheduled.**
+
+**#2 — done, same session.** Scoped as its own small, independent
+interaction fix (unlike 1/3/4, doesn't depend on the bigger Manuscript-view
+question). Three changes, all in
+[ManuscriptSceneCard](../ui/src/components/ChaptersPage.tsx):
+- Click target narrowed from "anywhere in the prose block" to just the
+  pencil icon (still hover-revealed) — removes the accidental-trigger risk
+  from ordinary reading clicks (positioning a cursor, selecting text).
+- The `"Klicken zum Bearbeiten"` tooltip moved off the wrapping block and
+  onto just the pencil icon, so hovering the text to read no longer pops it.
+- Added an `autoHeight` prop to
+  [CodeMirrorEditor](../ui/src/components/CodeMirrorEditor.tsx) (opt-in,
+  every other call site keeps its existing fixed/inherited height
+  unchanged): skips `scrollPastEnd()` and switches `.cm-scroller` to
+  `overflow: visible` with `height: auto` instead of `100%`, so the editor
+  grows with its content instead of being locked into a fixed-height box
+  with its own inner scrollbar. `ManuscriptSceneCard`'s edit view now uses
+  it, dropping the old fixed `h-64`.
+- Verified live: hovering the prose text no longer shows a tooltip; the
+  pencil only appears on hover, in the corner; clicking it enters edit mode
+  at the same visual height as the read view; typing multiple additional
+  sentences grows the box smoothly with no scrollbar and no leftover blank
+  space (confirming disabling `scrollPastEnd()` for this mode was the right
+  call). `tsc --noEmit`/`npm run build` clean.

@@ -842,10 +842,11 @@ function ManuscriptSceneCard({
               <>
                 <CodeMirrorEditor
                   compact
+                  autoHeight
                   value={draft}
                   onChange={handleChange}
                   autoFocus
-                  className="h-64 w-full text-sm"
+                  className="w-full text-sm"
                 />
                 <div className="flex items-center gap-2 mt-1.5">
                   {saving && <span className="text-[10px] text-ink-faint">Speichert…</span>}
@@ -859,19 +860,26 @@ function ManuscriptSceneCard({
                 </div>
               </>
             ) : (
-              <div
-                onClick={() => setEditing(true)}
-                title="Klicken zum Bearbeiten"
-                className="group relative cursor-text -mx-1.5 -my-1 px-1.5 py-1 rounded hover:bg-surface-1/50 transition-colors"
-              >
-                <Pencil
-                  size={11}
-                  className="absolute top-1 right-1.5 text-ink-faint opacity-0 group-hover:opacity-100 transition-opacity"
-                />
+              // Nur der Stift-Button ist der Klick-Ziel, nicht mehr der ganze
+              // Textblock (siehe docs/ux-workflow-notes.md) — sonst löst
+              // jeder Klick beim Lesen (Cursor setzen, Text markieren)
+              // versehentlich den Editier-Modus aus, und der Tooltip auf dem
+              // ganzen Block feuert schon beim bloßen Drüber-Hovern zum Lesen.
+              <div className="group relative -mx-1.5 -my-1 px-1.5 py-1 rounded">
+                <button
+                  onClick={() => setEditing(true)}
+                  title="Bearbeiten"
+                  aria-label="Ausformulierung bearbeiten"
+                  className="absolute top-0.5 right-0.5 text-ink-faint hover:text-ink-secondary opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded hover:bg-surface-2"
+                >
+                  <Pencil size={11} />
+                </button>
                 {draft.trim() ? (
                   <div className="text-sm text-ink-secondary leading-relaxed">{renderMarkdown(draft)}</div>
                 ) : (
-                  <p className="text-xs text-ink-faint italic">Diese Version hat noch keine Ausformulierung. Klicken zum Schreiben.</p>
+                  <p className="text-xs text-ink-faint italic">
+                    Diese Version hat noch keine Ausformulierung — über das Stift-Symbol schreiben.
+                  </p>
                 )}
               </div>
             )
