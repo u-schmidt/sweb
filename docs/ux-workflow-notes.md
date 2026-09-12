@@ -1052,7 +1052,7 @@ data).
   unsearchable dropdown); `ChaptersPage` collapse-state keyed per-chapter;
   scroll-position persistence in Chapters (reuse the existing
   `initialScrollTop`/`onScrollChange` pattern); a back-button consistency
-  pass.
+  pass — **done, see below.**
 - Larger, design-heavy: the manuscript-first Chapter view rework (in-place
   editing, continuous multi-chapter read, its relationship to the landing
   page).
@@ -1243,3 +1243,53 @@ same 6 files, 1 line changed (a stale comment), 0 added beyond that.
 (Characters/Locations/Concepts/Chapters via `onOpenEditor` → `EditorView`,
 and Story's World-Lore/Guidelines documents via `editingDoc` →
 `MarkdownEditor`, which stays) all still work untouched.
+
+---
+
+## Back-button consistency pass — done (2026-09-12)
+
+**The actual inconsistency, confirmed against the code (not the one-line
+doc mention above):** `App.tsx`'s `navStack`/`goBack`/`goToRoot` is already
+one generic drilldown mechanism used by every "jump to a related entity"
+action (`goToEntity`, `openEditor`). But the header only rendered a single
+global "Zurück" button, and only when `currentView !== "editor"` — because
+`EditorView` drew its **own** Zurück *and* "Zurück zur Übersicht" (Home)
+buttons instead. Net effect: only the Editor ever got a one-click "jump back
+to where this drilldown started"; every other multi-hop chain (e.g.
+Characters → related Location → related Event) only had single-step back,
+even though `goToRoot()` was already fully generic and capable of it.
+
+**Why the Editor wasn't just cosmetically different:** its bespoke buttons
+called `requestBack`/`requestToRoot`, which flushed the pending debounced
+autosave *before* navigating away — needed to avoid a real race where the
+view unmounts/switches before the save lands. A naive "just always show the
+global buttons" fix would have reintroduced that race for the Editor.
+
+**Fix:** kept one behavior instead of two UI patterns.
+- `App.tsx` now renders both **Zurück** (`navStack.length > 0`) and
+  **Zurück zur Übersicht** (`navStack.length > 1`, Home icon) in the global
+  header, for every view including the Editor.
+- Added a generic `beforeNavigateRef`/`registerBeforeNavigate` mechanism in
+  `App.tsx`: the currently-active view may optionally register a
+  `() => Promise<void>` flush function; `goBack`/`goToRoot` (both now async)
+  `await` it before mutating nav state. Views that have nothing to flush
+  register nothing — no per-view special-casing needed to add this.
+- `EditorView.tsx` no longer renders its own Zurück/Home buttons or
+  `onBack`/`onToRoot` props. It registers its autosave-flush via
+  `registerBeforeNavigate` instead (through a stable `flushSaveRef` so the
+  once-registered function never closes over a stale `entity`/`storyPath`
+  from an earlier render). The existing unmount-flush effect stays
+  unchanged as a catch-all for navigation paths that don't go through
+  `goBack`/`goToRoot` at all (e.g. a Sidebar click to a different top-level
+  view) — `flushSave` already no-ops if the body is unchanged, so the two
+  mechanisms overlapping on the navStack paths is harmless, not a double-save
+  bug.
+
+**Verified live** (mock backend, browser preview): drilled Characters →
+Scenes → Editor (`navStack.length === 2`) and confirmed both buttons now
+appear in the global header from within the Editor; typed an edit, clicked
+"Zurück zur Übersicht" immediately (before the 800ms autosave debounce), and
+confirmed the edit was present and marked "Gespeichert" after landing back
+on Characters — proving the flush-before-navigate ordering holds through the
+new generic path. Single-step "Zurück" from the Editor also verified.
+`tsc --noEmit` and `npm run build` both clean.

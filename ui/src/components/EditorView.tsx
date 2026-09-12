@@ -10,13 +10,17 @@
  *  kurzen Schreibpause automatisch gespeichert; Schließen/Zurück speichert
  *  ausstehende Änderungen sofort statt sie zu verwerfen.
  *
- *  Navigation: Zurück (pop) + "Zurück zur Übersicht" (zum Stack-Boden). Die
+ *  Navigation: Zurück/"Zurück zur Übersicht" leben als generische Buttons im
+ *  globalen Header (App.tsx, navStack-getrieben) statt hier — der Editor
+ *  registriert nur seine Autosave-Flush-Funktion über registerBeforeNavigate,
+ *  damit goBack/goToRoot ausstehende Änderungen wegräumen, bevor sie
+ *  navigieren (siehe App.tsx-Kommentar bei beforeNavigateRef). Die
  *  Herkunfts-View stellt ihre Auswahl über lastSelectedByView selbst wieder her.
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "../runtime/tauri";
-import { AlertCircle, ArrowLeft, Check, Eye, Home, Loader2, Pencil, RefreshCw } from "lucide-react";
+import { AlertCircle, Check, Eye, Loader2, Pencil, RefreshCw } from "lucide-react";
 import { renderMarkdown } from "../lib/markdown";
 import { resolveEditorEntity } from "../lib/editorEntity";
 import { splitSceneVersionBody } from "../lib/sceneVersion";
@@ -37,8 +41,10 @@ interface Props {
   storyPath: string;
   entityId: string;
   onReload: () => Promise<void>;
-  onBack: () => void;
-  onToRoot: () => void;
+  // Trägt die Autosave-Flush-Funktion in App.tsx ein/aus, damit die globalen
+  // Zurück/Übersicht-Buttons dort ausstehende Änderungen vor dem Navigieren
+  // abwarten können — siehe Datei-Kommentar oben.
+  registerBeforeNavigate?: (fn: (() => Promise<void>) | null) => void;
   onNavigateToEntity?: (view: string, id: string) => void;
   // Scroll- und Cursor-Position im Editor-Inhalt (nur Bearbeiten-Modus) über
   // Mounts hinweg erhalten — z.B. für den Sidebar-Sprung "Zurück zum Editor"
@@ -61,8 +67,7 @@ export default function EditorView({
   storyPath,
   entityId,
   onReload,
-  onBack,
-  onToRoot,
+  registerBeforeNavigate,
   onNavigateToEntity,
   initialScrollTop,
   onScrollChange,
@@ -190,7 +195,12 @@ export default function EditorView({
     debounceRef.current = setTimeout(() => flushSave(value), AUTOSAVE_DELAY_MS);
   }
 
-  // Beim Unmount (Zurück/Übersicht): ausstehende Änderung sofort speichern.
+  // Beim Unmount (Zurück/Übersicht/Sidebar-Wechsel): ausstehende Änderung
+  // sofort speichern. Deckt Navigationswege ab, die NICHT über goBack/goToRoot
+  // laufen (z.B. ein Sidebar-Klick auf eine andere Top-Level-Sicht) — für die
+  // beiden navStack-Wege übernimmt registerBeforeNavigate unten dieselbe
+  // Aufgabe bereits VOR dem Unmount (flushSave ist idempotent, siehe Guard
+  // dort: ein doppelter Aufruf mit unverändertem Body ist ein No-Op).
   useEffect(() => {
     return () => {
       if (debounceRef.current) {
@@ -201,15 +211,22 @@ export default function EditorView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function requestBack() {
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    flushSave(body).then(onBack);
-  }
+  // Immer die aktuelle flushSave-Closure hinter einer stabilen Referenz
+  // halten, damit die EINMALIG (Mount) registrierte Flush-Funktion nie eine
+  // veraltete `entity`/`storyPath`-Bindung aus einem früheren Render benutzt.
+  const flushSaveRef = useRef(flushSave);
+  useEffect(() => {
+    flushSaveRef.current = flushSave;
+  });
 
-  function requestToRoot() {
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    flushSave(body).then(onToRoot);
-  }
+  useEffect(() => {
+    registerBeforeNavigate?.(() => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      return flushSaveRef.current(bodyRef.current);
+    });
+    return () => registerBeforeNavigate?.(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function adoptExternalChange() {
     if (externalChange === null) return;
@@ -274,16 +291,9 @@ export default function EditorView({
 
   return (
     <div className="h-full flex flex-col">
-      {/* Header: Zurück + Titel + Modus + Zurück-zur-Übersicht */}
+      {/* Header: Titel + Modus + Neu-laden. Zurück/Übersicht sitzen jetzt im
+          globalen App-Header (siehe Datei-Kommentar oben). */}
       <div className="flex items-center gap-2 px-4 py-2 border-b border-line shrink-0">
-        <button
-          onClick={requestBack}
-          title="Zurück"
-          aria-label="Zurück"
-          className="text-ink-muted hover:text-ink p-1.5 rounded hover:bg-surface-1 shrink-0"
-        >
-          <ArrowLeft size={15} />
-        </button>
         <div className="min-w-0 flex-1">
           <h2 className="text-sm font-semibold text-ink truncate">{displayTitle}</h2>
           <SaveStatusLine status={status} />
@@ -316,14 +326,6 @@ export default function EditorView({
           className="text-ink-muted hover:text-ink p-1.5 rounded hover:bg-surface-1 shrink-0 disabled:opacity-40"
         >
           <RefreshCw size={15} className={refreshing ? "animate-spin" : ""} />
-        </button>
-        <button
-          onClick={requestToRoot}
-          title="Zurück zur Übersicht"
-          aria-label="Zurück zur Übersicht"
-          className="text-ink-muted hover:text-ink p-1.5 rounded hover:bg-surface-1 shrink-0"
-        >
-          <Home size={15} />
         </button>
       </div>
 

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke, listen, isMacTauriWindow } from "./runtime/tauri";
 import { applyTheme } from "./lib/theme";
 import { resolveEditorEntity } from "./lib/editorEntity";
-import { ArrowLeft, FolderOpen, Plus, Loader2, RefreshCw, X, MessageSquare, PanelRight } from "lucide-react";
+import { ArrowLeft, FolderOpen, Home, Plus, Loader2, RefreshCw, X, MessageSquare, PanelRight } from "lucide-react";
 import Sidebar from "./components/Sidebar";
 import ChatPanel from "./components/ChatPanel";
 import SidePanel from "./components/SidePanel";
@@ -146,9 +146,22 @@ function App() {
     setCurrentView("editor");
   }
 
+  // Manche Views haben ungespeicherte, debounced Änderungen (aktuell nur der
+  // Editor, siehe EditorView) — die müssen VOR einem Sicht-Wechsel raus,
+  // sonst gewinnt beim Unmount ein Race zwischen dem Autosave-Timeout und dem
+  // Reload der Zielsicht. Statt dass jede View das selbst wissen muss, trägt
+  // die aktuell aktive View hier optional eine Flush-Funktion ein; goBack/
+  // goToRoot warten (generisch, ohne View-Sonderfall) darauf, bevor sie
+  // navigieren. Views ohne ungespeicherten Zustand registrieren nichts.
+  const beforeNavigateRef = useRef<(() => Promise<void>) | null>(null);
+  function registerBeforeNavigate(fn: (() => Promise<void>) | null) {
+    beforeNavigateRef.current = fn;
+  }
+
   // Zurück: poppt den letzten Stack-Eintrag und stellt ihn wieder her — View
   // wechseln plus (falls vorhanden) die dort ausgewählte Entität erneut fokussieren.
-  function goBack() {
+  async function goBack() {
+    await beforeNavigateRef.current?.();
     setNavStack((prev) => {
       if (prev.length === 0) return prev;
       const last = prev[prev.length - 1];
@@ -164,7 +177,8 @@ function App() {
 
   // Zurück zur Übersicht: springt in einem Schritt zum Boden des Stacks (der
   // Sicht, von der aus der aktuelle Drilldown ursprünglich begann) und leert ihn.
-  function goToRoot() {
+  async function goToRoot() {
+    await beforeNavigateRef.current?.();
     setNavStack((prev) => {
       if (prev.length === 0) return prev;
       const first = prev[0];
@@ -414,12 +428,13 @@ function App() {
           RESERVE_TRAFFIC_LIGHTS ? "pl-20" : "pl-4"
         }`}
       >
-        {/* Globaler Zurück-Button: sichtbar sobald der navStack einen Eintrag
-            hat, egal von wo aus man dorthin navigiert ist (Deep-Link zu einer
-            verwandten Entität oder Editor geöffnet). Der Editor hat zusätzlich
-            seinen eigenen Zurück-Button (der vor dem Zurückspringen erst
-            ausstehende Änderungen speichert), deshalb hier ausgeblendet. */}
-        {navStack.length > 0 && currentView !== "editor" && (
+        {/* Globale Zurück/Übersicht-Buttons: sichtbar sobald der navStack einen
+            Eintrag hat, unabhängig von der aktuellen Sicht (Deep-Link zu einer
+            verwandten Entität oder Editor geöffnet) — EINE Navigation für
+            jeden Drilldown statt eines pro View gebauten Sonderfalls. Vor dem
+            eigentlichen Sprung räumt goBack/goToRoot erst ausstehende
+            ungespeicherte Änderungen weg (siehe registerBeforeNavigate). */}
+        {navStack.length > 0 && (
           <button
             title={`Zurück zu ${VIEW_LABELS[navStack[navStack.length - 1].view] ?? navStack[navStack.length - 1].view}`}
             aria-label="Zurück"
@@ -427,6 +442,16 @@ function App() {
             onClick={goBack}
           >
             <ArrowLeft size={14} />
+          </button>
+        )}
+        {navStack.length > 1 && (
+          <button
+            title={`Zurück zur Übersicht (${VIEW_LABELS[navStack[0].view] ?? navStack[0].view})`}
+            aria-label="Zurück zur Übersicht"
+            className="w-7 h-7 rounded inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-1 shrink-0"
+            onClick={goToRoot}
+          >
+            <Home size={14} />
           </button>
         )}
         <span className="text-sm font-semibold tracking-tight">Sweb</span>
@@ -579,8 +604,7 @@ function App() {
               storyPath={storyPath ?? ""}
               entityId={editorEntityId}
               onReload={() => loadStory(storyPath ?? "")}
-              onBack={goBack}
-              onToRoot={goToRoot}
+              registerBeforeNavigate={registerBeforeNavigate}
               onNavigateToEntity={goToEntity}
               initialScrollTop={editorScrollRef.current[editorEntityId]}
               onScrollChange={(top) => {
