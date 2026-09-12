@@ -1594,22 +1594,3 @@ path) — layout held up, chip grew as expected without breaking anything
 around it. **Worth a deliberate look once real images are actually
 attached to characters**, to confirm the real `convertFileSrc(thumb_path)`
 resolution behaves as expected outside `ImagesSection`'s original context.
-
-**Update — confirmed working against real data, avatar bumped to 20px.**
-User tried it in the real app: works, but 16px read as too small. Bumped
-`ManuscriptSceneCard`'s avatar to 20px (`w-5 h-5`).
-
-**Update — extended to the Charaktere list row** (the "list rows" candidate
-from the original discussion). `CharactersPage.tsx` now calls
-`useImageResolver` too and passes a `renderPrefix` to `EntityListColumn`
-showing the same 20px portrait before the title — reusing
-`EntityListColumn`'s existing generic `renderPrefix` slot (already used by
-`ChaptersPage` for its index number), so no changes to the shared component
-itself were needed. No fallback icon when a character has no image (unlike
-the Star fallback in the scene-card chip) — `showStatusDot` already fills
-the "before the title" role for characters, so an empty slot doesn't stand
-out. Verified live: no image → row unchanged, no console errors; avatar
-sizing/placement sanity-checked via the same synthetic-image DOM technique
-used for the scene-card chip, since the mock/test data still has no real
-character images attached (same honest limitation as before). `tsc
---noEmit`/`npm run build` clean.
