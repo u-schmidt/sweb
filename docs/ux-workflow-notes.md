@@ -1434,17 +1434,25 @@ drive; `tsc --noEmit`/`npm run build` are clean and the change is
 low-risk (a well-known diff-library function plus a straightforward
 span-per-chunk render, same `Props` shape as before).
 
-**(B) — not started, needs a product decision first.** Checked
-[versioning.rs](../src/versioning.rs): checkpoint commits currently only
-happen around chat turns ("vor/nach jedem Chat-Turn" per its own module
-comment) — a manual edit (EditorView autosave, ScenesView/ChaptersPage
-inline edits) does NOT get its own commit boundary; it just sits as dirty
-state until the next chat-turn checkpoint sweeps it up. So "diff my own
-edits" first needs an answer to "diff against what, exactly?" before any
-UI work — candidates not yet decided: diff against the last chat-turn
-checkpoint (i.e. "everything since the agent last touched files," which
-would also always include any of the agent's own subsequent changes mixed
-in); a session-boundary checkpoint (commit once on story open/close, diff
-against that); or a manual "mark a checkpoint now" action the user
-triggers deliberately before a writing session. Parked here rather than
-guessed at.
+**(B) — not started, deliberately parked** (same "let it sit" call as the
+scene/scene-version split and Chat/Rail consolidation). Checked
+[versioning.rs](../src/versioning.rs)/`ChatPanel.tsx`'s checkpoint wiring
+to pin down what "against the last chat-turn checkpoint" (the option
+leaned toward when this comes back up) actually requires:
+
+- A turn's shown diff (`checkpoint_before → checkpoint_after`, via
+  `git_diff_turn`) is deliberately just that turn's own agent-driven
+  changes.
+- Any manual edit made *between* turns has no commit boundary of its own —
+  `commit_snapshot` just commits whatever's dirty the next time
+  `git_checkpoint` runs, which happens right as establishing the *next*
+  turn's `checkpoint_before`. That gap (previous message's
+  `checkpoint_after` → next message's `checkpoint_before`) is never
+  diffed or shown anywhere today, but both commit IDs already exist in the
+  message history — nothing new to compute or store.
+- So this specific option is smaller than it first looked: `git_diff_turn`
+  already takes two arbitrary commit IDs, so this is mostly a UI-wiring
+  task (surface that ID pair somewhere) rather than new backend or
+  data-model work, whenever it's picked back up. Other candidates (a
+  session-boundary checkpoint, a manual "mark a checkpoint" action) stay
+  on the table too, not ruled out — just not the current lean.
