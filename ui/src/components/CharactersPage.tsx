@@ -16,6 +16,7 @@ import EntityPickerField from "./shared/EntityPickerField";
 import RelationRow from "./shared/RelationRow";
 import { CharacterPathTab } from "./CharacterPathTab";
 import { useEntityCrud } from "../hooks/useEntityCrud";
+import { useImageResolver } from "../hooks/useImageResolver";
 import { renderMarkdown } from "../lib/markdown";
 import { useCharacterColors } from "../lib/characterColors";
 import { usePublishSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
@@ -86,6 +87,12 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
       status: d.status ?? e.status ?? "",
     }),
   });
+
+  // Portrait-Thumbnail je Zeile in der Charaktere-Liste (siehe
+  // docs/ux-workflow-notes.md, "Bilder mehr nutzen") — kein Fallback-Icon,
+  // wenn keins vorhanden ist: der Status-Punkt (showStatusDot) übernimmt
+  // schon die "vor dem Titel"-Rolle, ein leerer Slot fällt nicht auf.
+  const { resolveThumb } = useImageResolver(storyPath, imagePoolPath);
 
   // Alle Szenen, in denen der Charakter vorkommt (als Fokus ODER anwesend).
   const scenes = selected
@@ -406,6 +413,12 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
         createTitle="Neuer Charakter"
         emptyText="Noch keine Charaktere."
         renderSubtitle={(c) => c.role ? <div className="text-xs text-ink-muted truncate">{c.role}</div> : null}
+        renderPrefix={(c) => {
+          const avatarSrc = resolveThumb(c.images?.[0]);
+          return avatarSrc ? (
+            <img src={avatarSrc} alt="" className="w-5 h-5 rounded-full object-cover shrink-0" />
+          ) : null;
+        }}
         showSort
         showStatusFilter
         showStatusDot
