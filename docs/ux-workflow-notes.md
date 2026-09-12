@@ -1456,3 +1456,90 @@ leaned toward when this comes back up) actually requires:
   data-model work, whenever it's picked back up. Other candidates (a
   session-boundary checkpoint, a manual "mark a checkpoint" action) stay
   on the table too, not ruled out — just not the current lean.
+
+---
+
+## ManuscriptView — v1 shipped (2026-09-12)
+
+The "Manuscript view" idea from the chapter-page brain-dump session, worked
+through and built the same session. Confirmed additive, not a ChaptersPage
+rework — user does not want one-at-a-time Chapters replaced (it already
+works fine for structure), just wants a SECOND, separate continuous
+read/write surface layered on top. Four decisions settled before writing
+any code:
+
+1. **Entry point:** a permanent Sidebar item (this is for daily writing,
+   unlike `CharacterPathView`, which was deliberately kept out of the
+   Sidebar as an occasional lens).
+2. **Scope, v1:** pure reading + inline prose editing only. No structural
+   editing (reorder, add/remove scenes, Beats/Notizen) — that stays in
+   ChaptersPage/EditorView, reached via the same escape hatches
+   `ManuscriptSceneCard` already had.
+3. **Default state on open:** everything collapsed except near the last
+   reading position.
+4. **SidePanel tabs:** none in v1.
+
+**What shipped:**
+- **Reuse, more than expected going in.** Chapters already come back from
+  the backend pre-sorted in reading order (`Graph::chapters_sorted()`,
+  [graph.rs:584](../src/graph.rs:584), applied server-side in
+  [lib.rs:858](../src-tauri/src/lib.rs:858)) — `entities.filter(e => e.type
+  === "chapter")` on the frontend needed zero new sorting logic.
+- Extracted [ManuscriptSceneCard.tsx](../ui/src/components/ManuscriptSceneCard.tsx)
+  out of `ChaptersPage.tsx` (was page-local) — same component, same
+  click-to-edit fix from earlier this session, now shared by both views
+  instead of risking a second copy drifting out of sync.
+  `ChaptersPage.tsx` now imports it instead of defining it.
+- Extracted [lib/manuscriptChapter.ts](../ui/src/lib/manuscriptChapter.ts):
+  `resolveChapterScenes` (Chapter.order → scene entities, with the
+  scene.chapter fallback) and `buildManuscript` (effective version + prose +
+  word count per scene) — both were inline in `ChaptersPage.tsx`, now used
+  by both it and the new view from one place.
+- New [ManuscriptView.tsx](../ui/src/components/ManuscriptView.tsx): loops
+  over all chapters (already ordered), renders a sticky "N — Titel" header
+  per chapter (plain CSS `position: sticky`, no JS scroll-tracking needed)
+  followed by its `ManuscriptSceneCard`s in one continuous scroll.
+- **Default-collapse mechanism** (point 3): tracked as an "expanded" set
+  rather than ChaptersPage's "collapsed" set — inverted on purpose, so an
+  empty set means "everything collapsed" for free, the correct fresh-session
+  default, with no separate "was this ever opened before" flag needed. On
+  first-ever mount (ref empty) the set is seeded with the book's first scene
+  so there's always something to read; after that, whatever the user has
+  expanded persists via a new `manuscriptExpandedScenesRef` in `App.tsx`
+  (same ref-survives-unmount pattern as `chaptersCollapsedRef`, kept as a
+  **separate** ref — reading the whole book and doing structural work on one
+  chapter are different sessions, shouldn't fight over collapse state). A
+  single `manuscriptScrollRef` (one number, not a per-chapter map — it's one
+  continuous scroll area) restores scroll position the same way.
+- New permanent Sidebar entry ("Manuskript", `NotebookText` icon, between
+  Szenen and Timeline). New `"manuscript"` case in `App.tsx`, wired through
+  the same `goToEntity`/`openEditor` callbacks every other view uses — scene
+  links and the Beats/Notizen editor escape-hatch work identically to
+  ChaptersPage's manuscript section.
+- No backend/Tauri changes — reads `entities`/`bodies` exactly like
+  ChaptersPage already does.
+
+**Caught and fixed during review, before it shipped:** the chapter titles in
+the real story data already read like "Kapitel 1 — Anfang" (authored text),
+so an initial `Kapitel {index+1} — {chapter.title}` sticky-header format
+doubled up into "Kapitel 1 — Kapitel 1 — Anfang". Fixed to match
+`ChaptersPage`'s own list-row convention instead: a small muted index badge
+next to the raw title, not fused into one string.
+
+**Verified live** (mock backend, browser preview): sidebar entry navigates
+correctly; first scene of the book expanded by default, second collapsed;
+expanding the second scene did NOT collapse the first (confirming the
+seeded-initial-state fix actually works, not just the steady-state
+behavior); expanded state and view identity survived a full navigate-away-
+and-back cycle; inline click-to-edit works identically to ChaptersPage;
+clicking a scene title still correctly jumps to ScenesView with working
+Back navigation; `ChaptersPage` itself re-verified unchanged after the
+extraction refactor. `tsc --noEmit` and `npm run build` both clean.
+
+**Deliberately not in v1** (all explicitly scoped out, not forgotten):
+per-chapter collapse-all/expand-all (present in ChaptersPage, would be easy
+to add here too if wanted); a jump-to-chapter list (ruled out by decision 4
+above); whole-book expand-all (would defeat the performance point of
+defaulting to collapsed); any indication of whether ChaptersPage/ScenesView
+are still needed once this gets real usage — an open question left for
+later, same "prove it's dead before removing it" bar as Storylines.

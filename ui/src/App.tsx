@@ -12,6 +12,7 @@ import ScenesView from "./components/ScenesView";
 import CharactersPage from "./components/CharactersPage";
 import LocationsPage from "./components/LocationsPage";
 import ChaptersPage from "./components/ChaptersPage";
+import ManuscriptView from "./components/ManuscriptView";
 import ConceptsPage from "./components/ConceptsPage";
 import SettingsPage from "./components/SettingsPage";
 import GraphView from "./components/graph/GraphView";
@@ -25,6 +26,7 @@ import type { StoryData } from "./types";
 const VIEW_LABELS: Record<string, string> = {
   story: "Story",
   scenes: "Szenen",
+  manuscript: "Manuskript",
   timeline: "Timeline",
   graph: "Graph",
   chapters: "Kapitel",
@@ -237,6 +239,16 @@ function App() {
   // pro Scroll-Event zu erzwingen.
   const chaptersScrollRef = useRef<Record<string, number>>({});
   const chaptersCollapsedRef = useRef<Set<string>>(new Set());
+
+  // Dieselbe Ref-statt-State-Begründung wie oben, für ManuscriptView (das
+  // ganze Buch als EIN durchgehender Lesefluss, siehe dort) — EIN
+  // Scroll-Wert statt einer Kapitel-Map, weil hier nur ein einziger
+  // Scroll-Bereich existiert, und ein eigenes, von chaptersCollapsedRef
+  // getrenntes Set: das ganze Buch lesen und an EINEM Kapitel strukturell
+  // arbeiten sind unterschiedliche Sitzungen, die sich nicht gegenseitig
+  // beim Ein-/Ausklappen beeinflussen sollen.
+  const manuscriptScrollRef = useRef<number>(0);
+  const manuscriptExpandedScenesRef = useRef<Set<string>>(new Set());
 
   // Auf das "story-changed"-Event hören: Wenn der Watcher eine .md-Änderung
   // meldet (z.B. der Agent hat im Hintergrund etwas geändert), die Story
@@ -595,6 +607,19 @@ function App() {
             <ConceptsPage {...entityViewProps} storySlug={storySlug} />
           )}
 
+          {story && currentView === "manuscript" && (
+            <ManuscriptView
+              entities={story.entities}
+              bodies={story.bodies}
+              storyPath={storyPath ?? ""}
+              onReload={() => loadStory(storyPath ?? "")}
+              onNavigateToEntity={goToEntity}
+              onOpenEditor={openEditor}
+              expandedScenesRef={manuscriptExpandedScenesRef}
+              scrollTopRef={manuscriptScrollRef}
+            />
+          )}
+
           {story && currentView === "editor" && editorEntityId && (
             <EditorView
               entities={story.entities}
@@ -619,7 +644,7 @@ function App() {
 
           {currentView === "settings" && <SettingsPage />}
 
-          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "graph" && currentView !== "scenes" && currentView !== "characters" && currentView !== "locations" && currentView !== "chapters" && currentView !== "concepts" && currentView !== "settings" && currentView !== "editor" && (
+          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "graph" && currentView !== "scenes" && currentView !== "manuscript" && currentView !== "characters" && currentView !== "locations" && currentView !== "chapters" && currentView !== "concepts" && currentView !== "settings" && currentView !== "editor" && (
             <div className="p-6 text-ink-muted">
               Sicht "{currentView}" kommt noch.
             </div>

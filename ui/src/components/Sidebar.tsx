@@ -3,7 +3,7 @@
  *  Erstnutzer — man musste jeden Eintrag einzeln hovern, um zu wissen, was
  *  er tut). */
 
-import { Home, BookOpen, Map, MapPin, Users, Layers, Lightbulb, Network, Settings, Pencil, X, LucideIcon } from "lucide-react";
+import { Home, BookOpen, Map, MapPin, Users, Layers, Lightbulb, Network, NotebookText, Settings, Pencil, X, LucideIcon } from "lucide-react";
 
 type NavItem = {
   icon: LucideIcon;
@@ -15,6 +15,7 @@ const NAV_ITEMS: NavItem[] = [
   { icon: Home, label: "Story", view: "story" },
   { icon: Layers, label: "Kapitel", view: "chapters" },
   { icon: BookOpen, label: "Szenen", view: "scenes" },
+  { icon: NotebookText, label: "Manuskript", view: "manuscript" },
   { icon: Map, label: "Timeline", view: "timeline" },
   { icon: Network, label: "Graph", view: "graph" },
   { icon: Users, label: "Charaktere", view: "characters" },

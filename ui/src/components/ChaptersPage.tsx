@@ -8,7 +8,7 @@
 
 import { useEffect, useMemo, useRef, useState, type MutableRefObject, type UIEvent } from "react";
 import { invoke } from "../runtime/tauri";
-import { BookOpen, ChevronUp, ChevronDown, ChevronsUp, ChevronsDown, ChevronRight, X, Star, AlertTriangle, Edit3, ListOrdered, Pencil, Eye, StickyNote } from "lucide-react";
+import { BookOpen, ChevronUp, ChevronDown, ChevronsUp, ChevronsDown, X, Star, AlertTriangle, ListOrdered, Pencil, Eye, StickyNote } from "lucide-react";
 import type { Entity, TimelineItem } from "../types";
 import ImagesSection from "./ImagesSection";
 import Dropdown from "./Dropdown";
@@ -17,11 +17,12 @@ import InlineField from "./shared/InlineField";
 import EntityListColumn from "./shared/EntityListColumn";
 import EntityDetailHeader from "./shared/EntityDetailHeader";
 import EntityPickerField from "./shared/EntityPickerField";
+import ManuscriptSceneCard from "./ManuscriptSceneCard";
 import { flattenTimeline } from "../lib/characterPath";
+import { resolveChapterScenes, buildManuscript } from "../lib/manuscriptChapter";
 import { useEntityCrud } from "../hooks/useEntityCrud";
 import { renderMarkdown } from "../lib/markdown";
 import { statusStage } from "../lib/statusMeta";
-import { extractProse, wordCount, splitSceneVersionBody, joinSceneVersionBody } from "../lib/sceneVersion";
 import { useEscapeKey } from "../hooks/useEscapeKey";
 import { usePublishSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
 
@@ -143,21 +144,9 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
   const charName = (slug?: string) =>
     slug ? (allCharacters.find((c) => c.id === slug)?.title ?? slug) : "";
 
-  // Die Szenen dieses Kapitels in der Reihenfolge aus `order` (Wahrheit).
-  // Szenen, die per scene.chapter zugeordnet sind, aber nicht in order stehen,
-  // werden ans Ende angehängt (Konsistenz-Fallback).
-  const scenes = selected
-    ? (() => {
-        const ordered = (selected.order ?? [])
-          .map((id) => allScenes.find((s) => s.id === id))
-          .filter((s): s is Entity => !!s);
-        const orderedIds = new Set(ordered.map((s) => s.id));
-        const extra = allScenes.filter(
-          (s) => s.chapter === selected.id && !orderedIds.has(s.id)
-        );
-        return [...ordered, ...extra];
-      })()
-    : [];
+  // Die Szenen dieses Kapitels in der Reihenfolge aus `order` (Wahrheit),
+  // siehe resolveChapterScenes für die Konsistenz-Fallback-Logik.
+  const scenes = selected ? resolveChapterScenes(selected, allScenes) : [];
 
   // Szenen, die noch keinem Kapitel zugeordnet sind (fürs Hinzufügen).
   // Wichtig: NICHT `|| s.chapter === selected?.id` — jede Szene mit
@@ -225,19 +214,12 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unassignedScenes, chronoIndex]);
 
-  // Das Manuskript: für jede Szene die effektive Version (die ausgewählte,
-  // sonst die erste vorhandene als Fallback — damit das Kapitel trotzdem
-  // durchgängig lesbar bleibt) + deren Ausformulierung + Wortzahl. Einmal
-  // vorberechnet statt inline im Render, weil Gesamtwortzahl und die
-  // "fehlt Auswahl"-Warnung dieselben Daten brauchen.
+  // Das Manuskript: für jede Szene die effektive Version + Ausformulierung +
+  // Wortzahl (siehe buildManuscript). Einmal vorberechnet statt inline im
+  // Render, weil Gesamtwortzahl und die "fehlt Auswahl"-Warnung dieselben
+  // Daten brauchen.
   const allVersions = entities.filter((e) => e.type === "scene-version");
-  const manuscript = scenes.map((s) => {
-    const sceneVersions = allVersions.filter((v) => v.scene === s.id);
-    const selectedVersion = sceneVersions.find((v) => v.id === s["selected-version"]) ?? null;
-    const effectiveVersion = selectedVersion ?? sceneVersions[0] ?? null;
-    const prose = effectiveVersion ? extractProse(bodies[`${s.id}::${effectiveVersion.id}`] ?? "") : "";
-    return { scene: s, sceneVersions, selectedVersion, effectiveVersion, prose, words: wordCount(prose) };
-  });
+  const manuscript = buildManuscript(scenes, allVersions, bodies);
   const totalWords = manuscript.reduce((sum, m) => sum + m.words, 0);
   // Nur bei echter Mehrdeutigkeit warnen (2+ Versionen, keine markiert) — bei
   // genau einer Version ist der Fallback (sceneVersions[0]) keine Lücke,
@@ -656,240 +638,6 @@ function ChapterNotesCard({
       </div>
       {saving && <p className="text-[10px] text-ink-faint mt-1">Speichert…</p>}
       {error && <p className="text-[10px] text-red-400 mt-1">{error}</p>}
-    </div>
-  );
-}
-
-const PROSE_AUTOSAVE_DELAY_MS = 800;
-
-// ManuscriptSceneCard — eine Szene im Manuskript-Lesefluss. Kernstück von
-// Item f) (siehe docs/ux-workflow-notes.md, "manuscript-first chapter view"):
-// die Ausformulierung ist direkt anklickbar editierbar (Klick auf den Text →
-// CodeMirror-Box, debounced Autosave, genau das Muster aus EntityQuickCard/
-// SceneContextRail), statt für jede Korrektur in den separaten EditorView zu
-// wechseln — löst den "sieben Schritte für einen Tippfehler"-Fall auf ein
-// simples "klicken, tippen, fertig" auf.
-//
-// Reorder/Hinzufügen/Entfernen sind bewusst NICHT mehr Teil dieser Karte
-// (siehe sidePanelTabs in ChaptersPage) — diese Karte ist nur noch Lesen +
-// Ausformulierung editieren; Beats/Notizen bleiben im vollen EditorView
-// (onOpenEditor), der dafür besser passt als eine Inline-Box im Lesefluss.
-function ManuscriptSceneCard({
-  index,
-  scene: s,
-  sceneVersions,
-  selectedVersion,
-  effectiveVersion,
-  isCollapsed,
-  onToggleCollapsed,
-  focusName,
-  rawBody,
-  storyPath,
-  onReload,
-  onNavigateToEntity,
-  onOpenEditor,
-}: {
-  index: number;
-  scene: Entity;
-  sceneVersions: Entity[];
-  selectedVersion: Entity | null;
-  effectiveVersion: Entity | null;
-  isCollapsed: boolean;
-  onToggleCollapsed: () => void;
-  focusName: string | null;
-  rawBody: string;
-  storyPath: string;
-  onReload: () => Promise<void>;
-  onNavigateToEntity?: (view: string, id: string) => void;
-  onOpenEditor?: (id: string) => void;
-}) {
-  const stage = statusStage(effectiveVersion?.status);
-  // `null` = Body folgt nicht der Beats/Ausformulierung-Konvention (siehe
-  // splitSceneVersionBody) — dann bleibt es beim reinen Lesen + Verweis auf
-  // den vollen Editor, statt einen Body zu erraten/zu verstümmeln.
-  const parts = effectiveVersion ? splitSceneVersionBody(rawBody) : null;
-  const canEditInline = !!parts;
-  const staticProse = parts ? parts.prose : extractProse(rawBody);
-
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(staticProse);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Nur bei Szenen-/Versionswechsel reseeden (nicht bei jedem Reload nach dem
-  // eigenen Autosave) — dasselbe Muster wie EntityQuickCard.
-  useEffect(() => {
-    setDraft(staticProse);
-    setEditing(false);
-    setError(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [s.id, effectiveVersion?.id]);
-
-  async function save(nextProse: string) {
-    if (!effectiveVersion || !parts) return;
-    setSaving(true);
-    setError(null);
-    try {
-      await invoke("update_entity", {
-        path: storyPath,
-        entity: { ...effectiveVersion, type: "scene-version" },
-        body: joinSceneVersionBody({ ...parts, prose: nextProse }),
-      });
-      await onReload();
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  function handleChange(value: string) {
-    setDraft(value);
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => save(value), PROSE_AUTOSAVE_DELAY_MS);
-  }
-
-  const words = wordCount(draft);
-
-  return (
-    <div className="border border-line rounded-lg overflow-hidden">
-      {/* Szenen-Kopfzeile: Ein-/Ausklappen + Reihenfolge + Titel + Version/Status */}
-      <div className="flex items-center gap-2 px-3 py-2 bg-surface-1/60 flex-wrap">
-        <button
-          onClick={onToggleCollapsed}
-          title={isCollapsed ? "Ausformulierung einblenden" : "Ausformulierung ausblenden"}
-          className="text-ink-muted hover:text-ink p-0.5 rounded hover:bg-surface-2 shrink-0"
-        >
-          {isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-        </button>
-        <span className="text-xs text-ink-muted w-5 shrink-0 text-right">{index + 1}</span>
-        <BookOpen size={13} className="text-sky-400 shrink-0" />
-        {/* Fokus: aus wessen Perspektive wird die Szene erzählt. Fix an
-            fester Position links (zwischen Icon und Titel), damit er in
-            allen Zeilen an derselben Stelle steht und nicht durch
-            unterschiedlich lange Titel flattern kann. Klick → Charakter. */}
-        {s.focus && (
-          <button
-            onClick={() => onNavigateToEntity?.("characters", s.focus!)}
-            title={`Fokus: ${focusName}`}
-            className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-full border border-line-strong bg-surface-1/60 text-ink-secondary hover:text-ink hover:border-ink-muted shrink-0"
-          >
-            <Star size={10} className="text-amber-400" />
-            {focusName}
-          </button>
-        )}
-        <button
-          onClick={() => onNavigateToEntity?.("scenes", s.id)}
-          className="text-sm font-medium text-ink hover:underline truncate"
-        >
-          {s.title}
-        </button>
-        {effectiveVersion ? (
-          <>
-            <span className="text-xs text-ink-muted truncate">
-              {effectiveVersion.label || effectiveVersion.id}
-            </span>
-            {/* Nur bei echter Mehrdeutigkeit warnen (2+ Versionen, keine
-                markiert) — bei genau einer Version ist der Fallback keine
-                Lücke, sondern die einzig mögliche Wahl. */}
-            {sceneVersions.length > 1 && !selectedVersion && (
-              <span
-                className="text-[10px] text-amber-400 shrink-0"
-                title="Nicht explizit als finale Version markiert (siehe Szenen-Ansicht)"
-              >
-                nicht ausgewählt
-              </span>
-            )}
-            <span className="text-[10px] text-ink-faint shrink-0">{words} Wörter</span>
-          </>
-        ) : (
-          <span className="text-xs text-red-400 shrink-0">
-            {sceneVersions.length === 0 ? "Keine Version vorhanden" : "Keine Version ausgewählt"}
-          </span>
-        )}
-        {s.event && <span className="text-[10px] text-ink-muted shrink-0">{s.event}</span>}
-        <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-          {/* Status-Chip rechtsbündig — auffällig (amber-Pill), daher in der
-              rechten Gruppe, wo er untereinander sauber ausgerichtet steht
-              statt links zu flattern. */}
-          {stage.key !== "" && (
-            <span className={`text-[10px] px-1.5 py-0.5 rounded-full border shrink-0 ${stage.badgeClass}`}>
-              {stage.label}
-            </span>
-          )}
-          {effectiveVersion && (
-            <button
-              onClick={() => onOpenEditor?.(`${s.id}::${effectiveVersion.id}`)}
-              title="Beats/Notizen im vollen Editor bearbeiten"
-              className="text-ink-faint hover:text-ink-secondary p-0.5 rounded hover:bg-surface-2"
-            >
-              <Edit3 size={13} />
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Ausformulierung der effektiven Version — anklickbar editierbar. */}
-      {!isCollapsed && (
-        <div className="px-4 py-3">
-          {!effectiveVersion ? (
-            <p className="text-xs text-ink-faint italic">
-              {sceneVersions.length === 0 ? "Noch keine Version angelegt." : "Diese Version hat noch keine Ausformulierung."}
-            </p>
-          ) : canEditInline ? (
-            editing ? (
-              <>
-                <CodeMirrorEditor
-                  compact
-                  autoHeight
-                  value={draft}
-                  onChange={handleChange}
-                  autoFocus
-                  className="w-full text-sm"
-                />
-                <div className="flex items-center gap-2 mt-1.5">
-                  {saving && <span className="text-[10px] text-ink-faint">Speichert…</span>}
-                  {error && <span className="text-[10px] text-red-400">{error}</span>}
-                  <button
-                    onClick={() => setEditing(false)}
-                    className="ml-auto text-[11px] text-ink-muted hover:text-ink-secondary"
-                  >
-                    Fertig
-                  </button>
-                </div>
-              </>
-            ) : (
-              // Nur der Stift-Button ist der Klick-Ziel, nicht mehr der ganze
-              // Textblock (siehe docs/ux-workflow-notes.md) — sonst löst
-              // jeder Klick beim Lesen (Cursor setzen, Text markieren)
-              // versehentlich den Editier-Modus aus, und der Tooltip auf dem
-              // ganzen Block feuert schon beim bloßen Drüber-Hovern zum Lesen.
-              <div className="group relative -mx-1.5 -my-1 px-1.5 py-1 rounded">
-                <button
-                  onClick={() => setEditing(true)}
-                  title="Bearbeiten"
-                  aria-label="Ausformulierung bearbeiten"
-                  className="absolute top-0.5 right-0.5 text-ink-faint hover:text-ink-secondary opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded hover:bg-surface-2"
-                >
-                  <Pencil size={11} />
-                </button>
-                {draft.trim() ? (
-                  <div className="text-sm text-ink-secondary leading-relaxed">{renderMarkdown(draft)}</div>
-                ) : (
-                  <p className="text-xs text-ink-faint italic">
-                    Diese Version hat noch keine Ausformulierung — über das Stift-Symbol schreiben.
-                  </p>
-                )}
-              </div>
-            )
-          ) : staticProse ? (
-            <div className="text-sm text-ink-secondary leading-relaxed">{renderMarkdown(staticProse)}</div>
-          ) : (
-            <p className="text-xs text-ink-faint italic">Diese Version hat noch keine Ausformulierung.</p>
-          )}
-        </div>
-      )}
     </div>
   );
 }
