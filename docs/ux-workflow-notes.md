@@ -690,10 +690,17 @@ with nothing designating which one is authoritative.
   `Chapter.order` is authoritative ("die Wahrheit" per the code's own
   comment), `Scene.chapter` is a synced, derived cache. Correcting an
   overclaim made earlier in this same conversation — not a live bug.
-- **Scene/scene-version split** — an open *product* question, not a
-  technical one: is "multiple drafts of one scene" an actually-used
-  capability, or a permanent structural tax paid for a rarely-used feature?
-  Needs the real usage pattern before deciding anything.
+- **Scene/scene-version split** — **partially addressed (2026-09-11,
+  `8eef786`).** The real usage pattern showed up: 35/40 scenes in the real
+  story have exactly one version, none have 3+. Rather than deciding
+  retire-vs-keep on the data model, shipped the display-only fix the data
+  actually called for — the version pills/star/add/delete chrome (and
+  ChaptersPage's matching "not selected" warnings) now only appear when
+  there's an actual choice (2+ versions) or none yet; a single version just
+  shows its content under a plain "Text" heading. No model change. **Still
+  open:** whether multi-version is worth keeping as a capability at all, or
+  should be retired like Storylines was — this fix made the common case
+  transparent, it didn't answer that question.
 - **Event/standalone duality** — see Problem A; resolves as a side effect of
   the "moment" unification once that's designed.
 
@@ -1044,9 +1051,11 @@ data).
 
 - Design (not implement) the validated relative-ordering mechanism for
   Problem A — the one piece of real, un-resolved design debt.
-- Decide the scene/scene-version split question (Storylines' fate is already
-  resolved — retired, see Problem 3/B above) — a product decision, not a
-  technical unknown, and cheap once decided.
+- Decide the scene/scene-version split's remaining question — retire
+  multi-version like Storylines, or keep it as a capability? (Storylines'
+  fate itself is resolved — retired; the single-version *display* case is
+  also already handled transparently, see Problem 3/B above.) A product
+  decision, not a technical unknown, and cheap once decided.
 - Small, bounded, independent UX fixes: search/filter over Scenes; reuse
   that same search for a real scene-picker in Chapters (replacing the
   unsearchable dropdown); `ChaptersPage` collapse-state keyed per-chapter;
