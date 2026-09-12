@@ -1630,3 +1630,23 @@ data to exercise the true code path end-to-end) — reads as one coherent
 unit, no more competing shapes. `tsc --noEmit`/`npm run build` clean, and
 the built CSS size increase confirmed the new ring classes were actually
 picked up rather than silently dropped.
+
+**Update — ring overlapped the subtitle line below, fixed.** Follow-up
+feedback: "the dot overlaps the line below." Measured it directly instead
+of guessing (`getBoundingClientRect` in the live DOM): the title row and
+the subtitle line below it sit with ZERO gap between them in
+[EntityListColumn.tsx](../ui/src/components/shared/EntityListColumn.tsx)
+— fine for a 2px dot, but a Tailwind `ring-*` is a `box-shadow`, which
+paints outside its element's box WITHOUT reserving layout space. The
+20px avatar's ring reached 3px past its own box, landing squarely on the
+subtitle text directly below with no room to clear it. Fixed with a small
+`mb-1.5` on the title row's flex container in the shared component — a
+universal, harmless bit of extra breathing room between title and
+subtitle for every entity list (not just avatar rows). Confirmed via the
+same DOM measurement: 3px of real clearance now between the ring's outer
+edge and the subtitle line. `tsc --noEmit`/`npm run build` clean.
+
+Still open from that feedback message: "the color... I don't know" —
+unclear yet whether this is about the amber ring specifically, the neutral
+`ring-ink-muted` used for "Neu" status, or something else. Asked the user
+to clarify rather than guessing at another color change.
