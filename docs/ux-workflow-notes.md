@@ -1398,3 +1398,53 @@ question). Three changes, all in
   sentences grows the box smoothly with no scrollbar and no leftover blank
   space (confirming disabling `scrollPastEnd()` for this mode was the right
   call). `tsc --noEmit`/`npm run build` clean.
+
+---
+
+## Diff-view granularity — item #7 from the brain-dump, part A done (2026-09-12)
+
+Two asks bundled under "the diff-view could be more useful": (A) line-based
+diffing shows almost no granularity for prose without manual line breaks
+(a whole paragraph is one line, so any edit anywhere in it shows the entire
+paragraph as removed+added), and (B) it's only reachable for agent-made
+changes, not the user's own manual edits. Tackling (A) first — purely
+technical, self-contained; (B) needs a product decision first (see below).
+
+**(A) — done.** [BodyDiffModal.tsx](../ui/src/components/chat/BodyDiffModal.tsx)
+switched from `diffLines` (row-per-line, "+"/"−" gutter) to
+`diffWordsWithSpace` (already available — the `diff` package, already a
+dependency, ships both), rendered as one continuous flowing block of inline
+spans instead of separate line-rows: unchanged text plain, removed text
+struck-through in the existing `negative-bg`/`negative-text` theme tokens,
+added text underlined in `positive-bg`/`positive-text` — the same "track
+changes" visual language readers already know from word processors, rather
+than a code-diff gutter. Backend (`src/diff.rs`) is untouched — it already
+hands the frontend raw `body_before`/`body_after` strings and always did;
+only how the frontend diffs and renders those two strings changed.
+
+Confirmed via a quick Node check (same `diffWordsWithSpace` call the
+component makes) that a single changed/added word in an otherwise-long,
+single-line paragraph now shows only that word's chunk changed, with the
+rest of the paragraph staying one "unchanged" span — exactly the
+granularity gap this was meant to close. Styling verified visually against
+the real theme tokens in the browser (colors/decorations legible in dark
+mode). Not verified through an actual live agent chat turn end-to-end —
+doing so needs a real agent backend this session's browser preview can't
+drive; `tsc --noEmit`/`npm run build` are clean and the change is
+low-risk (a well-known diff-library function plus a straightforward
+span-per-chunk render, same `Props` shape as before).
+
+**(B) — not started, needs a product decision first.** Checked
+[versioning.rs](../src/versioning.rs): checkpoint commits currently only
+happen around chat turns ("vor/nach jedem Chat-Turn" per its own module
+comment) — a manual edit (EditorView autosave, ScenesView/ChaptersPage
+inline edits) does NOT get its own commit boundary; it just sits as dirty
+state until the next chat-turn checkpoint sweeps it up. So "diff my own
+edits" first needs an answer to "diff against what, exactly?" before any
+UI work — candidates not yet decided: diff against the last chat-turn
+checkpoint (i.e. "everything since the agent last touched files," which
+would also always include any of the agent's own subsequent changes mixed
+in); a session-boundary checkpoint (commit once on story open/close, diff
+against that); or a manual "mark a checkpoint now" action the user
+triggers deliberately before a writing session. Parked here rather than
+guessed at.

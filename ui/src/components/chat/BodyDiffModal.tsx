@@ -1,11 +1,21 @@
-/** BodyDiffModal — zeilenweiser Diff des Body-Texts einer Entität, aufgerufen
- *  über den "Diff anzeigen"-Button in EntityDiffView. Rein lesend (kein
- *  Autosave/Editieren wie bei MarkdownEditor) — zeigt einfach, was der Agent
- *  am Fließtext (Ausformulierung, Notizen, ...) geändert hat, ohne dass man
- *  dafür Git selbst bemühen müsste. */
+/** BodyDiffModal — Wort-Diff des Body-Texts einer Entität, aufgerufen über
+ *  den "Diff anzeigen"-Button in EntityDiffView. Rein lesend (kein
+ *  Autosave/Editieren wie bei MarkdownEditor) — zeigt einfach, was sich am
+ *  Fließtext (Ausformulierung, Notizen, ...) geändert hat, ohne dass man
+ *  dafür Git selbst bemühen müsste.
+ *
+ *  Wort- statt zeilenbasiert (siehe docs/ux-workflow-notes.md): echte Prosa
+ *  hier nutzt kaum manuelle Zeilenumbrüche, ein Absatz ist also fast immer
+ *  EINE lange Zeile. Ein zeilenbasierter Diff (wie bei Code) zeigt dann bei
+ *  jeder noch so kleinen Änderung den kompletten Absatz als "alt entfernt,
+ *  neu hinzugefügt" — keine nutzbare Granularität. `diffWordsWithSpace`
+ *  vergleicht stattdessen einzelne Wörter/Whitespace über den GANZEN Text
+ *  hinweg (zeilenunabhängig) und rendert als durchgehend fließender Text mit
+ *  inline eingefärbten Spans, wie die "Änderungen nachverfolgen"-Ansicht in
+ *  gängigen Textverarbeitungen — nicht mehr als Zeilen-für-Zeile-Gutter. */
 
 import { X } from "lucide-react";
-import { diffLines } from "diff";
+import { diffWordsWithSpace } from "diff";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 
 interface Props {
@@ -15,27 +25,10 @@ interface Props {
   onClose: () => void;
 }
 
-type Row = { text: string; kind: "added" | "removed" | "unchanged" };
-
-// diffLines liefert Chunks mit potenziell mehrzeiligem `value` -- für die
-// zeilenweise Darstellung (jede Zeile eine eigene, einzeln eingefärbte Reihe)
-// hier in einzelne Zeilen aufgebrochen. Ein `value`, das mit "\n" endet,
-// erzeugt beim split() ein leeres Trailing-Element, das sonst als
-// Phantom-Leerzeile mitgerendert würde.
-function toRows(before: string, after: string): Row[] {
-  const rows: Row[] = [];
-  for (const part of diffLines(before, after)) {
-    const kind = part.added ? "added" : part.removed ? "removed" : "unchanged";
-    const lines = part.value.split("\n");
-    if (lines[lines.length - 1] === "") lines.pop();
-    for (const text of lines) rows.push({ text, kind });
-  }
-  return rows;
-}
-
 export default function BodyDiffModal({ title, before, after, onClose }: Props) {
   useEscapeKey(onClose);
-  const rows = toRows(before ?? "", after ?? "");
+  const parts = diffWordsWithSpace(before ?? "", after ?? "");
+  const hasChanges = parts.some((p) => p.added || p.removed);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70" onClick={onClose}>
@@ -49,34 +42,23 @@ export default function BodyDiffModal({ title, before, after, onClose }: Props) 
             <X size={16} />
           </button>
         </div>
-        <div className="flex-1 min-h-0 overflow-auto font-mono text-[12px] leading-relaxed py-1">
-          {rows.length === 0 ? (
-            <p className="p-4 text-ink-faint">Keine Änderungen.</p>
+        <div className="flex-1 min-h-0 overflow-auto text-sm leading-relaxed p-4 whitespace-pre-wrap">
+          {!hasChanges ? (
+            <p className="text-ink-faint">Keine Änderungen.</p>
           ) : (
-            rows.map((row, i) => (
-              <div
+            parts.map((part, i) => (
+              <span
                 key={i}
-                className={`px-3 whitespace-pre-wrap break-all ${
-                  row.kind === "added"
-                    ? "bg-positive-bg text-ink"
-                    : row.kind === "removed"
-                      ? "bg-negative-bg text-ink"
+                className={
+                  part.added
+                    ? "bg-positive-bg text-positive-text underline decoration-2 underline-offset-2"
+                    : part.removed
+                      ? "bg-negative-bg text-negative-text line-through"
                       : "text-ink-secondary"
-                }`}
+                }
               >
-                <span
-                  className={`select-none inline-block w-4 shrink-0 ${
-                    row.kind === "added"
-                      ? "text-positive-text"
-                      : row.kind === "removed"
-                        ? "text-negative-text"
-                        : "text-ink-faint"
-                  }`}
-                >
-                  {row.kind === "added" ? "+" : row.kind === "removed" ? "−" : " "}
-                </span>
-                {row.text || " "}
-              </div>
+                {part.value}
+              </span>
             ))
           )}
         </div>
