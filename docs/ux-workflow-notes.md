@@ -2187,3 +2187,59 @@ showing Kapitel 1 did nothing until this was fixed; correctly switched
 selection afterward. Fixed by wiring `focusRequestId`/
 `onConsumeFocusRequest` through to ChaptersPage's `useEntityCrud` call,
 matching the existing pattern in the other two pages exactly.
+
+## Multiple open editor entities instead of one (2026-09-13)
+
+Only one entity could be open in the editor at a time, shown as a single
+dynamic link below the permanent nav items in the sidebar — opening a
+second entity replaced the first. User asked for an effort estimate to
+turn this into a real multi-open concept (like tabs) before deciding
+whether to build it.
+
+**Investigation found this was the cheap end of the estimate range**: the
+"open entity" was a single scalar (`editorEntityId` in
+[App.tsx](../ui/src/App.tsx)) with exactly one writer (`openEditor`) that
+7 pages called as a plain passthrough — no page had special-case logic.
+It was also already a separate concept from each page's own master-detail
+selection (`useEntityCrud`'s `selectedId`), so no entanglement risk with
+the `focusRequestId` work above. `navStack` already stored `{view,
+entityId}` per frame (already id-aware), `EditorView` already re-seeded
+itself correctly whenever its `entityId` prop changed while mounted, and
+per-entity scroll/selection caches were already keyed maps, not scalars.
+Sidebar already had a working close (×) affordance on the one row.
+
+User's choices for the open questions: insertion order (not
+most-recently-used), no cap on how many can be open, no persistence
+across restarts (unlike `railOpen`, which does survive reload).
+
+**Implementation** ([App.tsx](../ui/src/App.tsx),
+[Sidebar.tsx](../ui/src/components/Sidebar.tsx)):
+- `editorEntityId: string | null` → `openEntityIds: string[]` (insertion
+  order) + `activeEntityId: string | null`.
+- `openEditor(id)` appends only if not already open, then activates it.
+- New `activateEntity(id)` (replaces `resumeEditor`) switches the active
+  tab to any already-open entity, pushing a navStack entry like
+  `openEditor` did.
+- New `closeEntity(id)` (replaces `dismissEditorSession`) removes an
+  entity from the list; if it was active, hands off to a neighbor (next,
+  else previous, browser-tab style) or falls back to the Story view if
+  none remain.
+- `goBack`/`goToRoot` — which can point at an editor entity that was
+  since closed via × — now re-add it to `openEntityIds` if missing
+  (`restoreEditorEntity`) rather than assuming it's still in the list.
+- `Sidebar`'s `editingEntity: {title,active}|null` prop became
+  `openEntities: {id,title,active}[]`, rendering one row per open entity
+  with its own resume-click and close-× — the existing single-row markup,
+  just mapped over a list instead of an `if`.
+
+No page-level component needed any change — all 7 still call the same
+`onOpenEditor` prop unmodified.
+
+**Verified live**: opened the story's Beschreibung in the editor (one
+sidebar row, "Beispielstory"), navigated to Kapitel, opened a scene's
+Ausformulierung from there (second row appears, "Treffen in der Hafenbar", active) — both rows stayed visible simultaneously. Clicked
+the first row: switched the main view back to it and re-highlighted it
+active, second row still listed but inactive. Closed the now-active
+first row via ×: correctly fell back to activating the remaining row
+instead of leaving the editor empty. `tsc --noEmit`/`npm run build`
+clean throughout.
