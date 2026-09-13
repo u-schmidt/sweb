@@ -2243,3 +2243,89 @@ active, second row still listed but inactive. Closed the now-active
 first row via ×: correctly fell back to activating the remaining row
 instead of leaving the editor empty. `tsc --noEmit`/`npm run build`
 clean throughout.
+
+## Statistics idea, scoped (2026-09-13)
+
+User recalled two previously-parked ideas from memory: the statistics/
+activity view (#6 in the Chapters-page list, ~line 1343) and the Chat +
+Context-Rail unification (Problem C #8). Chose to wait on the rail
+unification (still no strong signal from real usage of the now-populated
+rail — same "not yet" as 2026-09-11), and scope the statistics idea.
+
+**First framing: a GitHub-style contribution calendar.** Investigated
+what data already exists to build it from (see prior message in this
+session) — the real blocker: git checkpoints (`versioning.rs`) only fire
+at chat-turn boundaries (`ChatPanel.tsx`), so a pure hand-writing day
+with no AI interaction produces zero commits. A naive calendar built
+from commit timestamps would misrepresent exactly the days it should be
+celebrating.
+
+**Explored and rejected: extending checkpoint triggers.** Considered
+hooking `git_checkpoint` to editor-exit (`registerBeforeNavigate`,
+already fires there) or a periodic idle timer, to get a real per-session
+activity signal. User's pushback, and the right call: this is optimizing
+for *data creation* (manufacturing commits to feed a future chart)
+instead of *data usage* (building from what already exists) — the same
+category of overreach the app has avoided all session. Also surfaced a
+second, independent reason this direction was wrong even setting the
+philosophy aside: `commit_snapshot` rebuilds and hashes the *entire*
+story tree per call, unlike the existing per-file editor autosave
+(`EditorView.tsx`, 800ms debounce) — tying checkpoint frequency to
+autosave or navigation cadence would be meaningfully more expensive, not
+just noisier history.
+
+Separately clarified (not a design decision, a factual check the
+question raised): the existing 800ms-debounced autosave itself is not an
+SSD concern — small per-file writes, well within normal SSD write
+endurance, and the same pattern already running continuously via
+Obsidian on these same story files.
+
+**Decision: scope statistics to existing data only, accept the gaps.**
+No calendar heatmap (would imply a completeness the data can't back).
+Three buildable pieces identified: (1) a richer "recently changed" feed
+from filesystem `modified_at` (already computed, already ranks by
+recency); (2) live snapshot stats (current word count, current status)
+— no history, just current state; (3) a genuine checkpoint-history list
+from chat-turn commits as they naturally occur, honestly framed as
+"what changed during AI-assisted sessions," not a complete daily-activity
+picture. (3) not started — only (1) scoped further and built this
+session (see below); (2) not started.
+
+## Richer "Zuletzt bearbeitet" feed (2026-09-13)
+
+First concrete piece of the statistics scoping above. The existing list
+on the Story page ([StoryPage.tsx](../ui/src/components/StoryPage.tsx))
+was a flat top-5, sorted by mtime, icon + title + type + relative time.
+Chose two of four proposed enhancements (day-grouping + word count) over
+a type-filter and status pill, as giving the most value for the least
+surface area — the other two stay easy add-ons if the list needs them
+later.
+
+**Implementation:**
+- `formatDayLabel()`: buckets by calendar day (not 24h-diffs, so
+  "Gestern" is still correct just after midnight) — "Heute"/"Gestern"/a
+  localized date.
+- Window raised from 5 to 20 entries, grouped by day in a single pass
+  (the list is already mtime-sorted descending, so same-day entries are
+  always contiguous — no second sort needed).
+- `entityWordCount()`: live word count per entry, reusing the existing
+  `wordCount()`/`extractProse()` helpers
+  ([sceneVersion.ts](../ui/src/lib/sceneVersion.ts)). scene-version
+  bodies live under the composite `${scene}::${id}` key (same pattern
+  noted earlier this session for the editor's `editorEntityId`) and only
+  the Ausformulierung counts as prose; everything else (chapters,
+  characters, locations, concepts, documents, and a scene's own body —
+  confirmed via `mockBackend.ts` that a Scene can carry its own note
+  body, separate from its scene-versions' prose) counts its body
+  directly. Badge only renders when count > 0, so entities with no body
+  yet (a bare scene, an unwritten event) don't show a misleading "0
+  Wörter".
+- Explicitly a snapshot, not a trend — no historical word count is
+  stored, consistent with the scoping decision above.
+
+**Verified live** against the mock data: "Heute" group header renders,
+word counts appear next to chapters/characters/locations/scenes/concepts
+with actual body content ("Kapitel · 8 Wörter", "Charaktere · 13
+Wörter"), and entries with empty bodies (Bibliothek, Marktfest, Treffen,
+Felix' Hinweis, Der Streit) correctly show no word-count suffix.
+`tsc --noEmit`/`npm run build` clean.
