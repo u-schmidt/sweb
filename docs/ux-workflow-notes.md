@@ -1979,3 +1979,48 @@ end of the book, and shows no highlight before the first scene has been
 reached (top-of-page, still on the "Manuskript" summary header). Jump-to
 click still lands correctly and the clicked scene ends up highlighted.
 `tsc --noEmit`/`npm run build` clean throughout both parts.
+
+## Manuskript-Ansicht als Struktur-Werkzeug, Teil 2: Szenen anlegen (2026-09-13)
+
+Liked the TOC work (noted the visual language has drifted slightly from
+older, more chrome-heavy views — accepted as fine, not asked to reconcile).
+Named the next friction directly: adding a new scene to a chapter — most
+concretely, an empty chapter with nothing in it yet — took four steps
+(ScenesView to create the scene, ChaptersPage to select the chapter,
+Reihenfolge panel to attach it via dropdown, then back to Manuskript). User
+proposed the fix themselves: reuse the existing `CreateSceneModal`, trigger
+it from something on the chapter header similar to the scene three-dot
+menu.
+
+**Shipped**: a hover-reveal "+" button on each chapter's sticky header
+([ManuscriptView.tsx](../ui/src/components/ManuscriptView.tsx)) — a single
+button rather than a dropdown/three-dot menu, since there's exactly one
+chapter-level action right now; easy to promote to a menu later if more
+show up. Opens the same `CreateSceneModal` [ScenesView.tsx:1113](../ui/src/components/ScenesView.tsx)
+already shared by ScenesView and TimelinePage — its own `create_scene` call
+and timeline-chain repointing run completely unchanged, then ManuscriptView
+follows up with one `update_entities_batch` that appends the new scene to
+that chapter's order and sets its `chapter` field, mirroring the same
+pattern `moveSceneToChapter`/`splitChapter` already use in this file. Four
+steps and three view switches down to one modal, without touching
+`create_scene` itself (which structurally still can't take a chapter — the
+attach step is a deliberate, separate write, same as everywhere else this
+model shows up).
+
+**Also fixed, flagged in passing by the user**: `CreateSceneModal` was the
+last remaining create-modal in the app asking for a raw ID before the
+title even existed to derive one from — every other one (chapters,
+documents) leads with title and suggests a slug via `slugify`. Since a
+third call site was about to be added to this exact modal, reordered it to
+match: title first (autofocus), ID auto-fills via `slugify` as you type,
+stays manually editable. No change to the `onCreate` contract, so
+ScenesView's and TimelinePage's existing usages needed no changes and were
+re-verified working (modal still opens, still creates) after the reorder.
+
+**Verified live**: created an empty chapter via ChaptersPage, then used the
+new "+" button on its header in ManuskriptView to create a scene entirely
+without leaving the view — appeared immediately under that chapter with
+the "Inhalt" tab and ChaptersPage both reflecting the attachment
+consistently. Re-checked ScenesView's and TimelinePage's own "+ Neue
+Szene" flows still work after the modal's field-order change. `tsc
+--noEmit`/`npm run build` clean, no console errors.
