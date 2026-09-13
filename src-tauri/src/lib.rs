@@ -1404,6 +1404,7 @@ pub fn run() {
             update_entity,
             update_entities_batch,
             create_entity,
+            create_chapter,
             create_document,
             delete_entity,
             create_scene,
