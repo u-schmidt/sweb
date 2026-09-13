@@ -11,6 +11,22 @@ use std::path::{Path, PathBuf};
 // Nachfolger von X automatisch auf das neue Event umgehängt (Auto-Repoint).
 // So bleibt die Timeline linear — kein manuelles Umhängen nötig.
 
+// Baut einen einzelnen YAML-Skalar-Wert korrekt gequotet/escaped (per
+// serde_yaml), statt ihn roh in eine handgebaute "key: value"-Zeile
+// einzusetzen. Ohne das bricht z.B. ein Doppelpunkt im Titel ("Keller: Der nächste
+// Tag") die Zeile in zwei ungültige YAML-Mappings auf --
+// `parser::load_entities` überspringt eine so kaputte Datei danach still
+// (siehe parser.rs, `Übersprungen — ...`), ohne dass beim Schreiben irgendein
+// Fehler auftritt. Für bereits unkritische Werte (kein Doppelpunkt/Raute/
+// führendes Sonderzeichen) ist die Ausgabe identisch zum bisherigen rohen
+// Text (z.B. "Kapitel 1 — Anfang" bleibt unquotiert) — reiner Bugfix, keine
+// Formatänderung für die bisher schon funktionierenden Fälle.
+fn yaml_scalar(value: &str) -> String {
+    serde_yaml::to_string(value)
+        .map(|s| s.trim_end().to_string())
+        .unwrap_or_else(|_| format!("{value:?}"))
+}
+
 // Der kanonische Unterordner für neu ANGELEGTE Dateien eines Entity-Typs
 // (siehe Story-Dateibaum in der sweb-story-authoring-Skill). Nur eine
 // Empfehlung für NEUE Dateien, keine Migration bestehender: `load_entities`
@@ -188,28 +204,28 @@ pub fn write_entities_batch(root: &Path, updates: &[(Entity, String)]) -> Result
 fn event_frontmatter(id: &str, story: &str, title: &str, description: &str, after: &str, date: &str, importance: Option<u8>, category: &str, status: &str) -> String {
     let mut s = String::from("---\n");
     s.push_str(&format!("type: event\n"));
-    s.push_str(&format!("id: {id}\n"));
+    s.push_str(&format!("id: {}\n", yaml_scalar(id)));
     if !story.is_empty() {
-        s.push_str(&format!("story: {story}\n"));
+        s.push_str(&format!("story: {}\n", yaml_scalar(story)));
     }
-    s.push_str(&format!("title: {title}\n"));
+    s.push_str(&format!("title: {}\n", yaml_scalar(title)));
     if !after.is_empty() {
-        s.push_str(&format!("timeline-after: {after}\n"));
+        s.push_str(&format!("timeline-after: {}\n", yaml_scalar(after)));
     }
     if !description.is_empty() {
-        s.push_str(&format!("description: {description}\n"));
+        s.push_str(&format!("description: {}\n", yaml_scalar(description)));
     }
     if !date.is_empty() {
-        s.push_str(&format!("date: {date}\n"));
+        s.push_str(&format!("date: {}\n", yaml_scalar(date)));
     }
     if let Some(importance) = importance {
         s.push_str(&format!("importance: {importance}\n"));
     }
     if !category.is_empty() {
-        s.push_str(&format!("category: {category}\n"));
+        s.push_str(&format!("category: {}\n", yaml_scalar(category)));
     }
     if !status.is_empty() {
-        s.push_str(&format!("status: {status}\n"));
+        s.push_str(&format!("status: {}\n", yaml_scalar(status)));
     }
     s.push_str("images: []\n");
     s.push_str("---\n");
@@ -523,11 +539,11 @@ pub fn create_entity(
 
     let mut fm = String::from("---\n");
     fm.push_str(&format!("type: {type_}\n"));
-    fm.push_str(&format!("id: {id}\n"));
+    fm.push_str(&format!("id: {}\n", yaml_scalar(id)));
     if !story.is_empty() {
-        fm.push_str(&format!("story: {story}\n"));
+        fm.push_str(&format!("story: {}\n", yaml_scalar(story)));
     }
-    fm.push_str(&format!("title: {title}\n"));
+    fm.push_str(&format!("title: {}\n", yaml_scalar(title)));
     fm.push_str("images: []\n");
     fm.push_str("---\n");
 
@@ -567,13 +583,13 @@ pub fn create_chapter(
 
     let mut fm = String::from("---\n");
     fm.push_str("type: chapter\n");
-    fm.push_str(&format!("id: {chapter_id}\n"));
+    fm.push_str(&format!("id: {}\n", yaml_scalar(chapter_id)));
     if !story.is_empty() {
-        fm.push_str(&format!("story: {story}\n"));
+        fm.push_str(&format!("story: {}\n", yaml_scalar(story)));
     }
-    fm.push_str(&format!("title: {title}\n"));
+    fm.push_str(&format!("title: {}\n", yaml_scalar(title)));
     if !after.is_empty() {
-        fm.push_str(&format!("after: {after}\n"));
+        fm.push_str(&format!("after: {}\n", yaml_scalar(after)));
     }
     fm.push_str("order: []\n");
     fm.push_str("images: []\n");
@@ -802,28 +818,28 @@ pub fn create_scene(
 
     let mut fm = String::from("---\n");
     fm.push_str("type: scene\n");
-    fm.push_str(&format!("id: {scene_id}\n"));
+    fm.push_str(&format!("id: {}\n", yaml_scalar(scene_id)));
     if !story.is_empty() {
-        fm.push_str(&format!("story: {story}\n"));
+        fm.push_str(&format!("story: {}\n", yaml_scalar(story)));
     }
-    fm.push_str(&format!("title: {title}\n"));
+    fm.push_str(&format!("title: {}\n", yaml_scalar(title)));
     if !focus.is_empty() {
-        fm.push_str(&format!("focus: {focus}\n"));
+        fm.push_str(&format!("focus: {}\n", yaml_scalar(focus)));
     }
     if !location.is_empty() {
-        fm.push_str(&format!("location: {location}\n"));
+        fm.push_str(&format!("location: {}\n", yaml_scalar(location)));
     }
     if !characters.is_empty() {
         fm.push_str("characters:\n");
         for c in characters {
-            fm.push_str(&format!("  - {c}\n"));
+            fm.push_str(&format!("  - {}\n", yaml_scalar(c)));
         }
     }
     if !after.is_empty() {
-        fm.push_str(&format!("timeline-after: {after}\n"));
+        fm.push_str(&format!("timeline-after: {}\n", yaml_scalar(after)));
     }
     if !event.is_empty() {
-        fm.push_str(&format!("event: {event}\n"));
+        fm.push_str(&format!("event: {}\n", yaml_scalar(event)));
     }
     fm.push_str("images: []\n");
     fm.push_str("---\n");
@@ -1089,13 +1105,13 @@ pub fn create_scene_version(
 
     let mut fm = String::from("---\n");
     fm.push_str("type: scene-version\n");
-    fm.push_str(&format!("id: {version_id}\n"));
-    fm.push_str(&format!("scene: {scene_id}\n"));
+    fm.push_str(&format!("id: {}\n", yaml_scalar(version_id)));
+    fm.push_str(&format!("scene: {}\n", yaml_scalar(scene_id)));
     if !label.is_empty() {
-        fm.push_str(&format!("label: \"{label}\"\n"));
+        fm.push_str(&format!("label: {}\n", yaml_scalar(label)));
     }
     if !status.is_empty() {
-        fm.push_str(&format!("status: {status}\n"));
+        fm.push_str(&format!("status: {}\n", yaml_scalar(status)));
     }
     fm.push_str("---\n");
 
@@ -1996,7 +2012,7 @@ mod tests {
         assert!(content.contains("type: scene-version"));
         assert!(content.contains("id: v2"));
         assert!(content.contains("scene: scene-104"));
-        assert!(content.contains("label: \"Zweiter Entwurf\""));
+        assert!(content.contains("label: Zweiter Entwurf"));
         assert!(content.contains("status: draft"));
         // Beats + Ausformulierung atomar im Body.
         assert!(content.contains("## Beats"));
@@ -2022,6 +2038,71 @@ mod tests {
         // Nicht gefunden -> Fehler.
         let result = delete_scene_version(&dir, "scene-104", "v9");
         assert!(result.is_err());
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // Regression: ein Doppelpunkt im Titel (z.B. "Keller: Der Morgen
+    // danach") bricht handgebautes Frontmatter, wenn der Wert roh statt via
+    // yaml_scalar() eingesetzt wird ("title: Keller: Der nächste Tag"
+    // ist kein gültiges YAML) -- load_entities überspringt eine so kaputte
+    // Datei danach still (siehe parser.rs), ohne dass das Schreiben selbst
+    // einen Fehler meldet. Deckt scene/chapter/event ab, da alle drei über
+    // denselben rohen fm.push_str-Aufbau liefen (siehe yaml_scalar-
+    // Kommentar oben in dieser Datei).
+    #[test]
+    fn create_scene_mit_doppelpunkt_im_titel_bleibt_auffindbar() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_colon_scene_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        create_scene(&dir, "scene-1", "beispielstory", "Keller: Der nächste Tag", "", "", &[], "", "").unwrap();
+
+        let found = crate::parser::load_entities(&dir)
+            .into_iter()
+            .any(|le| le.entity.id() == "scene-1");
+        assert!(found, "Szene mit Doppelpunkt im Titel wurde beim Laden nicht gefunden (kaputtes YAML?)");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn create_chapter_mit_doppelpunkt_im_titel_bleibt_auffindbar() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_colon_chapter_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        create_chapter(&dir, "kap-1", "beispielstory", "Akt 1: Ankunft", "").unwrap();
+
+        let found = crate::parser::load_entities(&dir)
+            .into_iter()
+            .any(|le| le.entity.id() == "kap-1");
+        assert!(found, "Kapitel mit Doppelpunkt im Titel wurde beim Laden nicht gefunden (kaputtes YAML?)");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn create_event_mit_doppelpunkt_in_titel_und_beschreibung_bleibt_auffindbar() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_colon_event_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        create_event(
+            &dir,
+            "e1",
+            "beispielstory",
+            "Marktfest: Die Falle schnappt zu",
+            "Ort: Hafenbar, Zeit: kurz nach Mitternacht",
+            "",
+            "",
+            None,
+            "",
+            "",
+        )
+        .unwrap();
+
+        let found = crate::parser::load_entities(&dir)
+            .into_iter()
+            .any(|le| le.entity.id() == "e1");
+        assert!(found, "Event mit Doppelpunkt in Titel/Beschreibung wurde beim Laden nicht gefunden (kaputtes YAML?)");
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
