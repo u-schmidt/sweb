@@ -2329,3 +2329,40 @@ with actual body content ("Kapitel · 8 Wörter", "Charaktere · 13
 Wörter"), and entries with empty bodies (Bibliothek, Marktfest, Treffen,
 Felix' Hinweis, Der Streit) correctly show no word-count suffix.
 `tsc --noEmit`/`npm run build` clean.
+
+## Manuscript snapshot stats on the Story page (2026-09-13)
+
+Second piece of the statistics scoping above (item #2: live snapshot
+stats). Added a "Manuskript" section
+([StoryPage.tsx](../ui/src/components/StoryPage.tsx)) between Übersicht
+and Zuletzt bearbeitet: total word count across the whole manuscript,
+plus a stacked-bar + legend breakdown of scenes by progress status
+(Neu/Entwurf/Geprüft/Fertig).
+
+**Reused, not reinvented**: word count and "effective version" (the
+selected scene-version, else the first one as a reading fallback) come
+straight from `buildManuscript()`
+([manuscriptChapter.ts](../ui/src/lib/manuscriptChapter.ts)) — the exact
+same derivation ChaptersPage/ManuscriptView already use per-chapter,
+just called once across ALL scenes instead of one chapter's. No new
+word-counting logic.
+
+**Bug found and fixed while verifying against mock data**: a scene with
+a legacy/unrecognized status value (`"new"`, not one of the four
+canonical keys) silently disappeared from both the bar and the legend
+instead of falling back to "Neu" — confirmed against `mockBackend.ts`'s
+3 fixture scenes (draft/reviewed/"new"), where only 2 of 3 showed up
+before the fix. Cause: the first implementation used the *raw* status
+string as the tally's map key; `STATUS_STAGES.map(...)` then never
+looked up a key that isn't one of the four canonical ones, so that
+scene's count was silently dropped rather than counted anywhere.
+`statusMeta.ts`'s own `statusStage()` already exists specifically to
+normalize exactly this case ("ein unbekannter/alter Wert... fällt auf
+'Neu' zurück") — used here instead of the raw field, same pattern the
+rest of the app already follows. Verified fixed: all 3 fixture scenes
+now show up ("1 Neu · 1 Entwurf · 1 Geprüft"), matching the "3 Szenen"
+overview count.
+
+Pure current-state snapshot, no trend over time — consistent with the
+statistics-idea scoping decision above. `tsc --noEmit`/`npm run build`
+clean; verified live.
