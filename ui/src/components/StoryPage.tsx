@@ -17,8 +17,9 @@ import DocumentModal from "./DocumentModal";
 import Dropdown from "./Dropdown";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
 import { renderMarkdown } from "../lib/markdown";
-import { STATUS_DROPDOWN_OPTIONS } from "../lib/statusMeta";
+import { STATUS_DROPDOWN_OPTIONS, STATUS_STAGES, statusStage } from "../lib/statusMeta";
 import { extractProse, wordCount } from "../lib/sceneVersion";
+import { buildManuscript } from "../lib/manuscriptChapter";
 
 interface Props {
   entities: Entity[];
@@ -123,6 +124,27 @@ export default function StoryPage({
 }: Props) {
   const story = entities.find((e) => e.type === "story");
   const overview = entityOverview(entities);
+
+  // Manuskript-Fortschritt: dieselbe Herleitung wie Chapters/ManuscriptView
+  // (effektive Version pro Szene = ausgewählte, sonst erste vorhandene), nur
+  // über ALLE Szenen der Story statt eines einzelnen Kapitels — reine
+  // Momentaufnahme des aktuellen Stands, keine Verlaufsdaten (siehe
+  // docs/ux-workflow-notes.md, Statistics-Scoping).
+  const allScenes = entities.filter((e) => e.type === "scene");
+  const allVersions = entities.filter((e) => e.type === "scene-version");
+  const manuscript = buildManuscript(allScenes, allVersions, bodies);
+  const manuscriptWords = manuscript.reduce((sum, m) => sum + m.words, 0);
+  // Status der effektiven Version zählt für den Fortschritt einer Szene —
+  // eine Szene ohne jede Version ist "Neu" (effectiveVersion null -> "").
+  // Über statusStage() normalisiert, nicht den Rohwert als Key benutzt: ein
+  // unbekannter/alter Status (z.B. ein früheres freies "active") landet sonst
+  // in keiner der vier Stufen und verschwindet still aus Balken UND Legende,
+  // statt wie überall sonst in der App auf "Neu" zurückzufallen.
+  const statusCounts: Record<string, number> = {};
+  for (const m of manuscript) {
+    const key = statusStage(m.effectiveVersion?.status).key;
+    statusCounts[key] = (statusCounts[key] ?? 0) + 1;
+  }
 
   const [saveError, setSaveError] = useState<string | null>(null);
   const [editingDoc, setEditingDoc] = useState<Entity | null>(null);
@@ -271,6 +293,53 @@ export default function StoryPage({
           })}
         </div>
       </section>
+
+      {/* Manuskript-Fortschritt: Gesamtwortzahl + Status-Verteilung der Szenen
+          (nach effektiver Version). Reine Momentaufnahme, kein Verlauf über
+          Zeit — dafür gibt es keine gespeicherten Daten (siehe
+          docs/ux-workflow-notes.md, Statistics-Scoping). */}
+      {manuscript.length > 0 && (
+        <section className="mt-6">
+          <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide mb-3">
+            Manuskript
+          </h2>
+          <div className="border border-line rounded-lg bg-surface-1/30 p-4">
+            <div className="flex items-baseline gap-2">
+              <span className="text-2xl font-semibold text-ink">{manuscriptWords}</span>
+              <span className="text-sm text-ink-muted">
+                {manuscriptWords === 1 ? "Wort im Manuskript" : "Wörter im Manuskript"}
+              </span>
+            </div>
+            <div className="flex h-2 rounded-full overflow-hidden bg-surface-2 mt-4">
+              {STATUS_STAGES.map((stage) => {
+                const count = statusCounts[stage.key] ?? 0;
+                if (count === 0) return null;
+                const pct = (count / manuscript.length) * 100;
+                return (
+                  <div
+                    key={stage.key}
+                    title={`${stage.label}: ${count}`}
+                    className={stage.dotClass}
+                    style={{ width: `${pct}%` }}
+                  />
+                );
+              })}
+            </div>
+            <div className="flex flex-wrap gap-x-4 gap-y-1 mt-3">
+              {STATUS_STAGES.map((stage) => {
+                const count = statusCounts[stage.key] ?? 0;
+                if (count === 0) return null;
+                return (
+                  <div key={stage.key} className="flex items-center gap-1.5 text-xs text-ink-muted">
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${stage.dotClass}`} />
+                    {count} {stage.label}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Zuletzt bearbeitet — nach Kalendertag gruppiert ("Heute"/"Gestern"/
           Datum), damit ein größeres Fenster (20 statt 5 Einträge) noch
