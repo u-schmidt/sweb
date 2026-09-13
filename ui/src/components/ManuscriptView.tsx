@@ -42,19 +42,29 @@
  *  die gibt es schon (ChaptersPage, das Drei-Punkte-Menü oben) und ein
  *  zweiter Ort dafür wäre nur eine zweite Bedienung fürs Gleiche.
  *
- *  "Wo bin ich"-Indikator: ein IntersectionObserver beobachtet ein dünnes
- *  Band direkt unter dem sticky Kapitel-Header (rootMargin) und merkt sich,
- *  welche Szene dort gerade steht — diese Szene (+ ihr Kapitel) wird im
- *  "Inhalt"-Tab hervorgehoben. Scroll-Event-basiertes Tracking (jeden Scroll-
- *  Tick über alle Szenen iterieren) hätte denselben Effekt, aber
- *  IntersectionObserver ist dafür die dedizierte Browser-API — kein eigenes
- *  Throttling/Polling nötig. */
+ *  "Wo bin ich"-Indikator: bei jedem Scroll-Tick wird direkt nachgemessen,
+ *  welche Szene gerade in einem dünnen Band direkt unter dem sticky
+ *  Kapitel-Header steht (siehe `updateCurrentPosition`) — diese Szene (+ ihr
+ *  Kapitel) wird im "Inhalt"-Tab hervorgehoben. Ein IntersectionObserver mit
+ *  mitgeführtem "sichtbar"-Set wäre die naheliegendere Wahl gewesen, geriet
+ *  beim Testen aber in einen Zustand, in dem eine längst nicht mehr sichtbare
+ *  Szene als "sichtbar" hängen blieb — direktes Nachmessen hat keinen
+ *  mitgeführten Zustand, der veralten kann.
+ *
+ *  "Neue Szene hier"-Button im Kapitel-Header: derselbe Weg wie ScenesView/
+ *  TimelinePage, dasselbe `CreateSceneModal` — nur direkt gefolgt von einer
+ *  `update_entities_batch`, die die neue Szene ans Ende dieses Kapitels
+ *  hängt (order + scene.chapter), statt das separat in ChaptersPage
+ *  nachholen zu müssen (Szene anlegen → Kapitel wechseln → Reihenfolge-Panel
+ *  → Szene hinzufügen war der ursprüngliche Umweg, den dieser Button
+ *  einspart). */
 
 import { useEffect, useMemo, useRef, useState, type MutableRefObject, type UIEvent } from "react";
 import { invoke } from "../runtime/tauri";
-import { List } from "lucide-react";
+import { List, Plus } from "lucide-react";
 import type { Entity } from "../types";
 import ManuscriptSceneCard from "./ManuscriptSceneCard";
+import { CreateSceneModal } from "./ScenesView";
 import { resolveChapterScenes, buildManuscript } from "../lib/manuscriptChapter";
 import { slugify } from "../lib/slugify";
 import { usePublishSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
@@ -88,9 +98,12 @@ export default function ManuscriptView({
 }: Props) {
   const [busy, setBusy] = useState(false);
   const [structureError, setStructureError] = useState<string | null>(null);
+  // Welches Kapitel gerade "Neue Szene hier" geöffnet hat (null = Modal zu).
+  const [createSceneChapterId, setCreateSceneChapterId] = useState<string | null>(null);
 
   const chapters = useMemo(() => entities.filter((e) => e.type === "chapter"), [entities]);
   const allScenes = useMemo(() => entities.filter((e) => e.type === "scene"), [entities]);
+  const allEvents = useMemo(() => entities.filter((e) => e.type === "event"), [entities]);
   const allVersions = useMemo(() => entities.filter((e) => e.type === "scene-version"), [entities]);
   const allCharacters = useMemo(() => entities.filter((e) => e.type === "character"), [entities]);
   const charName = (slug?: string) =>
@@ -211,6 +224,59 @@ export default function ManuscriptView({
         await invoke("delete_entity", { path: storyPath, id: newId }).catch(() => {});
         throw e;
       }
+      await onReload();
+    } catch (e) {
+      setStructureError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // "Neue Szene hier" im Kapitel-Header (siehe Datei-Kommentar): legt die
+  // Szene über denselben `create_scene`-Weg wie ScenesView/TimelinePage an
+  // (die dortige Timeline-Kette/Repointing läuft dabei unverändert mit) und
+  // hängt sie danach in EINER Batch ans Ende dieses Kapitels — ohne das
+  // müsste man wie bisher extra nach ChaptersPage wechseln, um die neue
+  // Szene überhaupt einem Kapitel zuzuordnen.
+  async function createSceneInChapter(chapterId: string, sceneId: string, title: string, after: string, event: string) {
+    const entry = chapterManuscripts.find((c) => c.chapter.id === chapterId);
+    if (!entry) return;
+    setBusy(true);
+    setStructureError(null);
+    try {
+      await invoke("create_scene", {
+        path: storyPath,
+        sceneId,
+        story: storySlug,
+        title,
+        focus: "",
+        location: "",
+        characters: [],
+        after,
+        event,
+      });
+      const orderIds = entry.manuscript.map((m) => m.scene.id);
+      await invoke("update_entities_batch", {
+        path: storyPath,
+        updates: [
+          { entity: { ...entry.chapter, order: [...orderIds, sceneId] }, body: bodies[entry.chapter.id] ?? "" },
+          {
+            entity: {
+              type: "scene",
+              id: sceneId,
+              title,
+              story: storySlug,
+              "timeline-after": after || undefined,
+              event: event || undefined,
+              characters: [],
+              images: [],
+              chapter: chapterId,
+            },
+            body: `\n# ${title}\n`,
+          },
+        ],
+      });
+      setCreateSceneChapterId(null);
       await onReload();
     } catch (e) {
       setStructureError(String(e));
@@ -415,11 +481,19 @@ export default function ManuscriptView({
               chapterIndex < chapterManuscripts.length - 1 ? chapterManuscripts[chapterIndex + 1] : null;
             return (
             <div key={chapter.id} id={`ms-chapter-${chapter.id}`} className="mb-8">
-              <div className="sticky top-0 z-10 bg-surface-0/95 backdrop-blur-sm py-2 mb-3 border-b border-line flex items-center gap-2">
+              <div className="group/chapter sticky top-0 z-10 bg-surface-0/95 backdrop-blur-sm py-2 mb-3 border-b border-line flex items-center gap-2">
                 <span className="text-[10px] text-ink-muted font-medium tabular-nums shrink-0 w-4 text-right">
                   {chapterIndex + 1}
                 </span>
                 <h2 className="text-sm font-semibold text-ink truncate">{chapter.title}</h2>
+                <button
+                  onClick={() => setCreateSceneChapterId(chapter.id)}
+                  title="Neue Szene in diesem Kapitel"
+                  aria-label="Neue Szene in diesem Kapitel"
+                  className="ml-auto opacity-0 group-hover/chapter:opacity-100 transition-opacity text-ink-faint hover:text-ink-secondary p-0.5 rounded hover:bg-surface-2 shrink-0"
+                >
+                  <Plus size={13} />
+                </button>
               </div>
               {manuscript.length === 0 ? (
                 <p className="text-sm text-ink-faint italic">
@@ -490,6 +564,18 @@ export default function ManuscriptView({
           })
         )}
       </div>
+
+      {createSceneChapterId && (
+        <CreateSceneModal
+          onCancel={() => setCreateSceneChapterId(null)}
+          onCreate={(sceneId, title, after, event) =>
+            createSceneInChapter(createSceneChapterId, sceneId, title, after, event)
+          }
+          existingIds={allScenes.map((s) => s.id)}
+          events={allEvents}
+          scenes={allScenes}
+        />
+      )}
     </div>
   );
 }
