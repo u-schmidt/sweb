@@ -18,6 +18,7 @@ import Dropdown from "./Dropdown";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
 import { renderMarkdown } from "../lib/markdown";
 import { STATUS_DROPDOWN_OPTIONS } from "../lib/statusMeta";
+import { extractProse, wordCount } from "../lib/sceneVersion";
 
 interface Props {
   entities: Entity[];
@@ -72,6 +73,39 @@ function formatRelativeTime(unixSeconds: string): string {
   const months = Math.floor(days / 30);
   if (months < 12) return `vor ${months} Mon.`;
   return `vor ${Math.floor(months / 12)} J.`;
+}
+
+// Tages-Label fürs Gruppieren der "Zuletzt bearbeitet"-Liste — "Heute"/
+// "Gestern" für die ersten beiden Tage (die häufigsten Fälle beim täglichen
+// Schreiben), sonst ein Datum. Vergleich über Kalendertage (nicht 24h-Diffs),
+// damit "Gestern" auch kurz nach Mitternacht noch stimmt.
+function formatDayLabel(unixSeconds: string): string {
+  const ts = parseInt(unixSeconds, 10);
+  if (Number.isNaN(ts)) return "Unbekannt";
+  const date = new Date(ts * 1000);
+  const now = new Date();
+  const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diffDays = Math.round((startOfDay(now) - startOfDay(date)) / 86400000);
+  if (diffDays === 0) return "Heute";
+  if (diffDays === 1) return "Gestern";
+  return date.toLocaleDateString("de-DE", {
+    day: "numeric",
+    month: "long",
+    year: date.getFullYear() !== now.getFullYear() ? "numeric" : undefined,
+  });
+}
+
+// Wortzahl einer Entität für die "Zuletzt bearbeitet"-Liste — nur eine
+// Momentaufnahme des aktuellen Stands, kein Verlauf (dafür gibt es keine
+// historischen Daten, siehe docs/ux-workflow-notes.md). scene-version liegt
+// unter dem zusammengesetzten Body-Key `${scene}::${id}` und zählt nur die
+// Ausformulierung (Beats/Notizen sind kein Fließtext); alles andere zählt
+// seinen Body direkt.
+function entityWordCount(e: Entity, bodies: Record<string, string>): number {
+  if (e.type === "scene-version") {
+    return wordCount(extractProse(bodies[`${e.scene}::${e.id}`] ?? ""));
+  }
+  return wordCount(bodies[e.id] ?? "");
 }
 
 export default function StoryPage({
@@ -238,52 +272,81 @@ export default function StoryPage({
         </div>
       </section>
 
-      {/* Zuletzt bearbeitet */}
+      {/* Zuletzt bearbeitet — nach Kalendertag gruppiert ("Heute"/"Gestern"/
+          Datum), damit ein größeres Fenster (20 statt 5 Einträge) noch
+          überschaubar bleibt statt zu einer undifferenzierten langen Liste zu
+          werden. Reine Momentaufnahme des aktuellen mtime-Stands, kein
+          Aktivitäts-Verlauf (siehe docs/ux-workflow-notes.md). */}
       <section className="mt-6">
         <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide mb-3">
           Zuletzt bearbeitet
         </h2>
-        <div className="border border-line rounded-lg bg-surface-1/30 divide-y divide-line">
-          {entities
-            .filter((e) => e.type !== "story" && modifiedAt[e.id])
-            .sort((a, b) => parseInt(modifiedAt[b.id], 10) - parseInt(modifiedAt[a.id], 10))
-            .slice(0, 5)
-            .map((e) => {
-              const meta = TYPE_META[e.type];
-              const Icon = meta?.icon ?? BookOpen;
-              // scene-version hat keine eigene Sicht — zur Eltern-Szene springen.
-              const targetView = meta?.view ?? (e.type === "scene-version" ? "scenes" : null);
-              const targetId = e.type === "scene-version" ? e.scene : e.id;
-              const content = (
-                <>
-                  <div className="flex items-center gap-3 min-w-0">
-                    <Icon size={16} className={meta?.color ?? "text-ink-muted"} />
-                    <div className="min-w-0">
-                      <div className="text-sm font-medium text-ink truncate">
-                        {e.title || e.id}
-                      </div>
-                      <div className="text-xs text-ink-muted">{meta?.label ?? e.type}</div>
-                    </div>
-                  </div>
-                  <div className="text-xs text-ink-muted shrink-0">
-                    {formatRelativeTime(modifiedAt[e.id])}
-                  </div>
-                </>
-              );
-              return targetView && targetId ? (
-                <button
-                  key={e.id}
-                  onClick={() => onNavigateToEntity?.(targetView, targetId)}
-                  className="w-full flex items-center justify-between p-3 hover:bg-surface-2/40 transition-colors text-left"
-                >
-                  {content}
-                </button>
-              ) : (
-                <div key={e.id} className="flex items-center justify-between p-3">
-                  {content}
+        <div className="border border-line rounded-lg bg-surface-1/30 overflow-hidden">
+          {(() => {
+            const recent = entities
+              .filter((e) => e.type !== "story" && modifiedAt[e.id])
+              .sort((a, b) => parseInt(modifiedAt[b.id], 10) - parseInt(modifiedAt[a.id], 10))
+              .slice(0, 20);
+            // Gruppieren ohne erneutes Sortieren: die Liste ist bereits nach
+            // mtime absteigend sortiert, gleiche Tage liegen also immer
+            // hintereinander — ein einfacher Lauf reicht.
+            const groups: { label: string; items: typeof recent }[] = [];
+            for (const e of recent) {
+              const label = formatDayLabel(modifiedAt[e.id]);
+              const last = groups[groups.length - 1];
+              if (last?.label === label) last.items.push(e);
+              else groups.push({ label, items: [e] });
+            }
+            return groups.map((group) => (
+              <div key={group.label}>
+                <div className="px-3 py-1.5 text-[11px] font-medium text-ink-faint bg-surface-1/60 border-b border-line">
+                  {group.label}
                 </div>
-              );
-            })}
+                <div className="divide-y divide-line">
+                  {group.items.map((e) => {
+                    const meta = TYPE_META[e.type];
+                    const Icon = meta?.icon ?? BookOpen;
+                    // scene-version hat keine eigene Sicht — zur Eltern-Szene springen.
+                    const targetView = meta?.view ?? (e.type === "scene-version" ? "scenes" : null);
+                    const targetId = e.type === "scene-version" ? e.scene : e.id;
+                    const words = entityWordCount(e, bodies);
+                    const content = (
+                      <>
+                        <div className="flex items-center gap-3 min-w-0">
+                          <Icon size={16} className={meta?.color ?? "text-ink-muted"} />
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-ink truncate">
+                              {e.title || e.id}
+                            </div>
+                            <div className="text-xs text-ink-muted">
+                              {meta?.label ?? e.type}
+                              {words > 0 && ` · ${words} Wörter`}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="text-xs text-ink-muted shrink-0">
+                          {formatRelativeTime(modifiedAt[e.id])}
+                        </div>
+                      </>
+                    );
+                    return targetView && targetId ? (
+                      <button
+                        key={e.id}
+                        onClick={() => onNavigateToEntity?.(targetView, targetId)}
+                        className="w-full flex items-center justify-between p-3 hover:bg-surface-2/40 transition-colors text-left"
+                      >
+                        {content}
+                      </button>
+                    ) : (
+                      <div key={e.id} className="flex items-center justify-between p-3">
+                        {content}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ));
+          })()}
         </div>
       </section>
 
