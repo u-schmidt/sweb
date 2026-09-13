@@ -1885,3 +1885,97 @@ first scene (of two) correctly created "Kapitel 1 — Anfang (Teil 2)"
 between chapter 1 and chapter 2 in the chain, reflected identically and
 immediately in both ManuscriptView and ChaptersPage. `tsc --noEmit` and
 `npm run build` clean throughout.
+
+**Bug found in production, not just the mock**: right after shipping the
+above, the user hit "Command create_chapter not found" in the real built
+app. `create_chapter` was a real `#[tauri::command]`
+([lib.rs:960](../src-tauri/src/lib.rs)) but had never been added to the
+`generate_handler!` list
+([lib.rs:1394-1431](../src-tauri/src/lib.rs)) — Tauri's IPC never routed to
+it, so it was rejected outright. The dev mock doesn't enforce this
+registration step at all, which is exactly why this survived every
+mock-based verification above. Since ChaptersPage's pre-existing "Neues
+Kapitel" button calls the same command, it had been silently broken in the
+real app before this fix too — not something introduced by the split
+feature, just first exposed by it. One-line fix, confirmed with `cargo
+check`.
+
+## TOC-Konzept, Teil 1: Struktur-Werkzeuge (siehe oben) + Navigation (2026-09-13)
+
+Continuing "Struktur-Werkzeuge im Lesefluss": after using it for real, the
+user liked the reading experience but named a real fear before asking to
+build the TOC/navigation half (#2+#4 from the original brain-dump) — after
+the images-feature spiral, worried this could either (a) make
+ManuscriptView feel cluttered again, undoing the whole point of
+`readingMode`, or (b) turn into a complex tree-view that doesn't actually
+help. Worth taking seriously rather than just plowing ahead.
+
+Talking through a concrete tree-view wishlist (drag-drop reorder, add
+scenes/chapters inline, rename inline, jump-to, "where am I") led the user
+to their own key realization: **a fully-collapsed manuscript view already
+IS a table of contents** (chapter titles + scene titles, nested). Of the
+five wishlist items, only jump-to and "where am I" are actually
+navigation problems — reorder/add/rename already exist elsewhere
+(ChaptersPage's Reihenfolge panel, the three-dot menu above, "Neues
+Kapitel"). A second tree duplicating those would just be a second way to
+do the same things — exactly the "complex, doesn't help" risk named up
+front. Scope narrowed to just the two real gaps.
+
+**Shipped — "Inhalt" side-panel tab**
+([ManuscriptView.tsx](../ui/src/components/ManuscriptView.tsx)): mirrors
+the existing `chapterManuscripts` data (no second data model) as a nested
+chapter → scene list in the (previously always-empty) side panel. Clicking
+a chapter or scene scrolls the reading pane to it (`scrollIntoView`);
+clicking a collapsed scene also auto-expands it first (via
+`requestAnimationFrame`, so the scroll target has its final height before
+scrolling). `ms-chapter-<id>`/`ms-scene-<id>` DOM ids added to
+ManuscriptView/ManuscriptSceneCard for this; scenes get `scroll-mt-12` so
+the sticky chapter header doesn't cover the top of the scrolled-to scene.
+
+**Bug found while verifying scroll**: ManuscriptView's own root div was
+`flex-1 overflow-auto`, but its parent (App.tsx's content wrapper) isn't a
+flex container — `flex-1` only has an effect on a flex item, so it was
+dead code. The div just grew to fit its content instead of the viewport,
+and the *actual* scrolling happened one level up in App.tsx's generic
+content wrapper. Confirmed via `getBoundingClientRect`/`scrollHeight`
+measurements in the live DOM: two different `.overflow-auto` ancestors
+both "contained" the same chapter element, and the outer one — not
+ManuscriptView's own — was the one with real overflow. This silently broke
+scroll-position memory (`scrollTopRef`) on any real (multi-screen)
+manuscript, not just the new jump-to feature, since `scrollTopRef` tracks
+*this specific div's* scrollTop, which never actually needed to move.
+Fixed to `h-full overflow-auto`, matching ChaptersPage's own root div
+convention (`h-full`, not `flex-1`) — `h-full` resolves against the
+parent's actual height regardless of whether the parent is a flex
+container, so it doesn't have this failure mode.
+
+**Shipped — "where am I" highlight**: the scene (and its chapter) sitting
+in a thin detection band just under the sticky chapter header gets
+highlighted in the Inhalt tab. First attempt used an
+`IntersectionObserver` with an accumulated "currently visible" `Set` — the
+standard scrollspy pattern. While verifying against a scene stretched long
+via inline edit, its tracked state got stuck: a scene that had clearly
+scrolled out of the band stayed marked "visible" indefinitely, while a
+brand-new `IntersectionObserver` created on the spot with identical
+`root`/`rootMargin` reported the correct state instantly at the same
+scroll position — proving the rootMargin math was right and the bug was
+specifically the accumulated Set going stale (root cause not fully
+tracked down, but the failure mode was clear enough not to need it).
+Replaced with a direct recomputation inside the existing `onScroll`
+handler instead: no persisted state that can drift out of sync, cheap
+enough for a manuscript's scene count, and easy to reason about. Also
+special-cased "scrolled to the end" (with an `scrollHeight > clientHeight`
+guard so a manuscript that fits on one screen doesn't falsely mark its
+*last* scene current at scroll position zero) — the last chapter/scene is
+often shorter than the detection band needs, and you can't scroll further
+than there is content, so without this the indicator would stay stuck on
+an earlier scene forever once you reached the end of the book.
+
+**Verified live**: repeatedly stretched a scene's prose via inline edit to
+force real overflow, then checked scroll position at top/middle/bottom via
+direct DOM measurement (not just eyeballing) — highlight correctly follows
+the current scene and its chapter while scrolling, stays put at the true
+end of the book, and shows no highlight before the first scene has been
+reached (top-of-page, still on the "Manuskript" summary header). Jump-to
+click still lands correctly and the clicked scene ends up highlighted.
+`tsc --noEmit`/`npm run build` clean throughout both parts.
