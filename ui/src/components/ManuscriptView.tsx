@@ -31,14 +31,25 @@
  *  Szenen-Reihenfolge aus `manuscript` ab (= resolveChapterScenes), nicht aus
  *  `chapter.order` direkt — dadurch wird nebenbei jede vorher inkonsistente
  *  `scene.chapter`-ohne-`order`-Eintrag-Szene beim nächsten Schreiben
- *  bereinigt, statt den Fehlerzustand fortzuschreiben. */
+ *  bereinigt, statt den Fehlerzustand fortzuschreiben.
+ *
+ *  "Inhalt"-Seitenleisten-Tab (siehe docs/ux-workflow-notes.md, TOC-Konzept):
+ *  ein eingeklapptes Manuskript IST bereits ein Inhaltsverzeichnis (Kapitel +
+ *  Szenentitel) — kein zweiter Baum mit eigener Datenhaltung nötig, nur
+ *  dieselben `chapterManuscripts`-Daten in der Seitenleiste gespiegelt, mit
+ *  Klick = zur Stelle scrollen (`scrollToChapter`/`scrollToScene`) statt zu
+ *  navigieren. Umbenennen/Verschieben/Neu-Anlegen bleiben bewusst außen vor —
+ *  die gibt es schon (ChaptersPage, das Drei-Punkte-Menü oben) und ein
+ *  zweiter Ort dafür wäre nur eine zweite Bedienung fürs Gleiche. */
 
 import { useMemo, useRef, useState, type MutableRefObject, type UIEvent } from "react";
 import { invoke } from "../runtime/tauri";
+import { List } from "lucide-react";
 import type { Entity } from "../types";
 import ManuscriptSceneCard from "./ManuscriptSceneCard";
 import { resolveChapterScenes, buildManuscript } from "../lib/manuscriptChapter";
 import { slugify } from "../lib/slugify";
+import { usePublishSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
 
 interface Props {
   entities: Entity[];
@@ -230,8 +241,73 @@ export default function ManuscriptView({
     scrollTopRef.current = e.currentTarget.scrollTop;
   }
 
+  // "Inhalt"-Tab (siehe Datei-Kommentar): zu einem Kapitel/einer Szene
+  // scrollen statt zu navigieren — beide bleiben in ManuscriptView.
+  function scrollToChapter(chapterId: string) {
+    document.getElementById(`ms-chapter-${chapterId}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  function scrollToScene(sceneId: string) {
+    // Erst aufklappen (falls eingeklappt) und NACH dem Re-Render scrollen
+    // (requestAnimationFrame wartet auf den nächsten gemalten Frame) — sonst
+    // würde zu einer Position gescrollt, an der die Szene noch ihre alte
+    // (eingeklappte) Höhe hat, und der Sprung landet daneben.
+    if (!expandedScenes.has(sceneId)) {
+      const next = new Set(expandedScenes);
+      next.add(sceneId);
+      setExpandedScenes(next);
+    }
+    requestAnimationFrame(() => {
+      document.getElementById(`ms-scene-${sceneId}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
+
+  const tocTab: SidePanelTab = {
+    id: "toc",
+    label: "Inhalt",
+    icon: List,
+    render: () => (
+      <div className="flex-1 min-h-0 overflow-auto p-2.5 space-y-3">
+        {chapterManuscripts.map(({ chapter, manuscript }, chapterIndex) => (
+          <div key={chapter.id}>
+            <button
+              onClick={() => scrollToChapter(chapter.id)}
+              className="w-full flex items-center gap-1.5 text-left text-xs font-semibold text-ink-secondary hover:text-ink"
+            >
+              <span className="text-[10px] text-ink-muted tabular-nums shrink-0 w-4 text-right">
+                {chapterIndex + 1}
+              </span>
+              <span className="truncate">{chapter.title}</span>
+            </button>
+            {manuscript.length > 0 && (
+              <div className="mt-1 ml-[1.375rem] space-y-0.5">
+                {manuscript.map(({ scene }) => (
+                  <button
+                    key={scene.id}
+                    onClick={() => scrollToScene(scene.id)}
+                    className="w-full block text-left text-xs text-ink-faint hover:text-ink-secondary truncate py-0.5"
+                  >
+                    {scene.title}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    ),
+  };
+  usePublishSidePanelTabs("manuscript-view", chapters.length > 0 ? [tocTab] : []);
+
   return (
-    <div ref={attachScrollRef} onScroll={handleScroll} className="flex-1 overflow-auto">
+    // `h-full`, nicht `flex-1`: der Elternknoten (App.tsx-Content-Wrapper) ist
+    // selbst kein Flex-Container, `flex-1` hätte hier also gar keine Wirkung
+    // gehabt — das Ergebnis war ein Div, das nie eigenständig scrollt, sondern
+    // sich einfach auf Inhaltshöhe aufbläht und den App-Wrapper darüber
+    // scrollen lässt (gefunden beim Testen von scrollToScene/scrollToChapter:
+    // die tatsächlich scrollende Box war nicht diese hier). `h-full` +
+    // `overflow-auto` (wie ChaptersPage.tsx's Root-Div) macht diese Box selbst
+    // zur scrollenden Box, wie `scrollTopRef`/`attachScrollRef` es voraussetzen.
+    <div ref={attachScrollRef} onScroll={handleScroll} className="h-full overflow-auto">
       <div className="max-w-3xl mx-auto px-6 pb-6">
         <div className="pt-6 pb-4">
           <h1 className="text-sm font-semibold text-ink-secondary uppercase tracking-wide">
@@ -253,7 +329,7 @@ export default function ManuscriptView({
             const nextEntry =
               chapterIndex < chapterManuscripts.length - 1 ? chapterManuscripts[chapterIndex + 1] : null;
             return (
-            <div key={chapter.id} className="mb-8">
+            <div key={chapter.id} id={`ms-chapter-${chapter.id}`} className="mb-8">
               <div className="sticky top-0 z-10 bg-surface-0/95 backdrop-blur-sm py-2 mb-3 border-b border-line flex items-center gap-2">
                 <span className="text-[10px] text-ink-muted font-medium tabular-nums shrink-0 w-4 text-right">
                   {chapterIndex + 1}

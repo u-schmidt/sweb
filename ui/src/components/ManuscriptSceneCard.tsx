@@ -219,7 +219,11 @@ export default function ManuscriptSceneCard({
 
   if (readingMode) {
     return (
-      <div className="border-t border-line/40 pt-3 first:border-t-0 first:pt-0">
+      // `scroll-mt-12`: Ausgleich für den sticky Kapitel-Header (siehe
+      // ManuscriptView) beim Sprung hierher aus dem "Inhalt"-Tab der
+      // Seitenleiste (scrollIntoView berücksichtigt scroll-margin-top) —
+      // ohne das würde der Header die obersten ~40px der Zielszene verdecken.
+      <div id={`ms-scene-${s.id}`} className="border-t border-line/40 pt-3 first:border-t-0 first:pt-0 scroll-mt-12">
         <div className="group/header flex items-center gap-2 text-xs text-ink-faint mb-2">
           <button
             onClick={onToggleCollapsed}
