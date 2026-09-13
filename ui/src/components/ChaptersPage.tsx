@@ -40,6 +40,13 @@ interface Props {
   onNavigateToEntity?: (view: string, id: string) => void;
   onOpenEditor?: (id: string) => void;
   initialSelectedId?: string | null;
+  // Springt zu einem bestimmten Kapitel, auch wenn ChaptersPage schon
+  // gemountet ist (anders als initialSelectedId, das nur beim ersten Mount
+  // greift) — z.B. Klick auf den Kapitel-Titel in ManuscriptView. Fehlte
+  // hier bisher (CharactersPage/ScenesView haben es), weil bis jetzt nichts
+  // gezielt zu einem einzelnen Kapitel navigiert hat.
+  focusRequestId?: string | null;
+  onConsumeFocusRequest?: () => void;
   // Von App.tsx gehaltene Refs, die den Unmount/Remount dieser Seite beim
   // Sicht-Wechsel überleben (siehe editorScrollRef-Muster in App.tsx) — lösen
   // Problem C #9 (Collapse-Zustand geht beim Sicht-Wechsel verloren) und #10
@@ -49,7 +56,7 @@ interface Props {
   collapsedScenesRef?: MutableRefObject<Set<string>>;
 }
 
-export default function ChaptersPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, onNavigateToEntity, onOpenEditor, initialSelectedId, scrollPositionsRef, collapsedScenesRef }: Props) {
+export default function ChaptersPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, onNavigateToEntity, onOpenEditor, initialSelectedId, focusRequestId, onConsumeFocusRequest, scrollPositionsRef, collapsedScenesRef }: Props) {
   const {
     items: chapters,
     selected,
@@ -80,6 +87,8 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
     onReload,
     onFocusChange,
     initialSelectedId,
+    focusRequestId,
+    onConsumeFocusRequest,
     buildDrafts: (e) => ({ title: e.title, status: e.status ?? "", after: e.after ?? "" }),
     applyDrafts: (e, d) => ({ ...e, title: d.title ?? e.title, status: d.status ?? e.status ?? "", after: d.after ?? e.after ?? "" }),
   });

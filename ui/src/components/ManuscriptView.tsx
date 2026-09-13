@@ -485,7 +485,12 @@ export default function ManuscriptView({
                 <span className="text-[10px] text-ink-muted font-medium tabular-nums shrink-0 w-4 text-right">
                   {chapterIndex + 1}
                 </span>
-                <h2 className="text-sm font-semibold text-ink truncate">{chapter.title}</h2>
+                <button
+                  onClick={() => onNavigateToEntity?.("chapters", chapter.id)}
+                  className="text-sm font-semibold text-ink hover:underline truncate text-left"
+                >
+                  {chapter.title}
+                </button>
                 <button
                   onClick={() => setCreateSceneChapterId(chapter.id)}
                   title="Neue Szene in diesem Kapitel"
