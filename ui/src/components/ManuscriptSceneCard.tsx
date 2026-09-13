@@ -244,56 +244,66 @@ export default function ManuscriptSceneCard({
           >
             {s.title}
           </button>
-          {effectiveVersion && (
-            <button
-              onClick={() => onOpenEditor?.(`${s.id}::${effectiveVersion.id}`)}
-              title="Beats/Notizen im vollen Editor bearbeiten"
-              className={`${chapterActions ? "" : "ml-auto"} opacity-0 group-hover/header:opacity-100 transition-opacity text-ink-faint hover:text-ink-secondary p-0.5 rounded hover:bg-surface-2 shrink-0`}
-            >
-              <Edit3 size={12} />
-            </button>
-          )}
-          {chapterActions && (
-            <div ref={menuRef} className={`relative ${effectiveVersion ? "" : "ml-auto"} shrink-0`}>
-              <button
-                onClick={() => setMenuOpen((v) => !v)}
-                title="Struktur bearbeiten"
-                aria-label="Struktur bearbeiten"
-                className="opacity-0 group-hover/header:opacity-100 transition-opacity text-ink-faint hover:text-ink-secondary p-0.5 rounded hover:bg-surface-2"
-              >
-                <MoreHorizontal size={12} />
-              </button>
-              {menuOpen && (
-                <div className="absolute right-0 top-full mt-1 z-20 w-56 border border-line-strong bg-surface-1 rounded-md shadow-xl py-1 text-xs">
+          {(effectiveVersion || chapterActions) && (
+            // Beide Icons in EINEM rechtsgeschobenen Container statt ml-auto
+            // auf "welches auch immer zuletzt gerendert wird" zu setzen — sonst
+            // rutscht die Gruppe je nachdem, ob effectiveVersion/chapterActions
+            // gerade vorhanden sind, an unterschiedliche Stellen (sah bei
+            // eingeklappten Szenen mit wechselnd langen Titeln inkonsistent
+            // aus). So stehen beide Icons in jeder Zeile am selben rechten Rand.
+            <div className="ml-auto flex items-center gap-1 shrink-0">
+              {effectiveVersion && (
+                <button
+                  onClick={() => onOpenEditor?.(`${s.id}::${effectiveVersion.id}`)}
+                  title="Beats/Notizen im vollen Editor bearbeiten"
+                  className="opacity-0 group-hover/header:opacity-100 transition-opacity text-ink-faint hover:text-ink-secondary p-0.5 rounded hover:bg-surface-2"
+                >
+                  <Edit3 size={12} />
+                </button>
+              )}
+              {chapterActions && (
+                <div ref={menuRef} className="relative">
                   <button
-                    onClick={() => runChapterAction(chapterActions.splitAfter)}
-                    disabled={!chapterActions.splitAfter}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-ink-secondary hover:bg-surface-2 disabled:opacity-30 disabled:hover:bg-transparent"
+                    onClick={() => setMenuOpen((v) => !v)}
+                    title="Struktur bearbeiten"
+                    aria-label="Struktur bearbeiten"
+                    className="opacity-0 group-hover/header:opacity-100 transition-opacity text-ink-faint hover:text-ink-secondary p-0.5 rounded hover:bg-surface-2"
                   >
-                    <Scissors size={12} className="shrink-0" /> Kapitel nach dieser Szene teilen
+                    <MoreHorizontal size={12} />
                   </button>
-                  <button
-                    onClick={() => runChapterAction(chapterActions.splitBefore)}
-                    disabled={!chapterActions.splitBefore}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-ink-secondary hover:bg-surface-2 disabled:opacity-30 disabled:hover:bg-transparent"
-                  >
-                    <Scissors size={12} className="shrink-0" /> Kapitel vor dieser Szene teilen
-                  </button>
-                  <div className="my-1 border-t border-line/60" />
-                  <button
-                    onClick={() => runChapterAction(chapterActions.moveToPreviousChapter)}
-                    disabled={!chapterActions.moveToPreviousChapter}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-ink-secondary hover:bg-surface-2 disabled:opacity-30 disabled:hover:bg-transparent"
-                  >
-                    <ArrowLeft size={12} className="shrink-0" /> Ins vorherige Kapitel verschieben
-                  </button>
-                  <button
-                    onClick={() => runChapterAction(chapterActions.moveToNextChapter)}
-                    disabled={!chapterActions.moveToNextChapter}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-ink-secondary hover:bg-surface-2 disabled:opacity-30 disabled:hover:bg-transparent"
-                  >
-                    <ArrowRight size={12} className="shrink-0" /> Ins nächste Kapitel verschieben
-                  </button>
+                  {menuOpen && (
+                    <div className="absolute right-0 top-full mt-1 z-20 w-56 border border-line-strong bg-surface-1 rounded-md shadow-xl py-1 text-xs">
+                      <button
+                        onClick={() => runChapterAction(chapterActions.splitAfter)}
+                        disabled={!chapterActions.splitAfter}
+                        className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-ink-secondary hover:bg-surface-2 disabled:opacity-30 disabled:hover:bg-transparent"
+                      >
+                        <Scissors size={12} className="shrink-0" /> Kapitel nach dieser Szene teilen
+                      </button>
+                      <button
+                        onClick={() => runChapterAction(chapterActions.splitBefore)}
+                        disabled={!chapterActions.splitBefore}
+                        className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-ink-secondary hover:bg-surface-2 disabled:opacity-30 disabled:hover:bg-transparent"
+                      >
+                        <Scissors size={12} className="shrink-0" /> Kapitel vor dieser Szene teilen
+                      </button>
+                      <div className="my-1 border-t border-line/60" />
+                      <button
+                        onClick={() => runChapterAction(chapterActions.moveToPreviousChapter)}
+                        disabled={!chapterActions.moveToPreviousChapter}
+                        className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-ink-secondary hover:bg-surface-2 disabled:opacity-30 disabled:hover:bg-transparent"
+                      >
+                        <ArrowLeft size={12} className="shrink-0" /> Ins vorherige Kapitel verschieben
+                      </button>
+                      <button
+                        onClick={() => runChapterAction(chapterActions.moveToNextChapter)}
+                        disabled={!chapterActions.moveToNextChapter}
+                        className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-ink-secondary hover:bg-surface-2 disabled:opacity-30 disabled:hover:bg-transparent"
+                      >
+                        <ArrowRight size={12} className="shrink-0" /> Ins nächste Kapitel verschieben
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
