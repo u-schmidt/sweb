@@ -20,6 +20,7 @@ import EntityPickerField from "./shared/EntityPickerField";
 import ManuscriptSceneCard from "./ManuscriptSceneCard";
 import { flattenTimeline } from "../lib/characterPath";
 import { resolveChapterScenes, buildManuscript } from "../lib/manuscriptChapter";
+import { formatWordCount } from "../lib/sceneVersion";
 import { useEntityCrud } from "../hooks/useEntityCrud";
 import { renderMarkdown } from "../lib/markdown";
 import { statusStage } from "../lib/statusMeta";
@@ -485,7 +486,7 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
               <div className="flex items-center gap-2 mb-2 flex-wrap">
                 <h2 className="text-sm font-semibold text-ink-secondary uppercase tracking-wide">
                   Manuskript ({scenes.length} Szene{scenes.length === 1 ? "" : "n"}
-                  {totalWords > 0 ? `, ${totalWords} Wörter` : ""})
+                  {totalWords > 0 ? `, ${formatWordCount(totalWords)} Wörter` : ""})
                 </h2>
                 {/* Alle Szenen des Manuskripts ein-/ausklappen — nur sichtbar,
                     wenn es überhaupt Szenen gibt. Die Einzel-Collapse-Buttons

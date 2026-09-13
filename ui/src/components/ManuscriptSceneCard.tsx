@@ -45,7 +45,7 @@ import type { Entity } from "../types";
 import CodeMirrorEditor from "./CodeMirrorEditor";
 import { renderMarkdown } from "../lib/markdown";
 import { statusStage } from "../lib/statusMeta";
-import { extractProse, wordCount, splitSceneVersionBody, joinSceneVersionBody } from "../lib/sceneVersion";
+import { extractProse, wordCount, formatWordCount, splitSceneVersionBody, joinSceneVersionBody } from "../lib/sceneVersion";
 
 const PROSE_AUTOSAVE_DELAY_MS = 800;
 
@@ -367,7 +367,7 @@ export default function ManuscriptSceneCard({
                 nicht ausgewählt
               </span>
             )}
-            <span className="text-[10px] text-ink-faint shrink-0">{words} Wörter</span>
+            <span className="text-[10px] text-ink-faint shrink-0">{formatWordCount(words)} Wörter</span>
           </>
         ) : (
           <span className="text-xs text-red-400 shrink-0">

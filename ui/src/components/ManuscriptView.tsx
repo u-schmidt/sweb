@@ -66,6 +66,7 @@ import type { Entity } from "../types";
 import ManuscriptSceneCard from "./ManuscriptSceneCard";
 import { CreateSceneModal } from "./ScenesView";
 import { resolveChapterScenes, buildManuscript } from "../lib/manuscriptChapter";
+import { formatWordCount } from "../lib/sceneVersion";
 import { slugify } from "../lib/slugify";
 import { usePublishSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
 
@@ -466,7 +467,7 @@ export default function ManuscriptView({
           </h1>
           <p className="text-xs text-ink-faint mt-0.5">
             {chapters.length} Kapitel, {totalScenes} Szene{totalScenes === 1 ? "" : "n"}
-            {totalWords > 0 ? `, ${totalWords} Wörter` : ""}
+            {totalWords > 0 ? `, ${formatWordCount(totalWords)} Wörter` : ""}
           </p>
           {structureError && <p className="text-xs text-red-400 mt-1.5">{structureError}</p>}
         </div>

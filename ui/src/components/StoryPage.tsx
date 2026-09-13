@@ -18,7 +18,7 @@ import Dropdown from "./Dropdown";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
 import { renderMarkdown } from "../lib/markdown";
 import { STATUS_DROPDOWN_OPTIONS, STATUS_STAGES, statusStage } from "../lib/statusMeta";
-import { extractProse, wordCount } from "../lib/sceneVersion";
+import { extractProse, wordCount, formatWordCount } from "../lib/sceneVersion";
 import { buildManuscript } from "../lib/manuscriptChapter";
 
 interface Props {
@@ -305,7 +305,7 @@ export default function StoryPage({
           </h2>
           <div className="border border-line rounded-lg bg-surface-1/30 p-4">
             <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-semibold text-ink">{manuscriptWords}</span>
+              <span className="text-2xl font-semibold text-ink">{formatWordCount(manuscriptWords)}</span>
               <span className="text-sm text-ink-muted">
                 {manuscriptWords === 1 ? "Wort im Manuskript" : "Wörter im Manuskript"}
               </span>
@@ -389,7 +389,7 @@ export default function StoryPage({
                             </div>
                             <div className="text-xs text-ink-muted">
                               {meta?.label ?? e.type}
-                              {words > 0 && ` · ${words} Wörter`}
+                              {words > 0 && ` · ${formatWordCount(words)} Wörter`}
                             </div>
                           </div>
                         </div>
