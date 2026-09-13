@@ -672,8 +672,15 @@ function CreateChapterModal({
     setId(slugify(v));
   }
 
+  // Präfix in der Id selbst, nicht nur im Dateinamen -- sonst könnten ein
+  // Kapitel und z.B. ein Event mit gleichem Titel dieselbe Id bekommen (siehe
+  // docs/ux-workflow-notes.md, "Timeline-Dualismus"-Fund).
+  const fullId = id.trim();
+  const finalId = fullId.startsWith("chapter-") ? fullId : fullId ? `chapter-${fullId}` : "";
+  const duplicate = chapters.some((c) => c.id === finalId);
+
   async function save() {
-    if (!name.trim() || !id.trim()) {
+    if (!name.trim() || !finalId || duplicate) {
       setError("Titel und ID dürfen nicht leer sein.");
       return;
     }
@@ -682,7 +689,7 @@ function CreateChapterModal({
     try {
       await invoke("create_chapter", {
         path: storyPath,
-        chapterId: id,
+        chapterId: finalId,
         story: storySlug,
         title: name,
         after,
@@ -724,6 +731,8 @@ function CreateChapterModal({
               onChange={(e) => setId(slugify(e.target.value))}
               className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:border-ink-muted outline-none"
             />
+            {finalId && <p className="text-xs text-ink-muted mt-1">Wird zu: {finalId}</p>}
+            {duplicate && <p className="text-xs text-red-400 mt-1">ID existiert bereits.</p>}
           </div>
           <div>
             <label className="block text-xs text-ink-muted mb-1">Nach (optional)</label>
@@ -750,7 +759,7 @@ function CreateChapterModal({
           </button>
           <button
             onClick={save}
-            disabled={saving || !name.trim() || !id.trim()}
+            disabled={saving || !name.trim() || !finalId || duplicate}
             className="text-xs bg-ink text-surface-0 px-3 py-1.5 rounded hover:opacity-90 disabled:opacity-40"
           >
             {saving ? "Anlegen…" : "Anlegen"}

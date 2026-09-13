@@ -949,9 +949,9 @@ fn delete_event(path: String, id: String) -> Result<(), String> {
 // beim JSON-Argument-Namen, sodass `type_` als `type` erwartet würde (Bug
 // "missing required key type"). `entity_type` ist eindeutig.
 #[tauri::command]
-fn create_entity(path: String, prefix: String, entity_type: String, id: String, story: String, title: String) -> Result<String, String> {
+fn create_entity(path: String, entity_type: String, id: String, story: String, title: String) -> Result<String, String> {
     let root = PathBuf::from(&path);
-    let p = sweb::writer::create_entity(&root, &prefix, &entity_type, &id, &story, &title)?;
+    let p = sweb::writer::create_entity(&root, &entity_type, &id, &story, &title)?;
     Ok(p.display().to_string())
 }
 

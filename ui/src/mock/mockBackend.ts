@@ -589,7 +589,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       entities.push({ type: entityType, id, title, story, images: [] });
       bodies[id] = `\n# ${title}\n`;
       modifiedAt[id] = nowTs();
-      return `/mock/story/${args.prefix}-${id}.md`;
+      return `/mock/story/${id}.md`;
     }
 
     // Spiegelt writer.rs::create_chapter: legt das Kapitel an UND repointet
@@ -695,7 +695,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
 
     case "create_event": {
       const { id, story, title, description, after, date, importance, category, status } = args;
-      if (entities.some((e) => e.id === id)) throw `Datei existiert bereits (Mock): event-${id}`;
+      if (entities.some((e) => e.id === id)) throw `Datei existiert bereits (Mock): ${id}`;
       const effectiveAfter = after || entities.filter((e) => e.type === "event").slice(-1)[0]?.id;
       repointSuccessor(effectiveAfter, id);
       entities.push({
@@ -706,7 +706,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
         category: category || undefined,
         status: status || undefined,
       });
-      return `/mock/story/event-${id}.md`;
+      return `/mock/story/${id}.md`;
     }
 
     case "update_event": {

@@ -360,13 +360,20 @@ fn would_create_cycle(root: &Path, from_id: &str, after_id: &str) -> bool {
     false
 }
 
-// Legt eine neue Event-Datei an: `event-<id>.md` im kanonischen Unterordner `Events/`.
+// Legt eine neue Event-Datei an: `<id>.md` im kanonischen Unterordner `Events/`.
+// `id` trägt seinen Typ-Präfix ("event-...") bereits selbst -- wie bei
+// create_scene ("scene-...") entscheidet die aufrufende Seite (Frontend) das
+// beim Anlegen, damit die Id (nicht nur der Dateiname) typübergreifend
+// eindeutig bleibt. Frühere Versionen hängten das Präfix hier zusätzlich an
+// den Dateinamen (aber nicht an die Id) -- das ließ z.B. ein Kapitel und ein
+// Event mit gleich benanntem Titel dieselbe Id teilen, siehe
+// docs/ux-workflow-notes.md.
 // Wenn `after` leer ist, wird das Event ans Ende der bestehenden Kette gehängt.
 // Wenn `after` gesetzt ist, wird der bisherige Nachfolger von `after` automatisch
 // auf das neue Event umgehängt (Auto-Repoint, verkettete Liste).
 // Gibt den Pfad der neuen Datei zurück.
 pub fn create_event(root: &Path, id: &str, story: &str, title: &str, description: &str, after: &str, date: &str, importance: Option<u8>, category: &str, status: &str) -> Result<PathBuf, String> {
-    let path = target_dir(root, "event")?.join(format!("event-{id}.md"));
+    let path = target_dir(root, "event")?.join(format!("{id}.md"));
     if path.exists() {
         return Err(format!("Datei existiert bereits: {}", path.display()));
     }
@@ -520,19 +527,24 @@ pub fn delete_event(root: &Path, id: &str) -> Result<(), String> {
 // ============ Generisches Erstellen/Löschen von Entitäten ============
 // Für Character, Location, Chapter und Concept (kein Timeline-
 // Auto-Repoint nötig — das ist nur bei Events relevant). Erstellt eine Datei
-// `<prefix>-<id>.md` im kanonischen Unterordner des Typs (siehe
-// canonical_subfolder), z.B. `Characters/char-<id>.md`.
-// `prefix` ist das Datei-Präfix ("char" / "loc" / ...), `type_` der YAML-
-// `type`-Wert (bestimmt zugleich den Zielordner).
+// `<id>.md` im kanonischen Unterordner des Typs (siehe canonical_subfolder),
+// z.B. `Characters/char-felix.md`, wenn `id` bereits "char-felix" ist.
+// `id` trägt seinen Typ-Präfix (falls gewünscht) selbst -- wie bei
+// create_scene/create_event entscheidet das die aufrufende Seite (Frontend),
+// damit die Id (nicht nur der Dateiname) typübergreifend eindeutig bleibt.
+// Frühere Versionen bekamen hier zusätzlich einen `prefix`-Parameter, der nur
+// in den Dateinamen einfloss, nicht in die Id -- das ließ z.B. ein Kapitel
+// und einen Charakter mit gleich benanntem Titel dieselbe Id teilen, siehe
+// docs/ux-workflow-notes.md. `type_` ist der YAML-`type`-Wert (bestimmt
+// zugleich den Zielordner).
 pub fn create_entity(
     root: &Path,
-    prefix: &str,
     type_: &str,
     id: &str,
     story: &str,
     title: &str,
 ) -> Result<PathBuf, String> {
-    let path = target_dir(root, type_)?.join(format!("{prefix}-{id}.md"));
+    let path = target_dir(root, type_)?.join(format!("{id}.md"));
     if path.exists() {
         return Err(format!("Datei existiert bereits: {}", path.display()));
     }
@@ -1190,7 +1202,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
 
         let path = create_event(&dir, "erstkontakt", "beispielstory", "Erstkontakt", "Die Gäste kommen an.", "", "2024-05-04", None, "", "").unwrap();
-        assert!(path.ends_with("event-erstkontakt.md"));
+        assert!(path.ends_with("erstkontakt.md"));
 
         let content = std::fs::read_to_string(&path).unwrap();
         assert!(content.contains("type: event"));
@@ -1320,9 +1332,9 @@ mod tests {
         create_event(&dir, "event-c", "beispielstory", "C", "", "event-a", "", None, "", "").unwrap(); // dazwischen
 
         // B muss jetzt auf C zeigen; C auf A.
-        let b = std::fs::read_to_string(dir.join("Events").join("event-event-b.md")).unwrap();
+        let b = std::fs::read_to_string(dir.join("Events").join("event-b.md")).unwrap();
         assert!(b.contains("timeline-after: event-c"), "B muss auf C zeigen, war: {b}");
-        let c = std::fs::read_to_string(dir.join("Events").join("event-event-c.md")).unwrap();
+        let c = std::fs::read_to_string(dir.join("Events").join("event-c.md")).unwrap();
         assert!(c.contains("timeline-after: event-a"), "C muss auf A zeigen, war: {c}");
 
         std::fs::remove_dir_all(&dir).unwrap();
@@ -1339,12 +1351,12 @@ mod tests {
         create_event(&dir, "event-b", "beispielstory", "B", "", "", "", None, "", "").unwrap();
 
         // B zeigt auf A.
-        let event_b = std::fs::read_to_string(dir.join("Events").join("event-event-b.md")).unwrap();
+        let event_b = std::fs::read_to_string(dir.join("Events").join("event-b.md")).unwrap();
         assert!(event_b.contains("timeline-after: event-a"));
 
         // C OHNE after -> wird ans Ende (nach B) gehängt.
         create_event(&dir, "event-c", "beispielstory", "C", "", "", "", None, "", "").unwrap();
-        let event_c = std::fs::read_to_string(dir.join("Events").join("event-event-c.md")).unwrap();
+        let event_c = std::fs::read_to_string(dir.join("Events").join("event-c.md")).unwrap();
         assert!(event_c.contains("timeline-after: event-b"));
 
         std::fs::remove_dir_all(&dir).unwrap();
@@ -1364,11 +1376,11 @@ mod tests {
         create_event(&dir, "event-c", "beispielstory", "C", "", "", "", None, "", "").unwrap(); // haengt ans Ende -> nach B
 
         // B umhaengen: von "nach event-a" auf "nach event-c".
-        let b_path = dir.join("Events").join("event-event-b.md");
+        let b_path = dir.join("Events").join("event-b.md");
         update_event(&dir, &b_path, "B", "", "event-c", "", None, "", "").unwrap();
 
         // C muss zurueck auf "nach event-a" (war Nachfolger von B).
-        let c = std::fs::read_to_string(dir.join("Events").join("event-event-c.md")).unwrap();
+        let c = std::fs::read_to_string(dir.join("Events").join("event-c.md")).unwrap();
         assert!(
             c.contains("timeline-after: event-a"),
             "C muss auf event-a zeigen, war: {c}"
@@ -1394,7 +1406,7 @@ mod tests {
         create_event(&dir, "event-c", "beispielstory", "C", "", "", "", None, "", "").unwrap(); // haengt ans Ende -> nach B
 
         // B umbenennen, `after` bleibt "event-a" (unverändert).
-        let b_path = dir.join("Events").join("event-event-b.md");
+        let b_path = dir.join("Events").join("event-b.md");
         update_event(&dir, &b_path, "B umbenannt", "", "event-a", "", None, "", "").unwrap();
 
         // B selbst muss weiterhin auf event-a zeigen.
@@ -1403,7 +1415,7 @@ mod tests {
         assert!(b.contains("title: B umbenannt"));
 
         // C darf NICHT auf event-a zurückfallen — muss weiter auf event-b zeigen.
-        let c = std::fs::read_to_string(dir.join("Events").join("event-event-c.md")).unwrap();
+        let c = std::fs::read_to_string(dir.join("Events").join("event-c.md")).unwrap();
         assert!(
             c.contains("timeline-after: event-b"),
             "C muss weiter auf event-b zeigen (nicht auf event-a zurückfallen), war: {c}"
@@ -1425,9 +1437,9 @@ mod tests {
         delete_event(&dir, "event-b").unwrap();
 
         // B-Datei ist weg.
-        assert!(!dir.join("Events").join("event-event-b.md").exists());
+        assert!(!dir.join("Events").join("event-b.md").exists());
         // C zeigt jetzt auf A.
-        let c = std::fs::read_to_string(dir.join("Events").join("event-event-c.md")).unwrap();
+        let c = std::fs::read_to_string(dir.join("Events").join("event-c.md")).unwrap();
         assert!(c.contains("timeline-after: event-a"), "C muss auf event-a zeigen, war: {c}");
 
         std::fs::remove_dir_all(&dir).unwrap();
@@ -1718,7 +1730,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_batch_ok_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        create_entity(&dir, "chap", "chapter", "kap-1", "beispielstory", "Kapitel 1").unwrap();
+        create_entity(&dir, "chapter", "kap-1", "beispielstory", "Kapitel 1").unwrap();
         write_entity_to(&dir.join("scene-1.md"), &Entity::Scene(Scene {
             common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "S1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
             focus: None, characters: vec![], location: None, chapter: None,
@@ -1866,8 +1878,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_ce_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        let path = create_entity(&dir, "char", "character", "felix", "beispielstory", "Felix").unwrap();
-        assert!(path.ends_with("char-felix.md"));
+        let path = create_entity(&dir, "character", "felix", "beispielstory", "Felix").unwrap();
+        assert!(path.ends_with("felix.md"));
 
         let content = std::fs::read_to_string(&path).unwrap();
         assert!(content.contains("type: character"));
@@ -1876,7 +1888,7 @@ mod tests {
         assert!(content.contains("images: []"));
 
         // Doppelt anlegen -> Fehler.
-        let again = create_entity(&dir, "char", "character", "felix", "beispielstory", "Felix");
+        let again = create_entity(&dir, "character", "felix", "beispielstory", "Felix");
         assert!(again.is_err());
 
         std::fs::remove_dir_all(&dir).unwrap();
@@ -1887,8 +1899,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_loc_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        let path = create_entity(&dir, "loc", "location", "hafenbar", "beispielstory", "Hafenbar").unwrap();
-        assert!(path.ends_with("loc-hafenbar.md"));
+        let path = create_entity(&dir, "location", "hafenbar", "beispielstory", "Hafenbar").unwrap();
+        assert!(path.ends_with("hafenbar.md"));
 
         let content = std::fs::read_to_string(&path).unwrap();
         assert!(content.contains("type: location"));
@@ -1908,16 +1920,16 @@ mod tests {
         let scene = create_scene(&dir, "scene-1", "beispielstory", "S1", "", "", &[], "", "").unwrap();
         assert_eq!(scene.parent().unwrap().file_name().unwrap(), "Scenes");
 
-        let character = create_entity(&dir, "char", "character", "felix", "beispielstory", "Felix").unwrap();
+        let character = create_entity(&dir, "character", "felix", "beispielstory", "Felix").unwrap();
         assert_eq!(character.parent().unwrap().file_name().unwrap(), "Characters");
 
-        let location = create_entity(&dir, "loc", "location", "hafenbar", "beispielstory", "Hafenbar").unwrap();
+        let location = create_entity(&dir, "location", "hafenbar", "beispielstory", "Hafenbar").unwrap();
         assert_eq!(location.parent().unwrap().file_name().unwrap(), "Locations");
 
-        let chapter = create_entity(&dir, "chap", "chapter", "kap-1", "beispielstory", "Kapitel 1").unwrap();
+        let chapter = create_entity(&dir, "chapter", "kap-1", "beispielstory", "Kapitel 1").unwrap();
         assert_eq!(chapter.parent().unwrap().file_name().unwrap(), "Chapters");
 
-        let concept = create_entity(&dir, "concept", "concept", "testkonzept", "beispielstory", "Testkonzept").unwrap();
+        let concept = create_entity(&dir, "concept", "testkonzept", "beispielstory", "Testkonzept").unwrap();
         assert_eq!(concept.parent().unwrap().file_name().unwrap(), "Concepts");
 
         let event = create_event(&dir, "e1", "beispielstory", "E1", "", "", "", None, "", "").unwrap();
@@ -1988,7 +2000,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
 
         // Anlegen + Löschen.
-        let path = create_entity(&dir, "char", "character", "felix", "beispielstory", "Felix").unwrap();
+        let path = create_entity(&dir, "character", "felix", "beispielstory", "Felix").unwrap();
         assert!(path.exists(), "Datei muss vor dem Löschen existieren");
         delete_entity(&dir, "felix").unwrap();
         assert!(!path.exists());
@@ -2130,7 +2142,7 @@ mod tests {
 
         create_scene(&dir, "scene-1", "beispielstory", "Szene 1", "", "", &[], "", "").unwrap();
         create_scene(&dir, "scene-2", "beispielstory", "Szene 2", "", "", &[], "", "").unwrap();
-        create_entity(&dir, "chap", "chapter", "kap-1", "beispielstory", "Kapitel 1").unwrap();
+        create_entity(&dir, "chapter", "kap-1", "beispielstory", "Kapitel 1").unwrap();
         write_entity_to(
             &dir.join("chap-kap-1.md"),
             &Entity::Chapter(crate::model::Chapter {
@@ -2208,7 +2220,7 @@ mod tests {
         write_entity_to(&dir.join("scene-2.md"), &scene_plain, "").unwrap();
 
         // Chapter anlegen und löschen.
-        create_entity(&dir, "chap", "chapter", "kap-1", "beispielstory", "Kapitel 1").unwrap();
+        create_entity(&dir, "chapter", "kap-1", "beispielstory", "Kapitel 1").unwrap();
         delete_entity(&dir, "kap-1").unwrap();
 
         // scene-1 muss chapter bereinigt haben (None); scene-2 unverändert.

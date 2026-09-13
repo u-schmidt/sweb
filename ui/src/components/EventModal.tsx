@@ -9,6 +9,7 @@ import { STATUS_DROPDOWN_OPTIONS } from "../lib/statusMeta";
 import MultiEntityPickerField from "./shared/MultiEntityPickerField";
 import ConfirmDeleteInline from "./shared/ConfirmDeleteInline";
 import { useEscapeKey } from "../hooks/useEscapeKey";
+import { slugify } from "../lib/slugify";
 
 interface Props {
   storyPath: string;
@@ -22,15 +23,6 @@ interface Props {
   onSaved: () => void;        // nach dem Speichern neu laden
   onDeleted: () => void;      // nach dem Löschen neu laden
   onScenesChanged: () => void; // nach Szenen-Zuordnung neu laden (ohne Modal zu schließen)
-}
-
-// Macht aus einem Titel einen menschenlesbaren Slug (nur [a-z0-9-]).
-function slugify(title: string): string {
-  return title
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
 }
 
 // category-Feld mit Autocomplete: zeigt bekannte Kategorien als Vorschläge,
@@ -175,6 +167,16 @@ export default function EventModal({ storyPath, storySlug, items, scenes, bodies
     if (!isEdit) setId(slugify(value));
   }
 
+  // Präfix in der Id selbst, nicht nur im Dateinamen -- sonst könnten ein
+  // Event und z.B. ein Kapitel mit gleichem Titel dieselbe Id bekommen (siehe
+  // docs/ux-workflow-notes.md, "Timeline-Dualismus"-Fund — genau das ließ ein
+  // frisch angelegtes Event stillschweigend aus der Timeline verschwinden).
+  const fullId = id.trim();
+  const finalId = fullId.startsWith("event-") ? fullId : fullId ? `event-${fullId}` : "";
+  const duplicateId =
+    !isEdit &&
+    items.some((item) => item.type === "event" && item.id === finalId);
+
   // Die Timeline-Einträge als Dropdown-Optionen (mit Icon + Farbe).
   // Das aktuell bearbeitete Event wird ausgeschlossen, damit man nicht
   // "nach sich selbst" wählen kann (würde die Kette zu einem Zyklus machen).
@@ -193,8 +195,12 @@ export default function EventModal({ storyPath, storySlug, items, scenes, bodies
       setError("Titel darf nicht leer sein.");
       return;
     }
-    if (!isEdit && !id.trim()) {
+    if (!isEdit && !finalId) {
       setError("ID darf nicht leer sein (wird aus dem Titel abgeleitet).");
+      return;
+    }
+    if (!isEdit && duplicateId) {
+      setError("ID existiert bereits.");
       return;
     }
     setSaving(true);
@@ -215,7 +221,7 @@ export default function EventModal({ storyPath, storySlug, items, scenes, bodies
       } else {
         await invoke("create_event", {
           path: storyPath,
-          id: id.trim(),
+          id: finalId,
           story: storySlug,
           title: title.trim(),
           description: description.trim(),
@@ -277,11 +283,12 @@ export default function EventModal({ storyPath, storySlug, items, scenes, bodies
               <label className="block text-xs text-ink-muted mb-1">ID</label>
               <input
                 value={id}
-                onChange={(e) => setId(e.target.value)}
+                onChange={(e) => setId(slugify(e.target.value))}
                 placeholder="z.B. erstkontakt"
                 className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:border-ink-muted outline-none"
               />
-              <p className="text-[11px] text-ink-faint mt-1">Datei wird event-{id || "…"}.md</p>
+              {finalId && <p className="text-[11px] text-ink-faint mt-1">Wird zu: {finalId}</p>}
+              {duplicateId && <p className="text-[11px] text-red-400 mt-1">ID existiert bereits.</p>}
             </div>
           )}
 
@@ -409,7 +416,7 @@ export default function EventModal({ storyPath, storySlug, items, scenes, bodies
               </button>
               <button
                 onClick={save}
-                disabled={saving}
+                disabled={saving || (!isEdit && (!title.trim() || !finalId || duplicateId))}
                 className="text-xs bg-zinc-200 hover:bg-white text-zinc-900 px-3 py-1.5 rounded font-medium disabled:opacity-50"
               >
                 {saving ? "Speichern…" : isEdit ? "Änderungen speichern" : "Event anlegen"}

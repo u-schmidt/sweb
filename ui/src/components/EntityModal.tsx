@@ -1,28 +1,28 @@
-/** EntityModal — Modal zum Anlegen einer neuen Entität (Character/Location).
- *  Fragt Titel + ID (auto aus Titel abgeleitet, editierbar) ab und ruft
- *  `create_entity` auf. Wiederverwendbar für beide Entitätstypen. */
+/** EntityModal — Modal zum Anlegen einer neuen Entität (Character/Location/
+ *  Concept). Fragt Titel + ID (auto aus Titel abgeleitet, editierbar) ab und
+ *  ruft `create_entity` auf. Wiederverwendbar für alle drei Entitätstypen.
+ *
+ *  `prefix` (z.B. "char"/"loc"/"concept") fließt in die ID selbst ein
+ *  ("char-felix"), nicht nur in den Dateinamen — sonst könnten zwei
+ *  Entitäten unterschiedlichen Typs (z.B. ein Charakter und ein Konzept mit
+ *  gleichem Titel) dieselbe Id bekommen, was Lookups anderswo in der App
+ *  (z.B. full_timeline für Events) stillschweigend die falsche Entität
+ *  treffen lässt. Siehe docs/ux-workflow-notes.md. */
 
 import { useState } from "react";
 import { invoke } from "../runtime/tauri";
 import { X } from "lucide-react";
 import { useEscapeKey } from "../hooks/useEscapeKey";
+import { slugify } from "../lib/slugify";
 
 interface Props {
   title: string;          // Modal-Titel, z.B. "Neuer Charakter"
-  prefix: string;         // Datei-Präfix, z.B. "char"
+  prefix: string;         // Id-/Datei-Präfix, z.B. "char"
   type: string;           // YAML-type, z.B. "character"
   storySlug: string;      // story-Referenz für das Frontmatter
   storyPath: string;
   onSaved: () => Promise<void>;
   onClose: () => void;
-}
-
-function slugify(s: string): string {
-  return s
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
 }
 
 export default function EntityModal({
@@ -46,8 +46,11 @@ export default function EntityModal({
     setId(slugify(v)); // ID auto aus dem Namen ableiten
   }
 
+  const fullId = id.trim();
+  const finalId = fullId.startsWith(`${prefix}-`) ? fullId : fullId ? `${prefix}-${fullId}` : "";
+
   async function save() {
-    if (!name.trim() || !id.trim()) {
+    if (!name.trim() || !finalId) {
       setError("Titel und ID dürfen nicht leer sein.");
       return;
     }
@@ -56,9 +59,8 @@ export default function EntityModal({
     try {
       await invoke("create_entity", {
         path: storyPath,
-        prefix,
         entityType: type,
-        id,
+        id: finalId,
         story: storySlug,
         title: name,
       });
@@ -99,6 +101,7 @@ export default function EntityModal({
               onChange={(e) => setId(slugify(e.target.value))}
               className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:border-ink-muted outline-none"
             />
+            {finalId && <p className="text-xs text-ink-muted mt-1">Wird zu: {finalId}</p>}
           </div>
         </div>
 
