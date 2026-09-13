@@ -2103,3 +2103,67 @@ changes later while it's mid-chain). Immediate workaround: create a second
 event to force the correct order in Timeline view rather than fighting the
 UI. Left as a parked, well-understood caveat rather than a queued task —
 picking it back up should start from this note, not rediscovery.
+
+## Id collision across entity types: found via the workaround above (2026-09-13)
+
+Trying that exact workaround — creating a new event "Der nächste Tag" —
+immediately hit a second, unrelated bug: the event was created (no error)
+but never showed up in Timeline view. Diagnosed directly against the user's
+real story data (a small Rust example binary calling
+`sweb::parser::load_entities`/`full_timeline` on their story folder, not
+just the mock): a chapter titled "Der nächste Tag" already existed with
+`id: der-naechste-tag`, and the new event auto-slugified to the *identical*
+id. `full_timeline`'s final step resolves each timeline node back to its
+entity via a generic, type-blind id lookup (`entity_by_id`) — it found the
+chapter, which matches neither the "is this an Event" nor "is this a Scene"
+arm, and `filter_map` silently dropped the row. No error anywhere, because
+the write itself was fine — only the *later* generic lookup was ambiguous.
+
+Root cause: unlike scenes (which have always baked their type into the id,
+`scene-...`), chapters/events/characters/locations/concepts only got a type
+prefix on the *filename* — the `id` field itself, which is what every
+cross-reference and lookup actually uses, stayed a bare slug. Two entities
+of different types with the same title collide outright.
+
+Audited the user's whole story for other such collisions first (a second
+small diagnostic script, grouping all loaded entities by id across types) —
+this was the only one, not a wider existing problem.
+
+**Fixed immediately on the user's real story**: renamed the new event's id
+to `event-der-naechste-tag`. That rename orphaned one dependent reference
+— `create_event`'s auto-repoint had already wired "Ben zieht um" to
+chain after the old (colliding) id — updated that too, then re-verified via
+the same diagnostic script that the chain reads
+`Eröffnungstag → Der nächste Tag → Ben zieht um` correctly.
+
+**Fixed in sweb itself, both halves the user asked for**:
+1. `graph.rs::full_timeline` ([graph.rs](../src/graph.rs), commit `ccb6513`)
+   now resolves ids through type-scoped lookups (`event_by_id`/
+   `scene_by_id_strict`, dispatched by which set — `event_ids` vs
+   `standalone_ids` — an id came from) instead of the generic, type-blind
+   `entity_by_id`. A stray collision elsewhere can no longer make a timeline
+   entry silently vanish. Added a regression test reproducing the exact
+   collision (`full_timeline_findet_event_trotz_id_kollision_mit_chapter`).
+2. New chapters/events/characters/locations/concepts now get their type
+   baked into the *id* itself, not just the filename (commit `3eb4044`) —
+   matching what scenes already did. Each creation modal
+   (`CreateChapterModal`, `EventModal`, `EntityModal`) derives the prefixed
+   id from the title the same way `CreateSceneModal` already does: a "Wird
+   zu: chapter-..."-style hint, still manually editable, with a duplicate-id
+   check before submit. Backend (`create_event`, `create_entity`) no longer
+   also bakes a prefix into the filename on top of that, since the id
+   already carries it — doing both would have doubled up
+   ("event-event-....md"). `create_entity`'s now-redundant `prefix`
+   parameter was removed end to end (Tauri command + frontend invoke call);
+   `EntityModal` keeps the `prefix` prop client-side, only to build the id.
+
+Existing files are untouched by the second fix — `parser::load_entities` is
+content-based, not filename-based, so old (unprefixed) ids keep working
+exactly as before. Only new entities get the safer id from here on.
+
+**Verified**: 143 Rust tests pass (including the new collision regression
+test and the writer.rs filename-assertion updates the id change required),
+`cargo check` clean. Live in the browser: created a chapter, an event, and
+a character all titled "Der nächste Tag" back to back — each got a
+distinct, correctly-prefixed id ("chapter-...", "event-...", "char-..."),
+the event showed up in Timeline immediately, no console errors.
