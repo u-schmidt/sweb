@@ -40,9 +40,17 @@
  *  Klick = zur Stelle scrollen (`scrollToChapter`/`scrollToScene`) statt zu
  *  navigieren. Umbenennen/Verschieben/Neu-Anlegen bleiben bewusst außen vor —
  *  die gibt es schon (ChaptersPage, das Drei-Punkte-Menü oben) und ein
- *  zweiter Ort dafür wäre nur eine zweite Bedienung fürs Gleiche. */
+ *  zweiter Ort dafür wäre nur eine zweite Bedienung fürs Gleiche.
+ *
+ *  "Wo bin ich"-Indikator: ein IntersectionObserver beobachtet ein dünnes
+ *  Band direkt unter dem sticky Kapitel-Header (rootMargin) und merkt sich,
+ *  welche Szene dort gerade steht — diese Szene (+ ihr Kapitel) wird im
+ *  "Inhalt"-Tab hervorgehoben. Scroll-Event-basiertes Tracking (jeden Scroll-
+ *  Tick über alle Szenen iterieren) hätte denselben Effekt, aber
+ *  IntersectionObserver ist dafür die dedizierte Browser-API — kein eigenes
+ *  Throttling/Polling nötig. */
 
-import { useMemo, useRef, useState, type MutableRefObject, type UIEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type MutableRefObject, type UIEvent } from "react";
 import { invoke } from "../runtime/tauri";
 import { List } from "lucide-react";
 import type { Entity } from "../types";
@@ -96,6 +104,19 @@ export default function ManuscriptView({
       })),
     [chapters, allScenes, allVersions, bodies]
   );
+
+  // "Wo bin ich"-Indikator (siehe Datei-Kommentar unten bei currentSceneId):
+  // gebraucht schon hier in handleScroll, deshalb vor den Scroll-Funktionen
+  // deklariert. Als String statt als Array in den Effekt-Deps, damit ein
+  // Reload, der nur Prosa-Text ändert (Autosave), den Observer nicht bei
+  // jedem Tastendruck neu aufbaut — nur eine tatsächlich veränderte
+  // Szenen-Reihenfolge/-Menge tut das.
+  const sceneIdOrder = useMemo(
+    () => chapterManuscripts.flatMap(({ manuscript }) => manuscript.map((m) => m.scene.id)),
+    [chapterManuscripts]
+  );
+  const sceneIdOrderKey = sceneIdOrder.join(",");
+  const [currentSceneId, setCurrentSceneId] = useState<string | null>(null);
 
   // Verschiebt eine Szene an den Anfang/das Ende eines Nachbar-Kapitels
   // ("ins nächste/vorherige Kapitel verschieben"). Kapitel-Kette (after)
@@ -237,8 +258,48 @@ export default function ManuscriptView({
     scrollRef.current = el;
     if (el) el.scrollTop = scrollTopRef.current;
   }
+  // "Wo bin ich"-Indikator: welche Szene steht gerade im dünnen
+  // Erkennungsband direkt unter dem sticky Kapitel-Header. Direkt bei jedem
+  // Scroll-Tick neu berechnet statt über einen langlebigen
+  // IntersectionObserver mit selbst mitgeführtem "sichtbar"-Set — Letzteres
+  // geriet beim Testen (Szene per Inline-Edit stark verlängert) in einen
+  // Zustand, in dem eine längst nicht mehr sichtbare Szene als "sichtbar"
+  // hängen blieb (ein frisch erzeugter Observer mit denselben Parametern
+  // meldete an derselben Stelle sofort den korrekten Zustand — das
+  // akkumulierte Set war also der Fehler, nicht die rootMargin-Rechnung).
+  // Direktes Nachmessen bei jedem Scroll hat keinen mitgeführten Zustand, der
+  // veralten kann; für die Szenenzahl eines Manuskripts ist das güngstig genug.
+  function updateCurrentPosition(el: HTMLDivElement) {
+    const bandTop = 40; // px unter Container-Oberkante, ~Höhe des sticky Headers
+    const bandBottom = el.clientHeight * 0.15;
+    const rootTop = el.getBoundingClientRect().top;
+    let current: string | null = null;
+    for (const id of sceneIdOrder) {
+      const sceneEl = document.getElementById(`ms-scene-${id}`);
+      if (!sceneEl) continue;
+      const top = sceneEl.getBoundingClientRect().top - rootTop;
+      const bottom = sceneEl.getBoundingClientRect().bottom - rootTop;
+      if (bottom >= bandTop && top <= bandBottom) {
+        current = id;
+        break;
+      }
+    }
+    // Sonderfall Buchende: sind die letzten Kapitel/Szenen kürzer als das
+    // Erkennungsband braucht, erreicht keine Szene je das Band (man kann
+    // nicht weiter scrollen, als es Inhalt gibt) — ohne diesen Fallback
+    // bliebe eine frühere Szene "aktuell", obwohl man am Ende angekommen ist.
+    // `scrollHeight > clientHeight` schützt den Fall "alles passt auf eine
+    // Seite" (sonst ist scrollHeight - scrollTop - clientHeight auch bei
+    // scrollTop 0 schon ~0 und würde fälschlich die letzte Szene markieren).
+    if (el.scrollHeight > el.clientHeight && el.scrollHeight - el.scrollTop - el.clientHeight < 4) {
+      current = sceneIdOrder[sceneIdOrder.length - 1] ?? current;
+    }
+    setCurrentSceneId(current);
+  }
   function handleScroll(e: UIEvent<HTMLDivElement>) {
-    scrollTopRef.current = e.currentTarget.scrollTop;
+    const el = e.currentTarget;
+    scrollTopRef.current = el.scrollTop;
+    updateCurrentPosition(el);
   }
 
   // "Inhalt"-Tab (siehe Datei-Kommentar): zu einem Kapitel/einer Szene
@@ -261,38 +322,62 @@ export default function ManuscriptView({
     });
   }
 
+  // Initiale Positionsbestimmung: `handleScroll` (oben) berechnet bei jedem
+  // Scroll-Tick neu, feuert also nicht von selbst beim Mount oder wenn sich
+  // die Szenenliste ändert (Split/Verschieben), ohne dass tatsächlich
+  // gescrollt wurde — hier einmal nachholen, sonst zeigt das "Inhalt"-Tab
+  // bis zum ersten Scrollen gar keine Hervorhebung.
+  useEffect(() => {
+    const root = scrollRef.current;
+    if (!root) return;
+    updateCurrentPosition(root);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sceneIdOrderKey]);
+
   const tocTab: SidePanelTab = {
     id: "toc",
     label: "Inhalt",
     icon: List,
     render: () => (
       <div className="flex-1 min-h-0 overflow-auto p-2.5 space-y-3">
-        {chapterManuscripts.map(({ chapter, manuscript }, chapterIndex) => (
-          <div key={chapter.id}>
-            <button
-              onClick={() => scrollToChapter(chapter.id)}
-              className="w-full flex items-center gap-1.5 text-left text-xs font-semibold text-ink-secondary hover:text-ink"
-            >
-              <span className="text-[10px] text-ink-muted tabular-nums shrink-0 w-4 text-right">
-                {chapterIndex + 1}
-              </span>
-              <span className="truncate">{chapter.title}</span>
-            </button>
-            {manuscript.length > 0 && (
-              <div className="mt-1 ml-[1.375rem] space-y-0.5">
-                {manuscript.map(({ scene }) => (
-                  <button
-                    key={scene.id}
-                    onClick={() => scrollToScene(scene.id)}
-                    className="w-full block text-left text-xs text-ink-faint hover:text-ink-secondary truncate py-0.5"
-                  >
-                    {scene.title}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        ))}
+        {chapterManuscripts.map(({ chapter, manuscript }, chapterIndex) => {
+          const isCurrentChapter = manuscript.some((m) => m.scene.id === currentSceneId);
+          return (
+            <div key={chapter.id}>
+              <button
+                onClick={() => scrollToChapter(chapter.id)}
+                className={`w-full flex items-center gap-1.5 text-left text-xs font-semibold hover:text-ink ${
+                  isCurrentChapter ? "text-ink" : "text-ink-secondary"
+                }`}
+              >
+                <span className="text-[10px] text-ink-muted tabular-nums shrink-0 w-4 text-right">
+                  {chapterIndex + 1}
+                </span>
+                <span className="truncate">{chapter.title}</span>
+              </button>
+              {manuscript.length > 0 && (
+                <div className="mt-1 ml-[1.375rem] space-y-0.5">
+                  {manuscript.map(({ scene }) => {
+                    const isCurrent = scene.id === currentSceneId;
+                    return (
+                      <button
+                        key={scene.id}
+                        onClick={() => scrollToScene(scene.id)}
+                        className={`w-full block text-left text-xs truncate py-0.5 px-1 -mx-1 rounded ${
+                          isCurrent
+                            ? "bg-surface-2 text-ink"
+                            : "text-ink-faint hover:bg-surface-2 hover:text-ink-secondary"
+                        }`}
+                      >
+                        {scene.title}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
     ),
   };
