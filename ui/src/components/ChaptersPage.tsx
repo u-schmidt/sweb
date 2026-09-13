@@ -23,6 +23,7 @@ import { resolveChapterScenes, buildManuscript } from "../lib/manuscriptChapter"
 import { useEntityCrud } from "../hooks/useEntityCrud";
 import { renderMarkdown } from "../lib/markdown";
 import { statusStage } from "../lib/statusMeta";
+import { slugify } from "../lib/slugify";
 import { useEscapeKey } from "../hooks/useEscapeKey";
 import { usePublishSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
 
@@ -640,15 +641,6 @@ function ChapterNotesCard({
       {error && <p className="text-[10px] text-red-400 mt-1">{error}</p>}
     </div>
   );
-}
-
-// Macht aus einem Titel einen menschenlesbaren Slug (nur [a-z0-9-]).
-function slugify(s: string): string {
-  return s
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
 }
 
 // Modal zum Anlegen eines neuen Kapitels mit `after`-Kette (Lese-Reihenfolge).

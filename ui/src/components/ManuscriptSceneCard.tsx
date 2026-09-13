@@ -26,11 +26,21 @@
  *  Verwaltungs-Kopfzeile (Default, ChaptersPage unverändert) und einer
  *  schlanken Lese-Kopfzeile (nur Klappen/Fokus/Titel + Edit-Icon nur bei
  *  Hover) um — die eigentliche Editier-/Speicher-Logik bleibt in beiden
- *  Fällen exakt dieselbe. */
+ *  Fällen exakt dieselbe.
+ *
+ *  `chapterActions` (nur readingMode, siehe docs/ux-workflow-notes.md,
+ *  "Struktur-Werkzeuge im Lesefluss"): Drei-Punkte-Menü für die genau vier
+ *  Struktur-Operationen, die beim Lesen auffallen ("das ist eigentlich zwei
+ *  Kapitel", "die Szene gehört ins Nachbar-Kapitel") — nicht Teil der Karte
+ *  selbst, sondern von ManuscriptView übergebene Callbacks, damit diese Karte
+ *  nichts über Nachbar-Kapitel wissen muss. Ein `null`-Eintrag heißt "hier
+ *  nicht anwendbar" (z.B. kein Vorgänger-Kapitel) → der Menüpunkt ist
+ *  deaktiviert statt ausgeblendet, damit die vier Optionen immer an
+ *  derselben Stelle im Menü stehen. */
 
 import { useEffect, useState, useRef } from "react";
 import { invoke } from "../runtime/tauri";
-import { BookOpen, ChevronDown, ChevronRight, Star, Edit3, Pencil } from "lucide-react";
+import { BookOpen, ChevronDown, ChevronRight, Star, Edit3, Pencil, MoreHorizontal, Scissors, ArrowRight, ArrowLeft } from "lucide-react";
 import type { Entity } from "../types";
 import CodeMirrorEditor from "./CodeMirrorEditor";
 import { renderMarkdown } from "../lib/markdown";
@@ -54,6 +64,7 @@ export default function ManuscriptSceneCard({
   onNavigateToEntity,
   onOpenEditor,
   readingMode = false,
+  chapterActions,
 }: {
   index: number;
   scene: Entity;
@@ -72,6 +83,14 @@ export default function ManuscriptSceneCard({
   // Verwaltungs-Kopfzeile (siehe Datei-Kommentar oben). Default false =
   // ChaptersPage unverändert.
   readingMode?: boolean;
+  // Nur von ManuscriptView gesetzt (siehe Datei-Kommentar oben) — ChaptersPage
+  // übergibt nichts, das Drei-Punkte-Menü erscheint dann gar nicht.
+  chapterActions?: {
+    splitAfter: (() => void) | null;
+    splitBefore: (() => void) | null;
+    moveToNextChapter: (() => void) | null;
+    moveToPreviousChapter: (() => void) | null;
+  };
 }) {
   const stage = statusStage(effectiveVersion?.status);
   // `null` = Body folgt nicht der Beats/Ausformulierung-Konvention (siehe
@@ -86,6 +105,26 @@ export default function ManuscriptSceneCard({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Drei-Punkte-Menü (nur readingMode, siehe Datei-Kommentar). Eigenes,
+  // schlichtes Menü statt des generischen Dropdown.tsx, weil das eine
+  // Werte-Auswahl ist (ein <select>-Ersatz) und hier vier feste Aktionen mit
+  // eigenen Icons gebraucht werden — dasselbe Klick-außerhalb-schließt-Muster
+  // wie dort.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!menuOpen) return;
+    function onDocClick(e: MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    }
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [menuOpen]);
+  function runChapterAction(fn: (() => void) | null | undefined) {
+    setMenuOpen(false);
+    fn?.();
+  }
 
   // Nur bei Szenen-/Versionswechsel reseeden (nicht bei jedem Reload nach dem
   // eigenen Autosave) — dasselbe Muster wie EntityQuickCard.
@@ -209,10 +248,55 @@ export default function ManuscriptSceneCard({
             <button
               onClick={() => onOpenEditor?.(`${s.id}::${effectiveVersion.id}`)}
               title="Beats/Notizen im vollen Editor bearbeiten"
-              className="ml-auto opacity-0 group-hover/header:opacity-100 transition-opacity text-ink-faint hover:text-ink-secondary p-0.5 rounded hover:bg-surface-2 shrink-0"
+              className={`${chapterActions ? "" : "ml-auto"} opacity-0 group-hover/header:opacity-100 transition-opacity text-ink-faint hover:text-ink-secondary p-0.5 rounded hover:bg-surface-2 shrink-0`}
             >
               <Edit3 size={12} />
             </button>
+          )}
+          {chapterActions && (
+            <div ref={menuRef} className={`relative ${effectiveVersion ? "" : "ml-auto"} shrink-0`}>
+              <button
+                onClick={() => setMenuOpen((v) => !v)}
+                title="Struktur bearbeiten"
+                aria-label="Struktur bearbeiten"
+                className="opacity-0 group-hover/header:opacity-100 transition-opacity text-ink-faint hover:text-ink-secondary p-0.5 rounded hover:bg-surface-2"
+              >
+                <MoreHorizontal size={12} />
+              </button>
+              {menuOpen && (
+                <div className="absolute right-0 top-full mt-1 z-20 w-56 border border-line-strong bg-surface-1 rounded-md shadow-xl py-1 text-xs">
+                  <button
+                    onClick={() => runChapterAction(chapterActions.splitAfter)}
+                    disabled={!chapterActions.splitAfter}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-ink-secondary hover:bg-surface-2 disabled:opacity-30 disabled:hover:bg-transparent"
+                  >
+                    <Scissors size={12} className="shrink-0" /> Kapitel nach dieser Szene teilen
+                  </button>
+                  <button
+                    onClick={() => runChapterAction(chapterActions.splitBefore)}
+                    disabled={!chapterActions.splitBefore}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-ink-secondary hover:bg-surface-2 disabled:opacity-30 disabled:hover:bg-transparent"
+                  >
+                    <Scissors size={12} className="shrink-0" /> Kapitel vor dieser Szene teilen
+                  </button>
+                  <div className="my-1 border-t border-line/60" />
+                  <button
+                    onClick={() => runChapterAction(chapterActions.moveToPreviousChapter)}
+                    disabled={!chapterActions.moveToPreviousChapter}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-ink-secondary hover:bg-surface-2 disabled:opacity-30 disabled:hover:bg-transparent"
+                  >
+                    <ArrowLeft size={12} className="shrink-0" /> Ins vorherige Kapitel verschieben
+                  </button>
+                  <button
+                    onClick={() => runChapterAction(chapterActions.moveToNextChapter)}
+                    disabled={!chapterActions.moveToNextChapter}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-ink-secondary hover:bg-surface-2 disabled:opacity-30 disabled:hover:bg-transparent"
+                  >
+                    <ArrowRight size={12} className="shrink-0" /> Ins nächste Kapitel verschieben
+                  </button>
+                </div>
+              )}
+            </div>
           )}
         </div>
         {!isCollapsed && <div className="pb-1">{proseBody}</div>}

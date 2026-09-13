@@ -1787,3 +1787,101 @@ back to ChaptersPage and confirmed its card is unchanged. `tsc --noEmit`/
 **Next, not started**: shape the TOC concept (#2+#4) once there's been
 some real reading time in the lighter view to judge what's actually
 missing. #3 (full-text search) stays a separate, parked idea.
+
+---
+
+## Struktur-Werkzeuge im Lesefluss (2026-09-13)
+
+Follow-up from actually reading in the new `readingMode`: the user hit a
+concrete structural-editing need mid-read — a scene in chapter 1 turned out
+long enough to deserve being its own chapter, with a bigger POV jump wanted
+right after it. Walked through the *then-current* manual path (remove
+scenes from chapter 1's Reihenfolge-Panel, remember their order, create a
+new chapter, re-add them there one by one) and asked "or do I miss
+something?".
+
+Turned out chapter reordering itself was **already fully supported and not
+missing** — editing a chapter's "Nach" field
+([ChaptersPage.tsx:431-448](../ui/src/components/ChaptersPage.tsx)) goes
+through `update_entity`, which already auto-repoints the whole `after`
+chain ([lib.rs:1224-1240](../src-tauri/src/lib.rs)) exactly like
+`create_chapter` does — the user just hadn't been using it for this. The
+real, confirmed gap was **moving scenes between chapters**: doable only by
+bouncing between two chapters' Reihenfolge side-panels, remembering the
+target order across the switch.
+
+User's own proposed fix, adopted as-is: a three-dot menu on each scene *in
+ManuscriptView's readingMode* (not ChaptersPage — that already has the
+Reihenfolge panel for this) with four actions:
+- **Kapitel nach dieser Szene teilen** — this scene stays in the current
+  chapter, everything after it moves into a new chapter inserted right
+  after (in the `after`-chain).
+- **Kapitel vor dieser Szene teilen** — this scene and everything after it
+  moves into the new chapter; the current chapter keeps only what's before.
+- **Ins vorherige/nächste Kapitel verschieben** — moves just this one scene
+  to the end of the previous chapter, or the start of the next.
+
+**Implementation**
+([ManuscriptSceneCard.tsx](../ui/src/components/ManuscriptSceneCard.tsx),
+[ManuscriptView.tsx](../ui/src/components/ManuscriptView.tsx)):
+- The card takes an optional `chapterActions` prop (four `() => void | null`
+  callbacks — `null` = "not applicable here", renders as a disabled menu
+  item rather than hiding it, so the four actions always sit in the same
+  place). Only `ManuscriptView` passes it; `ChaptersPage`'s call site
+  doesn't, so the menu doesn't appear there.
+- Split/move actions are disabled when they'd produce an empty chapter
+  (split-after on the last scene, split-before on the first) or have no
+  neighbor chapter to target — computed per-scene in `ManuscriptView` from
+  each chapter's *effective* scene order (`manuscript.map(m => m.scene.id)`,
+  i.e. `resolveChapterScenes`'s result), not raw `chapter.order` directly —
+  this also means any previously-inconsistent "scene.chapter set but not in
+  order" scene gets folded into a real `order` entry the next time it's
+  touched, instead of the inconsistency being carried forward.
+- Splitting calls `create_chapter` (auto-repoints a previous successor, see
+  above) with an auto-generated id/title (`<slug>-teil-N` / "Kapitel-Titel
+  (Teil N)", N bumped past any collision) — deliberately no title prompt,
+  since a modal mid-read would undercut the whole point of `readingMode`;
+  rename inline afterward instead. If the follow-up
+  `update_entities_batch` (writing the split scene lists + reassigning
+  `scene.chapter`) fails after the chapter was created, the empty orphan
+  chapter is deleted again (`delete_entity`) as best-effort cleanup before
+  surfacing the error.
+- Moving a single scene between chapters is one `update_entities_batch`
+  call touching both chapters' `order` + the scene's `chapter` field — same
+  shape as `ChaptersPage.saveOrder`, just spanning two chapters instead of
+  one.
+- Extracted `slugify` out of `ChaptersPage.tsx` into
+  [lib/slugify.ts](../ui/src/lib/slugify.ts) so chapter-split id generation
+  reuses the exact same logic as "Neues Kapitel" instead of a second copy.
+
+**Bug found and fixed during live verification**: the open dropdown menu
+used `z-10`, the same as `ManuscriptView`'s sticky per-chapter headers —
+same-index ties resolve by DOM order, and a *later* chapter's header is
+later in the DOM than an *earlier* chapter's open menu, so opening the menu
+on the last scene of a chapter (exactly the case where "move to next
+chapter" matters most) got visually painted over by the next chapter's
+sticky header. Fixed by bumping the menu to `z-20`.
+
+**Mock-backend gap found and fixed while testing**
+([mock/mockBackend.ts](../ui/src/mock/mockBackend.ts)): the dev mock never
+implemented `create_chapter` at all (so "Neues Kapitel" in ChaptersPage was
+apparently never exercised against it either), and `load_story` never
+reordered chapters by their `after` chain the way the real
+`lib.rs::load_story` does (`graph.chapters_sorted()` + a stable sort by
+chain position, see [lib.rs:856-870](../src-tauri/src/lib.rs)) — so a
+freshly-split chapter appeared at its array-insertion position instead of
+its actual reading-order position. Added both (`create_chapter` case +
+`chaptersSortedIds`/`sortEntitiesByChapterChain` mirroring the Rust logic)
+since the split feature is the first thing to actually need them; without
+this the browser-based verification would have been misleading (chain data
+correct, display order wrong).
+
+**Verified live**: three-dot menu appears only in ManuscriptView reading
+mode; disabled items render grayed-out at the right times (single-scene
+chapter → both split actions disabled; first/last chapter → move-prev/
+move-next disabled); "move to next/previous chapter" moves a scene and
+updates both chapters' scene lists correctly; "split after" on chapter 1's
+first scene (of two) correctly created "Kapitel 1 — Anfang (Teil 2)"
+between chapter 1 and chapter 2 in the chain, reflected identically and
+immediately in both ManuscriptView and ChaptersPage. `tsc --noEmit` and
+`npm run build` clean throughout.

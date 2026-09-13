@@ -16,17 +16,35 @@
  *  (ManuscriptSceneCard rendert die Ausformulierung nur, wenn nicht
  *  eingeklappt) — der Startzustand hier ist "alles eingeklappt außer der
  *  zuletzt gelesenen Szene", damit das DOM unabhängig von der Buchlänge klein
- *  bleibt, statt beim Öffnen das ganze Buch voll zu rendern. */
+ *  bleibt, statt beim Öffnen das ganze Buch voll zu rendern.
+ *
+ *  Struktur-Werkzeuge im Lesefluss (siehe docs/ux-workflow-notes.md): beim
+ *  Lesen fällt oft erst auf, dass eine Szene eigentlich ein eigenes Kapitel
+ *  sein sollte, oder dass sie zum Nachbar-Kapitel gehört — dafür bräuchte man
+ *  sonst ChaptersPage (Kapitel wechseln, Reihenfolge-Panel, Szene entfernen/
+ *  hinzufügen). Die vier Aktionen im Drei-Punkte-Menü jeder Karte
+ *  (ManuscriptSceneCard.chapterActions) erledigen das direkt hier:
+ *  Kapitel-Split nutzt `create_chapter` (repointet die `after`-Kette
+ *  automatisch, siehe writer::create_chapter) + EINE `update_entities_batch`
+ *  für die verschobenen Szenen; "ins Nachbar-Kapitel verschieben" ist dieselbe
+ *  Batch-Operation ohne neues Kapitel. Beide leiten die tatsächliche
+ *  Szenen-Reihenfolge aus `manuscript` ab (= resolveChapterScenes), nicht aus
+ *  `chapter.order` direkt — dadurch wird nebenbei jede vorher inkonsistente
+ *  `scene.chapter`-ohne-`order`-Eintrag-Szene beim nächsten Schreiben
+ *  bereinigt, statt den Fehlerzustand fortzuschreiben. */
 
 import { useMemo, useRef, useState, type MutableRefObject, type UIEvent } from "react";
+import { invoke } from "../runtime/tauri";
 import type { Entity } from "../types";
 import ManuscriptSceneCard from "./ManuscriptSceneCard";
 import { resolveChapterScenes, buildManuscript } from "../lib/manuscriptChapter";
+import { slugify } from "../lib/slugify";
 
 interface Props {
   entities: Entity[];
   bodies: Record<string, string>;
   storyPath: string;
+  storySlug: string;
   onReload: () => Promise<void>;
   onNavigateToEntity?: (view: string, id: string) => void;
   onOpenEditor?: (id: string) => void;
@@ -42,12 +60,16 @@ export default function ManuscriptView({
   entities,
   bodies,
   storyPath,
+  storySlug,
   onReload,
   onNavigateToEntity,
   onOpenEditor,
   expandedScenesRef,
   scrollTopRef,
 }: Props) {
+  const [busy, setBusy] = useState(false);
+  const [structureError, setStructureError] = useState<string | null>(null);
+
   const chapters = useMemo(() => entities.filter((e) => e.type === "chapter"), [entities]);
   const allScenes = useMemo(() => entities.filter((e) => e.type === "scene"), [entities]);
   const allVersions = useMemo(() => entities.filter((e) => e.type === "scene-version"), [entities]);
@@ -63,6 +85,107 @@ export default function ManuscriptView({
       })),
     [chapters, allScenes, allVersions, bodies]
   );
+
+  // Verschiebt eine Szene an den Anfang/das Ende eines Nachbar-Kapitels
+  // ("ins nächste/vorherige Kapitel verschieben"). Kapitel-Kette (after)
+  // bleibt unberührt, nur order + scene.chapter — eine einzige Batch-Schreibung
+  // wie ChaptersPage.saveOrder, nur über zwei Kapitel statt eines.
+  async function moveSceneToChapter(
+    scene: Entity,
+    fromChapter: Entity,
+    fromOrderIds: string[],
+    toChapter: Entity,
+    toOrderIds: string[],
+    position: "start" | "end"
+  ) {
+    setBusy(true);
+    setStructureError(null);
+    try {
+      const fromOrder = fromOrderIds.filter((id) => id !== scene.id);
+      const toOrder =
+        position === "start" ? [scene.id, ...toOrderIds] : [...toOrderIds, scene.id];
+      await invoke("update_entities_batch", {
+        path: storyPath,
+        updates: [
+          { entity: { ...fromChapter, order: fromOrder }, body: bodies[fromChapter.id] ?? "" },
+          { entity: { ...toChapter, order: toOrder }, body: bodies[toChapter.id] ?? "" },
+          { entity: { ...scene, chapter: toChapter.id }, body: bodies[scene.id] ?? "" },
+        ],
+      });
+      await onReload();
+    } catch (e) {
+      setStructureError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Teilt `chapter` an der Stelle `sceneIndex` (Index in `orderIds`, der
+  // tatsächlichen Lese-Reihenfolge dieses Kapitels) in zwei Kapitel.
+  // "after" = die angeklickte Szene bleibt im alten Kapitel, alles danach
+  // wandert ins neue. "before" = die angeklickte Szene wandert mit allem
+  // Danach ins neue Kapitel, davor bleibt im alten. Neues Kapitel wird direkt
+  // hinter `chapter` in die after-Kette eingehängt (create_chapter repointet
+  // einen bisherigen Nachfolger automatisch).
+  async function splitChapter(
+    chapter: Entity,
+    orderIds: string[],
+    sceneIndex: number,
+    mode: "after" | "before"
+  ) {
+    const splitAt = mode === "after" ? sceneIndex + 1 : sceneIndex;
+    const movingIds = orderIds.slice(splitAt);
+    if (movingIds.length === 0) return;
+    const remainingIds = orderIds.slice(0, splitAt);
+
+    const existingIds = new Set(chapters.map((c) => c.id));
+    const base = slugify(chapter.title) || chapter.id;
+    let part = 2;
+    let newId = `${base}-teil-${part}`;
+    while (existingIds.has(newId)) {
+      part += 1;
+      newId = `${base}-teil-${part}`;
+    }
+    const newTitle = `${chapter.title} (Teil ${part})`;
+
+    setBusy(true);
+    setStructureError(null);
+    try {
+      await invoke("create_chapter", {
+        path: storyPath,
+        chapterId: newId,
+        story: storySlug,
+        title: newTitle,
+        after: chapter.id,
+      });
+      try {
+        const movingScenes = movingIds
+          .map((id) => allScenes.find((s) => s.id === id))
+          .filter((s): s is Entity => !!s);
+        await invoke("update_entities_batch", {
+          path: storyPath,
+          updates: [
+            {
+              entity: { type: "chapter", id: newId, title: newTitle, story: storySlug, after: chapter.id, order: movingIds, images: [] },
+              body: `\n# ${newTitle}\n`,
+            },
+            { entity: { ...chapter, order: remainingIds }, body: bodies[chapter.id] ?? "" },
+            ...movingScenes.map((s) => ({ entity: { ...s, chapter: newId }, body: bodies[s.id] ?? "" })),
+          ],
+        });
+      } catch (e) {
+        // Bestmögliches Aufräumen: das eben angelegte, jetzt verwaiste leere
+        // Kapitel wieder entfernen statt es als Datenleiche stehen zu lassen.
+        await invoke("delete_entity", { path: storyPath, id: newId }).catch(() => {});
+        throw e;
+      }
+      await onReload();
+    } catch (e) {
+      setStructureError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const totalScenes = chapterManuscripts.reduce((sum, c) => sum + c.manuscript.length, 0);
   const totalWords = chapterManuscripts.reduce(
@@ -118,12 +241,18 @@ export default function ManuscriptView({
             {chapters.length} Kapitel, {totalScenes} Szene{totalScenes === 1 ? "" : "n"}
             {totalWords > 0 ? `, ${totalWords} Wörter` : ""}
           </p>
+          {structureError && <p className="text-xs text-red-400 mt-1.5">{structureError}</p>}
         </div>
 
         {chapters.length === 0 ? (
           <p className="text-sm text-ink-faint">Noch keine Kapitel angelegt.</p>
         ) : (
-          chapterManuscripts.map(({ chapter, manuscript }, chapterIndex) => (
+          chapterManuscripts.map(({ chapter, manuscript }, chapterIndex) => {
+            const orderIds = manuscript.map((m) => m.scene.id);
+            const prevEntry = chapterIndex > 0 ? chapterManuscripts[chapterIndex - 1] : null;
+            const nextEntry =
+              chapterIndex < chapterManuscripts.length - 1 ? chapterManuscripts[chapterIndex + 1] : null;
+            return (
             <div key={chapter.id} className="mb-8">
               <div className="sticky top-0 z-10 bg-surface-0/95 backdrop-blur-sm py-2 mb-3 border-b border-line flex items-center gap-2">
                 <span className="text-[10px] text-ink-muted font-medium tabular-nums shrink-0 w-4 text-right">
@@ -157,12 +286,47 @@ export default function ManuscriptView({
                       onNavigateToEntity={onNavigateToEntity}
                       onOpenEditor={onOpenEditor}
                       readingMode
+                      chapterActions={{
+                        splitAfter:
+                          !busy && index < orderIds.length - 1
+                            ? () => splitChapter(chapter, orderIds, index, "after")
+                            : null,
+                        splitBefore:
+                          !busy && index > 0
+                            ? () => splitChapter(chapter, orderIds, index, "before")
+                            : null,
+                        moveToPreviousChapter:
+                          !busy && prevEntry
+                            ? () =>
+                                moveSceneToChapter(
+                                  s,
+                                  chapter,
+                                  orderIds,
+                                  prevEntry.chapter,
+                                  prevEntry.manuscript.map((m) => m.scene.id),
+                                  "end"
+                                )
+                            : null,
+                        moveToNextChapter:
+                          !busy && nextEntry
+                            ? () =>
+                                moveSceneToChapter(
+                                  s,
+                                  chapter,
+                                  orderIds,
+                                  nextEntry.chapter,
+                                  nextEntry.manuscript.map((m) => m.scene.id),
+                                  "start"
+                                )
+                            : null,
+                      }}
                     />
                   ))}
                 </div>
               )}
             </div>
-          ))
+            );
+          })
         )}
       </div>
     </div>

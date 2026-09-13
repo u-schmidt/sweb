@@ -612,6 +612,7 @@ function App() {
               entities={story.entities}
               bodies={story.bodies}
               storyPath={storyPath ?? ""}
+              storySlug={storySlug}
               onReload={() => loadStory(storyPath ?? "")}
               onNavigateToEntity={goToEntity}
               onOpenEditor={openEditor}

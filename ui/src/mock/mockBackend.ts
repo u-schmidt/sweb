@@ -427,6 +427,52 @@ function repointSuccessor(afterId: string, newAfter: string | undefined) {
   if (successor) successor.timeline_after = newAfter;
 }
 
+// ───────────────────────── Kapitel-Kette sortieren (Port von graph.rs::chapters_sorted)
+
+function chaptersSortedIds(list: AnyEntity[]): string[] {
+  const chapters = list.filter((e) => e.type === "chapter");
+  const ids = chapters.map((e) => e.id);
+  if (ids.length <= 1) return ids;
+  const idSet = new Set(ids);
+  const indegree: Record<string, number> = Object.fromEntries(ids.map((id) => [id, 0]));
+  const adj: Record<string, string[]> = {};
+  for (const c of chapters) {
+    if (c.after && idSet.has(c.after)) {
+      indegree[c.id] += 1;
+      (adj[c.after] ??= []).push(c.id);
+    }
+  }
+  const titleOf = (id: string) => chapters.find((c) => c.id === id)?.title ?? "";
+  const queue = ids.filter((id) => indegree[id] === 0).sort((a, b) => titleOf(b).localeCompare(titleOf(a)));
+  const order: string[] = [];
+  while (queue.length) {
+    const id = queue.pop()!;
+    order.push(id);
+    for (const n of adj[id] ?? []) {
+      indegree[n] -= 1;
+      if (indegree[n] === 0) queue.push(n);
+    }
+  }
+  order.push(...ids.filter((id) => indegree[id] > 0).sort((a, b) => titleOf(a).localeCompare(titleOf(b))));
+  return order;
+}
+
+// Spiegelt lib.rs::load_story: Kapitel werden stabil nach ihrer after-Kette an
+// den Anfang der Entity-Liste sortiert, damit "Nummer = Array-Index" im
+// Frontend stimmt. Ohne das würde z.B. ein per create_chapter mitten in die
+// Kette eingehängtes Kapitel an seiner Einfüge-Position im Array landen statt
+// an seiner tatsächlichen Lese-Reihenfolge-Position (siehe ManuscriptView/
+// ChaptersPage-Split, docs/ux-workflow-notes.md).
+function sortEntitiesByChapterChain(list: AnyEntity[]): AnyEntity[] {
+  const order = chaptersSortedIds(list);
+  const pos = new Map(order.map((id, i) => [id, i]));
+  return [...list].sort((a, b) => {
+    const ka = a.type === "chapter" ? pos.get(a.id) ?? Number.MAX_SAFE_INTEGER : Number.MAX_SAFE_INTEGER;
+    const kb = b.type === "chapter" ? pos.get(b.id) ?? Number.MAX_SAFE_INTEGER : Number.MAX_SAFE_INTEGER;
+    return ka - kb;
+  });
+}
+
 // ───────────────────────── Command-Dispatch
 
 export async function mockInvoke(cmd: string, args: Record<string, any>): Promise<any> {
@@ -471,7 +517,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
 
     case "load_story":
       return {
-        entities: [...entities],
+        entities: sortEntitiesByChapterChain(entities),
         edges: buildGraphEdges(entities),
         bodies: { ...bodies },
         modified_at: { ...modifiedAt },
@@ -544,6 +590,25 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       bodies[id] = `\n# ${title}\n`;
       modifiedAt[id] = nowTs();
       return `/mock/story/${args.prefix}-${id}.md`;
+    }
+
+    // Spiegelt writer.rs::create_chapter: legt das Kapitel an UND repointet
+    // einen bisherigen Nachfolger von `after` auf das neue Kapitel — ohne das
+    // wäre die Kapitel-Kette im Mock nach dem Anlegen inkonsistent (zwei
+    // Kapitel mit demselben Vorgänger). War bisher nicht implementiert, weil
+    // "Neues Kapitel" im Mock nie ausprobiert wurde; für den Kapitel-Split
+    // aus dem Manuskript (siehe ManuscriptView.splitChapter) gebraucht.
+    case "create_chapter": {
+      const { chapterId, story, title, after } = args;
+      if (entities.some((e) => e.id === chapterId)) throw `Kapitel existiert bereits (Mock): ${chapterId}`;
+      if (after) {
+        const successor = entities.find((e) => e.type === "chapter" && e.after === after);
+        if (successor) successor.after = chapterId;
+      }
+      entities.push({ type: "chapter", id: chapterId, title, story, after: after || undefined, order: [], images: [] });
+      bodies[chapterId] = `\n# ${title}\n`;
+      modifiedAt[chapterId] = nowTs();
+      return `/mock/story/${chapterId}.md`;
     }
 
     case "delete_entity": {
