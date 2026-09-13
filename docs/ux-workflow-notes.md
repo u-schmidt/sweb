@@ -2024,3 +2024,42 @@ the "Inhalt" tab and ChaptersPage both reflecting the attachment
 consistently. Re-checked ScenesView's and TimelinePage's own "+ Neue
 Szene" flows still work after the modal's field-order change. `tsc
 --noEmit`/`npm run build` clean, no console errors.
+
+**Real-project bug found immediately after shipping**: trying the new "+"
+button against the user's actual story (scene title "Keller: Der nächste Tag", attached to chapter "Der nächste Tag") failed with `Entität
+'scene-keller-der-naechste-tag' nicht gefunden` — a `create_scene`
+success immediately followed by a lookup of that same scene failing.
+Root cause, confirmed with a Rust unit test reproducing it exactly
+([writer.rs](../src/writer.rs), `create_scene_mit_doppelpunkt_im_titel_bleibt_auffindbar`):
+`create_scene`/`create_chapter`/`create_event`/`create_entity` built
+frontmatter via raw string interpolation (`"title: {title}\n"`) instead of
+proper YAML serialization. A colon in the title turns that into invalid
+YAML ("mapping values are not allowed in this context") — the write itself
+reports success, but `parser::load_entities` *silently skips* any file it
+can't parse on every subsequent read (see its `Übersprungen — ...` log
+line), so the entity just vanishes from the entire app with no user-facing
+error, until something happens to look it up again by id. This bug
+predates the new feature and affects every entity-creation path in the
+app equally — the "+" button's immediate follow-up lookup is just what
+finally surfaced it, most other creation flows would have silently lost
+the entity with no error at all.
+
+**Fixed** with a shared `yaml_scalar()` helper (`serde_yaml::to_string` on
+the value, trimmed) used everywhere a free-text field gets interpolated
+into hand-built frontmatter — quotes only the values that actually need
+it, byte-identical output for everything already working (e.g. "Kapitel 1 — Anfang" stays unquoted, confirmed by the existing test suite passing
+unchanged). Added regression tests for scene/chapter/event titles (and an
+event description) containing colons — checking not just that the write
+succeeds, but that `load_entities` finds the entity again afterward, since
+that's the actual failure mode here. 142 Rust tests pass, `cargo check`
+clean.
+
+**Cleanup needed on the user's real story**: since `create_scene` itself
+"succeeded" before the follow-up lookup failed, there's a leftover corrupted
+file at `Scenes/scene-keller-der-naechste-tag.md` in their story folder
+— invisible to the app, safe to just delete once confirmed. The chapter
+attachment itself never happened (`write_entities_batch` resolves every
+target path before writing anything, so the failed lookup aborted the
+whole batch before touching the chapter), so "Der nächste Tag" is
+unaffected. Needs a rebuild to pick up the fix (compiled Rust, not just
+frontend JS) — same as the `create_chapter` registration fix earlier.
