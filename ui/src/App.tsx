@@ -119,17 +119,22 @@ function App() {
   // Navigations-Stack: EINE gemeinsame Historie für jeden "Drilldown" — egal
   // ob Cross-View-Deep-Link (goToEntity) oder Editor öffnen (openEditor). Jeder
   // Eintrag ist der Zustand, zu dem "Zurück" zurückkehren soll: { view, entityId }.
-  // "editor" ist dabei nur eine View wie jede andere; die aktuell im Editor
-  // offene Entität steht separat in `editorEntityId` (kein eigener Mini-Stack
-  // mehr für den Editor — der ist jetzt im navStack mit aufgehoben).
+  // "editor" ist dabei nur eine View wie jede andere; die im Editor offenen
+  // Entitäten stehen separat in `openEntityIds`/`activeEntityId` (kein eigener
+  // Mini-Stack mehr für den Editor — der ist jetzt im navStack mit aufgehoben).
   const [navStack, setNavStack] = useState<{ view: string; entityId: string | null }[]>([]);
-  const [editorEntityId, setEditorEntityId] = useState<string | null>(null);
+  // Mehrere gleichzeitig offene Editor-Entitäten (Einfügereihenfolge, kein
+  // Limit) plus die aktuell sichtbare davon. Getrennt von `navStack`, weil ein
+  // "Zurück" nicht zwangsläufig einen Tab schließt — es wechselt nur, welcher
+  // gerade aktiv ist.
+  const [openEntityIds, setOpenEntityIds] = useState<string[]>([]);
+  const [activeEntityId, setActiveEntityId] = useState<string | null>(null);
 
   // Die Entität, die in der aktuell sichtbaren Sicht gerade ausgewählt/offen
   // ist — wird beim Drilldown auf den Stack gelegt, damit "Zurück" genau dorthin
   // zurückspringen kann (nicht nur zur View, sondern zur selben Auswahl).
   function currentEntityId(): string | null {
-    if (currentView === "editor") return editorEntityId;
+    if (currentView === "editor") return activeEntityId;
     return lastSelectedByView[currentView] ?? null;
   }
 
@@ -141,11 +146,38 @@ function App() {
 
   // Öffnet den Editor für eine Entität und merkt sich den aktuellen Stand auf
   // dem navStack (auch wenn man schon im Editor ist und zu einer weiteren
-  // Entität weiterspringt, z.B. Szene -> Fokus-Charakter -> Location).
+  // Entität weiterspringt, z.B. Szene -> Fokus-Charakter -> Location). Bereits
+  // offene Entitäten werden nur aktiviert, nicht dupliziert; neue kommen ans
+  // Ende der Tab-Leiste (Einfügereihenfolge).
   function openEditor(entityId: string) {
     setNavStack((prev) => [...prev, { view: currentView, entityId: currentEntityId() }]);
-    setEditorEntityId(entityId);
+    setOpenEntityIds((prev) => (prev.includes(entityId) ? prev : [...prev, entityId]));
+    setActiveEntityId(entityId);
     setCurrentView("editor");
+  }
+
+  // Aktiviert einen bereits offenen Editor-Tab (Sidebar-Klick auf einen der
+  // offenen Einträge) — anders als openEditor fügt es nichts Neues hinzu.
+  function activateEntity(id: string) {
+    setNavStack((prev) => [...prev, { view: currentView, entityId: currentEntityId() }]);
+    setActiveEntityId(id);
+    setCurrentView("editor");
+  }
+
+  // Schließt einen offenen Editor-Tab (× in der Sidebar). War er gerade aktiv,
+  // übernimmt ein Nachbar-Tab (erst der nächste, sonst der vorherige) wie bei
+  // Browser-Tabs; bleibt keiner übrig und man ist gerade im Editor, geht es
+  // zurück zur Story-Startseite.
+  function closeEntity(id: string) {
+    const idx = openEntityIds.indexOf(id);
+    if (idx === -1) return;
+    const next = openEntityIds.filter((eid) => eid !== id);
+    setOpenEntityIds(next);
+    if (activeEntityId === id) {
+      const neighbor = next[idx] ?? next[idx - 1] ?? null;
+      setActiveEntityId(neighbor);
+      if (currentView === "editor" && !neighbor) setCurrentView("story");
+    }
   }
 
   // Manche Views haben ungespeicherte, debounced Änderungen (aktuell nur der
@@ -160,6 +192,16 @@ function App() {
     beforeNavigateRef.current = fn;
   }
 
+  // Setzt beim Zurückspringen die aktive Editor-Entität wieder — falls sie
+  // zwischenzeitlich per × in der Sidebar geschlossen wurde, kommt sie an das
+  // Ende der Tab-Leiste zurück statt verloren zu bleiben.
+  function restoreEditorEntity(id: string | null) {
+    if (id) {
+      setOpenEntityIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+    }
+    setActiveEntityId(id);
+  }
+
   // Zurück: poppt den letzten Stack-Eintrag und stellt ihn wieder her — View
   // wechseln plus (falls vorhanden) die dort ausgewählte Entität erneut fokussieren.
   async function goBack() {
@@ -168,7 +210,7 @@ function App() {
       if (prev.length === 0) return prev;
       const last = prev[prev.length - 1];
       if (last.view === "editor") {
-        setEditorEntityId(last.entityId);
+        restoreEditorEntity(last.entityId);
       } else if (last.entityId) {
         setFocusRequest({ view: last.view, id: last.entityId });
       }
@@ -185,7 +227,7 @@ function App() {
       if (prev.length === 0) return prev;
       const first = prev[0];
       if (first.view === "editor") {
-        setEditorEntityId(first.entityId);
+        restoreEditorEntity(first.entityId);
       } else if (first.entityId) {
         setFocusRequest({ view: first.view, id: first.entityId });
       }
@@ -201,27 +243,6 @@ function App() {
   function navigateToView(view: string) {
     setNavStack([]);
     setCurrentView(view);
-  }
-
-  // Springt zurück in eine Editor-Sitzung, die per Sidebar-Klick (nicht per
-  // "Zurück"/"Zurück zur Übersicht") verlassen wurde — editorEntityId bleibt
-  // dabei erhalten (siehe Kommentar oben), nur currentView wechselt zurück.
-  // Legt wie openEditor einen Stack-Eintrag für die AKTUELLE Sicht an: sonst
-  // wäre der navStack leer (der Sidebar-Klick, der die Editor-Sitzung
-  // verlassen hat, hat ihn geleert) und "Zurück"/"Zurück zur Übersicht" im
-  // Editor hätten nichts zum Zurückspringen.
-  function resumeEditor() {
-    setNavStack((prev) => [...prev, { view: currentView, entityId: currentEntityId() }]);
-    setCurrentView("editor");
-  }
-
-  // Beendet die "Editor offen"-Anzeige in der Sidebar explizit (× dort).
-  // Steht man gerade selbst im Editor, zurück zur Story-Startseite statt
-  // eines leeren Hauptbereichs (die Editor-View bräuchte sonst eine
-  // editorEntityId, die es nicht mehr gibt).
-  function dismissEditorSession() {
-    setEditorEntityId(null);
-    if (currentView === "editor") setCurrentView("story");
   }
 
   // Scroll- und Cursor-Position je Editor-Entität, damit "Zurück zum Editor"
@@ -396,20 +417,24 @@ function App() {
     : null;
   // Scene-Versionen kommen als `${scene}::${id}` (reine Versions-ID kollidiert
   // über Szenen hinweg) — für den Chat-Kontext in scene + id auflösen.
-  const editorEntity = currentView === "editor" && editorEntityId && story
-    ? editorEntityId.includes("::")
+  const editorEntity = currentView === "editor" && activeEntityId && story
+    ? activeEntityId.includes("::")
       ? story.entities.find((e) => {
-          const [scene, id] = editorEntityId.split("::");
+          const [scene, id] = activeEntityId.split("::");
           return e.type === "scene-version" && e.scene === scene && e.id === id;
         })
-      : story.entities.find((e) => e.id === editorEntityId)
+      : story.entities.find((e) => e.id === activeEntityId)
     : null;
-  // Unabhängig von currentView (anders als editorEntity oben): der
-  // Sidebar-Eintrag "Zurück zum Editor" soll auch sichtbar sein, während man
-  // gerade eine ANDERE Sicht durchsucht — genau dafür ist er da.
-  const editorSidebarTitle = story && editorEntityId
-    ? resolveEditorEntity(story.entities, editorEntityId).displayTitle
-    : null;
+  // Unabhängig von currentView (anders als editorEntity oben): die
+  // Sidebar-Einträge "offene Editor-Tabs" sollen auch sichtbar bleiben,
+  // während man gerade eine ANDERE Sicht durchsucht — genau dafür sind sie da.
+  const openEditorEntities = story
+    ? openEntityIds.map((id) => ({
+        id,
+        title: resolveEditorEntity(story.entities, id).displayTitle,
+        active: currentView === "editor" && id === activeEntityId,
+      }))
+    : [];
   const chatContext = [
     `Ansicht: ${VIEW_LABELS[currentView] ?? currentView}`,
     storyEntity ? `Story: ${storyEntity.title}` : null,
@@ -535,13 +560,9 @@ function App() {
         <Sidebar
           currentView={currentView}
           onNavigate={navigateToView}
-          editingEntity={
-            editorEntityId && editorSidebarTitle
-              ? { title: editorSidebarTitle, active: currentView === "editor" }
-              : null
-          }
-          onResumeEditor={resumeEditor}
-          onDismissEditor={dismissEditorSession}
+          openEntities={openEditorEntities}
+          onSelectEntity={activateEntity}
+          onCloseEntity={closeEntity}
         />
 
         <div className="flex-1 min-h-0 overflow-auto">
@@ -621,24 +642,24 @@ function App() {
             />
           )}
 
-          {story && currentView === "editor" && editorEntityId && (
+          {story && currentView === "editor" && activeEntityId && (
             <EditorView
               entities={story.entities}
               edges={story.edges}
               bodies={story.bodies}
               frontmatterLines={story.frontmatter_lines}
               storyPath={storyPath ?? ""}
-              entityId={editorEntityId}
+              entityId={activeEntityId}
               onReload={() => loadStory(storyPath ?? "")}
               registerBeforeNavigate={registerBeforeNavigate}
               onNavigateToEntity={goToEntity}
-              initialScrollTop={editorScrollRef.current[editorEntityId]}
+              initialScrollTop={editorScrollRef.current[activeEntityId]}
               onScrollChange={(top) => {
-                editorScrollRef.current[editorEntityId] = top;
+                editorScrollRef.current[activeEntityId] = top;
               }}
-              initialSelection={editorSelectionRef.current[editorEntityId]}
+              initialSelection={editorSelectionRef.current[activeEntityId]}
               onSelectionChange={(selection) => {
-                editorSelectionRef.current[editorEntityId] = selection;
+                editorSelectionRef.current[activeEntityId] = selection;
               }}
             />
           )}

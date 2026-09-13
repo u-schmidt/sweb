@@ -30,17 +30,18 @@ const BOTTOM_ITEMS: NavItem[] = [
 interface Props {
   currentView: string;
   onNavigate: (view: string) => void;
-  // Editor-Sitzung, die im Hintergrund offen ist (auch während man gerade
-  // eine andere Sicht durchsucht) — löst das Navigations-Problem, dass ein
+  // Editor-Tabs, die im Hintergrund offen sind (auch während man gerade eine
+  // andere Sicht durchsucht) — löst das Navigations-Problem, dass ein
   // Sidebar-Klick weg vom Editor sonst nur über Szene -> Version -> Bearbeiten
-  // wieder rückgängig zu machen war. `active`: gerade sichtbar (Highlight wie
-  // bei den anderen Einträgen).
-  editingEntity: { title: string; active: boolean } | null;
-  onResumeEditor: () => void;
-  onDismissEditor: () => void;
+  // wieder rückgängig zu machen war. Mehrere können gleichzeitig offen sein
+  // (Einfügereihenfolge); `active`: gerade sichtbar (Highlight wie bei den
+  // anderen Einträgen).
+  openEntities: { id: string; title: string; active: boolean }[];
+  onSelectEntity: (id: string) => void;
+  onCloseEntity: (id: string) => void;
 }
 
-export default function Sidebar({ currentView, onNavigate, editingEntity, onResumeEditor, onDismissEditor }: Props) {
+export default function Sidebar({ currentView, onNavigate, openEntities, onSelectEntity, onCloseEntity }: Props) {
   const renderItem = (item: NavItem) => {
     const Icon = item.icon;
     const active = currentView === item.view;
@@ -67,33 +68,36 @@ export default function Sidebar({ currentView, onNavigate, editingEntity, onResu
   return (
     <aside className="w-48 bg-surface-0 border-r border-line flex flex-col shrink-0">
       <div className="flex flex-col">{NAV_ITEMS.map(renderItem)}</div>
-      {editingEntity && (
+      {openEntities.length > 0 && (
         <div className="flex flex-col">
           <div className="border-t border-line my-1" />
-          <div
-            className={`group w-full flex items-center gap-2 pl-4 pr-2 py-2.5 text-sm border-l-2 ${
-              editingEntity.active
-                ? "text-ink border-ink-secondary bg-surface-1"
-                : "text-ink-muted border-transparent hover:bg-surface-1/50"
-            }`}
-          >
-            <button
-              onClick={onResumeEditor}
-              title={`Zurück zum Editor: ${editingEntity.title}`}
-              className="flex-1 min-w-0 flex items-center gap-3 cursor-pointer text-left"
+          {openEntities.map((entity) => (
+            <div
+              key={entity.id}
+              className={`group w-full flex items-center gap-2 pl-4 pr-2 py-2.5 text-sm border-l-2 ${
+                entity.active
+                  ? "text-ink border-ink-secondary bg-surface-1"
+                  : "text-ink-muted border-transparent hover:bg-surface-1/50"
+              }`}
             >
-              <Pencil size={16} className={`shrink-0 ${editingEntity.active ? "" : "text-ink-muted"}`} />
-              <span className="truncate">{editingEntity.title}</span>
-            </button>
-            <button
-              onClick={onDismissEditor}
-              title="Editor-Sitzung schließen"
-              aria-label="Editor-Sitzung schließen"
-              className="shrink-0 opacity-0 group-hover:opacity-100 text-ink-faint hover:text-ink-secondary p-0.5 rounded"
-            >
-              <X size={12} />
-            </button>
-          </div>
+              <button
+                onClick={() => onSelectEntity(entity.id)}
+                title={`Zurück zum Editor: ${entity.title}`}
+                className="flex-1 min-w-0 flex items-center gap-3 cursor-pointer text-left"
+              >
+                <Pencil size={16} className={`shrink-0 ${entity.active ? "" : "text-ink-muted"}`} />
+                <span className="truncate">{entity.title}</span>
+              </button>
+              <button
+                onClick={() => onCloseEntity(entity.id)}
+                title="Editor-Tab schließen"
+                aria-label="Editor-Tab schließen"
+                className="shrink-0 opacity-0 group-hover:opacity-100 text-ink-faint hover:text-ink-secondary p-0.5 rounded"
+              >
+                <X size={12} />
+              </button>
+            </div>
+          ))}
         </div>
       )}
       <div className="flex-1" />
