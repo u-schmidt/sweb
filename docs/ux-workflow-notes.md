@@ -2167,3 +2167,23 @@ test and the writer.rs filename-assertion updates the id change required),
 a character all titled "Der nächste Tag" back to back — each got a
 distinct, correctly-prefixed id ("chapter-...", "event-...", "char-..."),
 the event showed up in Timeline immediately, no console errors.
+
+## Chapter titles clickable in ManuscriptView (2026-09-13)
+
+User noticed scene titles and focus-character chips already navigate away
+via `onNavigateToEntity`, but the chapter heading right next to them didn't
+— no particular reason, just never wired up.
+
+Wiring it turned up a real, separate bug:
+[ChaptersPage.tsx](../ui/src/components/ChaptersPage.tsx) never accepted
+`focusRequestId`/`onConsumeFocusRequest` — the props that let a navigation
+re-select an entity in a page that's already mounted with something else
+selected (`CharactersPage`/`ScenesView` both have this). Nothing had ever
+navigated to one specific chapter by id before — chapter navigation was
+always either generic (the sidebar) or fresh-mount-only
+(`initialSelectedId`) — so the gap went unnoticed. Confirmed live: clicking
+"Kapitel 2" from ManuscriptView while ChaptersPage was already mounted
+showing Kapitel 1 did nothing until this was fixed; correctly switched
+selection afterward. Fixed by wiring `focusRequestId`/
+`onConsumeFocusRequest` through to ChaptersPage's `useEntityCrud` call,
+matching the existing pattern in the other two pages exactly.
