@@ -50,6 +50,7 @@ import { STATUS_DROPDOWN_OPTIONS, statusStage } from "../lib/statusMeta";
 import { extractBeats, extractProse, extractNotes, splitSceneVersionBody, joinSceneVersionBody } from "../lib/sceneVersion";
 import { flattenTimeline } from "../lib/characterPath";
 import { useEscapeKey } from "../hooks/useEscapeKey";
+import { slugify } from "../lib/slugify";
 import { usePublishSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
 
 interface Props {
@@ -1133,6 +1134,14 @@ export function CreateSceneModal({
 
   useEscapeKey(onCancel);
 
+  // Titel zuerst, ID daraus abgeleitet (wie CreateChapterModal in
+  // ChaptersPage.tsx) — dieses Modal war das letzte mit ID-Feld vor dem
+  // Titel und ohne Auto-Slug, ein Rest aus der Zeit vor diesem Muster.
+  function onTitleChange(v: string) {
+    setTitle(v);
+    setSceneId(slugify(v));
+  }
+
   const fullId = sceneId.trim();
   const finalId = fullId.startsWith("scene-") ? fullId : fullId ? `scene-${fullId}` : "";
   const duplicate = existingIds.includes(finalId);
@@ -1160,23 +1169,24 @@ export function CreateSceneModal({
           </button>
         </div>
 
-        <label className="block text-xs text-ink-secondary mb-1">ID (z.B. 105)</label>
+        <label className="block text-xs text-ink-secondary mb-1">Titel</label>
+        <input
+          value={title}
+          onChange={(e) => onTitleChange(e.target.value)}
+          placeholder="Titel der Szene"
+          autoFocus
+          className="w-full bg-surface-2 border border-line-strong rounded px-3 py-1.5 text-sm text-ink mb-3 focus:outline-none focus:border-ink-muted"
+        />
+
+        <label className="block text-xs text-ink-secondary mb-1">ID</label>
         <input
           value={sceneId}
-          onChange={(e) => setSceneId(e.target.value)}
+          onChange={(e) => setSceneId(slugify(e.target.value))}
           placeholder="105"
           className="w-full bg-surface-2 border border-line-strong rounded px-3 py-1.5 text-sm text-ink mb-3 focus:outline-none focus:border-ink-muted"
         />
         {finalId && <p className="text-xs text-ink-muted mb-2">Wird zu: {finalId}</p>}
         {duplicate && <p className="text-xs text-red-400 mb-2">ID existiert bereits.</p>}
-
-        <label className="block text-xs text-ink-secondary mb-1">Titel</label>
-        <input
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder="Titel der Szene"
-          className="w-full bg-surface-2 border border-line-strong rounded px-3 py-1.5 text-sm text-ink mb-3 focus:outline-none focus:border-ink-muted"
-        />
 
         <label className="block text-xs text-ink-secondary mb-1">Nach (optional)</label>
         <Dropdown
