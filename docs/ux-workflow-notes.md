@@ -2063,3 +2063,43 @@ target path before writing anything, so the failed lookup aborted the
 whole batch before touching the chapter), so "Der nächste Tag" is
 unaffected. Needs a rebuild to pick up the fix (compiled Rust, not just
 frontend JS) — same as the `create_chapter` registration fix earlier.
+
+Cleanup done directly on the user's real story (not this repo): deleted
+the corrupted `Scenes/scene-keller-der-naechste-tag.md`, and first
+repointed `scene-tom-der-ausflug`'s `timeline-after` back from the broken
+scene to `scene-tom-am-see` — `create_scene`'s auto-repoint had already
+wired "Der Ausflug" to chain after the about-to-be-deleted scene before the
+batch step failed, so deleting first would have left it dangling on a
+nonexistent predecessor. Confirmed via grep that no other file in the
+story referenced the deleted id afterward.
+
+## Timeline-Dualismus: Event + Szenen-Kette zusammen — geprüft, geparkt (2026-09-13)
+
+Retry after the rebuild worked, and surfaced a real, separate caveat while
+using it for real: a scene ("Keller: der nächste Tag") needed to sit
+*after* another scene ("Tom am See") *within the same event*
+("Eröffnungstag") — but ScenesView's editor won't let a scene have both an
+`event` and its own `timeline-after` at the same time. The moment `event`
+is set, [ScenesView.tsx:1038-1052](../ui/src/components/ScenesView.tsx)
+force-clears `timeline-after` and disables that field ("Timeline-Position
+kommt vom gekoppelten Event").
+
+Checked whether this is a real backend limitation or just a frontend
+simplification: it's the latter. `graph.rs::full_timeline` already groups
+scenes by event and then sorts *within* that group by their own
+`timeline-after` chain — there's an existing, passing test for exactly this
+(`full_timeline_sortiert_szenen_nach_eigener_kette`,
+[graph.rs:1114](../src/graph.rs)), and the `Scene` model has no
+mutual-exclusivity between the two fields either. The auto-repoint logic
+(`find_scene_successor`) also operates on the *global* scene chain
+regardless of event membership, so allowing both wouldn't need any backend
+changes — purely a frontend UI restriction to lift.
+
+**Deliberately not fixed now.** The user wants to think it through first,
+worried a quick fix (e.g. "just restrict the 'Nach' dropdown to scenes
+sharing the same event") could have edge cases not fully thought through
+(e.g. what happens to that scoped ordering if a scene's event assignment
+changes later while it's mid-chain). Immediate workaround: create a second
+event to force the correct order in Timeline view rather than fighting the
+UI. Left as a parked, well-understood caveat rather than a queued task —
+picking it back up should start from this note, not rediscovery.
