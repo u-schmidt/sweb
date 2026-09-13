@@ -1,4 +1,4 @@
-use crate::model::{Chapter, Character, Common, Entity, Scene};
+use crate::model::{Chapter, Character, Common, Entity, Event, Scene};
 use serde::Serialize;
 use std::collections::HashMap;
 
@@ -184,6 +184,30 @@ impl Graph {
     // Das kapselt den HashMap-Lookup, damit Aufrufer nicht selbst suchen müssen.
     pub fn entity_by_id(&self, id: &str) -> Option<&Entity> {
         self.entities.iter().find(|e| e.id() == id)
+    }
+
+    // Löst eine ID zu einem Event auf, ignoriert dabei Treffer anderer Typen.
+    // Für full_timeline() gebraucht: `entity_by_id` gibt den ERSTEN Treffer
+    // gleich welchen Typs zurück, was bei einer Id-Kollision über Typen
+    // hinweg (z.B. ein Kapitel und ein Event mit demselben auto-generierten
+    // Slug) das falsche Ergebnis liefern kann. Chapter/Event/generische
+    // Entitäten bekommen (anders als Scenes, siehe create_scene) keinen
+    // Typ-Präfix in die Id selbst gebacken, ein Slug-Zusammenstoß ist also
+    // möglich — full_timeline() muss trotzdem das richtige Event finden statt
+    // eine nicht-Event/nicht-Scene-Entität stillschweigend zu verwerfen.
+    fn event_by_id(&self, id: &str) -> Option<&Event> {
+        self.entities.iter().find_map(|e| match e {
+            Entity::Event(ev) if ev.common.id == id => Some(ev),
+            _ => None,
+        })
+    }
+
+    // Analog zu event_by_id, für Scenes (full_timeline()'s standalone-Szenen).
+    fn scene_by_id_strict(&self, id: &str) -> Option<&Scene> {
+        self.entities.iter().find_map(|e| match e {
+            Entity::Scene(s) if s.common.id == id => Some(s),
+            _ => None,
+        })
     }
 
     // Löst eine ID zu einem Character auf. None, wenn die ID nicht existiert
@@ -460,6 +484,14 @@ impl Graph {
         //    eine andere Szene zeigen — beides ist eine gültige Kante.
         let mut all_node_ids: Vec<&str> = event_ids.iter().map(|s| s.as_str()).collect();
         all_node_ids.extend(standalone_ids.iter().map(|s| s.as_str()));
+        // Welche dieser Ids ein Event sind (statt einer standalone-Szene) —
+        // gebraucht, damit die Lookups unten IMMER im richtigen Typ suchen
+        // (event_by_id/scene_by_id_strict), statt generisch per entity_by_id,
+        // das bei einer Id-Kollision über Typen hinweg die falsche Entität
+        // treffen und die betroffene Timeline-Zeile stillschweigend verwerfen
+        // würde (siehe die beiden Lookup-Stellen weiter unten).
+        let event_id_set: std::collections::HashSet<&str> =
+            event_ids.iter().map(|s| s.as_str()).collect();
 
         let mut indegree: HashMap<&str, usize> =
             all_node_ids.iter().map(|&n| (n, 0)).collect();
@@ -483,10 +515,12 @@ impl Graph {
         // "Vorbereitungen (2024-05-01)" vor "Beispielstory (2024-05-04)".
         let node_dates: HashMap<&str, &str> = all_node_ids
             .iter()
-            .filter_map(|&id| match self.entity_by_id(id) {
-                Some(Entity::Event(ev)) => Some((id, ev.date.as_str())),
-                Some(Entity::Scene(sc)) => Some((id, sc.date.as_str())),
-                _ => None,
+            .filter_map(|&id| {
+                if event_id_set.contains(id) {
+                    self.event_by_id(id).map(|ev| (id, ev.date.as_str()))
+                } else {
+                    self.scene_by_id_strict(id).map(|sc| (id, sc.date.as_str()))
+                }
             })
             .collect();
 
@@ -536,8 +570,9 @@ impl Graph {
         //    ihren Szenen), standalone-Szenen werden zu StandaloneScene-Items.
         let mut result: Vec<TimelineItem> = order
             .into_iter()
-            .filter_map(|id| match self.entity_by_id(id) {
-                Some(Entity::Event(ev)) => {
+            .filter_map(|id| {
+                if event_id_set.contains(id) {
+                    let ev = self.event_by_id(id)?;
                     let scenes = scenes_by_event.remove(id).unwrap_or_default();
                     Some(TimelineItem::Event {
                         id: ev.common.id.clone(),
@@ -550,9 +585,9 @@ impl Graph {
                         status: ev.common.status.clone(),
                         scenes,
                     })
-                }
-                Some(Entity::Scene(sc)) => {
+                } else {
                     // #2: standalone-Szene als eigener Timeline-Knoten
+                    let sc = self.scene_by_id_strict(id)?;
                     Some(TimelineItem::StandaloneScene {
                         id: sc.common.id.clone(),
                         title: sc.common.title.clone(),
@@ -561,7 +596,6 @@ impl Graph {
                         status: sc.common.status.clone(),
                     })
                 }
-                _ => None,
             })
             .collect();
 
@@ -1093,6 +1127,23 @@ mod tests {
             TimelineItem::Event { category, .. } => assert_eq!(category, ""),
             _ => panic!("erwartet Event"),
         }
+    }
+
+    // Regression: ein Chapter und ein Event mit derselben Id (z.B. weil beide
+    // aus demselben Titel auto-slugifiziert wurden -- Chapter/Event bekommen
+    // anders als Scenes keinen Typ-Präfix in die Id gebacken) darf das Event
+    // nicht mehr aus der Timeline verschwinden lassen. Vor der Umstellung auf
+    // event_by_id/scene_by_id_strict traf `entity_by_id` hier den Chapter
+    // (je nach Iterationsreihenfolge von `entities`), das Event wurde beim
+    // Aufbau der TimelineItems dann still verworfen (`_ => None`).
+    #[test]
+    fn full_timeline_findet_event_trotz_id_kollision_mit_chapter() {
+        let chapter = "type: chapter\nid: der-naechste-tag\ntitle: Der nächste Tag\norder: []\n";
+        let event = "type: event\nid: der-naechste-tag\ntitle: Der nächste Tag\n";
+        let g = graph_from(&[chapter, event]);
+        let tl = g.full_timeline();
+        let found = tl.iter().any(|item| matches!(item, TimelineItem::Event { id, .. } if id == "der-naechste-tag"));
+        assert!(found, "Event mit id-Kollision zu einem Chapter darf nicht aus der Timeline verschwinden");
     }
 
     #[test]
