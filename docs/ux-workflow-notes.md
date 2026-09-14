@@ -2366,3 +2366,100 @@ overview count.
 Pure current-state snapshot, no trend over time — consistent with the
 statistics-idea scoping decision above. `tsc --noEmit`/`npm run build`
 clean; verified live.
+
+## Thousands separator for word counts (2026-09-13)
+
+Small follow-up: displayed word counts (`wordCount()` results) had no
+thousands separator, unreadable once a manuscript gets long. Added
+`formatWordCount()` ([sceneVersion.ts](../ui/src/lib/sceneVersion.ts),
+`n.toLocaleString("de-DE")`) and applied it at all five display sites —
+StoryPage's manuscript stats and recently-changed list, ManuscriptSceneCard,
+ManuscriptView, ChaptersPage. "12345" now reads "12.345". `tsc --noEmit`/
+`npm run build` clean.
+
+## Sidebar unification (Chat + Context-Rail) revisited, still parked (2026-09-13)
+
+User asked to think about the Chat + Context-Rail unification again
+(Problem C #8, previously discussed and parked 2026-09-11 — see that
+entry above). Re-confirmed the duplication is unchanged in the current
+code: `SidePanel.tsx`/`ChatPanel.tsx` still have independent
+`DEFAULT_WIDTH`/`MIN_WIDTH`/`MAX_WIDTH`, separate localStorage keys, and
+copy-pasted drag-resize logic; the rail side has grown since then
+(Kontext/Pfad/Reihenfolge/Notizen/Inhalt tabs). Asked the open question
+from before — does the user actually keep both panels open
+simultaneously in practice, or is it one-or-the-other — but the
+conversation moved to the Glossar topic (below) before that got
+answered. **Still parked, no new decision.** Pick up by re-asking that
+same question when revisited again.
+
+## Glossar: a third reference-document role for minor entities (2026-09-14)
+
+User's real problem, from actually writing: lots of minor one-off
+characters (met once, at e.g. a gas station) either get lost in prose
+text (can't find them again by name later) or get promoted to full
+Character sheets anyway, cluttering the Characters list with entries
+that will never be reused. Same pattern independently noticed for small
+one-off concepts/invented terms — too small to feel worth a full Concept
+entity, so they never get written down at all, and are then just as lost
+as the unlogged minor characters.
+
+**Recognized as one root cause wearing two costumes**, not two separate
+problems: a long tail of low-effort, rarely-referenced entries that
+pollute Character/Concept list browsing if given full entity treatment,
+but need to be *findable* later when the writer forgets a name. Proposed
+(and user agreed): one shared "Glossar" — name + short description
+entries, grouped by rough category — rather than a ranking/importance
+field on Characters (which doesn't fix the concepts side, and still
+requires the full creation-friction the user was trying to avoid) and
+rather than a separate ad-hoc feature per entity type.
+
+**Two design forks resolved by the user, both narrowing scope
+favorably**: (1) entries only need to be *findable* (read/search the
+page), not individually referenceable-by-id or clickable-from-prose like
+real Character/Concept entities — this ruled out a new lightweight
+Entity type in favor of the cheapest option. (2) No "promote a glossary
+line to a full entity" path needed for v1 (nice-to-have, explicitly
+deferred, not designed). Category grouping (Personen/Begriffe/Orte, not
+flat-alphabetical) WAS wanted for v1, with the explicit constraint that
+it stay free text the user can rename/extend rather than a fixed,
+code-enforced list.
+
+**Implementation reuses an existing, already-proven pattern (this is now
+its 3rd instance) instead of inventing anything new**: World-Lore and
+Guidelines are already a single freeform markdown `Document` entity,
+linked from the Story by role and edited in the same `MarkdownEditor`
+everything else uses ([StoryPage.tsx](../ui/src/components/StoryPage.tsx),
+[DocumentModal.tsx](../ui/src/components/DocumentModal.tsx)). Glossar is
+a third role on that same mechanism — no new entity type, no new list
+view, no new modal. Category grouping comes from markdown `##` headings
+alone (`renderMarkdown` already renders headings distinctly) — literally
+nothing in the code parses or depends on the heading text, satisfying
+"stay open to extend" by construction, not by a rule that had to be
+remembered.
+
+**Changes**: `Story.glossary: Vec<String>` added alongside
+`world_lore`/`guidelines` ([model.rs](../src/model.rs)).
+`writer::create_document` ([writer.rs](../src/writer.rs)) accepts the new
+role and seeds the body with `# {title}\n\n## Personen\n\n## Begriffe\n\n##
+Orte\n` when `role == "glossary"` (plain `# {title}` for the other two,
+unchanged). `create_story`'s default frontmatter template gets a matching
+`glossary: []`. Frontend: `DocumentModal`'s role type and `ROLE_LABEL`
+gain the third option; `StoryPage` adds a `glossaryDoc` lookup and a
+third `DocSection` card (grid widened from 2 to 3 columns). Mock backend
+mirrors all of it for browser verification.
+
+**Verified**: new Rust test
+`create_document_glossary_bekommt_kategorie_ueberschriften_und_wird_verknuepft`
+(144 tests total, up from 143) confirms the seeded headings and the
+`story.glossary` linkage. Live in the browser: created a Glossar
+document, confirmed the pre-seeded three headings appear in both the
+editor and the doc-card preview snippet, added a real entry ("Anna
+'Anni' Vogt — Paul Kellers aktuelle Freundin...") under
+"Personen", and confirmed it renders as a proper bullet under that
+heading in Vorschau mode — separate from "Begriffe"/"Orte" below it (a
+first attempt where the browser-automation keystroke didn't actually
+insert a newline produced a visibly merged heading+entry line — a test
+artifact, not a rendering bug, confirmed by retyping with an explicit
+line break and getting the correct grouped output). `cargo test --lib`
+144 passed, `cargo check --manifest-path src-tauri/Cargo.toml` clean,
+`tsc --noEmit`/`npm run build` clean.
