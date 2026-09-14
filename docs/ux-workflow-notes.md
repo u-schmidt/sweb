@@ -2541,3 +2541,38 @@ Story page no longer shows a Glossar card and World-Lore/Guidelines
 still render correctly as a 2-column row. `cargo test --lib` 144 passed
 (unaffected, frontend-only change), `tsc --noEmit`/`npm run build`
 clean.
+
+## Glossar entries become editable/deletable (2026-09-14)
+
+Same-day follow-up: v1 had deliberately deferred editing/deleting
+existing entries (raw-edit was the escape hatch). User asked to revisit,
+correctly noting up front that backend-wise this is nothing new — same
+`update_entity` document-body write quick-add already uses, just a
+different mutation of the parsed sections before reserializing.
+
+**Implementation** ([GlossaryPage.tsx](../ui/src/components/GlossaryPage.tsx)):
+added `updateEntry`/`deleteEntry` alongside the existing `addEntry`, all
+three following the identical shape (map/filter the parsed sections,
+`serializeGlossary`, `update_entity`, `onReload`). Per-entry UI reuses
+established app conventions instead of inventing new ones: hover-reveal
+edit/delete icons (`opacity-0 group-hover:opacity-100`, same pattern as
+the editor-tab close button in `Sidebar.tsx`), edit swaps the row for
+the same two-input layout quick-add already uses (prefilled, Enter or a
+checkmark to save, × to cancel), and delete reuses the shared
+`ConfirmDeleteInline` component (`variant="text"`) already used by
+Characters/Locations/Concepts/Chapters/EventModal/ScenesView instead of
+building a fourth bespoke confirm UI.
+
+Only one entry per section editable/delete-confirming at a time
+(`editingIndex`/`confirmDeleteIndex` state on `GlossarySectionView`) —
+matches the actual use case, keeps state trivial.
+
+**Verified live**: added "Anna" / "Paul Kellers Freundin" via
+quick-add, edited it in place to "Anna "Anni" Vogt" (hover →
+pencil → prefilled inputs → checkmark), confirmed via "Rohtext
+bearbeiten" that the underlying markdown line updated correctly in
+place (`- **Anna "Anni" Vogt** - Paul Kellers Freundin`, same
+position, rest of the document untouched). Then deleted it (hover →
+trash → "Eintrag löschen? Ja, löschen / Abbrechen" → confirm) — entry
+gone, section back to "Noch keine Einträge." `cargo test --lib` 144
+passed (unaffected), `tsc --noEmit`/`npm run build` clean.
