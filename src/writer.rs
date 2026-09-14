@@ -624,6 +624,7 @@ pub fn create_chapter(
 // Story. `role` bestimmt, an welche Story-Referenz die Dokument-ID gehängt wird:
 //   "world-lore"  -> story.world_lore
 //   "guidelines"  -> story.guidelines
+//   "glossary"    -> story.glossary
 // Die Datei heißt `<id>.md` im Story-Root. Existiert die Datei bereits oder ist
 // die Rolle unbekannt, wird ein Fehler gemeldet.
 pub fn create_document(
@@ -633,7 +634,7 @@ pub fn create_document(
     title: &str,
     role: &str,
 ) -> Result<PathBuf, String> {
-    if role != "world-lore" && role != "guidelines" {
+    if role != "world-lore" && role != "guidelines" && role != "glossary" {
         return Err(format!("Unbekannte Dokument-Rolle: {role}"));
     }
     let path = root.join(format!("{id}.md"));
@@ -641,10 +642,16 @@ pub fn create_document(
         return Err(format!("Datei existiert bereits: {}", path.display()));
     }
 
-    // Dokument-Datei anlegen (Frontmatter + Body als Inhalt).
-    let content = format!(
-        "---\ntype: document\nid: {id}\nstory: {story}\ntitle: {title}\n---\n\n# {title}\n"
-    );
+    // Dokument-Datei anlegen (Frontmatter + Body als Inhalt). Das Glossar
+    // bekommt vorbelegte Kategorie-Überschriften (Personen/Begriffe/Orte) als
+    // Startstruktur — rein als Body-Text, nichts, wonach der Code je sucht,
+    // also frei erweiter-/umbenennbar, ohne dass etwas anderes davon abhängt.
+    let body = if role == "glossary" {
+        format!("# {title}\n\n## Personen\n\n## Begriffe\n\n## Orte\n")
+    } else {
+        format!("# {title}\n")
+    };
+    let content = format!("---\ntype: document\nid: {id}\nstory: {story}\ntitle: {title}\n---\n\n{body}");
     std::fs::write(&path, &content)
         .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
 
@@ -661,12 +668,13 @@ pub fn create_document(
         return Ok(path);
     };
     let mut updated = story_entity;
-    if role == "world-lore" {
-        if !updated.world_lore.iter().any(|i| i == id) {
-            updated.world_lore.push(id.to_string());
-        }
-    } else if !updated.guidelines.iter().any(|i| i == id) {
-        updated.guidelines.push(id.to_string());
+    let target = match role {
+        "world-lore" => &mut updated.world_lore,
+        "guidelines" => &mut updated.guidelines,
+        _ => &mut updated.glossary,
+    };
+    if !target.iter().any(|i| i == id) {
+        target.push(id.to_string());
     }
     write_entity_to(&loaded_story.path, &Entity::Story(updated), &loaded_story.body)?;
 
@@ -719,7 +727,7 @@ pub fn create_story(root: &Path, title: &str) -> Result<PathBuf, String> {
 
     let created = today_iso();
     let content = format!(
-        "---\ntype: story\nid: {slug}\ntitle: {title}\nstory: null\ncreated: {created}\ngenre: \nslug: {slug}\nworld-lore: []\nguidelines: []\nimages: []\n---\n\n# {title}\n"
+        "---\ntype: story\nid: {slug}\ntitle: {title}\nstory: null\ncreated: {created}\ngenre: \nslug: {slug}\nworld-lore: []\nguidelines: []\nglossary: []\nimages: []\n---\n\n# {title}\n"
     );
     std::fs::write(&path, content)
         .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
@@ -1724,6 +1732,35 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[test]
+    fn create_document_glossary_bekommt_kategorie_ueberschriften_und_wird_verknuepft() {
+        // Glossar-Rolle: vorbelegte Personen/Begriffe/Orte-Überschriften im
+        // Body (reiner Text, keine Struktur, die der Code je auswertet), und
+        // die Story-Verknüpfung landet in glossary statt world_lore.
+        let dir = std::env::temp_dir().join(format!("sweb_writer_create_glossary_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        create_story(&dir, "Beispielstory").unwrap();
+        let path = create_document(&dir, "beispielstory", "glossar", "Glossar", "glossary").unwrap();
+        assert!(path.ends_with("glossar.md"));
+
+        let content = std::fs::read_to_string(&path).unwrap();
+        assert!(content.contains("## Personen"));
+        assert!(content.contains("## Begriffe"));
+        assert!(content.contains("## Orte"));
+
+        let loaded = parser::load_entities(&dir);
+        let story = loaded
+            .iter()
+            .find(|le| matches!(&le.entity, Entity::Story(_)))
+            .expect("Story muss existieren");
+        match &story.entity {
+            Entity::Story(s) => assert!(s.glossary.contains(&"glossar".to_string())),
+            other => panic!("erwartete Story, bekam {other:?}"),
+        }
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn write_entities_batch_schreibt_alle_dateien() {

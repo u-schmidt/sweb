@@ -22,6 +22,7 @@ function freshEntities(): AnyEntity[] {
       genre: "Science-Fiction", slug: "beispielstory",
       "world-lore": ["Die Erde wird seit Jahrzehnten von einer Vereinigung infiltriert."],
       guidelines: ["Zeige, erzähle nicht.", "Tom bleibt bis Akt 3 ahnungslos."],
+      glossary: [],
       images: [],
     },
     { type: "character", id: "tom", title: "Tom", role: "Protagonist, Reisender", kind: "human", aliases: ["J."], images: [] },
@@ -628,17 +629,20 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     }
 
     // Spiegelt writer.rs::create_document: legt das Dokument an UND hängt
-    // seine ID an die passende Story-Referenz (world-lore/guidelines) —
-    // ohne diesen zweiten Schritt würde DocumentModal (StoryPage) im
+    // seine ID an die passende Story-Referenz (world-lore/guidelines/glossary)
+    // — ohne diesen zweiten Schritt würde DocumentModal (StoryPage) im
     // Mock-Modus nie ein neu angelegtes Dokument anzeigen.
     case "create_document": {
       const { story, id, title, role } = args;
-      if (role !== "world-lore" && role !== "guidelines") {
+      if (role !== "world-lore" && role !== "guidelines" && role !== "glossary") {
         throw `Unbekannte Dokument-Rolle (Mock): ${role}`;
       }
       if (entities.some((e) => e.id === id)) throw `Datei existiert bereits (Mock): ${id}`;
       entities.push({ type: "document", id, title, story });
-      bodies[id] = `\n# ${title}\n`;
+      bodies[id] =
+        role === "glossary"
+          ? `\n# ${title}\n\n## Personen\n\n## Begriffe\n\n## Orte\n`
+          : `\n# ${title}\n`;
       modifiedAt[id] = nowTs();
       const storyEntity = entities.find((e) => e.type === "story" && e.id === story);
       if (storyEntity) {
@@ -789,7 +793,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     case "create_story": {
       const title = args.title as string;
       const slug = title.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-      entities = [{ type: "story", id: slug, title, slug, genre: "", "world-lore": [], guidelines: [], images: [] }];
+      entities = [{ type: "story", id: slug, title, slug, genre: "", "world-lore": [], guidelines: [], glossary: [], images: [] }];
       bodies = { [slug]: `\n# ${title}\n` };
       modifiedAt = { [slug]: nowTs() };
       return "/mock/story";

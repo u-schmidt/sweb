@@ -140,6 +140,8 @@ pub struct Story {
     #[serde(default)]
     pub guidelines: Vec<String>,
     #[serde(default)]
+    pub glossary: Vec<String>,
+    #[serde(default)]
     pub images: Vec<String>,
 }
 

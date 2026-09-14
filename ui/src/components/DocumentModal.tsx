@@ -1,7 +1,7 @@
-/** DocumentModal — Modal zum Anlegen eines neuen Verweisdokuments (world-lore / guidelines).
- *  Fragt Rolle + Titel ab; die ID wird aus der Rolle vorbelegt (world-lore / guidelines),
- *  ist aber editierbar. Ruft `create_document` auf, das die Datei anlegt UND an der
- *  Story verknüpft. */
+/** DocumentModal — Modal zum Anlegen eines neuen Verweisdokuments (world-lore /
+ *  guidelines / glossary). Fragt Rolle + Titel ab; die ID wird aus der Rolle
+ *  vorbelegt, ist aber editierbar. Ruft `create_document` auf, das die Datei
+ *  anlegt UND an der Story verknüpft. */
 
 import { useState } from "react";
 import { invoke } from "../runtime/tauri";
@@ -10,7 +10,7 @@ import { useEscapeKey } from "../hooks/useEscapeKey";
 
 interface Props {
   title: string;          // Modal-Titel, z.B. "Neues World-Lore-Dokument"
-  role: "world-lore" | "guidelines"; // bestimmt Titel-Vorschlag + Story-Referenz
+  role: "world-lore" | "guidelines" | "glossary"; // bestimmt Titel-Vorschlag + Story-Referenz
   storySlug: string;      // story-Referenz für das Frontmatter
   storyPath: string;
   onSaved: () => Promise<void>;
@@ -28,6 +28,7 @@ function slugify(s: string): string {
 const ROLE_LABEL: Record<string, string> = {
   "world-lore": "World-Lore",
   guidelines: "Guidelines",
+  glossary: "Glossar",
 };
 
 export default function DocumentModal({

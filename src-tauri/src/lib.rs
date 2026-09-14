@@ -964,7 +964,7 @@ fn create_chapter(path: String, chapter_id: String, story: String, title: String
 }
 
 // Legt ein neues Verweisdokument an (type: document) und verknüpft es an der
-// Story. `role` = "world-lore" | "guidelines".
+// Story. `role` = "world-lore" | "guidelines" | "glossary".
 #[tauri::command]
 fn create_document(path: String, story: String, id: String, title: String, role: String) -> Result<String, String> {
     let root = PathBuf::from(&path);

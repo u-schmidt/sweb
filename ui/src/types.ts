@@ -55,6 +55,7 @@ export interface Entity {
   // muss deshalb den Bindestrich-Key lesen, nicht `world_lore`.
   "world-lore"?: string[];
   guidelines?: string[];
+  glossary?: string[];
 }
 
 export interface Edge {
