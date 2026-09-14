@@ -2463,3 +2463,81 @@ artifact, not a rendering bug, confirmed by retyping with an explicit
 line break and getting the correct grouped output). `cargo test --lib`
 144 passed, `cargo check --manifest-path src-tauri/Cargo.toml` clean,
 `tsc --noEmit`/`npm run build` clean.
+
+## Glossar gets its own nav view (2026-09-14)
+
+Follow-up the day after the Glossar document feature shipped: the user
+pointed out a real usage difference from World-Lore/Guidelines — those
+are written once and rarely touched, but Glossar is meant to be a
+*living* document, constantly gaining new minor characters/concepts as
+the story grows. A card buried at the bottom of the Story page doesn't
+fit that; asked for a plan for a dedicated view with its own nav entry.
+
+Used formal plan mode for this one (EnterPlanMode/ExitPlanMode) given
+the size of the change (new component, new nav entry, a parser). Two
+scope questions asked and resolved before finalizing the plan: (1) v1
+is **add-only** in the structured view — editing/deleting an existing
+entry still goes through the raw editor, since corrections are rare and
+additions are the frequent case this view is for; (2) the Story-page
+card is **removed entirely** (single entry point) rather than kept
+alongside the new view.
+
+**Storage unchanged, no new backend command** — still the exact same
+`Document` entity (`role: "glossary"`) from the previous session. The
+new view is 100% frontend: parse the existing `## Category` structure,
+render it structured, write back through the same `update_entity`
+command `StoryPage.saveDocBody` already uses.
+
+**New file** [glossary.ts](../ui/src/lib/glossary.ts) — mirrors the
+existing split/join round-trip pattern already used for scene-versions
+(`lib/sceneVersion.ts`). `parseGlossary` treats **any** `## Heading` as
+a section (not hardcoded to the three pre-seeded ones — the whole point
+was staying "open to extend"), and within a section recognizes
+`- **Name** — Description` lines as structured entries; anything else
+non-blank is preserved as opaque `{kind:"text"}` content, never dropped
+— raw-edited content that doesn't fit the pattern survives a
+structured-view save untouched. `serializeGlossary` reconstructs the
+body with a blank line *between* sections but none between a heading
+and its own items, matching what was confirmed to render correctly as
+one cohesive list (see the previous entry's live test) rather than
+several fragmented ones.
+
+**New component** [GlossaryPage.tsx](../ui/src/components/GlossaryPage.tsx):
+empty state with "Glossar anlegen" (moved here from StoryPage, reusing
+the existing `DocumentModal`) when no doc exists yet; otherwise a search
+box filtering entries by name/description across all sections (matching
+sections collapse out of view, non-matching ones hide), each section
+rendered with its entries sorted alphabetically **for display only**
+(the underlying file order is never rewritten — new entries always
+append at the end of their section, so raw-edit's own ordering is never
+fought), and a small inline name+description quick-add row per section
+— the actual friction-removal this whole feature exists for, no modal.
+"Rohtext bearbeiten" opens the unchanged `MarkdownEditor` for anything
+beyond adding (renaming, deleting, reordering, new categories).
+
+**Nav wiring**: `Sidebar.tsx` gains a `Glossar` entry (view `"glossary"`,
+`BookMarked` icon) after Konzepte; `App.tsx` routes `currentView ===
+"glossary"` to the new page, spread with the same `entityViewProps` bag
+other simple pages get. `StoryPage.tsx` loses the `glossaryDoc`
+lookup/card/`createDocRole` branch entirely; the doc-card grid goes back
+to `sm:grid-cols-2` for World-Lore/Guidelines only.
+
+**Verified live** (mock backend): created the Glossar from the new
+page's empty state, confirmed the pre-seeded Personen/Begriffe/Orte
+sections render as groups. Quick-added two entries via the "+" button
+(Anna "Anni" Vogt under Personen, Testbegriff under Begriffe) —
+**note**: Enter-to-submit didn't fire via the browser-automation tool,
+but confirmed via a side-by-side test that the *existing*, unrelated
+`NewStoryModal` title field's identical `onKeyDown` pattern shows the
+exact same non-firing behavior in this tool — a pre-existing automation
+limitation with synthetic Enter keystrokes on plain inputs, not a bug in
+the new code; click-to-submit worked correctly every time. Searched
+"anni", confirmed only the matching entry/section stayed visible.
+Added a brand-new `## Fraktionen` category with an entry via "Rohtext
+bearbeiten", closed it, confirmed the new section appeared in the
+structured view automatically with no code change needed — the generic
+(not-hardcoded-to-three) parsing working as designed. Confirmed the
+Story page no longer shows a Glossar card and World-Lore/Guidelines
+still render correctly as a 2-column row. `cargo test --lib` 144 passed
+(unaffected, frontend-only change), `tsc --noEmit`/`npm run build`
+clean.
