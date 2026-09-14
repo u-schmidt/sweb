@@ -56,12 +56,9 @@ fn edge_kind_label(kind: EdgeKind) -> &'static str {
         EdgeKind::InChapter => "in_chapter",
         EdgeKind::TimelineAfter => "after",
         EdgeKind::Marks => "marks",
-        EdgeKind::BelongsTo => "belongs_to",
         EdgeKind::VersionOf => "version_of",
         EdgeKind::ChildOf => "child_of",
         EdgeKind::Orders => "orders",
-        EdgeKind::HasCharacter => "has_character",
-        EdgeKind::HasScene => "has_scene",
         EdgeKind::Relationship => "relationship",
     }
 }
