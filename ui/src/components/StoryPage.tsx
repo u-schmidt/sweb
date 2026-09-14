@@ -148,19 +148,16 @@ export default function StoryPage({
 
   const [saveError, setSaveError] = useState<string | null>(null);
   const [editingDoc, setEditingDoc] = useState<Entity | null>(null);
-  const [createDocRole, setCreateDocRole] = useState<"world-lore" | "guidelines" | "glossary" | null>(null);
+  const [createDocRole, setCreateDocRole] = useState<"world-lore" | "guidelines" | null>(null);
 
-  // Das verknüpfte Dokument pro Rolle: world-lore / guidelines / glossary
-  // referenzieren je eine Document-ID. Es kann (und soll) je Rolle nur eines
-  // geben. Hinweis: Rust serialisiert das erste Feld als "world-lore"
-  // (Bindestrich).
+  // Das verknüpfte Dokument pro Rolle: world-lore / guidelines referenzieren
+  // je eine Document-ID. Es kann (und soll) je Rolle nur eines geben.
+  // Hinweis: Rust serialisiert das erste Feld als "world-lore" (Bindestrich).
+  // Glossar hat seit der eigenen GlossaryPage-Sicht keine Karte mehr hier.
   const worldLoreDoc = story?.["world-lore"]
     ?.map((id) => entities.find((e) => e.type === "document" && e.id === id))
     .filter(Boolean)[0] as Entity | undefined;
   const guidelinesDoc = story?.guidelines
-    ?.map((id) => entities.find((e) => e.type === "document" && e.id === id))
-    .filter(Boolean)[0] as Entity | undefined;
-  const glossaryDoc = story?.glossary
     ?.map((id) => entities.find((e) => e.type === "document" && e.id === id))
     .filter(Boolean)[0] as Entity | undefined;
 
@@ -423,10 +420,11 @@ export default function StoryPage({
         </div>
       </section>
 
-      {/* World-Lore & Guidelines & Glossar — je eine Karte; "Neu" nur wenn
-          nichts existiert, sonst das Dokument öffnen/bearbeiten */}
+      {/* World-Lore & Guidelines — je eine Karte; "Neu" nur wenn nichts
+          existiert, sonst das Dokument öffnen/bearbeiten. Glossar hat seit
+          der eigenen GlossaryPage-Sicht (Nav-Eintrag) keine Karte mehr hier. */}
       {story && (
-        <div className="mt-8 grid sm:grid-cols-3 gap-6">
+        <div className="mt-8 grid sm:grid-cols-2 gap-6">
           <DocSection
             label="World-Lore"
             doc={worldLoreDoc}
@@ -439,13 +437,6 @@ export default function StoryPage({
             doc={guidelinesDoc}
             body={guidelinesDoc ? bodies[guidelinesDoc.id] ?? "" : ""}
             onCreate={() => setCreateDocRole("guidelines")}
-            onOpen={(doc) => setEditingDoc(doc)}
-          />
-          <DocSection
-            label="Glossar"
-            doc={glossaryDoc}
-            body={glossaryDoc ? bodies[glossaryDoc.id] ?? "" : ""}
-            onCreate={() => setCreateDocRole("glossary")}
             onOpen={(doc) => setEditingDoc(doc)}
           />
         </div>
@@ -464,7 +455,7 @@ export default function StoryPage({
       {/* Neues-Dokument-Modal */}
       {createDocRole && story && (
         <DocumentModal
-          title={`Neues ${createDocRole === "world-lore" ? "World-Lore" : createDocRole === "guidelines" ? "Guidelines" : "Glossar"}-Dokument`}
+          title={`Neues ${createDocRole === "world-lore" ? "World-Lore" : "Guidelines"}-Dokument`}
           role={createDocRole}
           storySlug={story.slug ?? story.id}
           storyPath={storyPath}

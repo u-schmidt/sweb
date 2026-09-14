@@ -14,6 +14,7 @@ import LocationsPage from "./components/LocationsPage";
 import ChaptersPage from "./components/ChaptersPage";
 import ManuscriptView from "./components/ManuscriptView";
 import ConceptsPage from "./components/ConceptsPage";
+import GlossaryPage from "./components/GlossaryPage";
 import SettingsPage from "./components/SettingsPage";
 import GraphView from "./components/graph/GraphView";
 import EditorView from "./components/EditorView";
@@ -33,6 +34,7 @@ const VIEW_LABELS: Record<string, string> = {
   locations: "Orte",
   characters: "Charaktere",
   concepts: "Konzepte",
+  glossary: "Glossar",
   settings: "Einstellungen",
 };
 
@@ -628,6 +630,10 @@ function App() {
             <ConceptsPage {...entityViewProps} storySlug={storySlug} />
           )}
 
+          {story && currentView === "glossary" && entityViewProps && (
+            <GlossaryPage {...entityViewProps} storySlug={storySlug} />
+          )}
+
           {story && currentView === "manuscript" && (
             <ManuscriptView
               entities={story.entities}
@@ -666,7 +672,7 @@ function App() {
 
           {currentView === "settings" && <SettingsPage />}
 
-          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "graph" && currentView !== "scenes" && currentView !== "manuscript" && currentView !== "characters" && currentView !== "locations" && currentView !== "chapters" && currentView !== "concepts" && currentView !== "settings" && currentView !== "editor" && (
+          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "graph" && currentView !== "scenes" && currentView !== "manuscript" && currentView !== "characters" && currentView !== "locations" && currentView !== "chapters" && currentView !== "concepts" && currentView !== "glossary" && currentView !== "settings" && currentView !== "editor" && (
             <div className="p-6 text-ink-muted">
               Sicht "{currentView}" kommt noch.
             </div>
