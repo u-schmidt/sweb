@@ -14,7 +14,7 @@
 
 import { useMemo, useState } from "react";
 import { invoke } from "../runtime/tauri";
-import { BookMarked, Pencil, Plus, Search } from "lucide-react";
+import { Globe, Pencil, Plus, Search } from "lucide-react";
 import type { Entity } from "../types";
 import DocumentModal from "./DocumentModal";
 import MarkdownEditor from "./MarkdownEditor";
@@ -105,7 +105,7 @@ export default function GlossaryPage({ entities, bodies, storyPath, storySlug, o
     <div className="p-6 max-w-3xl">
       <div className="flex items-center justify-between mb-1">
         <h1 className="text-lg font-semibold text-ink inline-flex items-center gap-2">
-          <BookMarked size={18} className="text-ink-muted" />
+          <Globe size={18} className="text-ink-muted" />
           Glossar
         </h1>
         <button
