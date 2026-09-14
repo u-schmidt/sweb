@@ -14,6 +14,7 @@ sweb/
 │   ├── parser.rs       #   Markdown-Frontmatter-Parser
 │   ├── writer.rs       #   Schreibt Entities zurück auf Disk (Frontmatter + Body)
 │   ├── graph.rs        #   Typisierter Graph + Abfragen
+│   ├── diff.rs         #   Entity-Diff zwischen zwei Git-Checkpoints (fürs Chat-Wiederherstellen)
 │   ├── images.rs       #   Bild-Pool (content-hash-benannt) + Thumbnails
 │   ├── versioning.rs   #   Unsichtbares Git-Sicherheitsnetz (Checkpoint-Commits, siehe unten)
 │   └── watcher.rs      #   Datei-Watcher (live auf Änderungen)
@@ -64,14 +65,14 @@ cd .. && cargo tauri dev
 - [x] Graph: typisierter Graph + Abfragen (Szenen, Chapters, Timeline, benannte Beziehungen)
 - [x] Bild-Pool: content-hash-benannte Bilder + Thumbnails
 - [x] Datei-Watcher: live auf .md-Änderungen reagierend
-- [x] Tests: 119 Unit-Tests (Parser, Writer, Graph, Images, Versioning)
+- [x] Tests: `cargo test` (Parser, Writer, Graph, Images, Versioning — wächst laufend, siehe Testlauf statt einer hier gepflegten Zahl)
 - [x] Desktop-UI (Tauri + React): Sichten für alle Entitäten, Graph-View, Timeline, Markdown-Editor
 - [x] Vereinheitlichter Navigations-Stack (ein "Zurück" über alle Sichten hinweg, nicht nur im Editor)
 - [x] Chat-Panel: Anbindung an einen entfernten Coding-Agenten ("Hermes") zum Bearbeiten der Story per Chat
 - [x] Git-Sicherheitsnetz: unsichtbares, eingebettetes Git-Repo pro Story (via `gix`, kein System-Git nötig),
-      automatische Checkpoint-Commits vor/nach jedem Chat-Turn — Wiederherstellung aktuell nur extern per
-      Git-CLI/GUI-Client, keine In-App-History-UI
+      automatische Checkpoint-Commits vor/nach jedem Chat-Turn, mit In-App-Wiederherstellung (Button neben
+      der jeweiligen Chat-Nachricht, siehe `git_restore`) — Diff-Ansicht siehe `src/diff.rs`
 
 ## Datenmodell
 
-Siehe Obsidian: `/workspace/obsidian/stories/` (Entities.md, Frontmatter.md, _beispiel/).
+Siehe Obsidian: `/path/to/stories/` (Entities.md, Frontmatter.md, _beispiel/).

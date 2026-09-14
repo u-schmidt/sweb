@@ -2,25 +2,50 @@
 
 Die Web-App, die im Tauri-Fenster läuft.
 
-- `package.json` — React, Vite, TypeScript, @tauri-apps/api
-- `vite.config.ts` — Vite-Konfiguration (Port 1420, Tauri-Plugin)
-- `src/main.tsx` — React-Einstiegspunkt
-- `src/App.tsx` — Test-UI, ruft den Rust-Command `greet` über IPC auf
+```
+ui/
+├── package.json
+├── vite.config.ts      # Port 1420 (Tauri erwartet das, siehe tauri.conf.json devUrl)
+└── src/
+    ├── main.tsx         # React-Einstiegspunkt
+    ├── App.tsx          # App-Shell: Navigations-Stack, Sidebar, Chat-/Kontext-Panels,
+    │                     # lädt die Story und schaltet zwischen den Sichten um
+    ├── types.ts         # Geteilte TS-Typen (Entity, Edge, ...) — spiegeln src/model.rs
+    ├── components/       # Eine Sicht pro Entitätstyp (Szenen, Charaktere, Orte, Kapitel,
+    │                     # Konzepte, Glossar, ...) + Chat, Graph, Timeline, Editor, Manuskript
+    ├── hooks/            # Geteilte Hooks (z.B. useEntityCrud für Master-Detail-Sichten)
+    ├── lib/              # Reine Hilfsfunktionen ohne UI (Markdown-Rendering, Slugify, ...)
+    ├── runtime/          # `invoke`/`listen`-Wrapper (siehe unten)
+    └── mock/             # In-Memory-Mock-Backend für Browser-Dev ohne Tauri-Shell
+```
 
 ## Wie die UI mit Rust spricht (IPC)
 
-Die UI kann nicht direkt auf Rust-Funktionen zugreifen. Sie ruft sie über `invoke` auf:
+Komponenten importieren `invoke`/`listen` NICHT direkt von `@tauri-apps/api`,
+sondern von `src/runtime/tauri.ts`:
 
 ```ts
-import { invoke } from "@tauri-apps/api/core";
-const result = await invoke<string>("greet", { name: "World" });
+import { invoke } from "../runtime/tauri";
+const story = await invoke<StoryData>("load_story", { path });
 ```
 
-Das ruft den Rust-Command `greet` in `src-tauri/src/lib.rs` auf. Tauri serialisiert die Argumente (JSON) und den Rückgabewert automatisch.
+`runtime/tauri.ts` entscheidet zur Laufzeit: läuft die App im echten
+Tauri-Fenster, geht der Aufruf an die echten Tauri-APIs (`@tauri-apps/api`)
+und damit an den passenden `#[tauri::command]` in `src-tauri/src/lib.rs`.
+Läuft sie stattdessen in einem gewöhnlichen Browser-Tab (`npm run dev` ohne
+`cargo tauri dev`), gibt es kein `window.__TAURI_INTERNALS__` — dann
+beantwortet stattdessen `mock/mockBackend.ts` dieselben Commands mit
+In-Memory-Fixture-Daten. So bleibt die komplette App im Browser klickbar und
+schnell iterierbar, ohne dass irgendeine Komponente wissen muss, ob sie
+gerade in Tauri läuft oder nicht.
 
 ## Bauen
 
 ```bash
 npm install
-npm run dev   # Vite-Dev-Server auf Port 1420 (Tauri erwartet das)
+npm run dev     # Vite-Dev-Server auf Port 1420 (Browser-Dev, Mock-Backend)
+npm run build   # tsc + Produktions-Build
 ```
+
+Für die echte Desktop-App (Tauri-Fenster + echtes Rust-Backend) siehe das
+Root-README (`cargo tauri dev`).

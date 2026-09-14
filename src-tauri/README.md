@@ -5,7 +5,7 @@ Der Tauri-spezifische Rust-Code: Fenster + IPC-Brücke zur UI.
 - `Cargo.toml` — Tauri-Abhängigkeiten + **Pfad-Dependency** auf `../` (die `sweb`-Backend-Logik)
 - `tauri.conf.json` — Tauri-Konfiguration (Fenster, Frontend-Pfad, Identifier)
 - `build.rs` — Tauri-Build-Skript (generiert Code aus der Config)
-- `src/lib.rs` — App-Setup + IPC-Commands (z.B. `greet`)
+- `src/lib.rs` — App-Setup + IPC-Commands (z.B. `load_story`, `create_scene`, `git_checkpoint`, `git_restore`, ...)
 - `src/main.rs` — Tauri-Einstiegspunkt (ruft `sweb_tauri_lib::run()`)
 - `icons/` — App-Icons
 
