@@ -5,19 +5,19 @@
  *  docs/ux-workflow-notes.md). Diese Sicht liest/schreibt weiterhin
  *  ausschließlich denselben Markdown-Body (keine neue Datenstruktur, kein
  *  neuer Tauri-Command) — sie parst nur die vorhandene `## Kategorie`-
- *  Gliederung (lib/glossary.ts), um Suche + einen schnellen Schnell-hinzufügen-
- *  Weg anzubieten, ohne dem vorhandenen Rohtext-Editor (MarkdownEditor) etwas
- *  wegzunehmen — der bleibt hier als "Rohtext bearbeiten" für alles, was über
- *  reines Hinzufügen hinausgeht (Umbenennen, Löschen, neue Kategorien,
- *  Umsortieren). v1 bewusst nur hinzufügen, kein Editieren/Löschen einzelner
- *  Einträge in dieser Sicht. */
+ *  Gliederung (lib/glossary.ts), um Suche, Schnell-hinzufügen UND jetzt auch
+ *  Bearbeiten/Löschen einzelner Einträge anzubieten, ohne dem vorhandenen
+ *  Rohtext-Editor (MarkdownEditor) etwas wegzunehmen — der bleibt hier als
+ *  "Rohtext bearbeiten" für alles, was über einzelne Einträge hinausgeht
+ *  (Umbenennen von Kategorien, neue Kategorien, Umsortieren). */
 
 import { useMemo, useState } from "react";
 import { invoke } from "../runtime/tauri";
-import { Globe, Pencil, Plus, Search } from "lucide-react";
+import { Check, Globe, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import type { Entity } from "../types";
 import DocumentModal from "./DocumentModal";
 import MarkdownEditor from "./MarkdownEditor";
+import ConfirmDeleteInline from "./shared/ConfirmDeleteInline";
 import { parseGlossary, serializeGlossary, type GlossarySection } from "../lib/glossary";
 
 interface Props {
@@ -53,6 +53,22 @@ export default function GlossaryPage({ entities, bodies, storyPath, storySlug, o
   function addEntry(sectionIndex: number, name: string, description: string) {
     const sections = parsed.sections.map((s, i) =>
       i === sectionIndex ? { ...s, items: [...s.items, { kind: "entry" as const, name, description }] } : s
+    );
+    return persist(sections);
+  }
+
+  function updateEntry(sectionIndex: number, itemIndex: number, name: string, description: string) {
+    const sections = parsed.sections.map((s, i) =>
+      i === sectionIndex
+        ? { ...s, items: s.items.map((it, j) => (j === itemIndex ? { kind: "entry" as const, name, description } : it)) }
+        : s
+    );
+    return persist(sections);
+  }
+
+  function deleteEntry(sectionIndex: number, itemIndex: number) {
+    const sections = parsed.sections.map((s, i) =>
+      i === sectionIndex ? { ...s, items: s.items.filter((_, j) => j !== itemIndex) } : s
     );
     return persist(sections);
   }
@@ -141,6 +157,8 @@ export default function GlossaryPage({ entities, bodies, storyPath, storySlug, o
             section={section}
             entries={entries}
             onAdd={(name, description) => addEntry(index, name, description)}
+            onUpdate={(itemIndex, name, description) => updateEntry(index, itemIndex, name, description)}
+            onDelete={(itemIndex) => deleteEntry(index, itemIndex)}
           />
         ))}
       </div>
@@ -173,14 +191,23 @@ function GlossarySectionView({
   section,
   entries,
   onAdd,
+  onUpdate,
+  onDelete,
 }: {
   section: GlossarySection;
   entries: { item: GlossarySection["items"][number]; itemIndex: number }[];
   onAdd: (name: string, description: string) => Promise<void>;
+  onUpdate: (itemIndex: number, name: string, description: string) => Promise<void>;
+  onDelete: (itemIndex: number) => Promise<void>;
 }) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [saving, setSaving] = useState(false);
+  // Nur EIN Eintrag gleichzeitig editierbar/löschbar pro Sektion — reicht für
+  // den Anwendungsfall und hält den Zustand hier simpel.
+  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  const [confirmDeleteIndex, setConfirmDeleteIndex] = useState<number | null>(null);
+  const [busyIndex, setBusyIndex] = useState<number | null>(null);
 
   async function submit() {
     if (!name.trim() || saving) return;
@@ -194,6 +221,27 @@ function GlossarySectionView({
     }
   }
 
+  async function submitEdit(itemIndex: number, editName: string, editDescription: string) {
+    if (!editName.trim()) return;
+    setBusyIndex(itemIndex);
+    try {
+      await onUpdate(itemIndex, editName.trim(), editDescription.trim());
+      setEditingIndex(null);
+    } finally {
+      setBusyIndex(null);
+    }
+  }
+
+  async function confirmDelete(itemIndex: number) {
+    setBusyIndex(itemIndex);
+    try {
+      await onDelete(itemIndex);
+      setConfirmDeleteIndex(null);
+    } finally {
+      setBusyIndex(null);
+    }
+  }
+
   return (
     <section>
       <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide mb-2">
@@ -203,18 +251,67 @@ function GlossarySectionView({
         {entries.length === 0 && (
           <p className="p-3 text-xs text-ink-faint">Noch keine Einträge.</p>
         )}
-        {entries.map(({ item, itemIndex }) =>
-          item.kind === "entry" ? (
-            <div key={itemIndex} className="p-3 text-sm">
-              <span className="font-medium text-ink">{item.name}</span>
-              {item.description && <span className="text-ink-muted"> - {item.description}</span>}
+        {entries.map(({ item, itemIndex }) => {
+          if (item.kind !== "entry") {
+            return (
+              <div key={itemIndex} className="p-3 text-sm text-ink-secondary whitespace-pre-wrap">
+                {item.raw}
+              </div>
+            );
+          }
+          if (editingIndex === itemIndex) {
+            return (
+              <GlossaryEntryEditRow
+                key={itemIndex}
+                name={item.name}
+                description={item.description}
+                busy={busyIndex === itemIndex}
+                onSave={(n, d) => submitEdit(itemIndex, n, d)}
+                onCancel={() => setEditingIndex(null)}
+              />
+            );
+          }
+          if (confirmDeleteIndex === itemIndex) {
+            return (
+              <div key={itemIndex} className="p-3 flex items-center justify-between gap-2">
+                <span className="text-sm text-ink-muted truncate">{item.name}</span>
+                <ConfirmDeleteInline
+                  variant="text"
+                  prompt="Eintrag löschen?"
+                  onConfirm={() => confirmDelete(itemIndex)}
+                  onCancel={() => setConfirmDeleteIndex(null)}
+                  saving={busyIndex === itemIndex}
+                />
+              </div>
+            );
+          }
+          return (
+            <div key={itemIndex} className="group p-3 flex items-center justify-between gap-2 text-sm">
+              <span className="min-w-0 truncate">
+                <span className="font-medium text-ink">{item.name}</span>
+                {item.description && <span className="text-ink-muted"> - {item.description}</span>}
+              </span>
+              <span className="shrink-0 flex items-center gap-1 opacity-0 group-hover:opacity-100">
+                <button
+                  onClick={() => setEditingIndex(itemIndex)}
+                  title="Eintrag bearbeiten"
+                  aria-label="Eintrag bearbeiten"
+                  className="text-ink-faint hover:text-ink-secondary p-1 rounded hover:bg-surface-2"
+                >
+                  <Pencil size={12} />
+                </button>
+                <button
+                  onClick={() => setConfirmDeleteIndex(itemIndex)}
+                  title="Eintrag löschen"
+                  aria-label="Eintrag löschen"
+                  className="text-ink-faint hover:text-red-400 p-1 rounded hover:bg-surface-2"
+                >
+                  <Trash2 size={12} />
+                </button>
+              </span>
             </div>
-          ) : (
-            <div key={itemIndex} className="p-3 text-sm text-ink-secondary whitespace-pre-wrap">
-              {item.raw}
-            </div>
-          )
-        )}
+          );
+        })}
         <div className="p-2 flex items-center gap-2">
           <input
             value={name}
@@ -241,5 +338,61 @@ function GlossarySectionView({
         </div>
       </div>
     </section>
+  );
+}
+
+function GlossaryEntryEditRow({
+  name: initialName,
+  description: initialDescription,
+  busy,
+  onSave,
+  onCancel,
+}: {
+  name: string;
+  description: string;
+  busy: boolean;
+  onSave: (name: string, description: string) => void;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState(initialName);
+  const [description, setDescription] = useState(initialDescription);
+
+  function submit() {
+    if (!name.trim()) return;
+    onSave(name, description);
+  }
+
+  return (
+    <div className="p-2 flex items-center gap-2">
+      <input
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && submit()}
+        autoFocus
+        className="w-32 shrink-0 bg-surface-0 border border-line-strong rounded px-2 py-1 text-xs text-ink focus:border-ink-muted outline-none"
+      />
+      <input
+        value={description}
+        onChange={(e) => setDescription(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && submit()}
+        className="flex-1 min-w-0 bg-surface-0 border border-line-strong rounded px-2 py-1 text-xs text-ink focus:border-ink-muted outline-none"
+      />
+      <button
+        onClick={submit}
+        disabled={!name.trim() || busy}
+        title="Speichern"
+        className="shrink-0 text-ink-muted hover:text-ink disabled:opacity-40 p-1 rounded hover:bg-surface-2"
+      >
+        <Check size={14} />
+      </button>
+      <button
+        onClick={onCancel}
+        disabled={busy}
+        title="Abbrechen"
+        className="shrink-0 text-ink-faint hover:text-ink-secondary disabled:opacity-40 p-1 rounded hover:bg-surface-2"
+      >
+        <X size={14} />
+      </button>
+    </div>
   );
 }
