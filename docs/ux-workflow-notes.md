@@ -2947,3 +2947,56 @@ used elsewhere in the app.
 expands the card; clicking the scene title still navigates to
 ScenesView; clicking the focus chip still navigates to the character.
 `tsc --noEmit`/`npm run build` clean.
+
+## Glossary entry promotion, v1 (2026-09-15)
+
+The "promote" path explicitly deferred out of the original Glossar v1
+scoping ("nice but not needed for v1") — built now. Sketched first
+(type picker default from section heading, id/prefix conventions,
+create→set-body→remove-from-glossary→jump-to-entity flow, reuse plan),
+then implemented as sketched with one simplification found along the
+way.
+
+**[GlossaryPage.tsx](../ui/src/components/GlossaryPage.tsx)**:
+- New `PROMOTE_TARGETS` map (character/location/concept → label +
+  id-prefix + nav view), matching the exact prefixes
+  Characters/Locations/ConceptsPage already pass to `EntityModal`
+  ("char"/"loc"/"concept"). `defaultPromoteType(heading)` is a loose
+  substring heuristic ("person"/"ort"/else-concept) — just a
+  pre-selection, never enforced, since category headings are freeform.
+- New hover-reveal `ArrowUpRight` icon per entry (only for
+  `{kind: "entry"}` rows — opaque freeform text lines have no name to
+  promote from) opens `PromoteEntryModal`.
+- New `PromoteEntryModal`: NOT a rework of `EntityModal` (that one's
+  `type`/`prefix` are fixed per caller; here the user picks among all
+  three). Type picker via `EntityPickerField` fed a static 3-option
+  list — first non-entity-list reuse of that component, and it worked
+  unmodified. Id follows title the same way every other create-modal in
+  this app already does (`slugify`, live-editable after, overwritten
+  again on the next title edit) — kept as a *raw*, unprefixed id in
+  state, with the prefix appended fresh from the currently-selected
+  type on every render, so switching type never bakes in a stale
+  prefix. Duplicate-id check against **all** entities regardless of
+  type, not just the target type's list (the id-collision bug from
+  2026-09-13 is exactly why that check can't be scoped narrower).
+  Description becomes the new entity's body verbatim.
+- `promoteEntry()`: `create_entity` → `update_entity` (sets the body,
+  since `create_entity` always seeds just `# {title}`) → removes the
+  entry from the glossary via the exact same section-mutation shape
+  `deleteEntry` already uses → `onNavigateToEntity` to jump straight to
+  the new entity, reusing last week's auto-select-on-create fix instead
+  of leaving the user to go find it.
+- Added `onNavigateToEntity` to `Props` — was already being passed in
+  from `App.tsx`'s `{...entityViewProps}` spread (TSX spread bypasses
+  excess-property checks) but silently unused until now.
+
+**Verified live** (mock): added a glossary entry under "Personen",
+promoted it — type defaulted to "Charakter", id previewed as
+"char-anna", submit landed directly on the new Character page with
+the description as its body, and the glossary entry was gone on
+return. Added a second entry under "Begriffe" (defaulted to "Konzept"
+as expected), confirmed the type picker's other options render and
+switch correctly, then set its id to "anna" with type switched to
+"Charakter" — correctly resolves to the same "char-anna" as the
+just-promoted one and surfaces "ID existiert bereits.", disabling
+submit. `tsc --noEmit`/`npm run build` clean.
