@@ -9,13 +9,14 @@
 
 import { useState } from "react";
 import { invoke } from "../runtime/tauri";
-import { BookOpen, ArrowRight, ExternalLink, Network, Pencil, Plus, type LucideIcon } from "lucide-react";
+import { BookOpen, ArrowRight, ExternalLink, Globe, Network, Pencil, Plus, type LucideIcon } from "lucide-react";
 import type { Entity } from "../types";
 import ImagesSection from "./ImagesSection";
 import MarkdownEditor from "./MarkdownEditor";
 import DocumentModal from "./DocumentModal";
 import Dropdown from "./Dropdown";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
+import { parseGlossary } from "../lib/glossary";
 import { renderMarkdown } from "../lib/markdown";
 import { STATUS_DROPDOWN_OPTIONS, STATUS_STAGES, statusStage } from "../lib/statusMeta";
 import { extractProse, wordCount, formatWordCount } from "../lib/sceneVersion";
@@ -48,6 +49,7 @@ const OVERVIEW_LINKS: { type: string | null; view: string; label: string; icon: 
   { type: "location", view: "locations", label: "Orte", icon: TYPE_META.location.icon, color: TYPE_META.location.color },
   { type: "chapter", view: "chapters", label: "Kapitel", icon: TYPE_META.chapter.icon, color: TYPE_META.chapter.color },
   { type: "concept", view: "concepts", label: "Konzepte", icon: TYPE_META.concept.icon, color: TYPE_META.concept.color },
+  { type: null, view: "glossary", label: "Glossar", icon: Globe, color: "text-sky-400" },
 ];
 
 function entityOverview(entities: Entity[]) {
@@ -161,6 +163,19 @@ export default function StoryPage({
     ?.map((id) => entities.find((e) => e.type === "document" && e.id === id))
     .filter(Boolean)[0] as Entity | undefined;
 
+  // Anzahl Glossar-Einträge für die Übersicht-Kachel: kein eigener
+  // Entitätstyp (ein Glossar ist ein Document), daher separat gezählt statt
+  // über `overview[type]` wie bei den anderen Kacheln.
+  const glossaryDoc = story?.glossary
+    ?.map((id) => entities.find((e) => e.type === "document" && e.id === id))
+    .filter(Boolean)[0] as Entity | undefined;
+  const glossaryCount = glossaryDoc
+    ? parseGlossary(bodies[glossaryDoc.id] ?? "").sections.reduce(
+        (sum, s) => sum + s.items.filter((i) => i.kind === "entry").length,
+        0
+      )
+    : 0;
+
   async function saveDocBody(doc: Entity, newBody: string) {
     await invoke("update_entity", {
       path: storyPath,
@@ -267,7 +282,7 @@ export default function StoryPage({
         </h2>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {OVERVIEW_LINKS.map(({ type, view, label, icon: Icon, color, subtitle }) => {
-            const count = type ? overview[type] || 0 : null;
+            const count = type ? overview[type] || 0 : view === "glossary" ? glossaryCount : null;
             return (
               <button
                 key={view}
