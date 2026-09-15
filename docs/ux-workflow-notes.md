@@ -3000,3 +3000,33 @@ switch correctly, then set its id to "anna" with type switched to
 "Charakter" — correctly resolves to the same "char-anna" as the
 just-promoted one and surfaces "ID existiert bereits.", disabling
 submit. `tsc --noEmit`/`npm run build` clean.
+
+## Glossary overview tile (2026-09-15)
+
+Story page's "Übersicht" tile row (`StoryPage.tsx`) had a tile per
+entity type plus Graph, but no tile for Glossar even though it got its
+own nav view weeks ago — an oversight from before that view existed.
+
+- Glossar isn't an entity type (it's a `Document`, same as
+  World-Lore/Guidelines), so its count can't come from the existing
+  `overview[type]` map every other tile uses. Added a small parallel
+  computation: find the glossary doc the same way `GlossaryPage.tsx`
+  does (`story.glossary?.[0]` → matching `Document`), then
+  `parseGlossary` its body and count `{kind: "entry"}` items across all
+  sections (opaque freeform text lines don't count — they're not
+  entries). Defaults to 0 with no doc yet, same as any other
+  freshly-created story would show for e.g. Charaktere.
+- `OVERVIEW_LINKS` entries with `type: null` (only Graph before this)
+  showed a fixed `subtitle` instead of a count. Glossar needed a count
+  but isn't type-based, so the render's count resolution grew one more
+  branch (`view === "glossary" ? glossaryCount : null`) rather than
+  restructuring the whole tile-config shape for what's still a single
+  exception.
+- Reused the existing `Globe` icon (already Glossar's icon in
+  `Sidebar.tsx`) so the tile matches the nav entry it links to.
+
+**Verified live** (mock): fresh story showed a Glossar tile at 0
+alongside the other tiles, clicking it navigated to the Glossar view
+(same as every other tile). Created the glossary doc, quick-added one
+entry under "Personen", returned to Story — tile updated to 1 without
+a manual reload. `tsc --noEmit`/`npm run build` clean.
