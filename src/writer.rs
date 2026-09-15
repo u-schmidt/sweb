@@ -237,15 +237,27 @@ fn event_body(title: &str) -> String {
     format!("\n# Event: {title}\n\nWeltenlauf-Marker.\n")
 }
 
-// Findet den direkten Event-Nachfolger von `after_id` auf der Timeline (das
-// Event, dessen `timeline-after` auf `after_id` zeigt). Gibt den Dateipfad +
-// die ID des Nachfolgers zurück. None, wenn `after_id` keinen Event-
-// Nachfolger hat.
-fn find_successor(root: &Path, after_id: &str) -> Option<(PathBuf, String)> {
+// Findet den direkten Nachfolger von `after_id` auf der gemeinsamen Timeline
+// -- ein Event ODER eine Szene, je nachdem, wessen `timeline-after` auf
+// `after_id` zeigt. Gibt den Dateipfad + die ID des Nachfolgers zurück. None,
+// wenn niemand `after_id` als Vorgänger hat.
+//
+// WICHTIG, sonst entsteht ein Fork: Events und eventlose Szenen teilen sich
+// EINE Kette (siehe full_timeline() in graph.rs) -- ein Auto-Repoint beim
+// Einfügen/Verschieben/Löschen muss deshalb typübergreifend suchen. Frühere
+// Versionen hatten hier zwei getrennte, typ-scoped Funktionen
+// (find_successor nur für Events, find_scene_successor nur für Szenen); das
+// ließ z.B. eine neu angelegte Szene, die nach einem Event eingefügt wurde,
+// den bisherigen Event-Nachfolger nicht verdrängen -- beide beanspruchten
+// danach denselben Vorgänger, und full_timeline() musste den Fork per
+// Tie-Break auflösen, statt dass der Nutzer je eine bewusste Entscheidung
+// dazu getroffen hätte (siehe docs/ux-workflow-notes.md, Timeline-Dualismus).
+fn find_timeline_successor(root: &Path, after_id: &str) -> Option<(PathBuf, String)> {
     parser::load_entities(root)
         .into_iter()
         .find(|le| match &le.entity {
             Entity::Event(ev) => ev.timeline_after.as_deref() == Some(after_id),
+            Entity::Scene(s) => s.timeline_after.as_deref() == Some(after_id),
             _ => false,
         })
         .map(|le| (le.path, le.entity.id().to_string()))
@@ -327,7 +339,9 @@ fn find_chain_beginning(root: &Path) -> Option<(PathBuf, String)> {
 // Dabei wird der aktuelle Graph verwendet, aber die Kante von `from_id` selbst
 // wird ausgelassen (die wird ja gerade neu gesetzt). Ein Zyklus entsteht
 // genau dann, wenn `after_id` von `from_id` aus über bestehende timeline-after
-// Kanten erreichbar ist.
+// Kanten erreichbar ist. Läuft über Events UND Szenen (gemeinsame Kette,
+// siehe find_timeline_successor) -- rein Event-basiert würde einen Zyklus
+// übersehen, der über eine Szene zurückführt.
 fn would_create_cycle(root: &Path, from_id: &str, after_id: &str) -> bool {
     if from_id == after_id || after_id.is_empty() {
         return after_id == from_id;
@@ -337,6 +351,9 @@ fn would_create_cycle(root: &Path, from_id: &str, after_id: &str) -> bool {
         .filter_map(|le| match le.entity {
             Entity::Event(ev) if ev.common.id != from_id => {
                 ev.timeline_after.map(|t| (ev.common.id, t))
+            }
+            Entity::Scene(s) if s.common.id != from_id => {
+                s.timeline_after.map(|t| (s.common.id, t))
             }
             _ => None,
         })
@@ -400,7 +417,7 @@ pub fn create_event(root: &Path, id: &str, story: &str, title: &str, description
     let successor = if effective_after.is_empty() {
         None
     } else {
-        find_successor(root, &effective_after)
+        find_timeline_successor(root, &effective_after)
     };
 
     let content = format!(
@@ -459,7 +476,7 @@ pub fn update_event(
     // Schritt 1: Event aus der alten Position herausnehmen.
     // Der alte Nachfolger (S) zeigt jetzt auf den alten Vorgänger (old_after).
     if repositioned {
-        if let Some((succ_path, _)) = find_successor(root, &id) {
+        if let Some((succ_path, _)) = find_timeline_successor(root, &id) {
             set_timeline_after(&succ_path, &old_after)?;
         }
     }
@@ -469,7 +486,7 @@ pub fn update_event(
     let new_successor = if !repositioned || after.is_empty() {
         None
     } else {
-        find_successor(root, after)
+        find_timeline_successor(root, after)
     };
 
     let fm = event_frontmatter(&id, &story, title, description, after, date, importance, category, status);
@@ -510,7 +527,7 @@ pub fn delete_event(root: &Path, id: &str) -> Result<(), String> {
     let successor = if predecessor.is_empty() {
         None
     } else {
-        find_successor(root, id)
+        find_timeline_successor(root, id)
     };
 
     // Datei löschen.
@@ -827,13 +844,13 @@ pub fn create_scene(
         return Err(format!("Szene existiert bereits: {}", path.display()));
     }
 
-    // Auto-Repoint: den bisherigen Scene-Nachfolger von `after` finden, bevor
-    // die neue Datei geschrieben wird. (Nur Szenen, keine Events — die Scene-
-    // Kette ist getrennt von der Event-Kette.)
+    // Auto-Repoint: den bisherigen Nachfolger (Event ODER Szene) von `after`
+    // finden, bevor die neue Datei geschrieben wird -- Events und eventlose
+    // Szenen teilen sich eine Kette (siehe find_timeline_successor).
     let successor = if after.is_empty() {
         None
     } else {
-        find_scene_successor(root, after)
+        find_timeline_successor(root, after)
     };
 
     let mut fm = String::from("---\n");
@@ -871,58 +888,9 @@ pub fn create_scene(
 
     // Den bisherigen Nachfolger auf die neue Szene umhängen.
     if let Some((succ_path, _succ_id)) = successor {
-        set_scene_timeline_after(&succ_path, scene_id)?;
+        set_timeline_after(&succ_path, scene_id)?;
     }
     Ok(path)
-}
-
-// Findet den direkten Scene-Nachfolger von `after_id` auf der Timeline (die
-// Szene, deren `timeline-after` auf `after_id` zeigt). Gibt den Dateipfad + die
-// ID des Nachfolgers zurück. None, wenn `after_id` keinen Scene-Nachfolger hat.
-// (Analog zu `find_successor` für Events, aber filtert auf Scene statt Event.)
-fn find_scene_successor(root: &Path, after_id: &str) -> Option<(PathBuf, String)> {
-    parser::load_entities(root)
-        .into_iter()
-        .find(|le| match &le.entity {
-            Entity::Scene(s) => s.timeline_after.as_deref() == Some(after_id),
-            _ => false,
-        })
-        .map(|le| (le.path, le.entity.id().to_string()))
-}
-
-// Ändert das `timeline-after`-Feld einer Scene-Datei auf einen neuen Wert.
-// (Analog zu `set_timeline_after` für Events — die Funktion ist generisch genug,
-// aber wir halten eine Scene-spezifische Kopie, um klar zu machen, dass die
-// Scene-Kette eine eigene Kette ist.)
-fn set_scene_timeline_after(path: &Path, new_after: &str) -> Result<(), String> {
-    let content = std::fs::read_to_string(path)
-        .map_err(|e| format!("Fehler beim Lesen von {}: {e}", path.display()))?;
-
-    let mut lines: Vec<String> = content.lines().map(|l| l.to_string()).collect();
-    let mut replaced = false;
-
-    for line in lines.iter_mut() {
-        if line.trim_start().starts_with("timeline-after:") {
-            if new_after.is_empty() {
-                *line = String::new();
-            } else {
-                *line = format!("timeline-after: {new_after}");
-            }
-            replaced = true;
-            break;
-        }
-    }
-
-    if !replaced && !new_after.is_empty() {
-        if let Some(idx) = lines.iter().position(|l| l.trim() == "---") {
-            lines.insert(idx, format!("timeline-after: {new_after}"));
-        }
-    }
-
-    let new_content = lines.join("\n");
-    std::fs::write(path, new_content)
-        .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
-    Ok(())
 }
 
 // Repointet die Scene-Kette, wenn eine Szene ihr `timeline-after` ändert.
@@ -947,19 +915,19 @@ pub fn repoint_scene_timeline(
     }
 
     // Schritt 1: alten Nachfolger auf alten Vorgänger umhängen.
-    if let Some((succ_path, succ_id)) = find_scene_successor(root, scene_id) {
+    if let Some((succ_path, succ_id)) = find_timeline_successor(root, scene_id) {
         // Nicht auf sich selbst umhängen (falls der Nachfolger die Szene selbst ist).
         if succ_id != scene_id {
-            set_scene_timeline_after(&succ_path, old_after)?;
+            set_timeline_after(&succ_path, old_after)?;
         }
     }
 
     // Schritt 2: neuen Nachfolger auf diese Szene umhängen.
     if !new_after.is_empty() {
-        if let Some((succ_path, succ_id)) = find_scene_successor(root, new_after) {
+        if let Some((succ_path, succ_id)) = find_timeline_successor(root, new_after) {
             // Nicht auf sich selbst umhängen.
             if succ_id != scene_id {
-                set_scene_timeline_after(&succ_path, scene_id)?;
+                set_timeline_after(&succ_path, scene_id)?;
             }
         }
     }
@@ -1092,6 +1060,15 @@ pub fn delete_scene(root: &Path, scene_id: &str) -> Result<(), String> {
                 let mut updated = s.clone();
                 updated.timeline_after = predecessor.clone();
                 write_entity_to(&le.path, &Entity::Scene(updated), &le.body)?;
+            }
+            // Ein Event kann die gelöschte Szene ebenso gut als Vorgänger
+            // haben wie eine andere Szene (gemeinsame Kette, siehe
+            // find_timeline_successor) -- sonst bliebe das Event mit einer
+            // toten Referenz zurück, statt umgehängt zu werden.
+            Entity::Event(ev) if ev.timeline_after.as_deref() == Some(scene_id) => {
+                let mut updated = ev.clone();
+                updated.timeline_after = predecessor.clone();
+                write_entity_to(&le.path, &Entity::Event(updated), &le.body)?;
             }
             _ => {}
         }
@@ -2362,6 +2339,86 @@ mod tests {
 
         let s1_new = std::fs::read_to_string(dir.join("Scenes").join("scene-1.md")).unwrap();
         assert!(s1_new.contains("timeline-after: scene-3"), "Szene 1 muss nach Auto-Repoint auf scene-3 zeigen (nicht mehr auf event-a)");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // Reproduziert den Fork aus der Praxis (docs/ux-workflow-notes.md,
+    // Timeline-Dualismus): Kette event-a -> event-b. Eine neue, eventlose
+    // Szene wird "nach event-a" eingefügt -- vor dem Fix fand
+    // find_scene_successor keinen Event-Nachfolger, event-b behielt sein
+    // altes timeline-after, und beide (Szene + event-b) beanspruchten
+    // denselben Vorgänger. Jetzt muss event-b auf die neue Szene umgehängt
+    // werden.
+    #[test]
+    fn create_scene_haengt_bisherigen_event_nachfolger_um() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_scene_verdraengt_event_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        create_event(&dir, "event-a", "beispielstory", "A", "", "", "", None, "", "").unwrap();
+        create_event(&dir, "event-b", "beispielstory", "B", "", "event-a", "", None, "", "").unwrap();
+
+        // Eventlose Szene zwischen A und B einschieben.
+        create_scene(&dir, "scene-1", "beispielstory", "S1", "", "", &[], "event-a", "").unwrap();
+
+        let scene1 = std::fs::read_to_string(dir.join("Scenes").join("scene-1.md")).unwrap();
+        assert!(scene1.contains("timeline-after: event-a"), "Szene muss auf event-a zeigen, war: {scene1}");
+
+        let event_b = std::fs::read_to_string(dir.join("Events").join("event-b.md")).unwrap();
+        assert!(
+            event_b.contains("timeline-after: scene-1"),
+            "event-b muss nach Auto-Repoint auf die neue Szene zeigen (nicht mehr auf event-a), war: {event_b}"
+        );
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // Spiegelbild des vorigen Tests: Kette event-a -> scene-1 (eventlos). Ein
+    // neues Event wird "nach event-a" eingefügt -- vor dem Fix fand
+    // find_successor keinen Scene-Nachfolger, scene-1 behielt ihr altes
+    // timeline-after, beide beanspruchten denselben Vorgänger.
+    #[test]
+    fn create_event_haengt_bisherigen_scene_nachfolger_um() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_event_verdraengt_scene_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        create_event(&dir, "event-a", "beispielstory", "A", "", "", "", None, "", "").unwrap();
+        create_scene(&dir, "scene-1", "beispielstory", "S1", "", "", &[], "event-a", "").unwrap();
+
+        create_event(&dir, "event-b", "beispielstory", "B", "", "event-a", "", None, "", "").unwrap();
+
+        let event_b = std::fs::read_to_string(dir.join("Events").join("event-b.md")).unwrap();
+        assert!(event_b.contains("timeline-after: event-a"), "event-b muss auf event-a zeigen, war: {event_b}");
+
+        let scene1 = std::fs::read_to_string(dir.join("Scenes").join("scene-1.md")).unwrap();
+        assert!(
+            scene1.contains("timeline-after: event-b"),
+            "Szene muss nach Auto-Repoint auf das neue Event zeigen (nicht mehr auf event-a), war: {scene1}"
+        );
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // delete_scene: ein Event kann ebenso gut Nachfolger einer gelöschten
+    // Szene sein wie eine andere Szene -- muss beim Löschen auf den
+    // Vorgänger der Szene umgehängt werden, statt mit einer toten Referenz
+    // zurückzubleiben.
+    #[test]
+    fn delete_scene_haengt_event_nachfolger_um() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_delete_scene_event_nachfolger_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        create_event(&dir, "event-a", "beispielstory", "A", "", "", "", None, "", "").unwrap();
+        create_scene(&dir, "scene-1", "beispielstory", "S1", "", "", &[], "event-a", "").unwrap();
+        create_event(&dir, "event-b", "beispielstory", "B", "", "scene-1", "", None, "", "").unwrap();
+
+        delete_scene(&dir, "scene-1").unwrap();
+
+        let event_b = std::fs::read_to_string(dir.join("Events").join("event-b.md")).unwrap();
+        assert!(
+            event_b.contains("timeline-after: event-a"),
+            "event-b muss nach dem Löschen der Szene auf deren Vorgänger (event-a) umgehängt werden, war: {event_b}"
+        );
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
