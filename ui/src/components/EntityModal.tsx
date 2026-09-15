@@ -21,7 +21,7 @@ interface Props {
   type: string;           // YAML-type, z.B. "character"
   storySlug: string;      // story-Referenz für das Frontmatter
   storyPath: string;
-  onSaved: () => Promise<void>;
+  onSaved: (id: string) => Promise<void>;
   onClose: () => void;
 }
 
@@ -64,7 +64,7 @@ export default function EntityModal({
         story: storySlug,
         title: name,
       });
-      await onSaved();
+      await onSaved(finalId);
     } catch (e) {
       setError(String(e));
       setSaving(false);

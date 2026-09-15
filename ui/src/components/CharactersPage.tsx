@@ -490,8 +490,9 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
           type="character"
           storySlug={storySlug}
           storyPath={storyPath}
-          onSaved={async () => {
+          onSaved={async (id) => {
             setCreateOpen(false);
+            select(id);
             await onReload();
           }}
           onClose={() => setCreateOpen(false)}

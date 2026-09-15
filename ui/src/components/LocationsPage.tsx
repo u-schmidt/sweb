@@ -294,8 +294,9 @@ export default function LocationsPage({ entities, bodies, storyPath, storySlug, 
           type="location"
           storySlug={storySlug}
           storyPath={storyPath}
-          onSaved={async () => {
+          onSaved={async (id) => {
             setCreateOpen(false);
+            select(id);
             await onReload();
           }}
           onClose={() => setCreateOpen(false)}

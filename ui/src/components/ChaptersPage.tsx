@@ -560,8 +560,9 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
           storyPath={storyPath}
           storySlug={storySlug}
           chapters={chapters}
-          onSaved={async () => {
+          onSaved={async (id) => {
             setCreateOpen(false);
+            select(id);
             await onReload();
           }}
           onClose={() => setCreateOpen(false)}
@@ -666,7 +667,7 @@ function CreateChapterModal({
   storyPath: string;
   storySlug: string;
   chapters: Entity[];
-  onSaved: () => Promise<void>;
+  onSaved: (id: string) => Promise<void>;
   onClose: () => void;
 }) {
   const [name, setName] = useState("");
@@ -704,7 +705,7 @@ function CreateChapterModal({
         title: name,
         after,
       });
-      await onSaved();
+      await onSaved(finalId);
     } catch (e) {
       setError(String(e));
       setSaving(false);

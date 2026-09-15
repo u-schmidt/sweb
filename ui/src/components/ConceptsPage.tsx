@@ -242,8 +242,9 @@ export default function ConceptsPage({ entities, bodies, storyPath, storySlug, i
           type="concept"
           storySlug={storySlug}
           storyPath={storyPath}
-          onSaved={async () => {
+          onSaved={async (id) => {
             setCreateOpen(false);
+            select(id);
             await onReload();
           }}
           onClose={() => setCreateOpen(false)}
