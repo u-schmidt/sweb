@@ -13,12 +13,14 @@
 
 import { useMemo, useState } from "react";
 import { invoke } from "../runtime/tauri";
-import { Check, Globe, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { ArrowUpRight, Check, Globe, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import type { Entity } from "../types";
 import DocumentModal from "./DocumentModal";
 import MarkdownEditor from "./MarkdownEditor";
 import ConfirmDeleteInline from "./shared/ConfirmDeleteInline";
+import EntityPickerField from "./shared/EntityPickerField";
 import { parseGlossary, serializeGlossary, type GlossarySection } from "../lib/glossary";
+import { slugify } from "../lib/slugify";
 
 interface Props {
   entities: Entity[];
@@ -26,12 +28,36 @@ interface Props {
   storyPath: string;
   storySlug: string;
   onReload: () => Promise<void>;
+  onNavigateToEntity?: (view: string, id: string) => void;
 }
 
-export default function GlossaryPage({ entities, bodies, storyPath, storySlug, onReload }: Props) {
+// Promote-Ziele: welcher Entitätstyp, welches ID-Präfix (spiegelt die
+// prefix-Werte, die Characters-/Locations-/ConceptsPage schon an EntityModal
+// übergeben), welche View zum Hinspringen nach dem Anlegen.
+const PROMOTE_TARGETS = {
+  character: { label: "Charakter", prefix: "char", view: "characters" },
+  location: { label: "Ort", prefix: "loc", view: "locations" },
+  concept: { label: "Konzept", prefix: "concept", view: "concepts" },
+} as const;
+type PromoteType = keyof typeof PROMOTE_TARGETS;
+
+// Nur eine Vorauswahl (die Kategorie-Überschrift ist Freitext, keine feste
+// Aufzählung) — der Picker im Modal erlaubt jederzeit, sie zu überschreiben.
+function defaultPromoteType(heading: string): PromoteType {
+  const h = heading.toLowerCase();
+  if (h.includes("person")) return "character";
+  if (h.includes("ort")) return "location";
+  return "concept";
+}
+
+export default function GlossaryPage({ entities, bodies, storyPath, storySlug, onReload, onNavigateToEntity }: Props) {
   const [creating, setCreating] = useState(false);
   const [rawEditOpen, setRawEditOpen] = useState(false);
   const [query, setQuery] = useState("");
+  // Welcher Eintrag gerade im Promote-Modal ist (Sektions-/Item-Index statt
+  // der Daten selbst, damit sich frisch geladene entities/parsed nicht mit
+  // einer separat gehaltenen Kopie auseinanderleben können).
+  const [promoting, setPromoting] = useState<{ sectionIndex: number; itemIndex: number } | null>(null);
 
   const story = entities.find((e) => e.type === "story");
   const doc = story?.glossary
@@ -71,6 +97,39 @@ export default function GlossaryPage({ entities, bodies, storyPath, storySlug, o
       i === sectionIndex ? { ...s, items: s.items.filter((_, j) => j !== itemIndex) } : s
     );
     return persist(sections);
+  }
+
+  // Hebt einen Eintrag zur echten Entität an: anlegen, Beschreibung als Body
+  // setzen, aus dem Glossar entfernen, dann direkt zur neuen Entität
+  // springen. Bewusst alles-oder-nichts in einem Zug statt eines separaten
+  // "Eintrag jetzt löschen?"-Schritts danach -- ein Glossar-Eintrag, der auf
+  // nichts mehr zeigt, wäre nur eine verwaiste Karteikarte.
+  async function promoteEntry(
+    sectionIndex: number,
+    itemIndex: number,
+    type: PromoteType,
+    id: string,
+    title: string,
+    description: string
+  ) {
+    await invoke("create_entity", {
+      path: storyPath,
+      entityType: type,
+      id,
+      story: storySlug,
+      title,
+    });
+    await invoke("update_entity", {
+      path: storyPath,
+      entity: { type, id, story: storySlug, title, images: [] },
+      body: description ? `\n# ${title}\n\n${description}\n` : `\n# ${title}\n`,
+    });
+    const sections = parsed.sections.map((s, i) =>
+      i === sectionIndex ? { ...s, items: s.items.filter((_, j) => j !== itemIndex) } : s
+    );
+    await persist(sections);
+    setPromoting(null);
+    onNavigateToEntity?.(PROMOTE_TARGETS[type].view, id);
   }
 
   if (!doc) {
@@ -159,6 +218,7 @@ export default function GlossaryPage({ entities, bodies, storyPath, storySlug, o
             onAdd={(name, description) => addEntry(index, name, description)}
             onUpdate={(itemIndex, name, description) => updateEntry(index, itemIndex, name, description)}
             onDelete={(itemIndex) => deleteEntry(index, itemIndex)}
+            onPromote={(itemIndex) => setPromoting({ sectionIndex: index, itemIndex })}
           />
         ))}
       </div>
@@ -174,6 +234,25 @@ export default function GlossaryPage({ entities, bodies, storyPath, storySlug, o
           onClose={() => setRawEditOpen(false)}
         />
       )}
+
+      {promoting &&
+        (() => {
+          const section = parsed.sections[promoting.sectionIndex];
+          const item = section?.items[promoting.itemIndex];
+          if (!item || item.kind !== "entry") return null;
+          return (
+            <PromoteEntryModal
+              name={item.name}
+              description={item.description}
+              defaultType={defaultPromoteType(section.heading)}
+              entities={entities}
+              onCancel={() => setPromoting(null)}
+              onPromote={(type, id, title, description) =>
+                promoteEntry(promoting.sectionIndex, promoting.itemIndex, type, id, title, description)
+              }
+            />
+          );
+        })()}
     </div>
   );
 }
@@ -193,12 +272,14 @@ function GlossarySectionView({
   onAdd,
   onUpdate,
   onDelete,
+  onPromote,
 }: {
   section: GlossarySection;
   entries: { item: GlossarySection["items"][number]; itemIndex: number }[];
   onAdd: (name: string, description: string) => Promise<void>;
   onUpdate: (itemIndex: number, name: string, description: string) => Promise<void>;
   onDelete: (itemIndex: number) => Promise<void>;
+  onPromote: (itemIndex: number) => void;
 }) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -292,6 +373,14 @@ function GlossarySectionView({
                 {item.description && <span className="text-ink-muted"> - {item.description}</span>}
               </span>
               <span className="shrink-0 flex items-center gap-1 opacity-0 group-hover:opacity-100">
+                <button
+                  onClick={() => onPromote(itemIndex)}
+                  title="Zu Charakter/Ort/Konzept hochstufen"
+                  aria-label="Zu Charakter/Ort/Konzept hochstufen"
+                  className="text-ink-faint hover:text-ink-secondary p-1 rounded hover:bg-surface-2"
+                >
+                  <ArrowUpRight size={12} />
+                </button>
                 <button
                   onClick={() => setEditingIndex(itemIndex)}
                   title="Eintrag bearbeiten"
@@ -393,6 +482,133 @@ function GlossaryEntryEditRow({
       >
         <X size={14} />
       </button>
+    </div>
+  );
+}
+
+// Hebt einen Glossar-Eintrag zu einer echten Charakter-/Orts-/Konzept-Datei
+// an. Kein EntityModal-Wiederverwendung, weil das Ziel dort pro Aufrufer
+// fest ist (type/prefix als Props) -- hier muss der Nutzer selbst wählen.
+// ID folgt dem Titel wie überall sonst (CreateSceneModal, EntityModal): eine
+// unpräfigierte rawId, die bei jeder Titel-Änderung neu aus dem Titel
+// abgeleitet wird, aber danach frei editierbar bleibt, bis der Titel sich
+// wieder ändert. Das Präfix kommt separat aus dem gewählten Typ, nie aus
+// rawId selbst -- so kann der Typ-Picker jederzeit wechseln, ohne dass sich
+// ein altes Präfix in der ID festsetzt.
+function PromoteEntryModal({
+  name,
+  description,
+  defaultType,
+  entities,
+  onCancel,
+  onPromote,
+}: {
+  name: string;
+  description: string;
+  defaultType: PromoteType;
+  entities: Entity[];
+  onCancel: () => void;
+  onPromote: (type: PromoteType, id: string, title: string, description: string) => Promise<void>;
+}) {
+  const [type, setType] = useState<PromoteType>(defaultType);
+  const [title, setTitle] = useState(name);
+  const [rawId, setRawId] = useState(() => slugify(name));
+  const [desc, setDesc] = useState(description);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function onTitleChange(v: string) {
+    setTitle(v);
+    setRawId(slugify(v));
+  }
+
+  const finalId = rawId ? `${PROMOTE_TARGETS[type].prefix}-${rawId}` : "";
+  const duplicate = !!finalId && entities.some((e) => e.id === finalId);
+
+  async function submit() {
+    if (!title.trim() || !finalId || duplicate) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await onPromote(type, finalId, title.trim(), desc.trim());
+    } catch (e) {
+      setError(String(e));
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70" onClick={onCancel}>
+      <div
+        className="w-[30rem] max-w-[90vw] border border-line-strong bg-surface-1 rounded-lg shadow-xl p-5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-sm font-semibold text-ink">Zu Entität hochstufen</h2>
+          <button onClick={onCancel} className="text-ink-muted hover:text-ink">
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="space-y-3">
+          <div>
+            <label className="block text-xs text-ink-muted mb-1">Typ</label>
+            <EntityPickerField
+              value={type}
+              options={Object.entries(PROMOTE_TARGETS).map(([id, t]) => ({ id, title: t.label }))}
+              editing
+              showClearOption={false}
+              onChange={(id) => setType(id as PromoteType)}
+            />
+          </div>
+          <div>
+            <label className="block text-xs text-ink-muted mb-1">Titel</label>
+            <input
+              value={title}
+              onChange={(e) => onTitleChange(e.target.value)}
+              autoFocus
+              className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:border-ink-muted outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-xs text-ink-muted mb-1">ID (Slug)</label>
+            <input
+              value={rawId}
+              onChange={(e) => setRawId(slugify(e.target.value))}
+              className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:border-ink-muted outline-none"
+            />
+            {finalId && <p className="text-xs text-ink-muted mt-1">Wird zu: {finalId}</p>}
+            {duplicate && <p className="text-xs text-red-400 mt-1">ID existiert bereits.</p>}
+          </div>
+          <div>
+            <label className="block text-xs text-ink-muted mb-1">Beschreibung (wird zum Fließtext)</label>
+            <textarea
+              value={desc}
+              onChange={(e) => setDesc(e.target.value)}
+              rows={3}
+              className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:border-ink-muted outline-none resize-none"
+            />
+          </div>
+        </div>
+
+        {error && <p className="text-red-400 text-xs mt-2">{error}</p>}
+
+        <div className="flex items-center justify-end gap-2 mt-5">
+          <button
+            onClick={onCancel}
+            className="text-xs text-ink-muted hover:text-ink-secondary px-3 py-1.5 rounded"
+          >
+            Abbrechen
+          </button>
+          <button
+            onClick={submit}
+            disabled={saving || !title.trim() || !finalId || duplicate}
+            className="text-xs bg-zinc-100 text-zinc-900 hover:bg-zinc-200 px-3 py-1.5 rounded font-medium disabled:opacity-50"
+          >
+            {saving ? "Wird angelegt…" : "Hochstufen"}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
