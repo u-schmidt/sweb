@@ -341,6 +341,23 @@ export default function ScenesView({
         after,
         event,
       });
+
+      // Eine Szene ohne Version ist nutzlos -- direkt eine erste, leere
+      // Version anlegen, statt das dem Nutzer als zwingenden zweiten Schritt
+      // zu überlassen. Kein explizites `selected-version` nötig: bei genau
+      // einer Version fällt die Anzeige überall (Editor, Manuskript,
+      // Wortzahl) ohnehin automatisch darauf zurück (effectiveVersion =
+      // "selected, sonst erste") -- siehe den Kommentar bei
+      // `sceneVersions.length !== 1` weiter unten, der genau diesen
+      // Regelfall (~90% aller Szenen) bereits als Standardfall behandelt.
+      await invoke("create_scene_version", {
+        path: storyPath,
+        sceneId,
+        versionId: "v1",
+        label: "",
+        status: "draft",
+      });
+
       setCreateSceneOpen(false);
       setSelectedId(sceneId);
       resetEditors();
