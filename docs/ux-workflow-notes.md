@@ -2747,3 +2747,50 @@ issues elsewhere in it (scenes pointing at a scene owned by a
 *different* event) — not forks, not caused by anything here, just
 latent backlog the Timeline page's amber banner already has visibility
 into. Not touched.
+
+## Timeline-Dualismus: the "relocation vs. insertion" fix (2026-09-15)
+
+The second, previously-flagged-open issue: `update_event`'s repoint
+step 1 unconditionally treated any predecessor change as "this event is
+relocating away," repointing whatever currently succeeds it back onto
+its *old* predecessor. That's the right thing to do for a genuine move,
+but wrong for what the user was actually doing — resolving a fork by
+picking one of two claimants as the real predecessor, which doesn't
+vacate any position at all. `repoint_scene_timeline` has the exact same
+shape on the scene side.
+
+**The fix**: distinguish the two cases with one heuristic — if the
+*new* predecessor already has, as its *own* predecessor, the same node
+I'm currently pointing at (`entity_timeline_after(new_after) ==
+old_after`), then a node has simply inserted itself directly in front
+of me; my own successor shouldn't move, because I never left my spot in
+the chain. Only run step 1 (repoint my old successor) when that's not
+the case — a real relocation to somewhere unrelated. Added
+`entity_timeline_after()` (type-agnostic own-predecessor lookup, Event
+or Scene) to `writer.rs` and gated `update_event`'s and
+`repoint_scene_timeline`'s step 1 on `!is_insertion`.
+
+Deliberately a narrow signal, not a general "did the user mean to
+move or insert" heuristic (that's genuinely ambiguous with a plain
+predecessor field and no other data) — it only fires for the specific,
+well-defined shape this bug actually has: the new predecessor is
+*already sitting exactly where I used to be*. Two unrelated nodes that
+happen to both have no predecessor (both chain-starts) would trigger
+it too, on the empty-string case, but the fallback there (successor
+stays pointed at me, moves where I moved) isn't a data-destroying
+outcome — it's the same "follows by ID reference unless explicitly
+repointed" behavior already implicit everywhere else in this model.
+
+New tests: `update_event_bei_einfuegung_laesst_alten_nachfolger_unangetastet`
+and its scene-side mirror `repoint_scene_bei_einfuegung_laesst_alten_nachfolger_unangetastet`
+reproduce the exact real-world fork-resolution shape (hand-write a
+second entity claiming the same predecessor, since `create_event`/
+`create_scene`'s own auto-repoint — fixed earlier the same day — would
+otherwise prevent the fork from forming in the first place) and assert
+the true successor stays where it was. 149 Rust tests passing (147 + 2
+new), `cargo check` clean on `src-tauri` and the CLI bin.
+
+Not touched: `repoint_chapter_timeline` likely has the identical
+"unconditional step 1" shape, but chapters are a single-type chain with
+no fork-via-cross-type-linking risk, and it wasn't part of what broke
+here — left alone unless it comes up for real.
