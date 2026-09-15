@@ -2836,3 +2836,21 @@ changed.
 **Verified live** (mock): gave a standalone scene `timeline-after:
 marktfest` (the first of two events) — it now renders between the two
 events instead of after both. `tsc --noEmit`/`npm run build` clean.
+
+## New entity doesn't auto-select after creation (2026-09-15)
+
+Characters/Locations/Concepts/Chapters (via `EntityModal`/
+`CreateChapterModal`) never selected the entity they just created —
+`onSaved` took no id, so the callers could only close the modal and
+reload, leaving whatever was previously selected in place (or falling
+back to the first item). Scenes already did this right
+(`ScenesView.createScene` calls `setSelectedId(sceneId)`) — that was
+the reference pattern.
+
+**Fix**: `EntityModal.onSaved` and `CreateChapterModal.onSaved` now take
+`(id: string)`, passing back `finalId` after a successful
+`create_entity`/`create_chapter` call. All four pages call
+`select(id)` (from `useEntityCrud`) alongside the existing close+reload
+in their `onSaved` handlers. Verified live: creating a character jumps
+straight to it, selected and showing its detail panel, no more
+search-and-click required.
