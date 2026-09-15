@@ -82,7 +82,10 @@ interface Props {
   // Sicht-Wechsel überleben (siehe editorScrollRef-/chaptersCollapsedRef-
   // Muster in App.tsx) — hier EIN durchgehender Scroll-Wert statt einer
   // Kapitel-Map, weil das ganze Buch EIN Scroll-Bereich ist.
-  expandedScenesRef: MutableRefObject<Set<string>>;
+  // `null` = "noch nie angefasst" (seedet die erste Szene), ein leeres Set
+  // = "Nutzer hat bewusst alles zugeklappt" (bleibt leer) — beides sah
+  // vorher gleich aus (leeres Set), siehe der Bug-Fund weiter unten.
+  expandedScenesRef: MutableRefObject<Set<string> | null>;
   scrollTopRef: MutableRefObject<number>;
 }
 
@@ -295,15 +298,20 @@ export default function ManuscriptView({
 
   // "Aufgeklappt" statt (wie in ChaptersPage) "eingeklappt" geführt: ein
   // leeres Set bedeutet dadurch von selbst "alles eingeklappt" — genau der
-  // gewünschte Startzustand für ein ganzes Buch, ohne einen separaten
-  // "war das schon mal offen"-Merker für "frischer Session-Start vs. Nutzer
-  // hat alles manuell zugeklappt" zu brauchen. Beim allerersten Mount (Ref
-  // noch leer) wird firstSceneId direkt mit eingeseedet statt nur als
+  // gewünschte Startzustand für ein ganzes Buch. Ob das Set jemals angefasst
+  // wurde, wird über `null` vs. ein (ggf. leeres) Set unterschieden, NICHT
+  // über "ist das Set leer" — ein leeres Set ist ein vollkommen gültiger,
+  // bewusst herbeigeführter Nutzerzustand (alles zugeklappt), nicht nur der
+  // Startzustand. Frühere Version prüfte `size > 0`, was "noch nie
+  // angefasst" und "Nutzer hat alles wieder zugeklappt" beide als leeres Set
+  // sah und beim nächsten Öffnen fälschlich wieder die erste Szene
+  // aufklappte — genau der Bug aus dem Live-Report. Beim allerersten Mount
+  // (Ref noch `null`) wird firstSceneId direkt mit eingeseedet statt nur als
   // Render-Fallback behandelt — sonst würde das Aufklappen einer ZWEITEN
   // Szene die erste unerwartet wieder zuklappen lassen, sobald das Set
   // dadurch nicht mehr leer ist.
   const [expandedScenes, setExpandedScenesState] = useState<Set<string>>(() => {
-    if (expandedScenesRef.current.size > 0) return new Set(expandedScenesRef.current);
+    if (expandedScenesRef.current !== null) return new Set(expandedScenesRef.current);
     return firstSceneId ? new Set([firstSceneId]) : new Set();
   });
   function setExpandedScenes(next: Set<string>) {

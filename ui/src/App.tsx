@@ -271,7 +271,10 @@ function App() {
   // arbeiten sind unterschiedliche Sitzungen, die sich nicht gegenseitig
   // beim Ein-/Ausklappen beeinflussen sollen.
   const manuscriptScrollRef = useRef<number>(0);
-  const manuscriptExpandedScenesRef = useRef<Set<string>>(new Set());
+  // null = noch nie angefasst (seedet die erste Szene beim ersten Mount);
+  // ein leeres Set ist ein eigener, gültiger Zustand ("alles zugeklappt"),
+  // siehe die ausführliche Begründung in ManuscriptView.tsx.
+  const manuscriptExpandedScenesRef = useRef<Set<string> | null>(null);
 
   // Auf das "story-changed"-Event hören: Wenn der Watcher eine .md-Änderung
   // meldet (z.B. der Agent hat im Hintergrund etwas geändert), die Story
