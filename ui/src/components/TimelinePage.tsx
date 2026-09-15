@@ -322,44 +322,52 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, bo
     | { kind: "event"; item: Extract<TimelineItem, { type: "event" }> }
     | { kind: "standalone"; item: Extract<TimelineItem, { type: "standalone_scene" }> };
 
+  // WICHTIG: über `items` (die full_timeline()-Reihenfolge) iterieren, NICHT
+  // über `eventItems` und `standaloneItems` getrennt nacheinander -- das
+  // würde die beiden Container-Arrays einfach hintereinanderhängen und jede
+  // standalone-Szene strukturell ans Ende ALLER Events zwingen, egal wo sie
+  // in der echten, bereits korrekt berechneten Kette liegt (siehe
+  // docs/ux-workflow-notes.md, Timeline-Dualismus -- das war die tatsächliche
+  // Ursache von "Szenen landen immer hinter allen Events", nicht die
+  // Fork-/Auto-Repoint-Bugs, die parallel dazu gefixt wurden).
   const visibleNodes: AxisNode[] = [];
 
-  for (const item of eventItems) {
-    if (item.importance < minImportance) continue;
-    if (activeCategories.size > 0 && !activeCategories.has(item.category)) continue;
-    if (activeLocations.size === 0 && activeCharacters.size === 0) {
+  for (const item of items) {
+    if (item.type === "event") {
+      if (item.importance < minImportance) continue;
+      if (activeCategories.size > 0 && !activeCategories.has(item.category)) continue;
+      if (activeLocations.size === 0 && activeCharacters.size === 0) {
+        visibleNodes.push({ kind: "event", item });
+        continue;
+      }
+      const scenes = scenesOfEvent(item);
+      if (activeLocations.size > 0 && !scenes.some((s) => s.location && activeLocations.has(s.location))) {
+        continue;
+      }
+      if (
+        activeCharacters.size > 0 &&
+        !scenes.some((s) => (s.characters ?? []).some((c) => activeCharacters.has(c)))
+      ) {
+        continue;
+      }
       visibleNodes.push({ kind: "event", item });
-      continue;
-    }
-    const scenes = scenesOfEvent(item);
-    if (activeLocations.size > 0 && !scenes.some((s) => s.location && activeLocations.has(s.location))) {
-      continue;
-    }
-    if (
-      activeCharacters.size > 0 &&
-      !scenes.some((s) => (s.characters ?? []).some((c) => activeCharacters.has(c)))
-    ) {
-      continue;
-    }
-    visibleNodes.push({ kind: "event", item });
-  }
-
-  for (const item of standaloneItems) {
-    if (activeLocations.size === 0 && activeCharacters.size === 0) {
+    } else if (item.type === "standalone_scene") {
+      if (activeLocations.size === 0 && activeCharacters.size === 0) {
+        visibleNodes.push({ kind: "standalone", item });
+        continue;
+      }
+      const scenes = scenesOfStandalone(item);
+      if (activeLocations.size > 0 && !scenes.some((s) => s.location && activeLocations.has(s.location))) {
+        continue;
+      }
+      if (
+        activeCharacters.size > 0 &&
+        !scenes.some((s) => (s.characters ?? []).some((c) => activeCharacters.has(c)))
+      ) {
+        continue;
+      }
       visibleNodes.push({ kind: "standalone", item });
-      continue;
     }
-    const scenes = scenesOfStandalone(item);
-    if (activeLocations.size > 0 && !scenes.some((s) => s.location && activeLocations.has(s.location))) {
-      continue;
-    }
-    if (
-      activeCharacters.size > 0 &&
-      !scenes.some((s) => (s.characters ?? []).some((c) => activeCharacters.has(c)))
-    ) {
-      continue;
-    }
-    visibleNodes.push({ kind: "standalone", item });
   }
 
   const unassigned =
