@@ -2576,3 +2576,92 @@ position, rest of the document untouched). Then deleted it (hover →
 trash → "Eintrag löschen? Ja, löschen / Abbrechen" → confirm) — entry
 gone, section back to "Noch keine Einträge." `cargo test --lib` 144
 passed (unaffected), `tsc --noEmit`/`npm run build` clean.
+
+## Timeline-Dualismus: both parked restrictions lifted (2026-09-15)
+
+Picked back up from the 2026-09-13 parked note above, triggered by a
+real case: splitting a long event-owned scene ("Die Erste Reise",
+`event: die-erste-reise`) into two files left the second half with
+nowhere valid to point — its `timeline-after` targeted the *scene*,
+which isn't a positioned timeline node once it belongs to an event
+(only Events and event-less "standalone" scenes are). The edge was
+silently dropped; the new scene fell to the end of the timeline with no
+warning.
+
+Root-caused precisely: `graph.rs::full_timeline` only treats Events and
+event-less scenes-with-their-own-`timeline-after` as positioned nodes.
+A `timeline-after` pointing at an event-owned scene, or an Event's own
+`timeline-after` pointing at a scene, both silently no-op (`add()` in
+`graph.rs` only checks the target id exists in the generic index, no
+type restriction — so nothing crashes, the edge is just quietly never
+built into the positioning graph). Confirmed via code, not guesswork,
+that lifting both restrictions needs zero backend changes: the intra-
+event chain sort (`full_timeline`'s step 1, already covered by
+`full_timeline_sortiert_szenen_nach_eigener_kette`) and the mixed
+event/standalone-scene Kahn sort (step 3) already handle every
+combination correctly.
+
+**Shipped, three frontend-only files:**
+1. `ScenesView.tsx` (`SceneRelationFields`): lifted the force-disable of
+   "Nach" when `event` is set. Both fields can now coexist. "Nach" is
+   scoped by context instead of listing everything: with an `event`,
+   only sibling scenes sharing that same event (ordering within the
+   event's cluster); without one, events + *other event-less* scenes
+   only — a scene already owned by some other event is deliberately
+   excluded, since pointing at one is exactly the dead-edge trap above.
+   `setEvent()` now clears `timeline-after` on ANY change (set, switch,
+   or clear) — not just "set from empty" as before — since a prior
+   value almost never survives a context change and a visibly-cleared
+   field beats a silently-ignored stale one. Read-only display and
+   click-through navigation now resolve/handle both event and scene
+   targets (previously assumed "Nach" could only ever be an event).
+2. `CreateSceneModal` (same file): identical scoping applied to its
+   "Nach" dropdown at scene-creation time — it had the exact same
+   unscoped-list bug (already possible to create a scene wired to a
+   dead edge from birth, since `create_scene` already accepted both
+   `after` and `event` together).
+3. `EventModal.tsx`: `afterOptions` broadened from events-only to
+   events + standalone scenes (same exclusion rule as above). Needed a
+   companion fix in `TimelinePage.tsx` — it was passing the modal a
+   pre-filtered `eventItems` (events-only) instead of the full `items`,
+   which would have silently capped the dropdown at events regardless
+   of the `EventModal.tsx` fix.
+
+**Known, deliberately-not-solved edge case**: no cascading repair. If
+scene B chains after scene A and A's `event` later changes, B's
+`timeline-after: A` isn't auto-repointed — it just stops counting,
+same as any other stale reference elsewhere in the app (the existing
+red-chip/orphan pattern is the general answer, not something rebuilt
+here). Separately, `writer.rs`'s auto-repoint-on-insert helpers
+(`find_successor`/`find_scene_successor`/`would_create_cycle`/
+`find_chain_end`) are still type-scoped (events only look for event
+successors, scenes only for scene successors) — inserting a *new*
+event right before an already-existing successor *scene* (or vice
+versa) won't auto-repoint that successor. Pre-existing, symmetric, not
+touched — would need its own design pass on what "chain end" means
+across mixed types.
+
+**Bonus find while verifying in-browser**: `mockBackend.ts`'s
+`fullTimeline()` was a stale/incomplete port — it never implemented the
+standalone-scene category at all (any event-less scene went straight to
+the unassigned bucket regardless of its own `timeline-after`) and
+sorted scenes-under-one-event alphabetically instead of by their own
+chain. It also read scenes' predecessor field as `timeline_after`
+(underscore) when scenes actually carry it as `"timeline-after"` (wire
+key, hyphen) — events use the underscore internally, scenes don't, and
+several read sites (`fullTimeline`, `buildGraphEdges`'s scene case) had
+silently been reading `undefined`. Rewrote `fullTimeline()` as a proper
+port (intra-event chain sort + standalone-node Kahn sort, mirroring
+`graph.rs` exactly) and fixed the one-line `buildGraphEdges` bug in the
+same pass. Not fixed: `delete_scene`'s mock repoint logic has the same
+key-mismatch bug — noticed, left alone (out of scope, no verification
+depended on it).
+
+**Verified live** (mock, after the above fixes): gave "Felix' Hinweis"
+(a scene chained after event-owned "Treffen in der Hafenbar" via
+`timeline-after: scene-104`, previously silently dropped and shown as
+"unzugeordnet") the same `event` as its predecessor — it immediately
+clustered correctly under that event's card, in chain order. Confirmed
+"Der Streit" (a standalone scene) now appears as a selectable "Nach"
+target when editing an unrelated Event. `cargo test` 144 passed
+(untouched), `tsc --noEmit`/`npm run build` clean on both passes.
