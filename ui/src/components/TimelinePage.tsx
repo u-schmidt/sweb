@@ -898,7 +898,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, bo
         <EventModal
           storyPath={storyPath}
           storySlug={storySlug}
-          items={eventItems}
+          items={items}
           scenes={entities.filter((e) => e.type === "scene")}
           bodies={bodies}
           editing={modal.kind === "edit" ? modal.item : null}

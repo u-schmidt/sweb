@@ -966,6 +966,11 @@ function SceneRelationFields({
   const charTitle = (id: string) => characters.find((c) => c.id === id)?.title ?? id;
   const locTitle = (id: string) => locations.find((l) => l.id === id)?.title ?? id;
   const eventTitle = (id: string) => events.find((e) => e.id === id)?.title ?? id;
+  const isEventId = (id: string) => events.some((e) => e.id === id);
+  // "Nach" kann seit dem Lifting der Event/Timeline-after-Exklusivität auf
+  // ein Event ODER eine Szene zeigen -- Titel-Auflösung muss beides prüfen.
+  const afterTitle = (id: string) =>
+    isEventId(id) ? eventTitle(id) : (scenes.find((s) => s.id === id)?.title || id);
 
   if (!editing) {
     return (
@@ -997,13 +1002,18 @@ function SceneRelationFields({
             onClick={() => onNavigateToEntity?.("timeline", entity.event!)}
           />
         )}
-        {!entity.event && entity["timeline-after"] && (
+        {entity["timeline-after"] && (
           <RelField
             label="Nach"
             icon={GitBranch}
             iconClassName="text-ink-secondary"
-            title={eventTitle(entity["timeline-after"])}
-            onClick={() => onNavigateToEntity?.("timeline", entity["timeline-after"]!)}
+            title={afterTitle(entity["timeline-after"])}
+            onClick={() =>
+              onNavigateToEntity?.(
+                isEventId(entity["timeline-after"]!) ? "timeline" : "scenes",
+                entity["timeline-after"]!
+              )
+            }
           />
         )}
         {entity.characters?.length ? (
@@ -1034,21 +1044,37 @@ function SceneRelationFields({
   const focusId = draftHas("focus") ? (draft.focus ?? "") : (entity.focus ?? "");
   const locationId = draftHas("location") ? (draft.location ?? "") : (entity.location ?? "");
   const eventId = draftHas("event") ? (draft.event ?? "") : (entity.event ?? "");
-  // "Timeline nach" ist nur relevant, wenn kein Event gekoppelt ist.
-  const afterId = eventId
-    ? ""
-    : draftHas("timeline-after")
-      ? (draft["timeline-after"] ?? "")
-      : (entity["timeline-after"] ?? "");
+  const afterId = draftHas("timeline-after")
+    ? (draft["timeline-after"] ?? "")
+    : (entity["timeline-after"] ?? "");
   const present = draft.characters ?? entity.characters ?? [];
 
-  // Wenn ein Event gewählt wird, darf es kein eigenes timeline-after geben.
+  // "Nach" ist gescoped, damit keine Kante entstehen kann, die die Timeline
+  // still ignoriert (siehe docs/ux-workflow-notes.md, "Timeline-Dualismus"):
+  // - MIT Event: nur Geschwister-Szenen desselben Events (Reihenfolge
+  //   innerhalb des Events; full_timeline() sortiert diese Gruppe eigenständig
+  //   nach ihrer eigenen timeline-after-Kette).
+  // - OHNE Event: Events + andere eventlose Szenen. Eine Szene, die bereits
+  //   zu einem ANDEREN Event gehört, ist auf der Timeline kein eigener
+  //   Knoten -- ein "Nach" darauf würde die Kante still verwerfen.
+  const afterOptions = eventId
+    ? scenes
+        .filter((s) => s.id !== entity.id && s.event === eventId)
+        .map((s) => ({ id: s.id, title: s.title || s.id }))
+    : [
+        ...events.map((e) => ({ id: e.id, title: e.title })),
+        ...scenes
+          .filter((s) => s.id !== entity.id && !s.event)
+          .map((s) => ({ id: s.id, title: s.title || s.id })),
+      ];
+
+  // Ein bisheriges "Nach" gehörte fast immer zum ALTEN Kontext (anderes
+  // Event, kein Event, ...) und wäre im neuen Kontext nur noch eine still
+  // ignorierte Leiche im Frontmatter -- deshalb bei jedem Event-Wechsel
+  // (gesetzt, gewechselt oder entfernt) mit löschen, statt sie stehen zu
+  // lassen. Die neu gescopte Dropdown lädt zum bewussten Neu-Setzen ein.
   function setEvent(id: string) {
-    if (id) {
-      onChange({ ...draft, event: id, "timeline-after": undefined });
-    } else {
-      onChange({ ...draft, event: undefined });
-    }
+    onChange({ ...draft, event: id || undefined, "timeline-after": undefined });
   }
 
   return (
@@ -1077,27 +1103,18 @@ function SceneRelationFields({
         placeholder="Kein Event"
         onChange={setEvent}
       />
-      <div className={eventId ? "opacity-50 pointer-events-none" : ""}>
-        <EntityPickerField
-          label="Nach"
-          value={afterId}
-          options={[
-            // Events mit Icon/Marker zur Unterscheidung
-            ...events.map((e) => ({ id: e.id, title: e.title })),
-            // Andere Szenen (außer der aktuellen) als Optionen
-            ...scenes
-              .filter((s) => s.id !== entity.id)
-              .map((s) => ({ id: s.id, title: s.title || s.id })),
-          ]}
-          editing
-          placeholder="Kein Vorgänger"
-          onChange={(id) => onChange({ ...draft, "timeline-after": id || undefined })}
-        />
-      </div>
+      <EntityPickerField
+        label="Nach"
+        value={afterId}
+        options={afterOptions}
+        editing
+        placeholder={eventId ? "Kein Vorgänger (erste Szene des Events)" : "Kein Vorgänger"}
+        onChange={(id) => onChange({ ...draft, "timeline-after": id || undefined })}
+      />
       {eventId && (
         <p className="text-xs text-ink-muted pl-[6.5rem]">
           <GitBranch size={10} className="inline mr-1" />
-          Timeline-Position kommt vom gekoppelten Event.
+          Reihenfolge unter den Szenen dieses Events.
         </p>
       )}
 
@@ -1146,6 +1163,35 @@ export function CreateSceneModal({
   const finalId = fullId.startsWith("scene-") ? fullId : fullId ? `scene-${fullId}` : "";
   const duplicate = existingIds.includes(finalId);
 
+  // Gleiches Scoping wie in SceneRelationFields: mit Event nur Geschwister-
+  // Szenen desselben Events, ohne Event nur Events + andere eventlose Szenen
+  // (sonst entsteht eine Kante, die die Timeline still ignoriert).
+  const afterOptions = event
+    ? scenes
+        .filter((s) => s.event === event)
+        .map((s) => ({
+          value: s.id,
+          label: s.title || s.id,
+          icon: <BookOpen size={12} className="text-sky-400 shrink-0" />,
+          colorClass: "text-sky-300",
+        }))
+    : [
+        ...events.map((e) => ({
+          value: e.id,
+          label: e.title || e.id,
+          icon: <CalendarClock size={12} className="text-amber-400 shrink-0" />,
+          colorClass: "text-amber-300",
+        })),
+        ...scenes
+          .filter((s) => !s.event)
+          .map((s) => ({
+            value: s.id,
+            label: s.title || s.id,
+            icon: <BookOpen size={12} className="text-sky-400 shrink-0" />,
+            colorClass: "text-sky-300",
+          })),
+      ];
+
   async function submit() {
     if (!finalId || !title.trim() || duplicate) return;
     setBusy(true);
@@ -1191,20 +1237,7 @@ export function CreateSceneModal({
         <label className="block text-xs text-ink-secondary mb-1">Nach (optional)</label>
         <Dropdown
           value={after}
-          options={[
-            ...events.map((e) => ({
-              value: e.id,
-              label: e.title || e.id,
-              icon: <CalendarClock size={12} className="text-amber-400 shrink-0" />,
-              colorClass: "text-amber-300",
-            })),
-            ...scenes.map((s) => ({
-              value: s.id,
-              label: s.title || s.id,
-              icon: <BookOpen size={12} className="text-sky-400 shrink-0" />,
-              colorClass: "text-sky-300",
-            })),
-          ]}
+          options={afterOptions}
           onChange={setAfter}
           placeholder="— Anfang (vor allem) —"
           className="w-full mb-4"

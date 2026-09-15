@@ -317,7 +317,9 @@ function buildGraphEdges(
         addMany(from, e.characters, "present");
         add(from, e.location, "located");
         add(from, e.chapter, "in_chapter");
-        add(from, e.timeline_after, "timeline_after");
+        // Szenen tragen den Vorgänger unter dem wire-Key "timeline-after"
+        // (Bindestrich), nicht timeline_after (siehe fullTimeline()-Kommentar).
+        add(from, e["timeline-after"], "timeline_after");
         add(from, e.event, "marks");
         break;
       case "scene-version":
@@ -366,27 +368,101 @@ export function mockListen<T>(event: string, handler: (e: { payload: T }) => voi
 }
 
 // ───────────────────────── full_timeline (Port von src/graph.rs::full_timeline)
-
+//
+// WICHTIG: Szenen tragen ihren Vorgänger unter dem wire-Key "timeline-after"
+// (Bindestrich, wie im Frontmatter/Entity-Typ), Events dagegen unter dem
+// internen Key timeline_after (Unterstrich) -- siehe Fixture-Daten oben. Wer
+// hier `scene.timeline_after` (Unterstrich) liest, bekommt still `undefined`.
+// Frühere Version dieser Funktion kannte gar keine "standalone Szene ohne
+// Event, aber mit eigenem Vorgänger"-Kategorie -- jede eventlose Szene fiel
+// in den unassigned-Bucket, unabhängig von ihrem timeline-after. Echtes
+// Verhalten (graph.rs::full_timeline) unterscheidet drei Fälle, siehe unten.
 function fullTimeline(): any[] {
   const events = entities.filter((e) => e.type === "event");
-  const scenesByEvent: Record<string, { id: string; title: string; date: string }[]> = {};
-  for (const s of entities.filter((e) => e.type === "scene")) {
-    const key = s.event || "__unassigned";
-    (scenesByEvent[key] ??= []).push({ id: s.id, title: s.title, date: s.date ?? "" });
-  }
-  for (const k in scenesByEvent) scenesByEvent[k].sort((a, b) => a.id.localeCompare(b.id));
+  const allScenes = entities.filter((e) => e.type === "scene");
+  const sceneAfter = (s: AnyEntity): string | undefined => s["timeline-after"];
 
-  const ids = events.map((e) => e.id);
-  const idSet = new Set(ids);
-  const indegree: Record<string, number> = Object.fromEntries(ids.map((id) => [id, 0]));
-  const adj: Record<string, string[]> = {};
-  for (const ev of events) {
-    const to = ev.timeline_after;
-    if (!to || to === ev.id || !idSet.has(to)) continue;
-    indegree[ev.id] += 1;
-    (adj[to] ??= []).push(ev.id);
+  // 2. Szenen aufteilen: a) mit Event -> unter ihr Event gruppieren,
+  //    b) ohne Event, aber mit eigenem Vorgänger -> standalone-Knoten,
+  //    c) ohne Event und ohne Vorgänger -> unassigned-Bucket.
+  const scenesByEvent: Record<string, { id: string; title: string; date: string }[]> = {};
+  const standaloneIds: string[] = [];
+  for (const s of allScenes) {
+    if (s.event) {
+      (scenesByEvent[s.event] ??= []).push({ id: s.id, title: s.title, date: s.date ?? "" });
+    } else if (sceneAfter(s)) {
+      standaloneIds.push(s.id);
+    } else {
+      (scenesByEvent["__unassigned"] ??= []).push({ id: s.id, title: s.title, date: s.date ?? "" });
+    }
   }
-  const queue = ids.filter((id) => indegree[id] === 0).sort();
+
+  // #1: Szenen innerhalb eines Events nach ihrer eigenen timeline-after-Kette
+  // sortieren (nicht alphabetisch) -- das ist genau die Fähigkeit, die das
+  // gleichzeitige Setzen von `event` + `timeline-after` einer Szene nutzt.
+  for (const key of Object.keys(scenesByEvent)) {
+    if (key === "__unassigned") continue;
+    const stubs = scenesByEvent[key];
+    if (stubs.length <= 1) continue;
+    const idSet = new Set(stubs.map((s) => s.id));
+    const indeg: Record<string, number> = Object.fromEntries(stubs.map((s) => [s.id, 0]));
+    const adj: Record<string, string[]> = {};
+    for (const s of allScenes) {
+      if (!idSet.has(s.id)) continue;
+      const after = sceneAfter(s);
+      if (after && after !== s.id && idSet.has(after)) {
+        indeg[s.id] += 1;
+        (adj[after] ??= []).push(s.id);
+      }
+    }
+    let queue = stubs.map((s) => s.id).filter((id) => indeg[id] === 0).sort().reverse();
+    const order: string[] = [];
+    while (queue.length) {
+      const id = queue.pop()!;
+      order.push(id);
+      for (const n of adj[id] ?? []) {
+        indeg[n] -= 1;
+        if (indeg[n] === 0) queue.push(n);
+      }
+    }
+    order.push(...stubs.map((s) => s.id).filter((id) => indeg[id] > 0).sort());
+    const pos = new Map(order.map((id, i) => [id, i]));
+    stubs.sort((a, b) => (pos.get(a.id) ?? 999) - (pos.get(b.id) ?? 999));
+  }
+
+  // 3. Events + standalone-Szenen topologisch nach timeline-after sortieren.
+  // Beide teilen sich denselben Kanten-Typ -- eine standalone-Szene kann nach
+  // einem Event ODER einer anderen standalone-Szene kommen.
+  const eventIds = events.map((e) => e.id);
+  const nodeIds = [...eventIds, ...standaloneIds];
+  const nodeSet = new Set(nodeIds);
+  const eventIdSet = new Set(eventIds);
+  function nodeAfter(id: string): string | undefined {
+    return eventIdSet.has(id)
+      ? events.find((e) => e.id === id)?.timeline_after
+      : sceneAfter(allScenes.find((s) => s.id === id)!);
+  }
+  function nodeDate(id: string): string {
+    return (eventIdSet.has(id) ? events.find((e) => e.id === id)?.date : allScenes.find((s) => s.id === id)?.date) ?? "";
+  }
+  const indegree: Record<string, number> = Object.fromEntries(nodeIds.map((id) => [id, 0]));
+  const adj: Record<string, string[]> = {};
+  for (const id of nodeIds) {
+    const to = nodeAfter(id);
+    if (!to || to === id || !nodeSet.has(to)) continue;
+    indegree[id] += 1;
+    (adj[to] ??= []).push(id);
+  }
+  // Vereinfachtes Datums-Tie-Break gegenüber graph.rs (dort: leer=ans Ende in
+  // beide Richtungen) -- für den Mock reicht "leer zuletzt, sonst aufsteigend".
+  const byDateAsc = (a: string, b: string) => {
+    const da = nodeDate(a), db = nodeDate(b);
+    if (!da && !db) return 0;
+    if (!da) return 1;
+    if (!db) return -1;
+    return da.localeCompare(db);
+  };
+  let queue = nodeIds.filter((id) => indegree[id] === 0).sort(byDateAsc).reverse();
   const order: string[] = [];
   while (queue.length) {
     const id = queue.pop()!;
@@ -396,23 +472,35 @@ function fullTimeline(): any[] {
       if (indegree[n] === 0) queue.push(n);
     }
   }
-  order.push(...ids.filter((id) => indegree[id] > 0).sort());
+  order.push(...nodeIds.filter((id) => indegree[id] > 0).sort(byDateAsc));
 
   const result: any[] = [];
   for (const id of order) {
-    const ev = events.find((e) => e.id === id)!;
-    result.push({
-      type: "event",
-      id: ev.id,
-      title: ev.title,
-      date: ev.date ?? "",
-      description: ev.description ?? "",
-      after: ev.timeline_after ?? "",
-      importance: ev.importance ?? 3,
-      category: ev.category ?? "",
-      status: ev.status ?? "",
-      scenes: scenesByEvent[id] ?? [],
-    });
+    if (eventIdSet.has(id)) {
+      const ev = events.find((e) => e.id === id)!;
+      result.push({
+        type: "event",
+        id: ev.id,
+        title: ev.title,
+        date: ev.date ?? "",
+        description: ev.description ?? "",
+        after: ev.timeline_after ?? "",
+        importance: ev.importance ?? 3,
+        category: ev.category ?? "",
+        status: ev.status ?? "",
+        scenes: scenesByEvent[id] ?? [],
+      });
+    } else {
+      const sc = allScenes.find((s) => s.id === id)!;
+      result.push({
+        type: "standalone_scene",
+        id: sc.id,
+        title: sc.title,
+        date: sc.date ?? "",
+        after: sceneAfter(sc) ?? "",
+        status: sc.status ?? "",
+      });
+    }
   }
   const unassigned = scenesByEvent["__unassigned"];
   if (unassigned?.length) {

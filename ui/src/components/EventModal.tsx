@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { invoke } from "../runtime/tauri";
-import { X, Trash2, CalendarClock } from "lucide-react";
+import { X, Trash2, CalendarClock, BookOpen } from "lucide-react";
 import type { TimelineItem, Entity } from "../types";
 import Dropdown, { type DropdownOption } from "./Dropdown";
 import { STATUS_DROPDOWN_OPTIONS } from "../lib/statusMeta";
@@ -177,18 +177,35 @@ export default function EventModal({ storyPath, storySlug, items, scenes, bodies
     !isEdit &&
     items.some((item) => item.type === "event" && item.id === finalId);
 
-  // Die Timeline-Einträge als Dropdown-Optionen (mit Icon + Farbe).
+  // Die Timeline-Einträge als Dropdown-Optionen (mit Icon + Farbe): Events
+  // UND standalone Szenen -- beides sind gültige Vorgänger-Knoten in
+  // full_timeline()'s Kahn-Sortierung (siehe docs/ux-workflow-notes.md,
+  // "Timeline-Dualismus"). Szenen, die bereits zu einem ANDEREN Event
+  // gehören, sind absichtlich NICHT dabei -- die sind kein eigener Knoten,
+  // ein "Nach" darauf würde die Kante still verwerfen.
   // Das aktuell bearbeitete Event wird ausgeschlossen, damit man nicht
   // "nach sich selbst" wählen kann (würde die Kette zu einem Zyklus machen).
   const afterOptions: DropdownOption[] = items
-    .filter((item): item is Extract<TimelineItem, { type: "event" }> => item.type === "event")
+    .filter(
+      (item): item is Extract<TimelineItem, { type: "event" | "standalone_scene" }> =>
+        item.type === "event" || item.type === "standalone_scene"
+    )
     .filter((item) => !isEdit || item.id !== editing.id)
-    .map((item) => ({
-      value: item.id,
-      label: item.title,
-      icon: <CalendarClock size={12} className="text-amber-400 shrink-0" />,
-      colorClass: "text-amber-300",
-    }));
+    .map((item) =>
+      item.type === "event"
+        ? {
+            value: item.id,
+            label: item.title,
+            icon: <CalendarClock size={12} className="text-amber-400 shrink-0" />,
+            colorClass: "text-amber-300",
+          }
+        : {
+            value: item.id,
+            label: item.title || item.id,
+            icon: <BookOpen size={12} className="text-sky-400 shrink-0" />,
+            colorClass: "text-sky-300",
+          }
+    );
 
   async function save() {
     if (!title.trim()) {
