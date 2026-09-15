@@ -2665,3 +2665,85 @@ clustered correctly under that event's card, in chain order. Confirmed
 "Der Streit" (a standalone scene) now appears as a selectable "Nach"
 target when editing an unrelated Event. `cargo test` 144 passed
 (untouched), `tsc --noEmit`/`npm run build` clean on both passes.
+
+## Timeline-Dualismus: cross-type auto-repoint fix + real-story fork (2026-09-15)
+
+Two follow-ups from the fix above, found the same day by actually using
+it on the real story.
+
+**#1 — "Nach" dropdown had no type indicator.** `EntityPickerField`
+(ScenesView's "Nach" field) had no icon support at all, unlike
+`Dropdown` (EventModal/CreateSceneModal), so the newly-mixed
+event+scene list there was pure text — no way to tell which was which.
+Added an optional `icon` to `PickerOption`, rendered in the closed
+value, the read-only display, and each option row; wired up with the
+same amber-CalendarClock/sky-BookOpen convention already used
+elsewhere.
+
+**#2 — a real fork, found on the user's actual story.** Scene "Besuch im Rathaus" was given `timeline-after: event-der-naechste-tag`
+— but the event "Ben zieht um" *already* had that same
+predecessor. Two nodes claiming one predecessor is a `Fork`
+(`graph.rs::validate_timeline` already detects and names this — real,
+not the mock's static stand-in). Root-caused by inspecting the real
+story directly (a throwaway `examples/inspect_timeline.rs` calling
+`full_timeline()`/`validate_timeline()` against the actual vault, same
+technique as the 2026-09-13 id-collision investigation): the scene's
+own predecessor was fine, but nothing ever displaced "Ben zieht um" from also claiming it, because `create_scene`'s auto-repoint
+(`find_scene_successor`) only ever searched *scenes* for a successor to
+displace — never events. The mirror gap exists in `create_event`
+(`find_successor`, events-only) and `delete_scene` (only rewrote a
+`Scene` successor inline, never an `Event`). This is exactly the "still
+type-scoped" caveat flagged as known-but-unsolved in the fix above,
+just hit for real, sooner than expected — the very "Nach" dropdown
+widening that shipped that day made it possible to reach in the first
+place (an event's predecessor becoming a scene, or a scene's a
+different event's dead-end, was never reachable before).
+
+**Fixed in `writer.rs`:** merged `find_successor`/`find_scene_successor`
+into one `find_timeline_successor` that checks both `Entity::Event` and
+`Entity::Scene`, and merged `set_timeline_after`/`set_scene_timeline_after`
+into the one (they were already byte-identical text-editing logic, kept
+as two copies "to make the scene chain feel separate" — a distinction
+that stopped being true once events and scenes started sharing one
+chain). Updated `create_event`, `update_event`, `delete_event`,
+`create_scene`, and `repoint_scene_timeline` to the unified helper.
+`delete_scene`'s inline successor-rewrite got a second match arm for
+`Entity::Event` alongside its existing `Entity::Scene` one. Also
+generalized `would_create_cycle` to walk Scene edges too (Event-only
+before) — defensive, since a cycle could now loop through a scene, but
+left untested: its only call site (`create_event`) checks a *brand-new*
+id against the existing graph, which by construction can't already be
+reachable, so there's no way to exercise it through the public API
+today. Not a regression — same close-to-untestable shape it had before
+(no test existed at all previously).
+
+New tests: `create_scene_haengt_bisherigen_event_nachfolger_um` and its
+mirror `create_event_haengt_bisherigen_scene_nachfolger_um` reproduce
+the exact fork shape and assert the old same-type successor gets
+displaced onto the new node; `delete_scene_haengt_event_nachfolger_um`
+covers the delete-side mirror gap. 147 Rust tests passing (144 + 3
+new), `cargo check` clean on both `src-tauri` and the CLI bin.
+
+**Fixed the user's real file too** (`Events/event-ben-zieht-um.md`,
+`timeline-after` → the scene) — but *only* as a raw text edit, not
+through the Event editor: editing an event's predecessor through the UI
+unconditionally treats it as "this event is relocating," and
+repoints whatever currently succeeds it back onto its *old* predecessor
+(`update_event`'s step 1) — reasonable for an actual move, wrong for
+"a new node is being spliced in front of me, my own successor should be
+untouched." The user tried exactly that fix through the UI first; it
+reshuffled a different, previously-uninvolved event instead. **This
+second issue is NOT fixed by the above** — it's a distinct problem (an
+overeager unconditional side effect on *any* predecessor edit, not a
+type-scoping gap) and remains open. Low risk now that new forks are
+much harder to create in the first place, but resolving an
+already-existing fork by hand through the Event editor is still not
+safe — needs a raw edit, or a future "insert before, don't touch my
+successor" affordance distinct from "move me."
+
+Also surfaced while re-verifying against the real story:
+`validate_timeline()` found 23 pre-existing `IneffectivePredecessor`
+issues elsewhere in it (scenes pointing at a scene owned by a
+*different* event) — not forks, not caused by anything here, just
+latent backlog the Timeline page's amber banner already has visibility
+into. Not touched.
