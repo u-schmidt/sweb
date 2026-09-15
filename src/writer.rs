@@ -263,6 +263,22 @@ fn find_timeline_successor(root: &Path, after_id: &str) -> Option<(PathBuf, Stri
         .map(|le| (le.path, le.entity.id().to_string()))
 }
 
+// Der eigene `timeline-after`-Wert einer Entität (Event ODER Scene), als
+// String normalisiert ("" statt None, wie extract_field es auch tut) --
+// gebraucht, um bei einem Predecessor-Wechsel zu erkennen, ob gerade ein
+// bereits vorhandener Knoten sich direkt vor mich geschoben hat (siehe
+// is_insertion in update_event/repoint_scene_timeline).
+fn entity_timeline_after(root: &Path, id: &str) -> String {
+    parser::load_entities(root)
+        .into_iter()
+        .find_map(|le| match le.entity {
+            Entity::Event(ev) if ev.common.id == id => Some(ev.timeline_after.unwrap_or_default()),
+            Entity::Scene(s) if s.common.id == id => Some(s.timeline_after.unwrap_or_default()),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
 // Ändert das `timeline-after`-Feld einer Datei auf einen neuen Wert.
 // `new_after` leer = Feld entfernen. Der Body bleibt erhalten.
 // Ändert NUR die timeline-after-Zeile — der Rest der Datei (auch bei Szenen
@@ -472,10 +488,26 @@ pub fn update_event(
     // der alten Stelle hängen (Bug: eine reine Titel-Umbenennung riss das
     // Event aus der Kette). Analog zu repoint_scene_timeline/
     // repoint_chapter_timeline, die exakt diesen Guard schon haben.
+    //
+    // Zusätzlich: "Verschiebung" vs. "Einfügung" unterscheiden. Zeigt der
+    // NEUE Vorgänger selbst schon auf meinen ALTEN Vorgänger, dann verlasse
+    // ich meine Stelle in der Kette gar nicht wirklich -- ein bereits
+    // existierender Knoten hat sich nur direkt vor mich geschoben (typischer
+    // Fall: ein Fork wird aufgelöst, indem man sich hinter den echten
+    // Vorgänger einreiht). In dem Fall darf Schritt 1 den alten Nachfolger
+    // NICHT umhängen -- der gehört nicht zu dieser Einfügung und bliebe
+    // sonst fälschlich an der alten Stelle zurück (das ist der Bug, den ein
+    // Reparaturversuch dieser Art auf der echten Story ausgelöst hat, siehe
+    // docs/ux-workflow-notes.md, Timeline-Dualismus). Nur bei einer echten
+    // Verschiebung (neuer Vorgänger hat nichts mit meiner alten Position zu
+    // tun) soll der alte Nachfolger die Lücke schließen.
+    let is_insertion = repositioned
+        && !after.is_empty()
+        && entity_timeline_after(root, after) == old_after;
 
     // Schritt 1: Event aus der alten Position herausnehmen.
     // Der alte Nachfolger (S) zeigt jetzt auf den alten Vorgänger (old_after).
-    if repositioned {
+    if repositioned && !is_insertion {
         if let Some((succ_path, _)) = find_timeline_successor(root, &id) {
             set_timeline_after(&succ_path, &old_after)?;
         }
@@ -914,11 +946,20 @@ pub fn repoint_scene_timeline(
         return Ok(());
     }
 
+    // "Verschiebung" vs. "Einfügung" (analog zu update_event, siehe dort für
+    // die ausführliche Begründung): zeigt der neue Vorgänger selbst schon auf
+    // meinen alten Vorgänger, schiebt sich hier nur ein bereits vorhandener
+    // Knoten direkt vor mich -- mein alter Nachfolger gehört nicht dazu und
+    // darf nicht umgehängt werden.
+    let is_insertion = !new_after.is_empty() && entity_timeline_after(root, new_after) == old_after;
+
     // Schritt 1: alten Nachfolger auf alten Vorgänger umhängen.
-    if let Some((succ_path, succ_id)) = find_timeline_successor(root, scene_id) {
-        // Nicht auf sich selbst umhängen (falls der Nachfolger die Szene selbst ist).
-        if succ_id != scene_id {
-            set_timeline_after(&succ_path, old_after)?;
+    if !is_insertion {
+        if let Some((succ_path, succ_id)) = find_timeline_successor(root, scene_id) {
+            // Nicht auf sich selbst umhängen (falls der Nachfolger die Szene selbst ist).
+            if succ_id != scene_id {
+                set_timeline_after(&succ_path, old_after)?;
+            }
         }
     }
 
@@ -1373,6 +1414,49 @@ mod tests {
         // B selbst zeigt "nach event-c".
         let b = std::fs::read_to_string(&b_path).unwrap();
         assert!(b.contains("timeline-after: event-c"));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // Reproduziert den Bug aus dem Live-Report (docs/ux-workflow-notes.md,
+    // Timeline-Dualismus): ein Fork wird aufgelöst, indem event-b sich hinter
+    // die Szene einreiht, die bereits denselben Vorgänger (event-a)
+    // beanspruchte. event-b "verlässt" seine Stelle dabei nicht wirklich --
+    // event-c (sein echter Nachfolger) muss unangetastet bleiben, statt
+    // fälschlich auf event-a zurückzufallen (das war genau der Effekt, den
+    // der Reparaturversuch auf der echten Story hatte).
+    #[test]
+    fn update_event_bei_einfuegung_laesst_alten_nachfolger_unangetastet() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_upd_einfuegung_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        create_event(&dir, "event-a", "beispielstory", "A", "", "", "", None, "", "").unwrap();
+        create_event(&dir, "event-b", "beispielstory", "B", "", "event-a", "", None, "", "").unwrap();
+        create_event(&dir, "event-c", "beispielstory", "C", "", "event-b", "", None, "", "").unwrap();
+
+        // Fork absichtlich von Hand anlegen (nicht über create_scene, dessen
+        // eigener Auto-Repoint diesen Fork erst gar nicht entstehen ließe) --
+        // simuliert eine Szene, die schon vor diesem Fix so verlinkt wurde.
+        std::fs::create_dir_all(dir.join("Scenes")).unwrap();
+        std::fs::write(
+            dir.join("Scenes").join("scene-1.md"),
+            "---\ntype: scene\nid: scene-1\nstory: beispielstory\ntitle: S1\ntimeline-after: event-a\nimages: []\n---\n\n# S1\n",
+        )
+        .unwrap();
+
+        // event-b: Vorgänger von event-a auf scene-1 umstellen (Fork auflösen).
+        let b_path = dir.join("Events").join("event-b.md");
+        update_event(&dir, &b_path, "B", "", "scene-1", "", None, "", "").unwrap();
+
+        let b = std::fs::read_to_string(&b_path).unwrap();
+        assert!(b.contains("timeline-after: scene-1"), "B muss auf scene-1 zeigen, war: {b}");
+
+        // event-c (echter Nachfolger von B) darf NICHT umgehängt werden.
+        let c = std::fs::read_to_string(dir.join("Events").join("event-c.md")).unwrap();
+        assert!(
+            c.contains("timeline-after: event-b"),
+            "C muss weiterhin auf event-b zeigen (keine echte Verschiebung), war: {c}"
+        );
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -2478,6 +2562,44 @@ mod tests {
         // scene-3 muss auf scene-1 zeigen (alter Vorgänger von scene-2).
         let s3 = std::fs::read_to_string(dir.join("Scenes").join("scene-3.md")).unwrap();
         assert!(s3.contains("timeline-after: scene-1"), "Szene 3 muss auf scene-1 zeigen");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // Scene-Spiegel von update_event_bei_einfuegung_laesst_alten_nachfolger_
+    // unangetastet: ein Fork wird aufgelöst, indem scene-1 sich hinter das
+    // Event einreiht, das bereits denselben Vorgänger (event-a) beanspruchte.
+    // scene-2 (scene-1s echter Nachfolger) muss unangetastet bleiben.
+    #[test]
+    fn repoint_scene_bei_einfuegung_laesst_alten_nachfolger_unangetastet() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_repoint_einfuegung_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        create_event(&dir, "event-a", "beispielstory", "A", "", "", "", None, "", "").unwrap();
+        create_scene(&dir, "scene-1", "beispielstory", "S1", "", "", &[], "event-a", "").unwrap();
+        create_scene(&dir, "scene-2", "beispielstory", "S2", "", "", &[], "scene-1", "").unwrap();
+
+        // Fork absichtlich von Hand anlegen: event-b beansprucht denselben
+        // Vorgänger (event-a) wie scene-1, ohne über create_event's Auto-
+        // Repoint zu laufen (das würde scene-1 hier gleich verdrängen).
+        std::fs::write(
+            dir.join("Events").join("event-b.md"),
+            "---\ntype: event\nid: event-b\nstory: beispielstory\ntitle: B\ntimeline-after: event-a\nimages: []\n---\n\n# Event: B\n",
+        )
+        .unwrap();
+
+        // scene-1: Vorgänger von event-a auf event-b umstellen (Fork auflösen).
+        // repoint_scene_timeline schreibt nur die Nachbarn um -- scene-1s
+        // eigener neuer Wert wäre Aufgabe des Aufrufers (update_entity),
+        // hier interessiert nur die Nachbar-Seite dieses Fixes.
+        repoint_scene_timeline(&dir, "scene-1", "event-a", "event-b").unwrap();
+
+        // scene-2 (echter Nachfolger von scene-1) darf NICHT umgehängt werden.
+        let s2 = std::fs::read_to_string(dir.join("Scenes").join("scene-2.md")).unwrap();
+        assert!(
+            s2.contains("timeline-after: scene-1"),
+            "scene-2 muss weiterhin auf scene-1 zeigen (keine echte Verschiebung), war: {s2}"
+        );
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
