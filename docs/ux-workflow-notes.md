@@ -2903,3 +2903,28 @@ checks `!== null` instead of `.size > 0`.
 before; collapsing it, then navigating away (Characters) and back to
 Manuscript, now correctly leaves everything collapsed instead of
 re-expanding the first scene. `tsc --noEmit`/`npm run build` clean.
+
+## Manuscript scene header: whole row toggles, not just the chevron (2026-09-15)
+
+User found the collapse/expand chevron too small a target but wasn't
+sure whether making the whole header row clickable would clash with
+established patterns. It doesn't — the Timeline event card already
+does exactly this (whole card clickable, hover icons override via
+`e.stopPropagation()`, `role="button"`/`tabIndex`/`onKeyDown` for
+keyboard access) — same recipe reused here.
+
+`ManuscriptSceneCard.tsx` (`readingMode` branch only — this is
+ManuscriptView-specific, ChaptersPage's card is untouched): the header
+row div now carries `role="button"`, `tabIndex={0}`, `onClick`/
+`onKeyDown` (Enter/Space) calling `onToggleCollapsed`. The chevron lost
+its own `<button>` (redundant once the row itself toggles) and is now
+a plain decorative `<span>`. Focus chip and title buttons each stop
+propagation in their own `onClick` to keep navigating instead of
+toggling; the right-side icon cluster (edit icon + three-dot menu, incl.
+its dropdown) gets one `stopPropagation` on its wrapping div rather than
+on each of the four dropdown actions individually.
+
+**Verified live**: clicking empty space anywhere in a collapsed scene's
+header row expands it; clicking the scene title still navigates to
+ScenesView; clicking the focus chip still navigates to the character.
+`tsc --noEmit`/`npm run build` clean.
