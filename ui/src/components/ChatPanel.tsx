@@ -14,7 +14,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { invoke, listen } from "../runtime/tauri";
-import { Bot, Send, Loader2, Plus, X, Square, ChevronLeft, ChevronRight, ChevronDown, Trash2, RotateCcw } from "lucide-react";
+import { Bot, Send, Loader2, Plus, Square, X, ChevronDown, Trash2, RotateCcw } from "lucide-react";
 import { renderMarkdown } from "../lib/markdown";
 import ConfirmDeleteInline from "./shared/ConfirmDeleteInline";
 import EntityDiffView, { type EntityDiff } from "./chat/EntityDiffView";
@@ -53,20 +53,6 @@ interface ChatStore {
   sessions: ChatSession[];
 }
 
-// Breite + Eingeklappt-Zustand überleben Panel-Close/Open (localStorage) —
-// reines Layout-Detail, braucht keinen Roundtrip über die Rust-Settings.
-const DEFAULT_WIDTH = 320;
-const MIN_WIDTH = 280;
-const MAX_WIDTH = 640;
-const COLLAPSED_WIDTH = 44;
-const WIDTH_STORAGE_KEY = "sweb.chatPanelWidth";
-const COLLAPSED_STORAGE_KEY = "sweb.chatPanelCollapsed";
-
-function loadStoredWidth(): number {
-  const raw = Number(window.localStorage.getItem(WIDTH_STORAGE_KEY));
-  return raw >= MIN_WIDTH && raw <= MAX_WIDTH ? raw : DEFAULT_WIDTH;
-}
-
 function freshSessionId(): string {
   return `chat-${Date.now()}`;
 }
@@ -94,22 +80,22 @@ function deriveTitle(messages: Message[]): string {
 const SEND_TIMEOUT_MS = 5 * 60 * 1000;
 
 export default function ChatPanel({
-  onClose,
+  onHide,
   context,
   storyPath,
 }: {
-  onClose: () => void;
+  // Sichtbarkeit wird vom umschließenden SidePanel gesteuert (gemeinsames
+  // Panel mit dem Context-Rail, siehe docs/ux-workflow-notes.md, Problem C
+  // #8) — kein eigenes Aside/eigene Breite mehr hier, und kein eigener
+  // Eingeklappt-Zustand: ist der Chat nicht sichtbar, mountet SidePanel
+  // dieses Bauteil schlicht nicht (wie vor dem Merge).
+  onHide: () => void;
   context: string;
   // Story, der die Sessions gehören (siehe Kommentar oben) — leer, wenn
   // (noch) keine Story geladen ist; Persistenz ist dann deaktiviert
   // (Sessions bleiben rein im Speicher dieses Panels).
   storyPath: string;
 }) {
-  const [width, setWidth] = useState<number>(loadStoredWidth);
-  const [collapsed, setCollapsed] = useState<boolean>(
-    () => window.localStorage.getItem(COLLAPSED_STORAGE_KEY) === "1"
-  );
-  const [resizing, setResizing] = useState(false);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -211,14 +197,6 @@ export default function ChatPanel({
   const activeSession = sessions.find((s) => s.id === activeSessionId) ?? null;
   const messages = activeSession?.messages ?? [];
 
-  useEffect(() => {
-    window.localStorage.setItem(WIDTH_STORAGE_KEY, String(width));
-  }, [width]);
-
-  useEffect(() => {
-    window.localStorage.setItem(COLLAPSED_STORAGE_KEY, collapsed ? "1" : "0");
-  }, [collapsed]);
-
   // Sessions laden, sobald (oder wann immer) eine Story-Story bekannt ist.
   // Ohne storyPath bleibt die Session rein lokal (kein Roundtrip möglich).
   useEffect(() => {
@@ -250,37 +228,6 @@ export default function ChatPanel({
     document.addEventListener("mousedown", onDocClick);
     return () => document.removeEventListener("mousedown", onDocClick);
   }, [switcherOpen]);
-
-  // Drag-Resize über den linken Rand. `handleMove`/`handleUp` werden pro
-  // Drag-Vorgang neu erzeugt (nicht als stabile Component-Level-Funktionen) —
-  // sonst würde ein Re-Render zwischen mousedown und mouseup (setWidth/
-  // setResizing lösen welche aus) dazu führen, dass removeEventListener eine
-  // ANDERE Funktionsreferenz sieht als die, die addEventListener registriert
-  // hat, und der Listener bliebe hängen (würde sich bei jedem weiteren Drag
-  // vervielfachen).
-  function onResizeMouseDown(e: React.MouseEvent) {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startWidth = width;
-    setResizing(true);
-    document.body.style.cursor = "col-resize";
-    document.body.style.userSelect = "none";
-
-    function handleMove(ev: MouseEvent) {
-      const delta = startX - ev.clientX; // nach links ziehen = breiter
-      const max = Math.min(MAX_WIDTH, window.innerWidth - 240);
-      setWidth(Math.min(max, Math.max(MIN_WIDTH, startWidth + delta)));
-    }
-    function handleUp() {
-      setResizing(false);
-      document.body.style.cursor = "";
-      document.body.style.userSelect = "";
-      window.removeEventListener("mousemove", handleMove);
-      window.removeEventListener("mouseup", handleUp);
-    }
-    window.addEventListener("mousemove", handleMove);
-    window.addEventListener("mouseup", handleUp);
-  }
 
   // Bei neuen Nachrichten / Stream nach unten scrollen — aber NUR wenn der
   // Nutzer bereits unten ist (oder kurz davor). Sonst wird er beim Lesen einer
@@ -790,57 +737,14 @@ export default function ChatPanel({
     !sessionSearchTrimmed && !showAllSessions ? matchingSessions.slice(0, SESSION_LIST_CAP) : matchingSessions;
   const hiddenSessionCount = matchingSessions.length - visibleSessions.length;
 
-  // Eingeklappt: schmale Leiste statt des vollen Panels. Session/Verlauf
-  // bleiben unverändert (nur ein Layout-Zustand) — "Panel schließen" (X)
-  // bleibt separat erreichbar, falls der Chat ganz weg soll.
-  if (collapsed) {
-    return (
-      <aside
-        className="shrink-0 border-l border-line bg-surface-0 flex flex-col items-center py-3 gap-3"
-        style={{ width: COLLAPSED_WIDTH }}
-      >
-        <button
-          onClick={() => setCollapsed(false)}
-          title="Chat einblenden"
-          className="text-ink-muted hover:text-ink p-1.5 rounded hover:bg-surface-1"
-        >
-          <ChevronLeft size={16} />
-        </button>
-        <Bot size={15} className="text-ink-faint" />
-        <div className="flex-1" />
-        <button
-          onClick={onClose}
-          title="Panel schließen"
-          className="text-ink-faint hover:text-ink-secondary p-1.5 rounded hover:bg-surface-1"
-        >
-          <X size={14} />
-        </button>
-      </aside>
-    );
-  }
-
   return (
-    <aside
-      className="relative shrink-0 border-l border-line flex flex-col min-h-0 bg-surface-0"
-      style={{ width }}
-    >
-      {/* Resize-Griff am linken Rand. Doppelklick setzt die Breite zurück. */}
-      <div
-        onMouseDown={onResizeMouseDown}
-        onDoubleClick={() => setWidth(DEFAULT_WIDTH)}
-        title="Breite ziehen (Doppelklick: zurücksetzen)"
-        className="absolute -left-1 top-0 bottom-0 w-2 cursor-col-resize z-10 group"
-      >
-        <div
-          className={`w-px h-full mx-auto transition-colors ${
-            resizing ? "bg-ink-secondary" : "bg-transparent group-hover:bg-ink-faint"
-          }`}
-        />
-      </div>
-
-      {/* Kopf — Session-Umschalter statt statischem Titel */}
-      <div className="px-4 py-3 border-b border-line flex items-center gap-2 shrink-0">
-        <Bot size={15} className="text-ink-secondary shrink-0" />
+    <div className="flex-1 min-h-0 flex flex-col border-t border-line bg-surface-0">
+      {/* Kopf — Session-Umschalter statt statischem Titel. Gleiche
+          Höhe/Innenabstand/Hintergrund wie der Rail-Kopf im umschließenden
+          SidePanel (bewusst identisch gehalten, siehe dessen Kommentar) —
+          damit die Grenze zwischen den beiden Sektionen eindeutig ist. */}
+      <div className="px-3 py-2 border-b border-line bg-surface-1/60 flex items-center gap-1.5 shrink-0">
+        <Bot size={13} className="text-ink-faint shrink-0" />
         <div className="relative min-w-0 flex-1" ref={switcherRef}>
           <button
             onClick={() => setSwitcherOpen((o) => !o)}
@@ -927,14 +831,11 @@ export default function ChatPanel({
           )}
         </div>
         <button
-          onClick={() => setCollapsed(true)}
-          title="Chat einklappen"
-          className="text-ink-muted hover:text-ink shrink-0"
+          onClick={onHide}
+          title="Chat ausblenden"
+          className="text-ink-faint hover:text-ink-secondary p-1 rounded hover:bg-surface-1 shrink-0"
         >
-          <ChevronRight size={15} />
-        </button>
-        <button onClick={onClose} className="text-ink-muted hover:text-ink shrink-0" title="Panel schließen">
-          <X size={15} />
+          <X size={14} />
         </button>
       </div>
 
@@ -1120,6 +1021,6 @@ export default function ChatPanel({
           </div>
         </div>
       </div>
-    </aside>
+    </div>
   );
 }

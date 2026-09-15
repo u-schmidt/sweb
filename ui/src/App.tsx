@@ -4,7 +4,6 @@ import { applyTheme } from "./lib/theme";
 import { resolveEditorEntity } from "./lib/editorEntity";
 import { ArrowLeft, FolderOpen, Home, Plus, Loader2, RefreshCw, X, MessageSquare, PanelRight } from "lucide-react";
 import Sidebar from "./components/Sidebar";
-import ChatPanel from "./components/ChatPanel";
 import SidePanel from "./components/SidePanel";
 import StoryPage from "./components/StoryPage";
 import TimelinePage from "./components/TimelinePage";
@@ -24,6 +23,26 @@ import type { StoryData } from "./types";
 // Menschenlesbare Labels für den Chat-Kontext ("Ansicht: …") — die internen
 // View-Keys (siehe Sidebar.tsx NAV_ITEMS) sind für den Agenten-Kontext sonst
 // kryptisch ("characters" statt "Charaktere").
+// Kleiner Helfer für die vier Seitenleisten-Layout-Booleans unten (sichtbar/
+// eingeklappt fürs ganze Panel + je Sektion) — alle vier folgen demselben
+// Muster (useState + Schreiben in localStorage bei jeder Änderung), das
+// railOpen vorher schon einzeln hatte; hier nur einmal geschrieben statt
+// vier Mal dupliziert.
+function usePersistedBoolean(key: string, defaultValue: boolean): [boolean, () => void] {
+  const [value, setValue] = useState<boolean>(() => {
+    const raw = window.localStorage.getItem(key);
+    return raw === null ? defaultValue : raw === "1";
+  });
+  function toggle() {
+    setValue((prev) => {
+      const next = !prev;
+      window.localStorage.setItem(key, next ? "1" : "0");
+      return next;
+    });
+  }
+  return [value, toggle];
+}
+
 const VIEW_LABELS: Record<string, string> = {
   story: "Story",
   scenes: "Szenen",
@@ -82,23 +101,19 @@ function App() {
   const [reloadSignal, setReloadSignal] = useState(0);
   // Modal für "Neue Story": fragt den Titel ab, danach Ordner wählen + anlegen.
   const [newStoryOpen, setNewStoryOpen] = useState(false);
-  // Chat-Sidepanel sichtbar? (global, in allen Sichten)
-  const [chatOpen, setChatOpen] = useState(false);
-  // Globale Seitenleiste (siehe SidePanel.tsx, lib/sidePanel.ts) sichtbar?
-  // Anders als Chat über Sitzungen hinweg gespeichert (localStorage) und
-  // standardmäßig an — als "immer im Blickfeld" gedacht (siehe
-  // docs/ux-workflow-notes.md, Problem 1), nicht wie Chat etwas, das man
-  // bewusst pro Sitzung öffnet.
-  const [railOpen, setRailOpen] = useState<boolean>(
-    () => window.localStorage.getItem("sweb.sidePanelOpen") !== "0"
-  );
-  function toggleRailOpen() {
-    setRailOpen((prev) => {
-      const next = !prev;
-      window.localStorage.setItem("sweb.sidePanelOpen", next ? "1" : "0");
-      return next;
-    });
-  }
+  // Seitenleiste (siehe SidePanel.tsx) — vereint Context-Rail + Chat in
+  // einem Panel (siehe docs/ux-workflow-notes.md, Problem C #8). Genau ZWEI
+  // unabhängige, persistierte Sichtbarkeits-Booleans, je einer pro Sektion
+  // (kein zusätzlicher Breiten-Kollaps mehr — eine frühere Version hatte
+  // drei verschachtelte Zustände, was die Kopfzeilen-Buttons nie wirklich
+  // "schließen" ließ, nur Sektionen umschalten; siehe SidePanel.tsx-Kommentar
+  // für die Begründung der Vereinfachung). railVisible behält den Default
+  // (offen) von railOpen bei — Rail war schon "immer im Blickfeld" gedacht.
+  // chatVisible startet weiterhin zu (bewusst geöffnet statt automatisch
+  // da), merkt sich das aber übers Panel hinweg statt bei jeder neuen
+  // Sitzung zurückzufallen.
+  const [railVisible, toggleRailVisible] = usePersistedBoolean("sweb.sidePanelRailVisible", true);
+  const [chatVisible, toggleChatVisible] = usePersistedBoolean("sweb.sidePanelChatVisible", false);
   // Chat-Sessions (Verlauf, Umschalten, Persistenz) leben vollständig in
   // ChatPanel selbst — pro Story gespeichert (siehe list_chat_sessions in
   // src-tauri/src/lib.rs), braucht deshalb keinen Zustand mehr hier oben.
@@ -539,12 +554,12 @@ function App() {
           </button>
         )}
         <button
-          title="Seitenleiste ein-/ausblenden"
+          title="Seitenleiste"
           aria-label="Seitenleiste"
           className={`w-7 h-7 rounded inline-flex items-center justify-center ${
-            railOpen ? "text-ink bg-surface-1" : "text-ink-muted hover:text-ink hover:bg-surface-1"
+            railVisible ? "text-ink bg-surface-1" : "text-ink-muted hover:text-ink hover:bg-surface-1"
           }`}
-          onClick={toggleRailOpen}
+          onClick={toggleRailVisible}
         >
           <PanelRight size={14} />
         </button>
@@ -552,9 +567,9 @@ function App() {
           title="Chat"
           aria-label="Chat"
           className={`w-7 h-7 rounded inline-flex items-center justify-center ${
-            chatOpen ? "text-ink bg-surface-1" : "text-ink-muted hover:text-ink hover:bg-surface-1"
+            chatVisible ? "text-ink bg-surface-1" : "text-ink-muted hover:text-ink hover:bg-surface-1"
           }`}
-          onClick={() => setChatOpen((v) => !v)}
+          onClick={toggleChatVisible}
         >
           <MessageSquare size={14} />
         </button>
@@ -682,20 +697,20 @@ function App() {
           )}
         </div>
 
-        {/* Globale Seitenleiste (siehe SidePanel.tsx) — zwischen Hauptbereich
-            und Chat, Inhalt kommt von der jeweils aktiven Sicht (siehe
-            lib/sidePanel.ts). Nicht mit Chat verzahnt: beide sollen
-            gleichzeitig offen sein können. */}
-        {railOpen && <SidePanel onClose={toggleRailOpen} />}
-
-        {/* Chat-Sidepanel (global, in allen Sichten) */}
-        {chatOpen && (
-          <ChatPanel
-            onClose={() => setChatOpen(false)}
-            context={chatContext}
-            storyPath={storyPath ?? ""}
-          />
-        )}
+        {/* Globale Seitenleiste (siehe SidePanel.tsx) — vereint Context-Rail
+            (Inhalt kommt von der jeweils aktiven Sicht, siehe lib/sidePanel.ts)
+            und Chat in einem Panel, beide Sektionen unabhängig ein-/
+            ausblendbar, siehe docs/ux-workflow-notes.md Problem C #8.
+            SidePanel rendert selbst `null`, wenn beide Sektionen aus sind —
+            kein bedingtes Mounten hier nötig. */}
+        <SidePanel
+          railVisible={railVisible}
+          onToggleRail={toggleRailVisible}
+          chatVisible={chatVisible}
+          onToggleChat={toggleChatVisible}
+          chatContext={chatContext}
+          chatStoryPath={storyPath ?? ""}
+        />
       </div>
 
       {/* Neue-Story-Modal: Titel abfragen, dann Ordner wählen + anlegen */}

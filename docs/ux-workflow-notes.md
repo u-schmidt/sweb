@@ -3001,6 +3001,115 @@ switch correctly, then set its id to "anna" with type switched to
 just-promoted one and surfaces "ID existiert bereits.", disabling
 submit. `tsc --noEmit`/`npm run build` clean.
 
+## Sidebar unification (Chat + Context-Rail) shipped (2026-09-15)
+
+Picked back up the item parked twice (2026-09-11, re-raised 2026-09-13 — see
+those entries above) waiting on one question: does the user actually keep
+both panels open at once, or one-at-a-time? Asked directly this time —
+answer: **depends on screen/context** (both together on a bigger screen, one
+at a time on a laptop). That answer ruled out the plain "single tab strip"
+merge (would have cost the simultaneous-view case) in favor of the other
+option the notes had already sketched: one resizable/collapsible panel,
+Context Rail on top, Chat pinned below.
+
+**Shipped as designed**, three nested levels of hide, each reusing a pattern
+that already existed elsewhere in the app rather than inventing new
+interaction language: (1) mount/unmount for the whole panel — unchanged
+`sidePanelOpen`/`sweb.sidePanelOpen`, same default-open semantics `railOpen`
+already had; (2) one 44px width-collapse sliver for the whole panel,
+replacing the two the separate panels used to have each; (3) independent
+per-section height-collapse (Rail default expanded, Chat default collapsed —
+matching each section's old default), with a drag-handle between them when
+both are expanded (same drag-to-resize/double-click-reset gesture the width
+handles already used, just rotated to `row-resize`).
+
+**Files**: `ChatPanel.tsx` lost its own outer `<aside>`/width state/resize
+handler/collapsed-44px branch entirely — every session/streaming/message
+mechanic inside it is untouched, it now just takes `collapsed`/
+`onToggleCollapsed` props and renders a plain flex column sized by its
+parent. `SidePanel.tsx` became the merged container: keeps the existing tab-
+bar rendering (`useSidePanelTabs`, unchanged) as the Rail section, adds the
+Rail/Chat height-split state + drag handle, and renders `<ChatPanel>` as the
+second section. `App.tsx` replaced the old `railOpen`/`chatOpen` pair with
+four booleans (`sidePanelOpen`, `sidePanelCollapsed`, `railSectionCollapsed`,
+`chatSectionCollapsed`), all through one small `usePersistedBoolean` helper
+following the exact pattern `railOpen` used before (avoids four copies of the
+same boilerplate). The header's two buttons ("Seitenleiste"/"Chat") became
+reveal-or-collapse toggles for their section instead of whole-panel open/
+close — active-state styling now reads `sidePanelOpen && !sidePanelCollapsed
+&& !<section>Collapsed`, an honest readout of whether that section is
+actually on screen (the old plain booleans couldn't distinguish "open" from
+"open but width-collapsed to a sliver").
+
+**Deliberate behavior change, flagged rather than silent:** Chat's collapsed/
+expanded state is now persisted across sessions (`sweb.sidePanelChatCollapsed`)
+instead of always starting closed each session (`chatOpen` never persisted
+before) — consistent with how Rail's state already persisted, and arguably
+nicer (Chat reopens where you left it). No localStorage migration for the
+four old keys (`sweb.contextRailWidth`/`contextRailCollapsed`/
+`chatPanelWidth`/`chatPanelCollapsed`) — left inert, same "no forced
+migration" call already made for Storylines' leftover frontmatter. Merged
+width range: MIN 260/MAX 640/DEFAULT 320 (Chat's old MAX, since messages need
+the room).
+
+**Verified live** (real Tauri dev server, not just mock): both sections open
+simultaneously with the new drag-divider, width/height/collapse state
+survives a reload; collapsing Rail only hands Chat the full column height and
+vice versa; the 44px whole-panel collapse shows both section icons + close,
+restores prior section states on expand; header button active-styling
+tracks the real on-screen state correctly in every combination; an existing
+Rail tab consumer (`EditorView`'s Kontext/Pfad tabs on a scene-version)
+still renders and switches correctly with Chat visible alongside it; resized
+to tablet width and confirmed collapsing Rail still hands Chat the full
+column there too. `tsc --noEmit`/`npm run build` clean, no console errors.
+
+**Update (2026-09-15) — three-level toggle model simplified to one, after
+real usage surfaced it was confusing.** User tried it, confirmed the
+stacked-panel direction itself is worth keeping for now, but flagged concrete
+chrome problems with the three-level hide (mount/unmount × 44px width-collapse
+× per-section height-collapse): the header buttons could never actually
+close the panel (only reveal-or-toggle a section — the "it never collapses
+or closes the sidebar" complaint); the width-collapse chevron's rotation was
+actually a bug, not just confusing — `ChevronUp` rotated +90° and
+`ChevronDown` rotated −90° both render pointing right, so expand and collapse
+looked identical; the panel's close (X) sat at the bottom of the 44px sliver
+but the top of the expanded view; Chat's own collapse toggle was on the left
+when collapsed but the right when expanded; the two section headers had
+different padding/height; the collapsed-sliver's Rail/Chat icons were pure
+decoration, not clickable; and with no background distinction between
+sections, it was hard to tell where Rail ended and Chat began.
+
+**Fix: dropped the middle level (44px width-collapse) entirely**, leaving
+just two independent, persisted per-section visibility booleans
+(`railVisible`/`chatVisible` in `App.tsx`, `sweb.sidePanelRailVisible`/
+`sweb.sidePanelChatVisible` — new keys, the four-key set from the version
+above left inert same as always). Each section is now either mounted or not,
+exactly like the two panels before the merge — `SidePanel` renders `null`
+when both are off, so closing both really does reclaim the full width with
+no extra step. The header buttons are pure, predictable per-section toggles
+again (`onClick={toggleRailVisible}`, no reveal-vs-collapse branching), and
+active-styling is just the boolean directly.
+
+Each section now has exactly one "×" (not a chevron) in the same corner
+(top-right of its own header), same meaning in both sections: hide this
+section — reachable both there and via the matching header button. Rail's
+and Chat's headers were made pixel-identical (`px-3 py-2`, same icon size,
+same `bg-surface-1/60` tint) specifically so the tinted bars make the
+Rail/Chat boundary obvious without having to notice the resize handle
+between them; the handle itself also got a resting-state `bg-line` instead
+of fully transparent-until-hover, so it's visible without hovering.
+`ChatPanel.tsx` lost its `collapsed`/`onToggleCollapsed` props entirely
+(reverted to the pre-merge shape: rendered fully or not mounted at all, no
+in-between state) — `onHide` replaces them, called from its header's `×`.
+
+**Verified live**: header buttons toggle their section on/off predictably
+in every combination, including both off (panel fully gone, full width
+back — the exact behavior that was missing before); both sections' `×`
+buttons hide only their own section; Rail's tab content (`Notizen` on
+`ScenesView`, `Kontext`/`Pfad` on a scene-version in `EditorView`) still
+renders correctly under the new header. `tsc --noEmit`/`npm run build`
+clean.
+
 ## Glossary overview tile (2026-09-15)
 
 Story page's "Übersicht" tile row (`StoryPage.tsx`) had a tile per

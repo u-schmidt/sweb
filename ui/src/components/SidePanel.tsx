@@ -1,78 +1,112 @@
 /** SidePanel — globale, ein-/ausblendbare Seitenleiste zwischen Hauptbereich
- *  und Chat-Panel (siehe docs/ux-workflow-notes.md, Problem 1 "Ship narrow
- *  first, design generic"). Zeigt nichts selbst an — jede Sicht steuert über
- *  usePublishSidePanelTabs (siehe lib/sidePanel.ts) eigene Tabs bei, die sie
- *  nicht in ihrer Hauptfläche zeigen will. Mehrere Tabs werden als Tab-Leiste
- *  angezeigt, ein einzelner Tab ohne Leiste (siehe renderBody unten).
+ *  und Hauptfläche. Vereint zwei früher getrennte Panels (siehe
+ *  docs/ux-workflow-notes.md, Problem C #8): den Context-Rail (Tabs, die
+ *  Sichten über usePublishSidePanelTabs beisteuern, siehe lib/sidePanel.ts)
+ *  oben und den Chat (ChatPanel.tsx) unten, in EINEM Panel mit EINER
+ *  Breite statt zwei unabhängigen.
  *
- *  Erster Tenant: der bisherige SceneContextRail (Kontext-Karten + Pfad),
- *  jetzt als zwei beigesteuerte Tabs statt einer eigenen, fest verdrahteten
- *  Editor-Komponente.
+ *  Bewusst NUR EINE Sichtbarkeits-Ebene pro Sektion (railVisible/
+ *  chatVisible aus App.tsx), kein zusätzlicher Breiten-Kollaps mehr — eine
+ *  frühere Version hatte drei verschachtelte Zustände (ganz aus / auf 44px
+ *  eingeklappt / pro Sektion eingeklappt), was in der Praxis verwirrend war
+ *  (Kopfzeilen-Buttons konnten das Panel nie wirklich schließen, nur
+ *  Sektionen umschalten; nicht anklickbare Icons im 44px-Streifen; Ein-/
+ *  Ausklapp-Chevrons an wechselnden Positionen). Jetzt: jede Sektion ist
+ *  entweder sichtbar oder nicht (gemountet oder nicht, wie die zwei Panels
+ *  vor dem Merge), gesteuert über genau EIN "×" pro Sektion, immer an
+ *  derselben Stelle (oben rechts in der jeweiligen Kopfzeile) — dieselbe
+ *  Stelle, an der auch die App.tsx-Kopfzeilen-Buttons wirken. Ist keine
+ *  Sektion sichtbar, rendert dieses Bauteil `null` (Breite komplett
+ *  zurückgewonnen, kein separater "Panel schließen"-Schritt nötig).
  *
- *  Resize/Einklappen 1:1 vom ChatPanel übernommen (gleiche Geste, die der
- *  Nutzer für Chat schon kennt). Anders als Chat zusätzlich global per
- *  Kopfzeilen-Button sichtbar/unsichtbar schaltbar (siehe App.tsx) — das
- *  Offen/Zu bleibt über Sitzungen hinweg gespeichert (localStorage), weil
- *  dieses Panel als dauerhaft im Blickfeld gedacht ist (nicht wie Chat etwas,
- *  das man bewusst pro Sitzung öffnet). */
+ *  Beide Sektions-Kopfzeilen bewusst mit identischem Innenabstand/Höhe und
+ *  demselben `bg-surface-1/60`-Ton (siehe ChatPanel.tsx) — macht die Grenze
+ *  zwischen Rail und Chat eindeutig, auch ohne auf den Zieh-Griff zu achten.
+ *
+ *  Erster Rail-Tenant: der bisherige SceneContextRail (Kontext-Karten +
+ *  Pfad), jetzt als zwei beigesteuerte Tabs statt einer eigenen, fest
+ *  verdrahteten Editor-Komponente. */
 
 import { useState } from "react";
-import { ChevronLeft, ChevronRight, PanelRight } from "lucide-react";
+import { X, PanelRight } from "lucide-react";
 import { useSidePanelTabs } from "../lib/sidePanel";
+import ChatPanel from "./ChatPanel";
 
-const DEFAULT_WIDTH = 300;
-const MIN_WIDTH = 240;
-const MAX_WIDTH = 480;
-const COLLAPSED_WIDTH = 44;
-// Dieselben Keys wie der frühere, editor-gebundene SceneContextRail — wer
-// die Breite schon angepasst/eingeklappt hatte, behält das nahtlos.
-const WIDTH_STORAGE_KEY = "sweb.contextRailWidth";
-const COLLAPSED_STORAGE_KEY = "sweb.contextRailCollapsed";
+const DEFAULT_WIDTH = 320;
+const MIN_WIDTH = 260;
+const MAX_WIDTH = 640;
+const WIDTH_STORAGE_KEY = "sweb.sidePanelWidth";
+
+const DEFAULT_RAIL_HEIGHT = 260;
+const MIN_RAIL_HEIGHT = 120;
+const MIN_CHAT_HEIGHT = 200;
+const RAIL_HEIGHT_STORAGE_KEY = "sweb.sidePanelRailHeight";
 
 function loadStoredWidth(): number {
   const raw = Number(window.localStorage.getItem(WIDTH_STORAGE_KEY));
   return raw >= MIN_WIDTH && raw <= MAX_WIDTH ? raw : DEFAULT_WIDTH;
 }
 
-interface Props {
-  onClose: () => void;
+function loadStoredRailHeight(): number {
+  const raw = Number(window.localStorage.getItem(RAIL_HEIGHT_STORAGE_KEY));
+  return raw >= MIN_RAIL_HEIGHT ? raw : DEFAULT_RAIL_HEIGHT;
 }
 
-export default function SidePanel({ onClose }: Props) {
+interface Props {
+  railVisible: boolean;
+  onToggleRail: () => void;
+  chatVisible: boolean;
+  onToggleChat: () => void;
+  chatContext: string;
+  chatStoryPath: string;
+}
+
+export default function SidePanel({
+  railVisible,
+  onToggleRail,
+  chatVisible,
+  onToggleChat,
+  chatContext,
+  chatStoryPath,
+}: Props) {
   const tabs = useSidePanelTabs();
   const [width, setWidth] = useState<number>(loadStoredWidth);
-  const [collapsed, setCollapsed] = useState<boolean>(
-    () => window.localStorage.getItem(COLLAPSED_STORAGE_KEY) === "1"
-  );
-  const [resizing, setResizing] = useState(false);
+  const [widthResizing, setWidthResizing] = useState(false);
+  const [railHeight, setRailHeight] = useState<number>(loadStoredRailHeight);
+  const [heightResizing, setHeightResizing] = useState(false);
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
 
+  if (!railVisible && !chatVisible) return null;
+
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0] ?? null;
+  const bothVisible = railVisible && chatVisible;
 
   function persistWidth(next: number) {
     setWidth(next);
     window.localStorage.setItem(WIDTH_STORAGE_KEY, String(next));
   }
-  function persistCollapsed(next: boolean) {
-    setCollapsed(next);
-    window.localStorage.setItem(COLLAPSED_STORAGE_KEY, next ? "1" : "0");
+  function persistRailHeight(next: number) {
+    setRailHeight(next);
+    window.localStorage.setItem(RAIL_HEIGHT_STORAGE_KEY, String(next));
   }
 
-  // Drag-Resize über den linken Rand — siehe ChatPanel.tsx für dasselbe Muster.
-  function onResizeMouseDown(e: React.MouseEvent) {
+  // Drag-Resize über den linken Rand (Breite) — dasselbe Muster, das beide
+  // Vorgänger-Panels schon je für sich hatten.
+  function onWidthResizeMouseDown(e: React.MouseEvent) {
     e.preventDefault();
     const startX = e.clientX;
     const startWidth = width;
-    setResizing(true);
+    setWidthResizing(true);
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
 
     function handleMove(ev: MouseEvent) {
       const delta = startX - ev.clientX; // nach links ziehen = breiter
-      persistWidth(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, startWidth + delta)));
+      const max = Math.min(MAX_WIDTH, window.innerWidth - 240);
+      persistWidth(Math.min(max, Math.max(MIN_WIDTH, startWidth + delta)));
     }
     function handleUp() {
-      setResizing(false);
+      setWidthResizing(false);
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
       window.removeEventListener("mousemove", handleMove);
@@ -82,22 +116,30 @@ export default function SidePanel({ onClose }: Props) {
     window.addEventListener("mouseup", handleUp);
   }
 
-  if (collapsed) {
-    return (
-      <aside
-        className="shrink-0 border-l border-line bg-surface-0 flex flex-col items-center py-3 gap-3"
-        style={{ width: COLLAPSED_WIDTH }}
-      >
-        <button
-          onClick={() => persistCollapsed(false)}
-          title="Seitenleiste einblenden"
-          className="text-ink-muted hover:text-ink p-1.5 rounded hover:bg-surface-1"
-        >
-          <ChevronLeft size={16} />
-        </button>
-        <PanelRight size={15} className="text-ink-faint" />
-      </aside>
-    );
+  // Dieselbe Geste, um 90° gedreht: zieht die Höhen-Aufteilung zwischen Rail
+  // und Chat, nur sichtbar/aktiv, wenn beide Sektionen offen sind.
+  function onHeightResizeMouseDown(e: React.MouseEvent, containerHeight: number) {
+    e.preventDefault();
+    const startY = e.clientY;
+    const startHeight = railHeight;
+    setHeightResizing(true);
+    document.body.style.cursor = "row-resize";
+    document.body.style.userSelect = "none";
+
+    function handleMove(ev: MouseEvent) {
+      const delta = ev.clientY - startY;
+      const max = Math.max(MIN_RAIL_HEIGHT, containerHeight - MIN_CHAT_HEIGHT);
+      persistRailHeight(Math.min(max, Math.max(MIN_RAIL_HEIGHT, startHeight + delta)));
+    }
+    function handleUp() {
+      setHeightResizing(false);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      window.removeEventListener("mousemove", handleMove);
+      window.removeEventListener("mouseup", handleUp);
+    }
+    window.addEventListener("mousemove", handleMove);
+    window.addEventListener("mouseup", handleUp);
   }
 
   return (
@@ -106,65 +148,93 @@ export default function SidePanel({ onClose }: Props) {
       style={{ width }}
     >
       <div
-        onMouseDown={onResizeMouseDown}
+        onMouseDown={onWidthResizeMouseDown}
         onDoubleClick={() => persistWidth(DEFAULT_WIDTH)}
         title="Breite ziehen (Doppelklick: zurücksetzen)"
         className="absolute -left-1 top-0 bottom-0 w-2 cursor-col-resize z-10 group"
       >
         <div
           className={`w-px h-full mx-auto transition-colors ${
-            resizing ? "bg-ink-secondary" : "bg-transparent group-hover:bg-ink-faint"
+            widthResizing ? "bg-ink-secondary" : "bg-transparent group-hover:bg-ink-faint"
           }`}
         />
       </div>
 
-      <div className="px-2 py-2 border-b border-line flex items-center gap-1 shrink-0">
-        {tabs.length > 1 &&
-          tabs.map((tab) => (
-            <TabButton
-              key={tab.id}
-              icon={tab.icon ? <tab.icon size={12} /> : null}
-              label={tab.label}
-              active={tab.id === activeTab?.id}
-              onClick={() => setActiveTabId(tab.id)}
-            />
-          ))}
-        {tabs.length === 1 && (() => {
-          const SoleIcon = tabs[0].icon;
-          return (
-            <span className="text-xs font-medium text-ink-secondary px-1 inline-flex items-center gap-1.5">
-              {SoleIcon && <SoleIcon size={12} />}
-              {tabs[0].label}
-            </span>
-          );
-        })()}
-        {tabs.length === 0 && <span className="text-xs text-ink-faint px-1">Seitenleiste</span>}
-        <div className="flex-1" />
-        <button
-          onClick={() => persistCollapsed(true)}
-          title="Seitenleiste einklappen"
-          className="text-ink-muted hover:text-ink p-1 rounded hover:bg-surface-1 shrink-0"
+      {/* Rail-Sektion */}
+      {railVisible && (
+        <div
+          className="flex flex-col min-h-0 shrink-0"
+          style={bothVisible ? { height: railHeight } : { flex: 1, minHeight: 0 }}
         >
-          <ChevronRight size={15} />
-        </button>
-        <button
-          onClick={onClose}
-          title="Seitenleiste schließen"
-          className="text-ink-faint hover:text-ink-secondary p-1 rounded hover:bg-surface-1 shrink-0"
-        >
-          <PanelRight size={14} />
-        </button>
-      </div>
+          <div className="px-3 py-2 border-b border-line bg-surface-1/60 flex items-center gap-1.5 shrink-0">
+            <PanelRight size={13} className="text-ink-faint shrink-0" />
+            {tabs.length > 1 ? (
+              tabs.map((tab) => (
+                <TabButton
+                  key={tab.id}
+                  icon={tab.icon ? <tab.icon size={12} /> : null}
+                  label={tab.label}
+                  active={tab.id === activeTab?.id}
+                  onClick={() => setActiveTabId(tab.id)}
+                />
+              ))
+            ) : tabs.length === 1 ? (
+              (() => {
+                const SoleIcon = tabs[0].icon;
+                return (
+                  <span className="text-xs font-medium text-ink-secondary px-1 inline-flex items-center gap-1.5">
+                    {SoleIcon && <SoleIcon size={12} />}
+                    {tabs[0].label}
+                  </span>
+                );
+              })()
+            ) : (
+              <span className="text-xs text-ink-faint px-1">Rail</span>
+            )}
+            <div className="flex-1" />
+            <button
+              onClick={onToggleRail}
+              title="Rail ausblenden"
+              className="text-ink-faint hover:text-ink-secondary p-1 rounded hover:bg-surface-1 shrink-0"
+            >
+              <X size={14} />
+            </button>
+          </div>
+          <div className="flex-1 min-h-0 flex flex-col">
+            {activeTab ? (
+              activeTab.render()
+            ) : (
+              <p className="p-3 text-xs text-ink-faint">
+                Für diese Sicht gibt es hier nichts anzuzeigen.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
 
-      <div className="flex-1 min-h-0 flex flex-col">
-        {activeTab ? (
-          activeTab.render()
-        ) : (
-          <p className="p-3 text-xs text-ink-faint">
-            Für diese Sicht gibt es hier nichts anzuzeigen.
-          </p>
-        )}
-      </div>
+      {/* Zieh-Griff zwischen den Sektionen — nur wenn beide sichtbar sind.
+          Bewusst schon im Ruhezustand leicht sichtbar (nicht erst bei
+          Hover), damit die Grenze zwischen Rail und Chat erkennbar bleibt. */}
+      {bothVisible && (
+        <div
+          onMouseDown={(e) => {
+            const container = e.currentTarget.parentElement;
+            onHeightResizeMouseDown(e, container?.clientHeight ?? 600);
+          }}
+          onDoubleClick={() => persistRailHeight(DEFAULT_RAIL_HEIGHT)}
+          title="Höhe ziehen (Doppelklick: zurücksetzen)"
+          className="relative shrink-0 h-2 -my-1 cursor-row-resize z-10 group"
+        >
+          <div
+            className={`h-px w-full my-auto transition-colors ${
+              heightResizing ? "bg-ink-secondary" : "bg-line group-hover:bg-ink-faint"
+            }`}
+          />
+        </div>
+      )}
+
+      {/* Chat-Sektion */}
+      {chatVisible && <ChatPanel onHide={onToggleChat} context={chatContext} storyPath={chatStoryPath} />}
     </aside>
   );
 }
