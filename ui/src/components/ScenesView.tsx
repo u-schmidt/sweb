@@ -1057,15 +1057,17 @@ function SceneRelationFields({
   // - OHNE Event: Events + andere eventlose Szenen. Eine Szene, die bereits
   //   zu einem ANDEREN Event gehört, ist auf der Timeline kein eigener
   //   Knoten -- ein "Nach" darauf würde die Kante still verwerfen.
+  const eventIcon = <CalendarClock size={11} className="text-amber-400 shrink-0" />;
+  const sceneIcon = <BookOpen size={11} className="text-sky-400 shrink-0" />;
   const afterOptions = eventId
     ? scenes
         .filter((s) => s.id !== entity.id && s.event === eventId)
-        .map((s) => ({ id: s.id, title: s.title || s.id }))
+        .map((s) => ({ id: s.id, title: s.title || s.id, icon: sceneIcon }))
     : [
-        ...events.map((e) => ({ id: e.id, title: e.title })),
+        ...events.map((e) => ({ id: e.id, title: e.title, icon: eventIcon })),
         ...scenes
           .filter((s) => s.id !== entity.id && !s.event)
-          .map((s) => ({ id: s.id, title: s.title || s.id })),
+          .map((s) => ({ id: s.id, title: s.title || s.id, icon: sceneIcon })),
       ];
 
   // Ein bisheriges "Nach" gehörte fast immer zum ALTEN Kontext (anderes

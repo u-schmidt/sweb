@@ -21,6 +21,11 @@ export interface PickerOption {
   // kein Label, um die Zeile kompakt zu halten (gleiche Sprache wie der
   // Status-Punkt in den Listen-Zeilen andernorts, z.B. EntityListColumn).
   titleDotClass?: string;
+  // Icon vor dem Titel (z.B. Event- vs. Szene-Symbol), wenn eine Optionsliste
+  // mehrere Entitätstypen mischt -- gleiches Muster wie Dropdown.tsx's
+  // icon/colorClass, damit gemischte Listen (z.B. "Nach": Events + Szenen)
+  // überall gleich aussehen.
+  icon?: ReactNode;
 }
 
 interface Props {
@@ -53,7 +58,8 @@ export default function EntityPickerField({
   const [query, setQuery] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
 
-  const selectedTitle = options.find((o) => o.id === value)?.title ?? (value || null);
+  const selectedOption = options.find((o) => o.id === value);
+  const selectedTitle = selectedOption?.title ?? (value || null);
 
   useEffect(() => {
     if (!open) return;
@@ -77,7 +83,10 @@ export default function EntityPickerField({
     return (
       <div className="flex items-center gap-2 text-sm">
         {label && <span className="text-ink-muted w-24 shrink-0">{label}:</span>}
-        <span className="text-ink-secondary">{selectedTitle || "—"}</span>
+        <span className="text-ink-secondary flex items-center gap-1.5">
+          {selectedOption?.icon}
+          {selectedTitle || "—"}
+        </span>
       </div>
     );
   }
@@ -94,8 +103,9 @@ export default function EntityPickerField({
           }}
           className="w-full flex items-center justify-between gap-2 bg-surface-0 border border-line-strong rounded px-2 py-1 text-left text-ink hover:border-ink-muted focus:border-ink-muted outline-none"
         >
-          <span className={selectedTitle ? "" : "text-ink-faint"}>
-            {selectedTitle || placeholder}
+          <span className={`flex items-center gap-1.5 min-w-0 ${selectedTitle ? "" : "text-ink-faint"}`}>
+            {selectedOption?.icon}
+            <span className="truncate">{selectedTitle || placeholder}</span>
           </span>
           <ChevronsUpDown size={12} className="text-ink-faint shrink-0" />
         </button>
@@ -144,6 +154,7 @@ export default function EntityPickerField({
                       {o.titleDotClass && (
                         <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${o.titleDotClass}`} />
                       )}
+                      {o.icon}
                       <span className="truncate">{o.title}</span>
                     </div>
                     {o.subtitle && (
