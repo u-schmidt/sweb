@@ -2874,3 +2874,32 @@ written entity shape for a difference nothing actually displays.
 Simpler version verified identically live: new scene shows "1 Version"
 and its version editor immediately, no manual second step, no extra
 round-trip.
+
+## Manuscript view: first scene always re-expands (2026-09-15)
+
+Regression against the design from the original ManuscriptView note
+above (2026-09-13): first scene was meant to auto-expand only on the
+very first-ever open, then persist whatever the user leaves it as via
+`manuscriptExpandedScenesRef`. User reported it re-expanding every time
+instead — correctly recalling that a different behavior had been
+planned.
+
+Root cause in `ManuscriptView.tsx`: the "has this ever been touched"
+check was `expandedScenesRef.current.size > 0`. An empty `Set` is
+*also* the fully legitimate, deliberately-reached state "user collapsed
+everything" — indistinguishable from "never touched" by size alone. Any
+session where the user's net expand/collapse actions landed back at
+zero (e.g. immediately collapsing the auto-expanded first scene, the
+single most likely first action to take) got the first-scene seed
+re-applied on every subsequent open, looking like "always expanded."
+
+**Fix**: `manuscriptExpandedScenesRef` (`App.tsx`) changed from
+`useRef<Set<string>>(new Set())` to `useRef<Set<string> | null>(null)`
+— `null` now means "never touched" (unambiguous), any real `Set`
+(including an empty one) means "respect exactly this." `ManuscriptView`
+checks `!== null` instead of `.size > 0`.
+
+**Verified live**: fresh mount seeds the first scene expanded as
+before; collapsing it, then navigating away (Characters) and back to
+Manuscript, now correctly leaves everything collapsed instead of
+re-expanding the first scene. `tsc --noEmit`/`npm run build` clean.
