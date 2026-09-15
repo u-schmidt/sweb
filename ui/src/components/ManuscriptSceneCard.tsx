@@ -338,15 +338,26 @@ export default function ManuscriptSceneCard({
 
   return (
     <div className="border border-line rounded-lg overflow-hidden">
-      {/* Szenen-Kopfzeile: Ein-/Ausklappen + Reihenfolge + Titel + Version/Status */}
-      <div className="flex items-center gap-2 px-3 py-2 bg-surface-1/60 flex-wrap">
-        <button
-          onClick={onToggleCollapsed}
-          title={isCollapsed ? "Ausformulierung einblenden" : "Ausformulierung ausblenden"}
-          className="text-ink-muted hover:text-ink p-0.5 rounded hover:bg-surface-2 shrink-0"
-        >
+      {/* Szenen-Kopfzeile: Ein-/Ausklappen + Reihenfolge + Titel + Version/Status.
+          Ganze Zeile klickbar zum Ein-/Ausklappen (gleiches Muster wie das
+          Timeline-Event-Card und ManuscriptView's readingMode-Kopfzeile) —
+          einzelne Controls (Fokus-Chip, Titel, Editor-Icon) stoppen die
+          Propagation, um ihr eigenes Verhalten zu behalten. */}
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={onToggleCollapsed}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" && e.key !== " ") return;
+          e.preventDefault();
+          onToggleCollapsed();
+        }}
+        title={isCollapsed ? "Ausformulierung einblenden" : "Ausformulierung ausblenden"}
+        className="flex items-center gap-2 px-3 py-2 bg-surface-1/60 flex-wrap cursor-pointer hover:bg-surface-2/60 transition-colors"
+      >
+        <span className="text-ink-muted p-0.5 rounded shrink-0">
           {isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-        </button>
+        </span>
         <span className="text-xs text-ink-muted w-5 shrink-0 text-right">{index + 1}</span>
         <BookOpen size={13} className="text-sky-400 shrink-0" />
         {/* Fokus: aus wessen Perspektive wird die Szene erzählt. Fix an
@@ -355,7 +366,10 @@ export default function ManuscriptSceneCard({
             unterschiedlich lange Titel flattern kann. Klick → Charakter. */}
         {s.focus && (
           <button
-            onClick={() => onNavigateToEntity?.("characters", s.focus!)}
+            onClick={(e) => {
+              e.stopPropagation();
+              onNavigateToEntity?.("characters", s.focus!);
+            }}
             title={`Fokus: ${focusName}`}
             className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-full border border-line-strong bg-surface-1/60 text-ink-secondary hover:text-ink hover:border-ink-muted shrink-0"
           >
@@ -364,7 +378,10 @@ export default function ManuscriptSceneCard({
           </button>
         )}
         <button
-          onClick={() => onNavigateToEntity?.("scenes", s.id)}
+          onClick={(e) => {
+            e.stopPropagation();
+            onNavigateToEntity?.("scenes", s.id);
+          }}
           className="text-sm font-medium text-ink hover:underline truncate"
         >
           {s.title}
@@ -404,7 +421,10 @@ export default function ManuscriptSceneCard({
           )}
           {effectiveVersion && (
             <button
-              onClick={() => onOpenEditor?.(`${s.id}::${effectiveVersion.id}`)}
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenEditor?.(`${s.id}::${effectiveVersion.id}`);
+              }}
               title="Beats/Notizen im vollen Editor bearbeiten"
               className="text-ink-faint hover:text-ink-secondary p-0.5 rounded hover:bg-surface-2"
             >
