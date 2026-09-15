@@ -2928,3 +2928,22 @@ on each of the four dropdown actions individually.
 header row expands it; clicking the scene title still navigates to
 ScenesView; clicking the focus chip still navigates to the character.
 `tsc --noEmit`/`npm run build` clean.
+
+## Same clickable-header fix, extended to ChaptersPage's card (2026-09-15)
+
+Follow-up ask: apply the same whole-row-toggle to `ManuscriptSceneCard`'s
+other branch (the bordered card ChaptersPage uses, not just
+ManuscriptView's `readingMode`). Same recipe: the header row gets
+`role="button"`/`tabIndex`/`onKeyDown`/`onClick` for toggling; the
+chevron drops its own `<button>` (now a plain `<span>`, redundant once
+the row itself toggles); focus chip, title, and the edit-icon button
+each stop propagation. This card has a real background
+(`bg-surface-1/60`), so — unlike the borderless readingMode row, which
+only got a text-color hover — it also gets `hover:bg-surface-2/60` for
+a visible affordance, matching the `surface-1 → surface-2` hover step
+used elsewhere in the app.
+
+**Verified live** (ChaptersPage): clicking empty header space collapses/
+expands the card; clicking the scene title still navigates to
+ScenesView; clicking the focus chip still navigates to the character.
+`tsc --noEmit`/`npm run build` clean.
