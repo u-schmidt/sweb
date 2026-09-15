@@ -224,17 +224,27 @@ export default function ManuscriptSceneCard({
       // Seitenleiste (scrollIntoView berücksichtigt scroll-margin-top) —
       // ohne das würde der Header die obersten ~40px der Zielszene verdecken.
       <div id={`ms-scene-${s.id}`} className="border-t border-line/40 pt-3 first:border-t-0 first:pt-0 scroll-mt-12">
-        <div className="group/header flex items-center gap-2 text-xs text-ink-faint mb-2">
-          <button
-            onClick={onToggleCollapsed}
-            title={isCollapsed ? "Ausformulierung einblenden" : "Ausformulierung ausblenden"}
-            className="text-ink-faint hover:text-ink-muted p-0.5 -ml-0.5 rounded hover:bg-surface-2 shrink-0"
-          >
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={onToggleCollapsed}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" && e.key !== " ") return;
+            e.preventDefault();
+            onToggleCollapsed();
+          }}
+          title={isCollapsed ? "Ausformulierung einblenden" : "Ausformulierung ausblenden"}
+          className="group/header flex items-center gap-2 text-xs text-ink-faint mb-2 cursor-pointer hover:text-ink-muted"
+        >
+          <span className="text-ink-faint p-0.5 -ml-0.5 rounded shrink-0">
             {isCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
-          </button>
+          </span>
           {s.focus && (
             <button
-              onClick={() => onNavigateToEntity?.("characters", s.focus!)}
+              onClick={(e) => {
+                e.stopPropagation();
+                onNavigateToEntity?.("characters", s.focus!);
+              }}
               title={`Fokus: ${focusName}`}
               className="inline-flex items-center gap-1 hover:text-ink-secondary shrink-0"
             >
@@ -243,7 +253,10 @@ export default function ManuscriptSceneCard({
             </button>
           )}
           <button
-            onClick={() => onNavigateToEntity?.("scenes", s.id)}
+            onClick={(e) => {
+              e.stopPropagation();
+              onNavigateToEntity?.("scenes", s.id);
+            }}
             className="font-medium text-ink-muted hover:text-ink-secondary hover:underline truncate"
           >
             {s.title}
@@ -255,7 +268,12 @@ export default function ManuscriptSceneCard({
             // gerade vorhanden sind, an unterschiedliche Stellen (sah bei
             // eingeklappten Szenen mit wechselnd langen Titeln inkonsistent
             // aus). So stehen beide Icons in jeder Zeile am selben rechten Rand.
-            <div className="ml-auto flex items-center gap-1 shrink-0">
+            // onClick hier stoppt die Propagation fürs ganze Cluster (inkl.
+            // Dropdown-Menü) auf einmal, statt an jedem der vier Menüpunkte
+            // einzeln -- die Zeile selbst togglet jetzt Ein-/Ausklappen.
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="ml-auto flex items-center gap-1 shrink-0">
               {effectiveVersion && (
                 <button
                   onClick={() => onOpenEditor?.(`${s.id}::${effectiveVersion.id}`)}
