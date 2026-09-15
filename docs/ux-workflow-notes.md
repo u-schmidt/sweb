@@ -3110,6 +3110,59 @@ buttons hide only their own section; Rail's tab content (`Notizen` on
 renders correctly under the new header. `tsc --noEmit`/`npm run build`
 clean.
 
+## Sidebar unification: dropped the stacked layout for a single tabbed column (2026-09-15)
+
+Third revision of the same feature, same day. User tried the stacked
+Rail-on-top/Chat-pinned-below design (previous two entries above) for real,
+confirmed the direction itself was worth keeping for the moment, then came
+back with a clear verdict on the stacked layout specifically: on a small
+screen, two half-height panels is just too little space to work in. Proposed
+instead exactly the option this whole thread had originally set aside for
+costing the simultaneous-view case — one column, one tab visible at a time,
+Chat as just another tab alongside whatever the active view publishes. Given
+they'd now tried the alternative and picked this deliberately (not guessing
+at the tradeoff anymore), this is the settled direction, not another
+tentative pass.
+
+**What changed.** `SidePanel.tsx` no longer stacks two sections — it builds
+one flat tab list: whatever `usePublishSidePanelTabs` tabs the active view
+contributed, with a `chatTab` (rendering `<ChatPanel>`) always appended
+after them. Only one tab's content renders at a time, exactly the pre-merge
+`SidePanel` mechanism, with Chat now just one more entry instead of a
+separate hard-coded panel. Ordering (view tabs first, Chat last) means a
+view with its own tabs (EditorView's Kontext/Pfad, CharactersPage's
+Szenen/Beziehungen/Pfad, ChaptersPage's Reihenfolge, ScenesView's Notizen)
+still defaults to showing that, with Chat one click away; a view with
+nothing to contribute (Story, Timeline, Graph, Manuskript, …) shows Chat
+directly, since it's the only tab. Selecting "Chat" while browsing sticks
+across view navigation (its tab id is always present, unlike view-specific
+ids), matching how the old separate Chat panel could stay open across
+navigation.
+
+**Also dropped the width-collapse-to-44px-sliver layer** that both prior
+stacked-layout passes had — with a single always-there tab bar and one
+plain open/close boolean, that extra layer wasn't solving a problem this
+version still has. `App.tsx` is back to one persisted boolean
+(`sidePanelOpen`, reusing the original `sweb.sidePanelOpen` key/default —
+full circle from where this thread started), and the header lost its
+dedicated "Chat" button entirely: Chat is no longer special enough in the
+header to warrant its own icon now that it's just a tab, reachable from
+the panel's own tab bar like everything else. One "×" at the end of the
+tab bar (not per-section, since there's only one section now) closes the
+whole panel.
+
+`ChatPanel.tsx` lost the `onHide`/tab-adjacent chrome from the previous
+pass — it's back to close to its pre-merge shape (own header, no outer
+aside/width/visibility props at all), since visibility is now purely "is
+the chat tab selected," decided entirely by `SidePanel`.
+
+**Verified live**: Story page (no published tabs) shows Chat directly under
+a plain label; a scene-version in `EditorView` shows a three-tab bar
+(Kontext/Pfad/Chat), switching between all three works and each keeps its
+own state; the single "×" closes the whole panel and the single header
+button reopens it on whichever tab was last active. `tsc --noEmit`/
+`npm run build` clean.
+
 ## Glossary overview tile (2026-09-15)
 
 Story page's "Übersicht" tile row (`StoryPage.tsx`) had a tile per

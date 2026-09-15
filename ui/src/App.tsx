@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke, listen, isMacTauriWindow } from "./runtime/tauri";
 import { applyTheme } from "./lib/theme";
 import { resolveEditorEntity } from "./lib/editorEntity";
-import { ArrowLeft, FolderOpen, Home, Plus, Loader2, RefreshCw, X, MessageSquare, PanelRight } from "lucide-react";
+import { ArrowLeft, FolderOpen, Home, Plus, Loader2, RefreshCw, X, PanelRight } from "lucide-react";
 import Sidebar from "./components/Sidebar";
 import SidePanel from "./components/SidePanel";
 import StoryPage from "./components/StoryPage";
@@ -101,19 +101,15 @@ function App() {
   const [reloadSignal, setReloadSignal] = useState(0);
   // Modal für "Neue Story": fragt den Titel ab, danach Ordner wählen + anlegen.
   const [newStoryOpen, setNewStoryOpen] = useState(false);
-  // Seitenleiste (siehe SidePanel.tsx) — vereint Context-Rail + Chat in
-  // einem Panel (siehe docs/ux-workflow-notes.md, Problem C #8). Genau ZWEI
-  // unabhängige, persistierte Sichtbarkeits-Booleans, je einer pro Sektion
-  // (kein zusätzlicher Breiten-Kollaps mehr — eine frühere Version hatte
-  // drei verschachtelte Zustände, was die Kopfzeilen-Buttons nie wirklich
-  // "schließen" ließ, nur Sektionen umschalten; siehe SidePanel.tsx-Kommentar
-  // für die Begründung der Vereinfachung). railVisible behält den Default
-  // (offen) von railOpen bei — Rail war schon "immer im Blickfeld" gedacht.
-  // chatVisible startet weiterhin zu (bewusst geöffnet statt automatisch
-  // da), merkt sich das aber übers Panel hinweg statt bei jeder neuen
-  // Sitzung zurückzufallen.
-  const [railVisible, toggleRailVisible] = usePersistedBoolean("sweb.sidePanelRailVisible", true);
-  const [chatVisible, toggleChatVisible] = usePersistedBoolean("sweb.sidePanelChatVisible", false);
+  // Seitenleiste (siehe SidePanel.tsx) — EIN Panel, EINE Spalte, zeigt immer
+  // nur einen Tab (Chat oder einen von der aktiven Sicht beigesteuerten,
+  // siehe lib/sidePanel.ts). Frühere Versionen stapelten Rail und Chat
+  // gleichzeitig sichtbar übereinander bzw. hatten mehrere verschachtelte
+  // Ein-/Ausklapp-Ebenen (siehe docs/ux-workflow-notes.md, Problem C #8) —
+  // auf kleinen Bildschirmen war dafür zu wenig Platz, und die vielen
+  // Zustände waren verwirrend. Jetzt genau EIN Sichtbarkeits-Boolean für
+  // das ganze Panel; welcher Tab gezeigt wird, entscheidet SidePanel selbst.
+  const [sidePanelOpen, toggleSidePanelOpen] = usePersistedBoolean("sweb.sidePanelOpen", true);
   // Chat-Sessions (Verlauf, Umschalten, Persistenz) leben vollständig in
   // ChatPanel selbst — pro Story gespeichert (siehe list_chat_sessions in
   // src-tauri/src/lib.rs), braucht deshalb keinen Zustand mehr hier oben.
@@ -557,21 +553,11 @@ function App() {
           title="Seitenleiste"
           aria-label="Seitenleiste"
           className={`w-7 h-7 rounded inline-flex items-center justify-center ${
-            railVisible ? "text-ink bg-surface-1" : "text-ink-muted hover:text-ink hover:bg-surface-1"
+            sidePanelOpen ? "text-ink bg-surface-1" : "text-ink-muted hover:text-ink hover:bg-surface-1"
           }`}
-          onClick={toggleRailVisible}
+          onClick={toggleSidePanelOpen}
         >
           <PanelRight size={14} />
-        </button>
-        <button
-          title="Chat"
-          aria-label="Chat"
-          className={`w-7 h-7 rounded inline-flex items-center justify-center ${
-            chatVisible ? "text-ink bg-surface-1" : "text-ink-muted hover:text-ink hover:bg-surface-1"
-          }`}
-          onClick={toggleChatVisible}
-        >
-          <MessageSquare size={14} />
         </button>
       </header>
 
@@ -697,20 +683,17 @@ function App() {
           )}
         </div>
 
-        {/* Globale Seitenleiste (siehe SidePanel.tsx) — vereint Context-Rail
-            (Inhalt kommt von der jeweils aktiven Sicht, siehe lib/sidePanel.ts)
-            und Chat in einem Panel, beide Sektionen unabhängig ein-/
-            ausblendbar, siehe docs/ux-workflow-notes.md Problem C #8.
-            SidePanel rendert selbst `null`, wenn beide Sektionen aus sind —
-            kein bedingtes Mounten hier nötig. */}
-        <SidePanel
-          railVisible={railVisible}
-          onToggleRail={toggleRailVisible}
-          chatVisible={chatVisible}
-          onToggleChat={toggleChatVisible}
-          chatContext={chatContext}
-          chatStoryPath={storyPath ?? ""}
-        />
+        {/* Globale Seitenleiste (siehe SidePanel.tsx) — eine Spalte, zeigt
+            immer nur einen Tab (Chat oder einen von der aktiven Sicht
+            beigesteuerten, siehe lib/sidePanel.ts), siehe
+            docs/ux-workflow-notes.md Problem C #8. */}
+        {sidePanelOpen && (
+          <SidePanel
+            onClose={toggleSidePanelOpen}
+            chatContext={chatContext}
+            chatStoryPath={storyPath ?? ""}
+          />
+        )}
       </div>
 
       {/* Neue-Story-Modal: Titel abfragen, dann Ordner wählen + anlegen */}

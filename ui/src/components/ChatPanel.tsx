@@ -1,6 +1,7 @@
-/** ChatPanel — Rechtes Sidepanel, das über den Hermes-API-Server (Port 8643)
- *  mit dem Agenten spricht. Nutzt die Settings (api_base_url + api_key), die
- *  in der SettingsPage hinterlegt werden. Global in allen Sichten sichtbar.
+/** ChatPanel — Chat-Tab-Inhalt im globalen SidePanel (siehe dort), der über
+ *  den Hermes-API-Server (Port 8643) mit dem Agenten spricht. Nutzt die
+ *  Settings (api_base_url + api_key), die in der SettingsPage hinterlegt
+ *  werden. Immer als "Chat"-Tab verfügbar, in allen Sichten.
  *
  *  Sessions werden PRO STORY gespeichert (list_chat_sessions/save_chat_session/
  *  delete_chat_session, siehe chat_sessions_path in src-tauri/src/lib.rs) —
@@ -14,7 +15,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { invoke, listen } from "../runtime/tauri";
-import { Bot, Send, Loader2, Plus, Square, X, ChevronDown, Trash2, RotateCcw } from "lucide-react";
+import { Bot, Send, Loader2, Plus, Square, ChevronDown, Trash2, RotateCcw } from "lucide-react";
 import { renderMarkdown } from "../lib/markdown";
 import ConfirmDeleteInline from "./shared/ConfirmDeleteInline";
 import EntityDiffView, { type EntityDiff } from "./chat/EntityDiffView";
@@ -80,16 +81,14 @@ function deriveTitle(messages: Message[]): string {
 const SEND_TIMEOUT_MS = 5 * 60 * 1000;
 
 export default function ChatPanel({
-  onHide,
   context,
   storyPath,
 }: {
-  // Sichtbarkeit wird vom umschließenden SidePanel gesteuert (gemeinsames
-  // Panel mit dem Context-Rail, siehe docs/ux-workflow-notes.md, Problem C
-  // #8) — kein eigenes Aside/eigene Breite mehr hier, und kein eigener
-  // Eingeklappt-Zustand: ist der Chat nicht sichtbar, mountet SidePanel
-  // dieses Bauteil schlicht nicht (wie vor dem Merge).
-  onHide: () => void;
+  // Rendert als EIN Tab-Inhalt im gemeinsamen SidePanel (siehe dessen
+  // Kommentar, docs/ux-workflow-notes.md Problem C #8) — kein eigenes
+  // Aside/eigene Breite/eigenes Sichtbarkeits-Prop mehr hier; Sichtbarkeit
+  // ist einfach "ist der Chat-Tab gerade ausgewählt", von SidePanel über
+  // die normale Tab-Auswahl (SidePanel-internes activeTabId) entschieden.
   context: string;
   // Story, der die Sessions gehören (siehe Kommentar oben) — leer, wenn
   // (noch) keine Story geladen ist; Persistenz ist dann deaktiviert
@@ -738,13 +737,10 @@ export default function ChatPanel({
   const hiddenSessionCount = matchingSessions.length - visibleSessions.length;
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col border-t border-line bg-surface-0">
-      {/* Kopf — Session-Umschalter statt statischem Titel. Gleiche
-          Höhe/Innenabstand/Hintergrund wie der Rail-Kopf im umschließenden
-          SidePanel (bewusst identisch gehalten, siehe dessen Kommentar) —
-          damit die Grenze zwischen den beiden Sektionen eindeutig ist. */}
-      <div className="px-3 py-2 border-b border-line bg-surface-1/60 flex items-center gap-1.5 shrink-0">
-        <Bot size={13} className="text-ink-faint shrink-0" />
+    <div className="flex-1 min-h-0 flex flex-col">
+      {/* Kopf — Session-Umschalter statt statischem Titel. */}
+      <div className="px-4 py-3 border-b border-line flex items-center gap-2 shrink-0">
+        <Bot size={15} className="text-ink-secondary shrink-0" />
         <div className="relative min-w-0 flex-1" ref={switcherRef}>
           <button
             onClick={() => setSwitcherOpen((o) => !o)}
@@ -830,13 +826,6 @@ export default function ChatPanel({
             </div>
           )}
         </div>
-        <button
-          onClick={onHide}
-          title="Chat ausblenden"
-          className="text-ink-faint hover:text-ink-secondary p-1 rounded hover:bg-surface-1 shrink-0"
-        >
-          <X size={14} />
-        </button>
       </div>
 
       {/* Kontext-Anzeige: was der Agent gerade "sieht" */}
