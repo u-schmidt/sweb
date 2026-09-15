@@ -2854,3 +2854,23 @@ the reference pattern.
 in their `onSaved` handlers. Verified live: creating a character jumps
 straight to it, selected and showing its detail panel, no more
 search-and-click required.
+
+## New scene auto-gets a first version (2026-09-15)
+
+A scene with no version was always a required, immediate second step
+(create scene, then manually "Weitere Version anlegen"). Fixed by
+having `ScenesView.createScene` call `create_scene_version` (id "v1",
+empty label, status "draft") right after `create_scene` succeeds.
+
+First attempt also explicitly set `selected-version: "v1"` via a
+reconstructed entity + `update_entity` call, to make the new version
+the canonical one. Dropped that — found the existing comment at
+`sceneVersions.length !== 1` in the same file: the app already treats
+"exactly one version, none explicitly selected" as the designed-for
+common case (~90% of real scenes per that comment), falling back to it
+everywhere (`effectiveVersion`) without needing the field set. Setting
+it explicitly would have added a fragile reconstruction of the just-
+written entity shape for a difference nothing actually displays.
+Simpler version verified identically live: new scene shows "1 Version"
+and its version editor immediately, no manual second step, no extra
+round-trip.
