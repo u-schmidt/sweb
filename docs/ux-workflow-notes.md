@@ -2794,3 +2794,45 @@ Not touched: `repoint_chapter_timeline` likely has the identical
 "unconditional step 1" shape, but chapters are a single-type chain with
 no fork-via-cross-type-linking risk, and it wasn't part of what broke
 here — left alone unless it comes up for real.
+
+## Timeline-Dualismus: the actual rendering bug, found last (2026-09-15)
+
+After both backend fixes above, the user rebuilt, restarted, and still
+saw the same symptom: the real scene rendered at the very bottom,
+grouped with the truly-unassigned scenes. Re-verified the backend
+directly against the real files again (same throwaway
+`examples/inspect_timeline.rs` approach) — `full_timeline()` had it
+correctly positioned, 5th of 37 items, no issues. So the backend was
+never the (whole) problem.
+
+Found it in `TimelinePage.tsx`: `visibleNodes` (the array actually
+rendered on the axis) was built from two **separate, sequential**
+loops — one over `eventItems` (all events), then one over
+`standaloneItems` (all standalone scenes) appended after. That
+structurally puts every standalone scene after every event, full stop,
+regardless of where `full_timeline()` — which already returns one
+correctly interleaved array — actually placed it. The backend fixes
+earlier the same day fixed real, separate bugs (forks from type-scoped
+auto-repoint, an overeager relocate-assumption on manual fixes) and
+were worth doing regardless, but neither could have fixed *this*
+symptom — the rendering code was discarding the correct order before
+either of them mattered.
+
+This is likely the real explanation for the *original* report days
+ago ("events first, scenes behind, always") — the fork/dangling-edge
+bugs were real and worth fixing, but even a perfectly-computed,
+fork-free `full_timeline()` result would still have rendered wrong
+through this loop structure.
+
+**Fix**: build `visibleNodes` with a single pass over `items` (the
+`full_timeline()` order) instead, dispatching on `item.type` per
+iteration but preserving position. Same per-type filter logic as
+before (importance/category for events, location/character for both),
+just no longer restructuring the order. `eventItems`/`standaloneItems`
+stay as they were for the other things that use them (category list,
+location/character filter chips) — only the node-list construction
+changed.
+
+**Verified live** (mock): gave a standalone scene `timeline-after:
+marktfest` (the first of two events) — it now renders between the two
+events instead of after both. `tsc --noEmit`/`npm run build` clean.
