@@ -1124,6 +1124,78 @@ pub fn delete_scene(root: &Path, scene_id: &str) -> Result<(), String> {
     Ok(())
 }
 
+// Setzt das `selected-version`-Feld im Frontmatter einer Scene-Datei (analog
+// zu set_timeline_after/set_chapter_after oben). Anders als dort ist der
+// "Feld existiert noch nicht"-Fall hier der REGELFALL statt die Ausnahme --
+// eine frisch angelegte Szene hat nie schon ein selected-version. Deshalb
+// wird hier bewusst vor der LETZTEN `---`-Zeile eingefügt (der schließenden),
+// nicht vor der ersten passenden wie in den beiden Funktionen oben (die für
+// den "Feld existiert schon"-Fall geschrieben wurden und im "existiert
+// noch nicht"-Zweig vor die ÖFFNENDE `---`-Zeile einfügen würden).
+fn set_scene_selected_version(path: &Path, version_id: &str) -> Result<(), String> {
+    let content = std::fs::read_to_string(path)
+        .map_err(|e| format!("Fehler beim Lesen von {}: {e}", path.display()))?;
+
+    let mut lines: Vec<String> = content.lines().map(|l| l.to_string()).collect();
+    let mut replaced = false;
+
+    for line in lines.iter_mut() {
+        if line.trim_start().starts_with("selected-version:") {
+            *line = format!("selected-version: {}", yaml_scalar(version_id));
+            replaced = true;
+            break;
+        }
+    }
+
+    if !replaced {
+        if let Some(idx) = lines.iter().rposition(|l| l.trim() == "---") {
+            lines.insert(idx, format!("selected-version: {}", yaml_scalar(version_id)));
+        }
+    }
+
+    let new_content = lines.join("\n");
+    std::fs::write(path, new_content)
+        .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
+    Ok(())
+}
+
+// Einmaliger Reparatur-Helfer für Bestandsdaten von vor `create_scene_version`s
+// Auto-Select (siehe dort): Szenen mit GENAU einer Version, aber ohne
+// gesetztes `selected-version`, bekommen ihre einzige Version nachträglich
+// markiert. Rührt Szenen mit 0 oder >1 Versionen nicht an -- bei >1 Versionen
+// wäre ein fehlendes selected-version potenziell eine bewusste Abwahl (Stern
+// erneut geklickt), die nicht überschrieben werden soll. Gibt die IDs der
+// reparierten Szenen zurück.
+pub fn backfill_scene_selected_versions(root: &Path) -> Result<Vec<String>, String> {
+    let loaded = parser::load_entities(root);
+
+    let mut version_counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut single_version_id: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    for le in &loaded {
+        if let Entity::SceneVersion(v) = &le.entity {
+            *version_counts.entry(v.scene.clone()).or_insert(0) += 1;
+            single_version_id.insert(v.scene.clone(), v.common.id.clone());
+        }
+    }
+
+    let mut fixed = Vec::new();
+    for le in &loaded {
+        let Entity::Scene(s) = &le.entity else { continue };
+        let has_selected = s.selected_version.as_deref().is_some_and(|v| !v.is_empty());
+        if has_selected {
+            continue;
+        }
+        if version_counts.get(&s.common.id).copied() != Some(1) {
+            continue;
+        }
+        let version_id = single_version_id.get(&s.common.id).expect("count==1 impliziert Eintrag");
+        set_scene_selected_version(&le.path, version_id)?;
+        fixed.push(s.common.id.clone());
+    }
+
+    Ok(fixed)
+}
+
 // ============ Scene-Versionen ============
 // Eine Scene-Version ist eine eigene Datei `<scene-id>_<version-id>.md`, im
 // kanonischen Fall unter `Versions/`, die ihre Scene über `scene:` referenziert.
@@ -1140,6 +1212,15 @@ pub fn create_scene_version(
     if path.exists() {
         return Err(format!("Version existiert bereits: {}", path.display()));
     }
+
+    // Vor dem Schreiben prüfen, ob dies die ERSTE Version dieser Szene ist --
+    // danach würde load_entities die neue Datei schon mitzählen. Eine Szene
+    // ohne markierte Version wäre sonst inkonsistent: die UI zeigt den Stern
+    // erst, seit die Versions-Liste sichtbar ist, setzt ihn aber nirgends
+    // automatisch (siehe ScenesView.tsx effectiveVersion-Kommentar).
+    let is_first_version = !parser::load_entities(root).into_iter().any(
+        |le| matches!(&le.entity, Entity::SceneVersion(v) if v.scene == scene_id),
+    );
 
     let mut fm = String::from("---\n");
     fm.push_str("type: scene-version\n");
@@ -1161,6 +1242,17 @@ pub fn create_scene_version(
     let content = format!("{fm}{body}");
     std::fs::write(&path, content)
         .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
+
+    if is_first_version {
+        if let Some(scene_path) = parser::load_entities(root)
+            .into_iter()
+            .find(|le| matches!(&le.entity, Entity::Scene(s) if s.common.id == scene_id))
+            .map(|le| le.path)
+        {
+            set_scene_selected_version(&scene_path, version_id)?;
+        }
+    }
+
     Ok(path)
 }
 
@@ -2131,6 +2223,71 @@ mod tests {
         // Doppelt anlegen -> Fehler.
         let again = create_scene_version(&dir, "scene-104", "v2", "Zweiter Entwurf", "draft");
         assert!(again.is_err());
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn create_scene_version_markiert_erste_version_als_selected() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_csv_sel_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        create_scene(&dir, "scene-1", "beispielstory", "Ankunft", "", "", &[], "", "").unwrap();
+        create_scene_version(&dir, "scene-1", "v1", "", "draft").unwrap();
+
+        let scene_content =
+            std::fs::read_to_string(dir.join("Scenes").join("scene-1.md")).unwrap();
+        assert!(scene_content.contains("selected-version: v1"));
+        // Frontmatter bleibt gültig (schließendes --- weiterhin vorhanden, nicht
+        // vor das öffnende verschoben).
+        assert!(scene_content.starts_with("---\n"));
+
+        // Zweite Version darf die bestehende Auswahl NICHT überschreiben.
+        create_scene_version(&dir, "scene-1", "v2", "", "draft").unwrap();
+        let scene_content =
+            std::fs::read_to_string(dir.join("Scenes").join("scene-1.md")).unwrap();
+        assert!(scene_content.contains("selected-version: v1"));
+        assert!(!scene_content.contains("selected-version: v2"));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn backfill_scene_selected_versions_repariert_nur_eindeutige_faelle() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_backfill_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // Fall 1: genau eine Version, kein selected-version -> wird repariert.
+        create_scene(&dir, "scene-1", "beispielstory", "Ankunft", "", "", &[], "", "").unwrap();
+        create_scene_version(&dir, "scene-1", "v1", "", "draft").unwrap();
+        // Danach künstlich zurücksetzen, um den Bestandsdaten-Fall (vor dem
+        // Auto-Select-Fix) zu simulieren.
+        let scene1_path = dir.join("Scenes").join("scene-1.md");
+        let content = std::fs::read_to_string(&scene1_path).unwrap();
+        std::fs::write(&scene1_path, content.replace("selected-version: v1\n", "")).unwrap();
+
+        // Fall 2: zwei Versionen, keine ausgewählt -> bleibt unangetastet
+        // (könnte eine bewusste Abwahl sein).
+        create_scene(&dir, "scene-2", "beispielstory", "Flucht", "", "", &[], "", "").unwrap();
+        create_scene_version(&dir, "scene-2", "v1", "", "draft").unwrap();
+        create_scene_version(&dir, "scene-2", "v2", "", "draft").unwrap();
+        let scene2_path = dir.join("Scenes").join("scene-2.md");
+        let content = std::fs::read_to_string(&scene2_path).unwrap();
+        std::fs::write(&scene2_path, content.replace("selected-version: v1\n", "")).unwrap();
+
+        // Fall 3: eine Version, aber schon explizit ausgewählt -> unangetastet.
+        create_scene(&dir, "scene-3", "beispielstory", "Kontakt", "", "", &[], "", "").unwrap();
+        create_scene_version(&dir, "scene-3", "v1", "", "draft").unwrap();
+
+        let fixed = backfill_scene_selected_versions(&dir).unwrap();
+        assert_eq!(fixed, vec!["scene-1".to_string()]);
+
+        assert!(std::fs::read_to_string(&scene1_path)
+            .unwrap()
+            .contains("selected-version: v1"));
+        assert!(!std::fs::read_to_string(&scene2_path)
+            .unwrap()
+            .contains("selected-version:"));
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
