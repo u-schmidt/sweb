@@ -306,7 +306,7 @@ fn set_timeline_after(path: &Path, new_after: &str) -> Result<(), String> {
     // Feld existierte nicht -> vor dem schließenden --- einfügen.
     if !replaced && !new_after.is_empty() {
         // Die schließende --- Zeile finden und davor einfügen.
-        if let Some(idx) = lines.iter().position(|l| l.trim() == "---") {
+        if let Some(idx) = lines.iter().rposition(|l| l.trim() == "---") {
             lines.insert(idx, format!("timeline-after: {new_after}"));
         }
     }
@@ -1014,7 +1014,7 @@ fn set_chapter_after(path: &Path, new_after: &str) -> Result<(), String> {
     }
 
     if !replaced && !new_after.is_empty() {
-        if let Some(idx) = lines.iter().position(|l| l.trim() == "---") {
+        if let Some(idx) = lines.iter().rposition(|l| l.trim() == "---") {
             lines.insert(idx, format!("after: {new_after}"));
         }
     }
@@ -2778,6 +2778,69 @@ mod tests {
         assert!(c2.contains("after: chap-3"), "Kapitel 2 muss auf chap-3 zeigen");
         let c3 = std::fs::read_to_string(dir.join("Chapters").join("chap-3.md")).unwrap();
         assert!(c3.contains("after: chap-1"), "Kapitel 3 muss auf chap-1 zeigen");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn set_timeline_after_fuegt_fehlendes_feld_vor_dem_schliessenden_delimiter_ein() {
+        // Regression: `set_timeline_after` muss das Feld vor das SCHLIESSENDE
+        // `---` einfügen, nicht vor das öffnende (sonst landet das Feld
+        // außerhalb des Frontmatters und die Datei wird kaputt).
+        let dir = std::env::temp_dir().join(format!("sweb_writer_sta_ins_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // Szene ohne `after` anlegen -> kein timeline-after-Feld im Frontmatter.
+        let path = create_scene(&dir, "scene-1", "beispielstory", "Ankunft", "", "", &[], "", "").unwrap();
+        let before = std::fs::read_to_string(&path).unwrap();
+        assert!(!before.contains("timeline-after"));
+
+        set_timeline_after(&path, "scene-0").unwrap();
+
+        let after = std::fs::read_to_string(&path).unwrap();
+        assert!(after.starts_with("---\n"), "Frontmatter muss weiterhin mit --- beginnen, war: {after}");
+        assert!(after.contains("timeline-after: scene-0"));
+
+        let loaded = parser::load_entities(&dir);
+        let scene = loaded
+            .iter()
+            .find_map(|le| match &le.entity {
+                Entity::Scene(s) if s.common.id == "scene-1" => Some(s),
+                _ => None,
+            })
+            .expect("scene-1 muss weiterhin parsbar sein");
+        assert_eq!(scene.timeline_after.as_deref(), Some("scene-0"));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn set_chapter_after_fuegt_fehlendes_feld_vor_dem_schliessenden_delimiter_ein() {
+        // Regression: analog zu set_timeline_after -- das Feld darf nicht vor
+        // das öffnende `---` rutschen.
+        let dir = std::env::temp_dir().join(format!("sweb_writer_sca_ins_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // Kapitel ohne `after` anlegen -> kein after-Feld im Frontmatter.
+        let path = create_chapter(&dir, "chap-1", "beispielstory", "Kapitel 1", "").unwrap();
+        let before = std::fs::read_to_string(&path).unwrap();
+        assert!(!before.contains("\nafter:"));
+
+        set_chapter_after(&path, "chap-0").unwrap();
+
+        let after = std::fs::read_to_string(&path).unwrap();
+        assert!(after.starts_with("---\n"), "Frontmatter muss weiterhin mit --- beginnen, war: {after}");
+        assert!(after.contains("after: chap-0"));
+
+        let loaded = parser::load_entities(&dir);
+        let chapter = loaded
+            .iter()
+            .find_map(|le| match &le.entity {
+                Entity::Chapter(c) if c.common.id == "chap-1" => Some(c),
+                _ => None,
+            })
+            .expect("chap-1 muss weiterhin parsbar sein");
+        assert_eq!(chapter.after.as_deref(), Some("chap-0"));
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
