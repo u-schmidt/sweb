@@ -3,7 +3,10 @@
  *  Erstnutzer — man musste jeden Eintrag einzeln hovern, um zu wissen, was
  *  er tut). */
 
-import { Home, BookOpen, Map, MapPin, Users, Layers, Lightbulb, Network, NotebookText, Globe, Settings, Pencil, X, LucideIcon } from "lucide-react";
+import { Home, BookOpen, Map, MapPin, Users, Layers, Lightbulb, Network, NotebookText, Globe, Settings, Pencil, X, Search, LucideIcon } from "lucide-react";
+import { isMacTauriWindow } from "../runtime/tauri";
+
+const SEARCH_SHORTCUT_HINT = isMacTauriWindow() ? "⌘K" : "Strg+K";
 
 type NavItem = {
   icon: LucideIcon;
@@ -40,9 +43,10 @@ interface Props {
   openEntities: { id: string; title: string; active: boolean }[];
   onSelectEntity: (id: string) => void;
   onCloseEntity: (id: string) => void;
+  onOpenSearch: () => void;
 }
 
-export default function Sidebar({ currentView, onNavigate, openEntities, onSelectEntity, onCloseEntity }: Props) {
+export default function Sidebar({ currentView, onNavigate, openEntities, onSelectEntity, onCloseEntity, onOpenSearch }: Props) {
   const renderItem = (item: NavItem) => {
     const Icon = item.icon;
     const active = currentView === item.view;
@@ -68,6 +72,18 @@ export default function Sidebar({ currentView, onNavigate, openEntities, onSelec
 
   return (
     <aside className="w-48 bg-surface-0 border-r border-line flex flex-col shrink-0">
+      <div className="flex flex-col">
+        <button
+          onClick={onOpenSearch}
+          title={`Suchen (${SEARCH_SHORTCUT_HINT})`}
+          className="w-full flex items-center gap-3 px-4 py-2.5 text-sm transition-colors cursor-pointer text-ink-muted hover:text-ink-secondary border-l-2 border-transparent hover:bg-surface-1/50"
+        >
+          <Search size={16} className="shrink-0" />
+          <span className="flex-1 text-left truncate">Suchen</span>
+          <span className="text-[10px] text-ink-faint shrink-0">{SEARCH_SHORTCUT_HINT}</span>
+        </button>
+        <div className="border-t border-line my-1" />
+      </div>
       <div className="flex flex-col">{NAV_ITEMS.map(renderItem)}</div>
       {openEntities.length > 0 && (
         <div className="flex flex-col">

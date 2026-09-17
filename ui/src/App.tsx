@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { invoke, listen, isMacTauriWindow } from "./runtime/tauri";
 import { applyTheme } from "./lib/theme";
 import { resolveEditorEntity } from "./lib/editorEntity";
-import { ArrowLeft, FolderOpen, Home, Plus, Loader2, RefreshCw, X, PanelRight } from "lucide-react";
+import { ArrowLeft, FolderOpen, Home, Plus, Loader2, RefreshCw, Search, X, PanelRight } from "lucide-react";
 import Sidebar from "./components/Sidebar";
 import SidePanel from "./components/SidePanel";
+import CommandPalette from "./components/CommandPalette";
 import StoryPage from "./components/StoryPage";
 import TimelinePage from "./components/TimelinePage";
 import ScenesView from "./components/ScenesView";
@@ -91,6 +92,18 @@ function App() {
   const [imagePoolPath, setImagePoolPath] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   const [currentView, setCurrentView] = useState("story");
+  // Globale Suche (Cmd/Ctrl+K) — siehe CommandPalette.tsx.
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen(true);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
   // Globaler Ladezustand für den Header-Indikator (null = nichts lädt).
   const [loading, setLoading] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -540,6 +553,16 @@ function App() {
         </button>
         {story && (
           <button
+            title="Story durchsuchen (Strg/⌘+K)"
+            aria-label="Story durchsuchen"
+            className="w-7 h-7 rounded inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-1"
+            onClick={() => setPaletteOpen(true)}
+          >
+            <Search size={14} />
+          </button>
+        )}
+        {story && (
+          <button
             title="Aktuelle Sicht neu laden (z.B. wenn der Agent im Hintergrund etwas geändert hat)"
             aria-label="Neu laden"
             disabled={refreshing}
@@ -569,6 +592,7 @@ function App() {
           openEntities={openEditorEntities}
           onSelectEntity={activateEntity}
           onCloseEntity={closeEntity}
+          onOpenSearch={() => setPaletteOpen(true)}
         />
 
         <div className="flex-1 min-h-0 overflow-auto">
@@ -695,6 +719,18 @@ function App() {
           />
         )}
       </div>
+
+      {/* Globale Suche (Cmd/Ctrl+K) — siehe CommandPalette.tsx */}
+      {story && (
+        <CommandPalette
+          open={paletteOpen}
+          onClose={() => setPaletteOpen(false)}
+          entities={story.entities}
+          bodies={story.bodies}
+          onOpenEditor={openEditor}
+          onNavigate={goToEntity}
+        />
+      )}
 
       {/* Neue-Story-Modal: Titel abfragen, dann Ordner wählen + anlegen */}
       {newStoryOpen && (

@@ -17,6 +17,7 @@ import { useEffect, useRef } from "react";
 import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers, placeholder as placeholderExt, scrollPastEnd } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import { search, searchKeymap } from "@codemirror/search";
 
 export interface Selection {
   anchor: number;
@@ -113,7 +114,13 @@ export default function CodeMirrorEditor({
           ? []
           : [lineNumberCompartment.of(lineNumbers({ formatNumber: (n) => String(n + firstLineOffset) }))]),
         history(),
-        keymap.of([...defaultKeymap, ...historyKeymap]),
+        // Findet/springt innerhalb dieses einen Editors (Mod-f öffnen, F3/
+        // Shift-F3 bzw. Mod-g/Shift-Mod-g weiter/zurück, Escape schließt nur
+        // die Suchleiste) — siehe useEscapeKey für den zugehörigen
+        // defaultPrevented-Guard, der ein umgebendes Modal davon abhält, bei
+        // genau diesem Escape mitzuschließen.
+        search({ top: true }),
+        keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
         EditorView.lineWrapping,
         // Erlaubt, über das Dateiende hinaus zu scrollen (wie VS Codes
         // "editor.scrollBeyondLastLine") -- ohne das lag der letzte Absatz
@@ -160,6 +167,74 @@ export default function CodeMirrorEditor({
           },
           ".cm-activeLineGutter": { backgroundColor: "transparent" },
           ".cm-placeholder": { color: "var(--ink-faint)" },
+          // Suchleiste (@codemirror/search) — ohne diese Regeln wäre sie
+          // unstyled Browser-Default-Chrome statt im Look des restlichen Apps.
+          ".cm-panels": { backgroundColor: "var(--surface-1)", color: "var(--ink)" },
+          ".cm-panels-top": { borderBottom: "1px solid var(--line)" },
+          // position:relative -- Anker für den absolut positionierten
+          // Schließen-Button (siehe unten); flexWrap + die br-Regel darunter
+          // erzwingen eine eigene Zeile für Ersetzen/Alle ersetzen, statt dass
+          // sie bei schmalen Editoren direkt neben dem Schließen-Button landen
+          // (war leicht ausversehen anklickbar statt "×").
+          ".cm-search": {
+            position: "relative",
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: "0.375rem 0.5rem",
+            padding: "0.375rem 2rem 0.375rem 0.5rem",
+            fontSize: "0.8125rem",
+          },
+          ".cm-search br": { flexBasis: "100%", height: 0 },
+          ".cm-search label": { display: "inline-flex", alignItems: "center", gap: "0.25rem" },
+          ".cm-textfield": {
+            backgroundColor: "var(--surface-0)",
+            color: "var(--ink)",
+            border: "1px solid var(--line-strong)",
+            borderRadius: "0.25rem",
+            padding: "0.125rem 0.375rem",
+          },
+          ".cm-button": {
+            backgroundColor: "var(--surface-2)",
+            color: "var(--ink-secondary)",
+            border: "1px solid var(--line-strong)",
+            borderRadius: "0.25rem",
+            padding: "0.125rem 0.5rem",
+            backgroundImage: "none",
+          },
+          ".cm-button:hover": { color: "var(--ink)" },
+          // Der Schließen-Button ("×") kommt von CodeMirror ohne eigene Klasse
+          // -- hier per Attribut-Selektor rausgelöst aus dem Flex-Fluss und in
+          // die obere rechte Ecke gesetzt, klar getrennt von "Ersetzen"/"Alle
+          // ersetzen" (die sonst als Nachbarn im Fluss direkt daneben landen).
+          ".cm-search > button[name='close']": {
+            position: "absolute",
+            top: "0.25rem",
+            right: "0.375rem",
+            width: "1.25rem",
+            height: "1.25rem",
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            background: "transparent",
+            border: "none",
+            color: "var(--ink-faint)",
+            fontSize: "1rem",
+            lineHeight: 1,
+            cursor: "pointer",
+          },
+          ".cm-search > button[name='close']:hover": { color: "var(--ink)" },
+          // Deutlich sichtbare Treffer-Markierung statt der vorherigen, in der
+          // Editor-Palette (Schwarz/Weiß/Grau) kaum erkennbaren grauen Variante
+          // -- Bernstein/Orange wie schon in der CommandPalette-Treffervorschau.
+          ".cm-searchMatch": {
+            backgroundColor: "rgba(251, 191, 36, 0.4)",
+            outline: "1px solid rgba(251, 191, 36, 0.7)",
+          },
+          ".cm-searchMatch-selected": {
+            backgroundColor: "rgba(249, 115, 22, 0.65)",
+            outline: "1px solid rgba(249, 115, 22, 0.9)",
+          },
         }),
       ],
     });

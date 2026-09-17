@@ -10,7 +10,10 @@ import { useEffect } from "react";
 export function useEscapeKey(onEscape: () => void) {
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") onEscape();
+      // defaultPrevented: z.B. CodeMirrors Suchleiste (siehe CodeMirrorEditor)
+      // hat Escape schon selbst behandelt (Suchleiste schließen statt das
+      // umgebende Modal) — sonst würde hier zusätzlich das Modal mitschließen.
+      if (e.key === "Escape" && !e.defaultPrevented) onEscape();
     }
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
