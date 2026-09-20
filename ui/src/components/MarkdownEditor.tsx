@@ -8,10 +8,10 @@
  *  zu verwerfen. */
 
 import { useEffect, useRef, useState } from "react";
-import { AlertCircle, Check, Eye, Loader2, Pencil, X } from "lucide-react";
+import { AlertCircle, Check, Eye, Loader2, Pencil, Search, X } from "lucide-react";
 import { renderMarkdown } from "../lib/markdown";
 import { useEscapeKey } from "../hooks/useEscapeKey";
-import CodeMirrorEditor from "./CodeMirrorEditor";
+import CodeMirrorEditor, { type CodeMirrorEditorHandle } from "./CodeMirrorEditor";
 
 interface Props {
   title: string;          // z.B. Charaktername
@@ -27,6 +27,7 @@ type SaveStatus = "saved" | "saving" | "error";
 export default function MarkdownEditor({ title, initialBody, onSave, onClose }: Props) {
   const [body, setBody] = useState(initialBody);
   const [mode, setMode] = useState<"edit" | "preview">("edit");
+  const editorRef = useRef<CodeMirrorEditorHandle>(null);
   const [status, setStatus] = useState<SaveStatus>("saved");
   const [error, setError] = useState<string | null>(null);
 
@@ -111,6 +112,16 @@ export default function MarkdownEditor({ title, initialBody, onSave, onClose }: 
             <SaveStatusLine status={status} />
           </div>
           <div className="flex items-center gap-1 shrink-0">
+            {mode === "edit" && (
+              <button
+                onClick={() => editorRef.current?.openSearch()}
+                title="Suchen (Strg/⌘+F)"
+                aria-label="Suchen"
+                className="w-7 h-7 rounded inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-2"
+              >
+                <Search size={14} />
+              </button>
+            )}
             <div className="flex items-center border border-line-strong rounded overflow-hidden mr-1">
               <button
                 onClick={() => setMode("edit")}
@@ -140,6 +151,7 @@ export default function MarkdownEditor({ title, initialBody, onSave, onClose }: 
         {/* Inhalt: Textarea oder Vorschau */}
         {mode === "edit" ? (
           <CodeMirrorEditor
+            ref={editorRef}
             value={body}
             onChange={handleChange}
             autoFocus

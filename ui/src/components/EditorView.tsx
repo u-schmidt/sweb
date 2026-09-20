@@ -20,11 +20,11 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "../runtime/tauri";
-import { AlertCircle, Check, Eye, Loader2, Pencil, RefreshCw } from "lucide-react";
+import { AlertCircle, Check, Eye, Loader2, Pencil, RefreshCw, Search } from "lucide-react";
 import { renderMarkdown } from "../lib/markdown";
 import { resolveEditorEntity } from "../lib/editorEntity";
 import { splitSceneVersionBody } from "../lib/sceneVersion";
-import CodeMirrorEditor, { type Selection } from "./CodeMirrorEditor";
+import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from "./CodeMirrorEditor";
 import SceneVersionFields from "./SceneVersionFields";
 import { useSceneContextRailTabs } from "./SceneContextRail";
 import { usePublishSidePanelTabs } from "../lib/sidePanel";
@@ -88,6 +88,10 @@ export default function EditorView({
   // übernommen, ohne den Nutzer zu fragen.
   const [externalChange, setExternalChange] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  // Nur für den generischen Einzelfeld-Fallback unten relevant (Scene-
+  // Versionen mit erkannter Struktur haben ihre eigenen Refs pro Feld, siehe
+  // SceneVersionFields).
+  const plainEditorRef = useRef<CodeMirrorEditorHandle>(null);
 
   const lastSavedRef = useRef(initialBody);
   const bodyRef = useRef(initialBody);
@@ -298,6 +302,16 @@ export default function EditorView({
           <h2 className="text-sm font-semibold text-ink truncate">{displayTitle}</h2>
           <SaveStatusLine status={status} />
         </div>
+        {mode === "edit" && !sceneVersionParts && (
+          <button
+            onClick={() => plainEditorRef.current?.openSearch()}
+            title="Suchen (Strg/⌘+F)"
+            aria-label="Suchen"
+            className="w-7 h-7 rounded inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-1 shrink-0"
+          >
+            <Search size={14} />
+          </button>
+        )}
         <div className="flex items-center border border-line-strong rounded overflow-hidden shrink-0">
           <button
             onClick={() => setMode("edit")}
@@ -380,6 +394,7 @@ export default function EditorView({
                 />
               ) : (
                 <CodeMirrorEditor
+                  ref={plainEditorRef}
                   value={body}
                   onChange={handleChange}
                   autoFocus

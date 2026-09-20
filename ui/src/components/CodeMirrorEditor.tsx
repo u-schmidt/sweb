@@ -13,15 +13,22 @@
  *  Cursor-Sprung bei jedem Tastendruck.
  */
 
-import { useEffect, useRef } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers, placeholder as placeholderExt, scrollPastEnd } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
-import { search, searchKeymap } from "@codemirror/search";
+import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
 
 export interface Selection {
   anchor: number;
   head: number;
+}
+
+// Imperative Handle, über die ein umgebendes Toolbar-Icon die eingebaute
+// Suche öffnen kann (Mod-f funktioniert nur, wenn der Editor bereits
+// fokussiert ist — ein Klick auf einen externen Button ist das nicht).
+export interface CodeMirrorEditorHandle {
+  openSearch: () => void;
 }
 
 interface Props {
@@ -61,7 +68,7 @@ interface Props {
   firstLineOffset?: number;
 }
 
-export default function CodeMirrorEditor({
+const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function CodeMirrorEditor({
   value,
   onChange,
   placeholder,
@@ -74,9 +81,15 @@ export default function CodeMirrorEditor({
   initialSelection,
   onSelectionChange,
   firstLineOffset = 0,
-}: Props) {
+}, ref) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
+
+  useImperativeHandle(ref, () => ({
+    openSearch: () => {
+      if (viewRef.current) openSearchPanel(viewRef.current);
+    },
+  }), []);
   // Compartment für die Zeilennummern-Extension: firstLineOffset kann sich
   // ändern, ohne dass sich `value` ändert (z.B. Tippen in der Beats-Box
   // verschiebt die Zeilennummern der Ausformulierung-Box) — ein Compartment
@@ -296,4 +309,6 @@ export default function CodeMirrorEditor({
   }, [value]);
 
   return <div ref={containerRef} className={className} />;
-}
+});
+
+export default CodeMirrorEditor;

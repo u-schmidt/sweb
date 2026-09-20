@@ -18,9 +18,9 @@
  *  eigene Änderung den lokalen Zustand sofort wieder aus dem frisch
  *  erzeugten Body zurücksetzen. */
 
-import { useEffect, useState } from "react";
-import { Plus } from "lucide-react";
-import CodeMirrorEditor, { type Selection } from "./CodeMirrorEditor";
+import { useEffect, useRef, useState } from "react";
+import { Plus, Search } from "lucide-react";
+import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from "./CodeMirrorEditor";
 import { joinSceneVersionBody, sceneVersionLineOffsets, type SceneVersionParts } from "../lib/sceneVersion";
 
 interface Props {
@@ -38,7 +38,25 @@ interface Props {
 }
 
 const BOX_CLASS = "border border-line rounded-md overflow-hidden";
-const LABEL_CLASS = "text-xs text-ink-muted uppercase tracking-wide mb-1.5 px-0.5";
+
+// Label-Zeile mit Suchen-Icon (öffnet CodeMirrors eingebaute Suche in genau
+// dieser Box) — Strg/⌘+F funktioniert nur, wenn die Box schon fokussiert ist;
+// das Icon macht die Funktion auch ohne diesen Vorwissen auffindbar.
+function FieldLabel({ label, onSearch }: { label: string; onSearch: () => void }) {
+  return (
+    <div className="flex items-center justify-between mb-1.5 px-0.5">
+      <h3 className="text-xs text-ink-muted uppercase tracking-wide">{label}</h3>
+      <button
+        onClick={onSearch}
+        title="Suchen (Strg/⌘+F)"
+        aria-label={`${label} durchsuchen`}
+        className="text-ink-faint hover:text-ink-secondary p-0.5 rounded"
+      >
+        <Search size={12} />
+      </button>
+    </div>
+  );
+}
 
 export default function SceneVersionFields({
   initialParts,
@@ -52,6 +70,9 @@ export default function SceneVersionFields({
 }: Props) {
   const [parts, setParts] = useState(initialParts);
   const [notesOpen, setNotesOpen] = useState(!!initialParts.notes.trim());
+  const beatsRef = useRef<CodeMirrorEditorHandle>(null);
+  const proseRef = useRef<CodeMirrorEditorHandle>(null);
+  const notesRef = useRef<CodeMirrorEditorHandle>(null);
 
   // Reseed NUR wenn resetKey sich ändert (Entitätswechsel/externe Änderung
   // übernommen) — siehe Komponenten-Kommentar oben.
@@ -74,9 +95,10 @@ export default function SceneVersionFields({
     <div className="h-full w-full flex flex-col gap-3">
       {/* Beats — kompakt, oben. */}
       <div className="shrink-0">
-        <h3 className={LABEL_CLASS}>Beats</h3>
+        <FieldLabel label="Beats" onSearch={() => beatsRef.current?.openSearch()} />
         <div className={`${BOX_CLASS} h-28`}>
           <CodeMirrorEditor
+            ref={beatsRef}
             value={parts.beats}
             onChange={(v) => update({ ...parts, beats: v })}
             placeholder={"1. ..."}
@@ -92,9 +114,10 @@ export default function SceneVersionFields({
           EditorView) — Beats/Notizen sind meist kurz genug, dass das nicht
           nötig ist. */}
       <div className="flex-1 min-h-0 flex flex-col">
-        <h3 className={LABEL_CLASS}>Ausformulierung</h3>
+        <FieldLabel label="Ausformulierung" onSearch={() => proseRef.current?.openSearch()} />
         <div className={`${BOX_CLASS} flex-1 min-h-0`}>
           <CodeMirrorEditor
+            ref={proseRef}
             value={parts.prose}
             onChange={(v) => update({ ...parts, prose: v })}
             autoFocus
@@ -112,16 +135,19 @@ export default function SceneVersionFields({
           Text. Standardmäßig eingeklappt, wenn (noch) leer — analog zum
           "Beziehung hinzufügen"-Muster in CharactersPage. */}
       <div className="shrink-0">
-        <h3 className={LABEL_CLASS}>Notizen</h3>
         {notesOpen ? (
-          <div className={`${BOX_CLASS} h-24`}>
-            <CodeMirrorEditor
-              value={parts.notes}
-              onChange={(v) => update({ ...parts, notes: v })}
-              className="h-full w-full font-mono text-sm"
-              firstLineOffset={frontmatterLines + offsets.notes}
-            />
-          </div>
+          <>
+            <FieldLabel label="Notizen" onSearch={() => notesRef.current?.openSearch()} />
+            <div className={`${BOX_CLASS} h-24`}>
+              <CodeMirrorEditor
+                ref={notesRef}
+                value={parts.notes}
+                onChange={(v) => update({ ...parts, notes: v })}
+                className="h-full w-full font-mono text-sm"
+                firstLineOffset={frontmatterLines + offsets.notes}
+              />
+            </div>
+          </>
         ) : (
           <button
             onClick={() => setNotesOpen(true)}
