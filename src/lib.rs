@@ -6,6 +6,7 @@
 // Backend-Logik nutzen kann, muss sie als `lib` verfügbar sein. main.rs bleibt
 // als CLI-Einstiegspunkt erhalten (cargo run), nutzt aber jetzt diese Lib.
 
+pub mod cache;
 pub mod diff;
 pub mod graph;
 pub mod images;

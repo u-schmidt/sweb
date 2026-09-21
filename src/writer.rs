@@ -146,9 +146,14 @@ pub fn write_entity_to(path: &Path, entity: &Entity, body: &str) -> Result<(), S
 //   3) Schreiben. Schlägt ein einzelner Schreibvorgang fehl, werden alle in
 //      dieser Charge bereits geschriebenen Dateien auf ihren Ursprungszustand
 //      zurückgesetzt, bevor der Fehler gemeldet wird.
-pub fn write_entities_batch(root: &Path, updates: &[(Entity, String)]) -> Result<(), String> {
+// Gibt bei Erfolg alle geschriebenen Dateipfade zurück — siehe create_event.
+// Bei einem Rollback (Fehler) ist der zurückgerollte Zwischenstand für den
+// Cache-Patch nicht einzeln aufschlüsselbar (welche Dateien effektiv wieder
+// beim Alt-Inhalt liegen); der Aufrufer soll dann stattdessen den ganzen
+// Cache invalidieren (seltener Fehlerfall, Präzision lohnt sich hier nicht).
+pub fn write_entities_batch(root: &Path, updates: &[(Entity, String)]) -> Result<Vec<PathBuf>, String> {
     if updates.is_empty() {
-        return Ok(());
+        return Ok(vec![]);
     }
 
     // 1) Zielpfade auflösen (Scene-Versionen wie in write_scene_version über
@@ -196,7 +201,7 @@ pub fn write_entities_batch(root: &Path, updates: &[(Entity, String)]) -> Result
         }
     }
 
-    Ok(())
+    Ok(targets.into_iter().map(|(path, _, _)| path).collect())
 }
 
 // Baut das Frontmatter eines Events als YAML-String.
@@ -404,8 +409,10 @@ fn would_create_cycle(loaded: &[parser::LoadedEntity], from_id: &str, after_id: 
 // Wenn `after` leer ist, wird das Event ans Ende der bestehenden Kette gehängt.
 // Wenn `after` gesetzt ist, wird der bisherige Nachfolger von `after` automatisch
 // auf das neue Event umgehängt (Auto-Repoint, verkettete Liste).
-// Gibt den Pfad der neuen Datei zurück.
-pub fn create_event(root: &Path, id: &str, story: &str, title: &str, description: &str, after: &str, date: &str, importance: Option<u8>, category: &str, status: &str) -> Result<PathBuf, String> {
+// Gibt alle berührten Dateipfade zurück (Index 0 = die neue Datei selbst;
+// ggf. Index 1 = ein umgehängter Nachfolger) — für den Cache-Patch im
+// Tauri-Layer (siehe src-tauri/src/lib.rs, EntityCache::patch_path).
+pub fn create_event(root: &Path, id: &str, story: &str, title: &str, description: &str, after: &str, date: &str, importance: Option<u8>, category: &str, status: &str) -> Result<Vec<PathBuf>, String> {
     let path = target_dir(root, "event")?.join(format!("{id}.md"));
     if path.exists() {
         return Err(format!("Datei existiert bereits: {}", path.display()));
@@ -450,10 +457,12 @@ pub fn create_event(root: &Path, id: &str, story: &str, title: &str, description
         .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
 
     // Den bisherigen Nachfolger auf das neue Event umhängen.
+    let mut touched = vec![path];
     if let Some((succ_path, _succ_id)) = successor {
         set_timeline_after(&succ_path, id)?;
+        touched.push(succ_path);
     }
-    Ok(path)
+    Ok(touched)
 }
 
 // Aktualisiert das Frontmatter einer bestehenden Event-Datei.
@@ -464,6 +473,8 @@ pub fn create_event(root: &Path, id: &str, story: &str, title: &str, description
 // dann an der neuen Position eingefügt (neuer Nachfolger von `after` zeigt
 // auf dieses Event). So bleibt die verkettete Liste immer konsistent und
 // zyklenfrei.
+// Gibt alle berührten Dateipfade zurück (Index 0 = `path` selbst; ggf.
+// weitere = alter/neuer umgehängter Nachfolger) — siehe create_event.
 pub fn update_event(
     root: &Path,
     path: &Path,
@@ -474,7 +485,7 @@ pub fn update_event(
     importance: Option<u8>,
     category: &str,
     status: &str,
-) -> Result<(), String> {
+) -> Result<Vec<PathBuf>, String> {
     let content = std::fs::read_to_string(path)
         .map_err(|e| format!("Fehler beim Lesen von {}: {e}", path.display()))?;
 
@@ -519,11 +530,14 @@ pub fn update_event(
         && !after.is_empty()
         && entity_timeline_after(&loaded, after) == old_after;
 
+    let mut touched = vec![path.to_path_buf()];
+
     // Schritt 1: Event aus der alten Position herausnehmen.
     // Der alte Nachfolger (S) zeigt jetzt auf den alten Vorgänger (old_after).
     if repositioned && !is_insertion {
         if let Some((succ_path, _)) = find_timeline_successor(&loaded, &id) {
             set_timeline_after(&succ_path, &old_after)?;
+            touched.push(succ_path);
         }
     }
 
@@ -550,14 +564,17 @@ pub fn update_event(
         );
         if succ_id != id {
             set_timeline_after(&succ_path, &id)?;
+            touched.push(succ_path);
         }
     }
-    Ok(())
+    Ok(touched)
 }
 
 // Löscht eine Event-Datei. Beim Löschen wird der Nachfolger auf den Vorgänger
 // umgehängt (verkettete Liste): A -> B -> S, B löschen -> S wird "nach A".
-pub fn delete_event(root: &Path, id: &str) -> Result<(), String> {
+// Gibt alle berührten Dateipfade zurück (Index 0 = die gelöschte Datei; ggf.
+// Index 1 = der umgehängte Nachfolger) — siehe create_event.
+pub fn delete_event(root: &Path, id: &str) -> Result<Vec<PathBuf>, String> {
     // Einmal laden — Datei-Lookup UND Nachfolger-Suche fragen denselben,
     // unveränderten Stand ab (beide VOR dem Löschen unten).
     let loaded = parser::load_entities(root);
@@ -583,12 +600,14 @@ pub fn delete_event(root: &Path, id: &str) -> Result<(), String> {
     // Datei löschen.
     std::fs::remove_file(&event_path)
         .map_err(|e| format!("Fehler beim Löschen von {}: {e}", event_path.display()))?;
+    let mut touched = vec![event_path];
 
     // Nachfolger auf den Vorgänger umhängen.
     if let Some((succ_path, _succ_id)) = successor {
         set_timeline_after(&succ_path, &predecessor)?;
+        touched.push(succ_path);
     }
-    Ok(())
+    Ok(touched)
 }
 
 // ============ Generisches Erstellen/Löschen von Entitäten ============
@@ -640,13 +659,15 @@ pub fn create_entity(
 // und der bisherige Nachfolger von `after` (ein anderes Kapitel mit
 // `after == after`) wird automatisch auf das neue Kapitel umgehängt
 // (Auto-Repoint, verkettete Liste — analog zu `create_scene`).
+// Gibt alle berührten Dateipfade zurück (Index 0 = die neue Datei; ggf.
+// Index 1 = der umgehängte Nachfolger) — siehe create_event.
 pub fn create_chapter(
     root: &Path,
     chapter_id: &str,
     story: &str,
     title: &str,
     after: &str,
-) -> Result<PathBuf, String> {
+) -> Result<Vec<PathBuf>, String> {
     let path = target_dir(root, "chapter")?.join(format!("{chapter_id}.md"));
     if path.exists() {
         return Err(format!("Kapitel existiert bereits: {}", path.display()));
@@ -680,11 +701,13 @@ pub fn create_chapter(
         .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
 
     // Den bisherigen Nachfolger auf das neue Kapitel umhängen.
+    let mut touched = vec![path];
     if let Some((succ_path, _succ_id)) = successor {
         set_chapter_after(&succ_path, chapter_id)?;
+        touched.push(succ_path);
     }
 
-    Ok(path)
+    Ok(touched)
 }
 
 // Legt ein neues Verweisdokument an (type: document) und verknüpft es an der
@@ -694,13 +717,15 @@ pub fn create_chapter(
 //   "glossary"    -> story.glossary
 // Die Datei heißt `<id>.md` im Story-Root. Existiert die Datei bereits oder ist
 // die Rolle unbekannt, wird ein Fehler gemeldet.
+// Gibt alle berührten Dateipfade zurück (Index 0 = das neue Dokument; ggf.
+// Index 1 = die aktualisierte Story-Datei) — siehe create_event.
 pub fn create_document(
     root: &Path,
     story: &str,
     id: &str,
     title: &str,
     role: &str,
-) -> Result<PathBuf, String> {
+) -> Result<Vec<PathBuf>, String> {
     if role != "world-lore" && role != "guidelines" && role != "glossary" {
         return Err(format!("Unbekannte Dokument-Rolle: {role}"));
     }
@@ -729,10 +754,10 @@ pub fn create_document(
         .find(|le| matches!(&le.entity, Entity::Story(s) if s.common.id == story))
     else {
         // Kein Story-Erfolg nötig, wenn die Story fehlt — das Dokument existiert schon.
-        return Ok(path);
+        return Ok(vec![path]);
     };
     let Entity::Story(story_entity) = loaded_story.entity.clone() else {
-        return Ok(path);
+        return Ok(vec![path]);
     };
     let mut updated = story_entity;
     let target = match role {
@@ -745,7 +770,7 @@ pub fn create_document(
     }
     write_entity_to(&loaded_story.path, &Entity::Story(updated), &loaded_story.body)?;
 
-    Ok(path)
+    Ok(vec![path, loaded_story.path.clone()])
 }
 
 // Wandelt Tage seit 1970-01-01 in ein (Jahr, Monat, Tag)-Tripel um.
@@ -822,7 +847,9 @@ pub fn slugify(s: &str) -> String {
 // Für andere Entitätstypen (Character, Location, ...) wird nur die Datei
 // selbst entfernt; Referenzen darauf bleiben (dangling) und werden vom Graph
 // gemeldet (bewusst, da z.B. gelöschte Characters in vielen Szenen stehen).
-pub fn delete_entity(root: &Path, id: &str) -> Result<(), String> {
+// Gibt alle berührten Dateipfade zurück (Index 0 = die gelöschte Datei;
+// danach ggf. bereinigte Szenen) — siehe create_event.
+pub fn delete_entity(root: &Path, id: &str) -> Result<Vec<PathBuf>, String> {
     let loaded = parser::load_entities(root);
     let path = loaded
         .iter()
@@ -847,6 +874,7 @@ pub fn delete_entity(root: &Path, id: &str) -> Result<(), String> {
         });
 
     // Referenzierende Szenen bereinigen, BEVOR die Datei gelöscht wird.
+    let mut cleaned_up = Vec::new();
     match entity_type {
         Some("chapter") => {
             for le in loaded.iter() {
@@ -859,6 +887,7 @@ pub fn delete_entity(root: &Path, id: &str) -> Result<(), String> {
                 updated.chapter = None;
                 let entity = Entity::Scene(updated);
                 write_entity_to(&le.path, &entity, &le.body)?;
+                cleaned_up.push(le.path.clone());
             }
         }
         _ => {}
@@ -866,7 +895,9 @@ pub fn delete_entity(root: &Path, id: &str) -> Result<(), String> {
 
     std::fs::remove_file(&path)
         .map_err(|e| format!("Fehler beim Löschen von {}: {e}", path.display()))?;
-    Ok(())
+    let mut touched = vec![path];
+    touched.append(&mut cleaned_up);
+    Ok(touched)
 }
 
 // ============ Szenen ============
@@ -878,6 +909,8 @@ pub fn delete_entity(root: &Path, id: &str) -> Result<(), String> {
 // Nachfolger von `after` (eine andere Szene mit `timeline-after == after`) wird
 // automatisch auf die neue Szene umgehängt (Auto-Repoint, verkettete Liste —
 // analog zu `create_event`). `after` kann ein Event oder eine andere Szene sein.
+// Gibt alle berührten Dateipfade zurück (Index 0 = die neue Datei; ggf.
+// Index 1 = der umgehängte Nachfolger) — siehe create_event.
 pub fn create_scene(
     root: &Path,
     scene_id: &str,
@@ -888,7 +921,7 @@ pub fn create_scene(
     characters: &[String],
     after: &str,
     event: &str,
-) -> Result<PathBuf, String> {
+) -> Result<Vec<PathBuf>, String> {
     let path = target_dir(root, "scene")?.join(format!("{scene_id}.md"));
     if path.exists() {
         return Err(format!("Szene existiert bereits: {}", path.display()));
@@ -937,10 +970,12 @@ pub fn create_scene(
         .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
 
     // Den bisherigen Nachfolger auf die neue Szene umhängen.
+    let mut touched = vec![path];
     if let Some((succ_path, _succ_id)) = successor {
         set_timeline_after(&succ_path, scene_id)?;
+        touched.push(succ_path);
     }
-    Ok(path)
+    Ok(touched)
 }
 
 // Repointet die Scene-Kette, wenn eine Szene ihr `timeline-after` ändert.
@@ -953,15 +988,18 @@ pub fn create_scene(
 // `scene_id` = die Szene, die umgehängt wird.
 // `old_after` = der bisherige `timeline-after`-Wert (leer = war Ketten-Anfang).
 // `new_after` = der neue `timeline-after`-Wert (leer = wird Ketten-Anfang).
+// Gibt alle berührten Dateipfade zurück (der alte und/oder neue Nachfolger,
+// falls umgehängt — NICHT `scene_id`s eigene Datei, die schreibt der
+// Aufrufer separat) — siehe create_event.
 pub fn repoint_scene_timeline(
     root: &Path,
     scene_id: &str,
     old_after: &str,
     new_after: &str,
-) -> Result<(), String> {
+) -> Result<Vec<PathBuf>, String> {
     // Nur repointen, wenn sich after tatsächlich geändert hat.
     if old_after == new_after {
-        return Ok(());
+        return Ok(vec![]);
     }
 
     // Einmal laden für beide Lookups unten (is_insertion/Schritt 1/Schritt 2)
@@ -976,12 +1014,15 @@ pub fn repoint_scene_timeline(
     // darf nicht umgehängt werden.
     let is_insertion = !new_after.is_empty() && entity_timeline_after(&loaded, new_after) == old_after;
 
+    let mut touched = Vec::new();
+
     // Schritt 1: alten Nachfolger auf alten Vorgänger umhängen.
     if !is_insertion {
         if let Some((succ_path, succ_id)) = find_timeline_successor(&loaded, scene_id) {
             // Nicht auf sich selbst umhängen (falls der Nachfolger die Szene selbst ist).
             if succ_id != scene_id {
                 set_timeline_after(&succ_path, old_after)?;
+                touched.push(succ_path);
             }
         }
     }
@@ -992,11 +1033,12 @@ pub fn repoint_scene_timeline(
             // Nicht auf sich selbst umhängen.
             if succ_id != scene_id {
                 set_timeline_after(&succ_path, scene_id)?;
+                touched.push(succ_path);
             }
         }
     }
 
-    Ok(())
+    Ok(touched)
 }
 
 // ============ Kapitel-Kette (Lese-Reihenfolge) ============
@@ -1050,23 +1092,26 @@ fn set_chapter_after(path: &Path, new_after: &str) -> Result<(), String> {
 
 // Repointet die Kapitel-Kette, wenn ein Kapitel sein `after` ändert.
 // Analog zu `repoint_scene_timeline` (Zweischritt: herausnehmen + einfügen).
+// Gibt alle berührten Dateipfade zurück (siehe repoint_scene_timeline).
 pub fn repoint_chapter_timeline(
     root: &Path,
     chapter_id: &str,
     old_after: &str,
     new_after: &str,
-) -> Result<(), String> {
+) -> Result<Vec<PathBuf>, String> {
     if old_after == new_after {
-        return Ok(());
+        return Ok(vec![]);
     }
 
     // Einmal laden für beide Lookups (siehe repoint_scene_timeline).
     let loaded = parser::load_entities(root);
+    let mut touched = Vec::new();
 
     // Schritt 1: alten Nachfolger auf alten Vorgänger umhängen.
     if let Some((succ_path, succ_id)) = find_chapter_successor(&loaded, chapter_id) {
         if succ_id != chapter_id {
             set_chapter_after(&succ_path, old_after)?;
+            touched.push(succ_path);
         }
     }
 
@@ -1075,11 +1120,12 @@ pub fn repoint_chapter_timeline(
         if let Some((succ_path, succ_id)) = find_chapter_successor(&loaded, new_after) {
             if succ_id != chapter_id {
                 set_chapter_after(&succ_path, chapter_id)?;
+                touched.push(succ_path);
             }
         }
     }
 
-    Ok(())
+    Ok(touched)
 }
 
 // Löscht eine Szene und ALLE ihre Versionen. Bereinigt dabei — analog zu
@@ -1091,7 +1137,9 @@ pub fn repoint_chapter_timeline(
 //     Auto-Repoint in delete_event)
 // Referenzen aus anderen Entitätstypen (z.B. Scene.event) bleiben bewusst
 // dangling, wie auch sonst in Sweb (siehe delete_entity).
-pub fn delete_scene(root: &Path, scene_id: &str) -> Result<(), String> {
+// Gibt alle berührten Dateipfade zurück (gelöschte Szene + Versionen,
+// bereinigte Chapter/Szenen/Events) — siehe create_event.
+pub fn delete_scene(root: &Path, scene_id: &str) -> Result<Vec<PathBuf>, String> {
     let entities = parser::load_entities(root);
     let scene_entry = entities
         .iter()
@@ -1114,12 +1162,14 @@ pub fn delete_scene(root: &Path, scene_id: &str) -> Result<(), String> {
         .collect();
 
     // Referenzierende Entitäten bereinigen, BEVOR die Datei gelöscht wird.
+    let mut cleaned_up = Vec::new();
     for le in entities.iter() {
         match &le.entity {
             Entity::Chapter(ch) if ch.order.iter().any(|id| id == scene_id) => {
                 let mut updated = ch.clone();
                 updated.order.retain(|id| id != scene_id);
                 write_entity_to(&le.path, &Entity::Chapter(updated), &le.body)?;
+                cleaned_up.push(le.path.clone());
             }
             Entity::Scene(s)
                 if s.common.id != scene_id && s.timeline_after.as_deref() == Some(scene_id) =>
@@ -1127,6 +1177,7 @@ pub fn delete_scene(root: &Path, scene_id: &str) -> Result<(), String> {
                 let mut updated = s.clone();
                 updated.timeline_after = predecessor.clone();
                 write_entity_to(&le.path, &Entity::Scene(updated), &le.body)?;
+                cleaned_up.push(le.path.clone());
             }
             // Ein Event kann die gelöschte Szene ebenso gut als Vorgänger
             // haben wie eine andere Szene (gemeinsame Kette, siehe
@@ -1136,18 +1187,23 @@ pub fn delete_scene(root: &Path, scene_id: &str) -> Result<(), String> {
                 let mut updated = ev.clone();
                 updated.timeline_after = predecessor.clone();
                 write_entity_to(&le.path, &Entity::Event(updated), &le.body)?;
+                cleaned_up.push(le.path.clone());
             }
             _ => {}
         }
     }
 
-    for p in version_paths {
-        std::fs::remove_file(&p)
+    for p in &version_paths {
+        std::fs::remove_file(p)
             .map_err(|e| format!("Fehler beim Löschen von {}: {e}", p.display()))?;
     }
     std::fs::remove_file(&scene_path)
         .map_err(|e| format!("Fehler beim Löschen von {}: {e}", scene_path.display()))?;
-    Ok(())
+
+    let mut touched = vec![scene_path];
+    touched.extend(version_paths);
+    touched.append(&mut cleaned_up);
+    Ok(touched)
 }
 
 // Setzt das `selected-version`-Feld im Frontmatter einer Scene-Datei (analog
@@ -1227,13 +1283,16 @@ pub fn backfill_scene_selected_versions(root: &Path) -> Result<Vec<String>, Stri
 // kanonischen Fall unter `Versions/`, die ihre Scene über `scene:` referenziert.
 // Beats + Ausformulierung leben ATOMAR im Body der Version —
 // sie sind nicht getrennt editierbar, sondern gehören zusammen.
+// Gibt alle berührten Dateipfade zurück (Index 0 = die neue Version; ggf.
+// Index 1 = die Scene-Datei, falls als erste Version markiert) — siehe
+// create_event.
 pub fn create_scene_version(
     root: &Path,
     scene_id: &str,
     version_id: &str,
     label: &str,
     status: &str,
-) -> Result<PathBuf, String> {
+) -> Result<Vec<PathBuf>, String> {
     let path = target_dir(root, "scene-version")?.join(format!("{scene_id}_{version_id}.md"));
     if path.exists() {
         return Err(format!("Version existiert bereits: {}", path.display()));
@@ -1273,6 +1332,7 @@ pub fn create_scene_version(
     std::fs::write(&path, content)
         .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
 
+    let mut touched = vec![path];
     if is_first_version {
         if let Some(scene_path) = loaded
             .iter()
@@ -1280,16 +1340,18 @@ pub fn create_scene_version(
             .map(|le| le.path.clone())
         {
             set_scene_selected_version(&scene_path, version_id)?;
+            touched.push(scene_path);
         }
     }
 
-    Ok(path)
+    Ok(touched)
 }
 
 // Löscht eine Scene-Version-Datei über Scene-ID + Versions-ID. Der Pfad wird
 // über den Parser-Lookup gefunden (rekursiver Scan), weil die Datei in einem
 // Unterordner (z.B. `Scenes/`) liegen kann — `root.join(...)` würde ihn falsch raten.
-pub fn delete_scene_version(root: &Path, scene_id: &str, version_id: &str) -> Result<(), String> {
+// Gibt den gelöschten Dateipfad zurück — siehe create_event.
+pub fn delete_scene_version(root: &Path, scene_id: &str, version_id: &str) -> Result<Vec<PathBuf>, String> {
     let path = parser::load_entities(root)
         .into_iter()
         .find(|le| {
@@ -1299,7 +1361,7 @@ pub fn delete_scene_version(root: &Path, scene_id: &str, version_id: &str) -> Re
         .ok_or_else(|| format!("Version '{version_id}' von '{scene_id}' nicht gefunden"))?;
     std::fs::remove_file(&path)
         .map_err(|e| format!("Fehler beim Löschen von {}: {e}", path.display()))?;
-    Ok(())
+    Ok(vec![path])
 }
 
 // Liest den Wert eines Felds aus Frontmatter-Text (z.B. "story: beispielstory" -> "beispielstory").
@@ -1349,7 +1411,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        let path = create_event(&dir, "erstkontakt", "beispielstory", "Erstkontakt", "Die Gäste kommen an.", "", "2024-05-04", None, "", "").unwrap();
+        let path = create_event(&dir, "erstkontakt", "beispielstory", "Erstkontakt", "Die Gäste kommen an.", "", "2024-05-04", None, "", "").unwrap()[0].clone();
         assert!(path.ends_with("erstkontakt.md"));
 
         let content = std::fs::read_to_string(&path).unwrap();
@@ -1370,7 +1432,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_imp_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        let path = create_event(&dir, "e1", "beispielstory", "T", "", "", "", Some(5), "", "").unwrap();
+        let path = create_event(&dir, "e1", "beispielstory", "T", "", "", "", Some(5), "", "").unwrap()[0].clone();
         let content = std::fs::read_to_string(&path).unwrap();
         assert!(content.contains("importance: 5"));
 
@@ -1382,7 +1444,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_cat_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        let path = create_event(&dir, "e1", "beispielstory", "T", "", "", "", None, "Politik", "").unwrap();
+        let path = create_event(&dir, "e1", "beispielstory", "T", "", "", "", None, "Politik", "").unwrap()[0].clone();
         let content = std::fs::read_to_string(&path).unwrap();
         assert!(content.contains("category: Politik"));
 
@@ -1394,7 +1456,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_nocat_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        let path = create_event(&dir, "e1", "beispielstory", "T", "", "", "", None, "", "").unwrap();
+        let path = create_event(&dir, "e1", "beispielstory", "T", "", "", "", None, "", "").unwrap()[0].clone();
         let content = std::fs::read_to_string(&path).unwrap();
         assert!(!content.contains("category"));
 
@@ -1406,7 +1468,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_noimp_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        let path = create_event(&dir, "e1", "beispielstory", "T", "", "", "", None, "", "").unwrap();
+        let path = create_event(&dir, "e1", "beispielstory", "T", "", "", "", None, "", "").unwrap()[0].clone();
         let content = std::fs::read_to_string(&path).unwrap();
         assert!(!content.contains("importance"));
 
@@ -1430,7 +1492,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_upd_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        let path = create_event(&dir, "e1", "beispielstory", "Alt", "alte Beschreibung", "raid", "", None, "", "").unwrap();
+        let path = create_event(&dir, "e1", "beispielstory", "Alt", "alte Beschreibung", "raid", "", None, "", "").unwrap()[0].clone();
         // Body mit Inhalt ergänzen.
         let mut content = std::fs::read_to_string(&path).unwrap();
         content.push_str("\nExtra Body-Text.\n");
@@ -1457,7 +1519,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_clr_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        let path = create_event(&dir, "e1", "beispielstory", "T", "desc", "raid", "2024-05-04", None, "", "").unwrap();
+        let path = create_event(&dir, "e1", "beispielstory", "T", "desc", "raid", "2024-05-04", None, "", "").unwrap()[0].clone();
         // after + date leeren.
         update_event(&dir, &path, "T", "desc", "", "", None, "", "").unwrap();
 
@@ -1889,7 +1951,7 @@ mod tests {
         create_story(&dir, "Beispielstory").unwrap();
 
         // Dokument als World-Lore anlegen.
-        let path = create_document(&dir, "beispielstory", "world-lore", "Die Welt der Beispielstory", "world-lore").unwrap();
+        let path = create_document(&dir, "beispielstory", "world-lore", "Die Welt der Beispielstory", "world-lore").unwrap()[0].clone();
         assert!(path.ends_with("world-lore.md"));
 
         // Datei-Inhalt: type: document, id, title.
@@ -1924,7 +1986,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
 
         create_story(&dir, "Beispielstory").unwrap();
-        let path = create_document(&dir, "beispielstory", "glossar", "Glossar", "glossary").unwrap();
+        let path = create_document(&dir, "beispielstory", "glossar", "Glossar", "glossary").unwrap()[0].clone();
         assert!(path.ends_with("glossar.md"));
 
         let content = std::fs::read_to_string(&path).unwrap();
@@ -2137,7 +2199,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_subfolders_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        let scene = create_scene(&dir, "scene-1", "beispielstory", "S1", "", "", &[], "", "").unwrap();
+        let scene = create_scene(&dir, "scene-1", "beispielstory", "S1", "", "", &[], "", "").unwrap()[0].clone();
         assert_eq!(scene.parent().unwrap().file_name().unwrap(), "Scenes");
 
         let character = create_entity(&dir, "character", "felix", "beispielstory", "Felix").unwrap();
@@ -2152,14 +2214,14 @@ mod tests {
         let concept = create_entity(&dir, "concept", "testkonzept", "beispielstory", "Testkonzept").unwrap();
         assert_eq!(concept.parent().unwrap().file_name().unwrap(), "Concepts");
 
-        let event = create_event(&dir, "e1", "beispielstory", "E1", "", "", "", None, "", "").unwrap();
+        let event = create_event(&dir, "e1", "beispielstory", "E1", "", "", "", None, "", "").unwrap()[0].clone();
         assert_eq!(event.parent().unwrap().file_name().unwrap(), "Events");
 
-        let version = create_scene_version(&dir, "scene-1", "v1", "Erster Entwurf", "draft").unwrap();
+        let version = create_scene_version(&dir, "scene-1", "v1", "Erster Entwurf", "draft").unwrap()[0].clone();
         assert_eq!(version.parent().unwrap().file_name().unwrap(), "Versions");
 
         // Story und Document bleiben bewusst im Story-Root (Root-Singletons).
-        let doc = create_document(&dir, "beispielstory", "world-lore", "World-Lore", "world-lore").unwrap();
+        let doc = create_document(&dir, "beispielstory", "world-lore", "World-Lore", "world-lore").unwrap()[0].clone();
         assert_eq!(doc.parent().unwrap(), dir);
 
         // Jede Datei muss danach weiterhin über den rekursiven Parser auffindbar
@@ -2237,7 +2299,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_csv_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        let path = create_scene_version(&dir, "scene-104", "v2", "Zweiter Entwurf", "draft").unwrap();
+        let path = create_scene_version(&dir, "scene-104", "v2", "Zweiter Entwurf", "draft").unwrap()[0].clone();
         assert!(path.ends_with("scene-104_v2.md"));
 
         let content = std::fs::read_to_string(&path).unwrap();
@@ -2327,7 +2389,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_dsv_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        let path = create_scene_version(&dir, "scene-104", "v2", "Zweiter Entwurf", "draft").unwrap();
+        let path = create_scene_version(&dir, "scene-104", "v2", "Zweiter Entwurf", "draft").unwrap()[0].clone();
         assert!(path.exists(), "Datei muss vor dem Löschen existieren");
         delete_scene_version(&dir, "scene-104", "v2").unwrap();
         assert!(!path.exists());
@@ -2409,8 +2471,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_writer_dels_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        let scene_path = create_scene(&dir, "scene-104", "beispielstory", "Treffen", "", "", &[], "", "").unwrap();
-        let version_path = create_scene_version(&dir, "scene-104", "v1", "Erster Entwurf", "draft").unwrap();
+        let scene_path = create_scene(&dir, "scene-104", "beispielstory", "Treffen", "", "", &[], "", "").unwrap()[0].clone();
+        let version_path = create_scene_version(&dir, "scene-104", "v1", "Erster Entwurf", "draft").unwrap()[0].clone();
 
         delete_scene(&dir, "scene-104").unwrap();
 
@@ -2821,7 +2883,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
 
         // Szene ohne `after` anlegen -> kein timeline-after-Feld im Frontmatter.
-        let path = create_scene(&dir, "scene-1", "beispielstory", "Ankunft", "", "", &[], "", "").unwrap();
+        let path = create_scene(&dir, "scene-1", "beispielstory", "Ankunft", "", "", &[], "", "").unwrap()[0].clone();
         let before = std::fs::read_to_string(&path).unwrap();
         assert!(!before.contains("timeline-after"));
 
@@ -2852,7 +2914,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
 
         // Kapitel ohne `after` anlegen -> kein after-Feld im Frontmatter.
-        let path = create_chapter(&dir, "chap-1", "beispielstory", "Kapitel 1", "").unwrap();
+        let path = create_chapter(&dir, "chap-1", "beispielstory", "Kapitel 1", "").unwrap()[0].clone();
         let before = std::fs::read_to_string(&path).unwrap();
         assert!(!before.contains("\nafter:"));
 
@@ -2896,6 +2958,153 @@ mod tests {
         repoint_chapter_timeline(&dir, "chap-2", "chap-1", "").unwrap();
         let c3 = std::fs::read_to_string(dir.join("Chapters").join("chap-3.md")).unwrap();
         assert!(c3.contains("after: chap-1"), "Kapitel 3 muss auf chap-1 zeigen");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // ============ Berührte Dateipfade (Cache-Patch) ============
+    // Die oben getesteten Funktionen geben jetzt alle berührten Dateipfade
+    // zurück, damit der Tauri-Layer den Entity-Cache präzise patchen kann
+    // (siehe cache.rs::EntityCache::patch_path), statt ihn nach jeder Mutation
+    // komplett zu verwerfen. Diese Tests prüfen GENAU diese Liste -- eine
+    // fehlende oder falsche Pfadangabe hier würde den Cache still veralten
+    // lassen (ein Read sähe die geänderte Datei nie, ohne dass irgendein
+    // Fehler auftritt), ohne dass die Tests oben (die nur den Datei-INHALT
+    // prüfen) das je bemerken würden.
+
+    #[test]
+    fn create_event_gibt_neue_datei_und_umgehaengten_nachfolger_zurueck() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_touched_ce_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let a = create_event(&dir, "event-a", "beispielstory", "A", "", "", "", None, "", "").unwrap();
+        assert_eq!(a.len(), 1, "keine Vorgänger -> kein Nachfolger umgehängt");
+
+        let b_path = dir.join("Events").join("event-b.md");
+        let b = create_event(&dir, "event-b", "beispielstory", "B", "", "", "", None, "", "").unwrap();
+        assert_eq!(b, vec![b_path]);
+
+        // C dazwischen (nach A) -- B (bisheriger Nachfolger von A) wird umgehängt.
+        let c_path = dir.join("Events").join("event-c.md");
+        let touched = create_event(&dir, "event-c", "beispielstory", "C", "", "event-a", "", None, "", "").unwrap();
+        assert_eq!(touched.len(), 2, "neue Datei + umgehängter Nachfolger (B)");
+        assert_eq!(touched[0], c_path);
+        assert!(touched[1].ends_with("event-b.md"));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn delete_event_gibt_geloeschte_datei_und_umgehaengten_nachfolger_zurueck() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_touched_de_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        create_event(&dir, "event-a", "beispielstory", "A", "", "", "", None, "", "").unwrap();
+        let b_path = create_event(&dir, "event-b", "beispielstory", "B", "", "", "", None, "", "").unwrap()[0].clone(); // nach A
+        create_event(&dir, "event-c", "beispielstory", "C", "", "", "", None, "", "").unwrap(); // nach B
+
+        let touched = delete_event(&dir, "event-b").unwrap();
+        assert_eq!(touched[0], b_path, "Index 0 muss die gelöschte Datei sein");
+        assert!(touched[1].ends_with("event-c.md"), "Index 1 muss der umgehängte Nachfolger (C) sein");
+        assert_eq!(touched.len(), 2);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn repoint_scene_timeline_gibt_nur_die_nachbarn_zurueck_nicht_die_szene_selbst() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_touched_rst_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        create_scene(&dir, "scene-a", "beispielstory", "A", "", "", &[], "", "").unwrap();
+        let b_path = create_scene(&dir, "scene-b", "beispielstory", "B", "", "", &[], "scene-a", "").unwrap()[0].clone();
+        create_scene(&dir, "scene-c", "beispielstory", "C", "", "", &[], "scene-b", "").unwrap();
+
+        // scene-c von "nach scene-b" auf "nach scene-a" umhängen: scene-b
+        // (alter Nachfolger von scene-c) bleibt unberührt (repositioned
+        // betrifft nur scene-c selbst, das der Aufrufer separat schreibt) --
+        // hier geht es um den NEUEN Nachfolger-Check: niemand zeigt aktuell
+        // auf scene-a außer scene-b selbst, also kein Nachbar betroffen.
+        let touched = repoint_scene_timeline(&dir, "scene-c", "scene-b", "scene-a").unwrap();
+        // Alter Nachfolger von scene-c (niemand zeigt auf scene-c) -> nichts.
+        // Neuer Nachfolger von scene-a ist scene-b selbst -> "nicht auf sich
+        // selbst umhängen"-Guard greift nicht (scene-b != scene-c) -> scene-b
+        // wird umgehängt.
+        assert_eq!(touched, vec![b_path]);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn delete_scene_gibt_szene_versionen_und_bereinigte_referenzen_zurueck() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_touched_ds_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let chapter_path = create_chapter(&dir, "chap-1", "beispielstory", "Kapitel 1", "").unwrap()[0].clone();
+        let scene_path = create_scene(&dir, "scene-1", "beispielstory", "S1", "", "", &[], "", "").unwrap()[0].clone();
+        let version_path = create_scene_version(&dir, "scene-1", "v1", "Entwurf", "draft").unwrap()[0].clone();
+
+        // scene-1 manuell ins Kapitel einsortieren (order), damit die
+        // Referenz-Bereinigung beim Löschen etwas zu tun hat.
+        let mut chapter_content = std::fs::read_to_string(&chapter_path).unwrap();
+        chapter_content = chapter_content.replacen("order: []", "order: [scene-1]", 1);
+        std::fs::write(&chapter_path, chapter_content).unwrap();
+
+        let touched = delete_scene(&dir, "scene-1").unwrap();
+        assert!(touched.contains(&scene_path), "gelöschte Szene muss in der Liste sein");
+        assert!(touched.contains(&version_path), "gelöschte Version muss in der Liste sein");
+        assert!(touched.contains(&chapter_path), "bereinigtes Kapitel muss in der Liste sein");
+        assert_eq!(touched.len(), 3);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn create_document_gibt_dokument_und_aktualisierte_story_zurueck() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_touched_cd_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let story_path = create_story(&dir, "Beispielstory").unwrap();
+        let touched = create_document(&dir, "beispielstory", "world-lore", "World-Lore", "world-lore").unwrap();
+        assert_eq!(touched.len(), 2);
+        assert!(touched[0].ends_with("world-lore.md"));
+        assert_eq!(touched[1], story_path);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn create_document_ohne_passende_story_gibt_nur_das_dokument_zurueck() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_touched_cd_nostory_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // Keine Story mit dieser id vorhanden -> keine zweite berührte Datei.
+        let touched = create_document(&dir, "gibt-es-nicht", "world-lore", "World-Lore", "world-lore").unwrap();
+        assert_eq!(touched.len(), 1);
+        assert!(touched[0].ends_with("world-lore.md"));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn write_entities_batch_gibt_alle_geschriebenen_pfade_zurueck() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_touched_batch_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let tom_path = create_entity(&dir, "character", "tom", "beispielstory", "Tom").unwrap();
+        let felix_path = create_entity(&dir, "character", "felix", "beispielstory", "Felix").unwrap();
+
+        let tom = Entity::Character(crate::model::Character {
+            common: Common { entity_type: "character".into(), id: "tom".into(), title: "Tom".into(), story: None, created: "".into(), status: "".into() },
+            role: None, kind: None, aliases: vec![], images: vec![], relationships: vec![],
+        });
+        let felix = Entity::Character(crate::model::Character {
+            common: Common { entity_type: "character".into(), id: "felix".into(), title: "Felix".into(), story: None, created: "".into(), status: "".into() },
+            role: None, kind: None, aliases: vec![], images: vec![], relationships: vec![],
+        });
+
+        let touched = write_entities_batch(&dir, &[(tom, "".into()), (felix, "".into())]).unwrap();
+        assert_eq!(touched, vec![tom_path, felix_path]);
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

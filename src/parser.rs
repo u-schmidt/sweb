@@ -22,29 +22,43 @@ pub struct LoadedEntity {
 // KEINE Annahme über die Ordnerstruktur: Dateien werden nur über ihr `type:`-Frontmatter
 // klassifiziert. Fehlerhafte/entitätslose Dateien werden gemeldet und übersprungen.
 pub fn load_entities(root: &Path) -> Vec<LoadedEntity> {
-    let mut entities = Vec::new();
-    for path in collect_md_files(root) {
-        let Ok(content) = std::fs::read_to_string(&path) else { continue };
-        let Ok(metadata) = std::fs::metadata(&path) else { continue };
-        let modified_at = metadata
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_secs().to_string())
-            .unwrap_or_default();
-        let Some(frontmatter) = extract_frontmatter(&content) else { continue };
-        match parse_entity(&frontmatter) {
-            Ok(entity) => entities.push(LoadedEntity {
-                path,
-                entity,
-                body: extract_body(&content),
-                modified_at,
-                frontmatter_lines: frontmatter_line_count(&content),
-            }),
-            Err(msg) => eprintln!("Übersprungen — {}: {}", path.display(), msg),
+    collect_md_files(root)
+        .into_iter()
+        .filter_map(|path| load_one(&path))
+        .collect()
+}
+
+// Liest + parst genau EINE Datei zu einer LoadedEntity. None bei einem Lese-
+// oder Parse-Fehler (Datei verschwunden, kein/kaputtes Frontmatter) — der
+// Verzeichnis-Scan überspringt so eine Datei einfach, ein Aufrufer, der eine
+// bestimmte Datei erwartet, muss selbst behandeln, was None für ihn bedeutet
+// (siehe cache.rs::EntityCache::patch_path: dort heißt es "Eintrag entfernen").
+// Von `load_entities` selbst genutzt (Verzeichnis-Scan), UND von einem Cache,
+// der nach einer Änderung genau eine Datei neu einlesen will, ohne den
+// gesamten Ordner erneut zu scannen.
+pub fn load_one(path: &Path) -> Option<LoadedEntity> {
+    let content = std::fs::read_to_string(path).ok()?;
+    let metadata = std::fs::metadata(path).ok()?;
+    let modified_at = metadata
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs().to_string())
+        .unwrap_or_default();
+    let frontmatter = extract_frontmatter(&content)?;
+    match parse_entity(&frontmatter) {
+        Ok(entity) => Some(LoadedEntity {
+            path: path.to_path_buf(),
+            entity,
+            body: extract_body(&content),
+            modified_at,
+            frontmatter_lines: frontmatter_line_count(&content),
+        }),
+        Err(msg) => {
+            eprintln!("Übersprungen — {}: {}", path.display(), msg);
+            None
         }
     }
-    entities
 }
 
 // Extrahiert den Body: alles nach dem schließenden --- des Frontmatters.

@@ -7,7 +7,6 @@ use serde::{Deserialize, Serialize};
 use std::io::Read;
 use sweb::graph::{Edge, TimelineIssue, TimelineItem};
 use sweb::model::Entity;
-use sweb::parser;
 use sweb::watcher;
 use tauri::{Emitter, Manager, State};
 use std::collections::HashMap;
@@ -22,18 +21,22 @@ use std::sync::{Arc, Mutex};
 struct AppState {
     story_path: Mutex<Option<PathBuf>>,
     image_pool: Mutex<Option<(String, sweb::images::ImagePool)>>,
-    // Gecachter Parse-Stand des aktuellen Story-Ordners (siehe cached_entities
-    // unten). Jeder Read-Command (load_story, full_timeline, ...) las bisher
-    // bei JEDEM Aufruf den kompletten Ordner neu von der Platte, auch wenn
-    // sich zwischen zwei Aufrufen nichts geändert hatte -- z.B. beim
-    // Wechseln zwischen ScenesView/CharactersPage/ChaptersPage/TimelinePage,
-    // die alle unabhängig voneinander full_timeline aufrufen. Lazy: wird nur
-    // beim ersten Lesen nach einer Änderung neu aufgebaut, nicht bei jedem
-    // Dateiereignis inkrementell gepflegt -- eine Invalidierung (auf None
-    // setzen) ist trivial korrekt (nächster Read baut neu), ein inkrementelles
-    // Patchen wäre es nicht (externe Änderungen: git_restore, der Chat-Agent,
-    // ein anderer Editor).
-    entity_cache: Mutex<Option<EntityCache>>,
+    // Gecachter Parse-Stand des aktuellen Story-Ordners (siehe read_entities/
+    // patch_entity_cache unten). Jeder Read-Command (load_story,
+    // full_timeline, ...) las früher bei JEDEM Aufruf den kompletten Ordner
+    // neu von der Platte, selbst wenn sich zwischen zwei Aufrufen nichts
+    // geändert hatte (z.B. beim Wechseln zwischen ScenesView/CharactersPage/
+    // ChaptersPage/TimelinePage, die alle unabhängig voneinander
+    // full_timeline aufrufen) -- und jede Mutation (create/update/delete)
+    // verwarf zusätzlich den gesamten Cache statt nur den einen geänderten
+    // Eintrag zu patchen. sweb::cache::EntityCache (getestet in src/cache.rs)
+    // kann beides: `get_or_load` cached ganze Reads, `patch_path` liest genau
+    // EINE Datei neu ein (Aufrufer kennt den Pfad -- writer.rs-Funktionen
+    // geben ihn zurück, der Watcher liefert ihn im Dateiereignis). Nur für
+    // seltene "viele Dateien auf einmal"-Fälle (git_restore, ein
+    // fehlgeschlagenes write_entities_batch-Rollback) bleibt `invalidate` --
+    // Präzision lohnt sich dort nicht, siehe die jeweiligen Aufrufstellen.
+    entity_cache: Mutex<sweb::cache::EntityCache>,
     watcher: Mutex<Option<watcher::ManagedWatcher>>,
     // Aktuell bekannter Bild-Pool-Pfad, live gesetzt von jedem Command, der
     // einen pool_path von der UI bekommt (list_images, resolve_image, ...).
@@ -75,43 +78,33 @@ struct AppState {
     active_chat_run: Mutex<Option<(String, Arc<AtomicBool>)>>,
 }
 
-// Der gecachte Parse-Stand EINES Story-Ordners (siehe AppState.entity_cache).
-// `path` ist der Cache-Key: ein Read für einen anderen Ordner ist ein simpler
-// Cache-Miss (kein Story-Wechsel-Sonderfall nötig).
-struct EntityCache {
-    path: PathBuf,
-    loaded: Vec<sweb::parser::LoadedEntity>,
+// Liest die Entitäten von `root`, cache-first — dünner Wrapper um
+// sweb::cache::EntityCache::get_or_load (siehe AppState.entity_cache).
+fn read_entities(state: &State<'_, AppState>, root: &Path) -> Vec<sweb::parser::LoadedEntity> {
+    state.entity_cache.lock().unwrap().get_or_load(root)
 }
 
-// Liest die Entitäten von `root`, cache-first. Bei einem Treffer (derselbe
-// Pfad wie beim letzten Aufbau) wird geklont statt neu von der Platte
-// gelesen+geparst — bei einem Fehlschlag (anderer/noch kein Pfad) wird wie
-// bisher `parser::load_entities` aufgerufen und das Ergebnis gecacht.
-// Invalidierung passiert an anderer Stelle (invalidate_entity_cache): nach
-// jeder Mutation und bei jedem Watcher-Ereignis — siehe deren Aufrufstellen.
-fn cached_entities(state: &State<'_, AppState>, root: &Path) -> Vec<sweb::parser::LoadedEntity> {
-    {
-        let guard = state.entity_cache.lock().unwrap();
-        if let Some(cache) = &*guard {
-            if cache.path == root {
-                return cache.loaded.clone();
-            }
-        }
+// Liest jeden der `touched`-Pfade neu ein und patcht ihn in den Cache (siehe
+// sweb::cache::EntityCache::patch_path) — für den Normalfall nach einer
+// Mutation: writer.rs-Funktionen geben jetzt zurück, welche Dateien sie
+// tatsächlich angefasst haben, kein voller Rescan des Story-Ordners nötig.
+fn patch_entity_cache(state: &State<'_, AppState>, root: &Path, touched: &[PathBuf]) {
+    let mut cache = state.entity_cache.lock().unwrap();
+    for path in touched {
+        cache.patch_path(root, path);
     }
-    let loaded = parser::load_entities(root);
-    *state.entity_cache.lock().unwrap() = Some(EntityCache {
-        path: root.to_path_buf(),
-        loaded: loaded.clone(),
-    });
-    loaded
 }
 
-// Verwirft den Entity-Cache. Aufgerufen nach jeder Mutation (create/update/
-// delete-Commands, git_restore) und bei jedem Datei-Watcher-Ereignis (externe
-// Änderungen: Chat-Agent, ein anderer Editor, git checkout). Der nächste
-// `cached_entities`-Aufruf baut dann einmal frisch von der Platte auf.
+// Verwirft den gesamten Entity-Cache. Nur für Fälle, in denen ein präzises
+// Patchen sich nicht lohnt oder nicht sicher möglich ist: git_restore (ein
+// `git checkout` kann beliebig viele Dateien auf einmal ersetzen), ein
+// fehlgeschlagenes write_entities_batch-Rollback (welche Dateien effektiv
+// wieder beim Alt-Inhalt liegen, ist nicht einzeln aufschlüsselbar), und
+// externe Änderungen über den Datei-Watcher (siehe watcher_loop) — dort wird
+// inzwischen aber ebenfalls patch_entity_cache mit dem gemeldeten Pfad
+// genutzt, `invalidate` bleibt dort nur als Fallback, falls kein Pfad bekannt ist.
 fn invalidate_entity_cache(state: &State<'_, AppState>) {
-    *state.entity_cache.lock().unwrap() = None;
+    state.entity_cache.lock().unwrap().invalidate();
 }
 
 // Der `modified_at`-Zeitstempel einer Datei, im selben Format wie
@@ -897,7 +890,7 @@ fn load_story(state: State<'_, AppState>, path: String) -> Result<StoryData, Str
     *state.story_path.lock().unwrap() = Some(PathBuf::from(&path));
 
     let root = PathBuf::from(&path);
-    let loaded = cached_entities(&state, &root);
+    let loaded = read_entities(&state, &root);
     // Bodies keyed nach ID. Für Scene-Versionen NICHT die reine ID nutzen
     // (Versions-IDs wie "v1" kollidieren über Szenen hinweg), sondern einen
     // zusammengesetzten Key "<scene-id>::<version-id>". So findet die UI den
@@ -950,7 +943,7 @@ fn scenes_with_character(
     character_id: String,
 ) -> Result<Vec<String>, String> {
     let root = PathBuf::from(&path);
-    let loaded = cached_entities(&state, &root);
+    let loaded = read_entities(&state, &root);
     let entities: Vec<Entity> = loaded.into_iter().map(|le| le.entity).collect();
     let graph = sweb::graph::build_graph(entities);
     let scenes = graph.scenes_with_character(&character_id);
@@ -962,7 +955,7 @@ fn scenes_with_character(
 #[tauri::command]
 fn full_timeline(state: State<'_, AppState>, path: String) -> Result<Vec<TimelineItem>, String> {
     let root = PathBuf::from(&path);
-    let loaded = cached_entities(&state, &root);
+    let loaded = read_entities(&state, &root);
     let entities: Vec<Entity> = loaded.into_iter().map(|le| le.entity).collect();
     let graph = sweb::graph::build_graph(entities);
     Ok(graph.full_timeline())
@@ -975,7 +968,7 @@ fn full_timeline(state: State<'_, AppState>, path: String) -> Result<Vec<Timelin
 #[tauri::command]
 fn timeline_issues(state: State<'_, AppState>, path: String) -> Result<Vec<TimelineIssue>, String> {
     let root = PathBuf::from(&path);
-    let loaded = cached_entities(&state, &root);
+    let loaded = read_entities(&state, &root);
     let entities: Vec<Entity> = loaded.into_iter().map(|le| le.entity).collect();
     let graph = sweb::graph::build_graph(entities);
     Ok(graph.validate_timeline())
@@ -985,9 +978,10 @@ fn timeline_issues(state: State<'_, AppState>, path: String) -> Result<Vec<Timel
 #[tauri::command]
 fn create_event(state: State<'_, AppState>, path: String, id: String, story: String, title: String, description: String, after: String, date: String, importance: Option<u8>, category: String, status: String) -> Result<String, String> {
     let root = PathBuf::from(&path);
-    let p = sweb::writer::create_event(&root, &id, &story, &title, &description, &after, &date, importance, &category, &status)?;
-    invalidate_entity_cache(&state);
-    Ok(p.display().to_string())
+    let touched = sweb::writer::create_event(&root, &id, &story, &title, &description, &after, &date, importance, &category, &status)?;
+    let p = touched[0].display().to_string();
+    patch_entity_cache(&state, &root, &touched);
+    Ok(p)
 }
 
 // Aktualisiert das Frontmatter eines bestehenden Events (Body bleibt erhalten).
@@ -995,15 +989,23 @@ fn create_event(state: State<'_, AppState>, path: String, id: String, story: Str
 #[tauri::command]
 fn update_event(state: State<'_, AppState>, path: String, id: String, title: String, description: String, after: String, date: String, importance: Option<u8>, category: String, status: String) -> Result<(), String> {
     let root = PathBuf::from(&path);
-    let loaded = cached_entities(&state, &root);
+    let loaded = read_entities(&state, &root);
     let event_path = loaded
         .into_iter()
         .find(|le| matches!(&le.entity, Entity::Event(ev) if ev.common.id == id))
         .map(|le| le.path)
         .ok_or_else(|| format!("Event '{id}' nicht gefunden"))?;
     let result = sweb::writer::update_event(&root, &event_path, &title, &description, &after, &date, importance, &category, &status);
-    invalidate_entity_cache(&state);
-    result
+    // Bei Erfolg präzise patchen (die Funktion meldet exakt, was sie
+    // angefasst hat); bei einem Fehler mittendrin (z.B. Schritt 1 hat schon
+    // eine Nachbar-Datei geschrieben, bevor Schritt 2 scheitert) ist nicht
+    // aufschlüsselbar, was wirklich auf der Platte steht -- dann lieber den
+    // ganzen Cache verwerfen als einen falschen Teilstand stehen lassen.
+    match &result {
+        Ok(touched) => patch_entity_cache(&state, &root, touched),
+        Err(_) => invalidate_entity_cache(&state),
+    }
+    result.map(|_| ())
 }
 
 // Löscht eine Event-Datei. Der Nachfolger wird auf den Vorgänger umgehängt.
@@ -1011,8 +1013,11 @@ fn update_event(state: State<'_, AppState>, path: String, id: String, title: Str
 fn delete_event(state: State<'_, AppState>, path: String, id: String) -> Result<(), String> {
     let root = PathBuf::from(&path);
     let result = sweb::writer::delete_event(&root, &id);
-    invalidate_entity_cache(&state);
-    result
+    match &result {
+        Ok(touched) => patch_entity_cache(&state, &root, touched),
+        Err(_) => invalidate_entity_cache(&state),
+    }
+    result.map(|_| ())
 }
 
 // Erstellt eine neue Entität (Character/Location) als `<prefix>-<id>.md`.
@@ -1024,7 +1029,7 @@ fn delete_event(state: State<'_, AppState>, path: String, id: String) -> Result<
 fn create_entity(state: State<'_, AppState>, path: String, entity_type: String, id: String, story: String, title: String) -> Result<String, String> {
     let root = PathBuf::from(&path);
     let p = sweb::writer::create_entity(&root, &entity_type, &id, &story, &title)?;
-    invalidate_entity_cache(&state);
+    patch_entity_cache(&state, &root, std::slice::from_ref(&p));
     Ok(p.display().to_string())
 }
 
@@ -1032,9 +1037,10 @@ fn create_entity(state: State<'_, AppState>, path: String, entity_type: String, 
 #[tauri::command]
 fn create_chapter(state: State<'_, AppState>, path: String, chapter_id: String, story: String, title: String, after: String) -> Result<String, String> {
     let root = PathBuf::from(&path);
-    let p = sweb::writer::create_chapter(&root, &chapter_id, &story, &title, &after)?;
-    invalidate_entity_cache(&state);
-    Ok(p.display().to_string())
+    let touched = sweb::writer::create_chapter(&root, &chapter_id, &story, &title, &after)?;
+    let p = touched[0].display().to_string();
+    patch_entity_cache(&state, &root, &touched);
+    Ok(p)
 }
 
 // Legt ein neues Verweisdokument an (type: document) und verknüpft es an der
@@ -1042,9 +1048,10 @@ fn create_chapter(state: State<'_, AppState>, path: String, chapter_id: String, 
 #[tauri::command]
 fn create_document(state: State<'_, AppState>, path: String, story: String, id: String, title: String, role: String) -> Result<String, String> {
     let root = PathBuf::from(&path);
-    let p = sweb::writer::create_document(&root, &story, &id, &title, &role)?;
-    invalidate_entity_cache(&state);
-    Ok(p.display().to_string())
+    let touched = sweb::writer::create_document(&root, &story, &id, &title, &role)?;
+    let p = touched[0].display().to_string();
+    patch_entity_cache(&state, &root, &touched);
+    Ok(p)
 }
 
 // Löscht eine Entitäts-Datei (Character/Location) über ihre ID.
@@ -1052,17 +1059,21 @@ fn create_document(state: State<'_, AppState>, path: String, story: String, id: 
 fn delete_entity(state: State<'_, AppState>, path: String, id: String) -> Result<(), String> {
     let root = PathBuf::from(&path);
     let result = sweb::writer::delete_entity(&root, &id);
-    invalidate_entity_cache(&state);
-    result
+    match &result {
+        Ok(touched) => patch_entity_cache(&state, &root, touched),
+        Err(_) => invalidate_entity_cache(&state),
+    }
+    result.map(|_| ())
 }
 
 // Legt eine neue Scene-Version an (Datei <scene-id>_<version-id>.md).
 #[tauri::command]
 fn create_scene_version(state: State<'_, AppState>, path: String, scene_id: String, version_id: String, label: String, status: String) -> Result<String, String> {
     let root = PathBuf::from(&path);
-    let p = sweb::writer::create_scene_version(&root, &scene_id, &version_id, &label, &status)?;
-    invalidate_entity_cache(&state);
-    Ok(p.display().to_string())
+    let touched = sweb::writer::create_scene_version(&root, &scene_id, &version_id, &label, &status)?;
+    let p = touched[0].display().to_string();
+    patch_entity_cache(&state, &root, &touched);
+    Ok(p)
 }
 
 // Löscht eine Scene-Version-Datei über Scene-ID + Versions-ID.
@@ -1070,8 +1081,11 @@ fn create_scene_version(state: State<'_, AppState>, path: String, scene_id: Stri
 fn delete_scene_version(state: State<'_, AppState>, path: String, scene_id: String, version_id: String) -> Result<(), String> {
     let root = PathBuf::from(&path);
     let result = sweb::writer::delete_scene_version(&root, &scene_id, &version_id);
-    invalidate_entity_cache(&state);
-    result
+    match &result {
+        Ok(touched) => patch_entity_cache(&state, &root, touched),
+        Err(_) => invalidate_entity_cache(&state),
+    }
+    result.map(|_| ())
 }
 
 // Legt eine neue Szene an.
@@ -1089,7 +1103,7 @@ fn create_scene(
     event: String,
 ) -> Result<String, String> {
     let root = PathBuf::from(&path);
-    let p = sweb::writer::create_scene(
+    let touched = sweb::writer::create_scene(
         &root,
         &scene_id,
         &story,
@@ -1100,8 +1114,9 @@ fn create_scene(
         &after,
         &event,
     )?;
-    invalidate_entity_cache(&state);
-    Ok(p.display().to_string())
+    let p = touched[0].display().to_string();
+    patch_entity_cache(&state, &root, &touched);
+    Ok(p)
 }
 
 // Löscht eine Szene inkl. aller ihrer Versionen.
@@ -1109,8 +1124,11 @@ fn create_scene(
 fn delete_scene(state: State<'_, AppState>, path: String, scene_id: String) -> Result<(), String> {
     let root = PathBuf::from(&path);
     let result = sweb::writer::delete_scene(&root, &scene_id);
-    invalidate_entity_cache(&state);
-    result
+    match &result {
+        Ok(touched) => patch_entity_cache(&state, &root, touched),
+        Err(_) => invalidate_entity_cache(&state),
+    }
+    result.map(|_| ())
 }
 
 // Listet alle Bilder im Pool-Ordner mit ihrem Content-Hash auf. Baut den
@@ -1290,11 +1308,11 @@ fn thumbnail_dir_path(app: &tauri::AppHandle) -> Option<PathBuf> {
 fn update_entity(state: State<'_, AppState>, path: String, entity: Entity, body: String) -> Result<String, String> {
     let root = PathBuf::from(&path);
 
-    // In eine Closure gefasst, damit invalidate_entity_cache unten IMMER läuft
-    // (auch bei einem Fehler mittendrin, z.B. nach einem Repoint, der schon
-    // eine andere Datei geschrieben hat, bevor write_entity fehlschlägt) —
-    // ein stehengebliebener Cache aus einem Zwischenstand wäre sonst falsch.
-    let result = (|| -> Result<String, String> {
+    // In eine Closure gefasst: sammelt alle berührten Pfade (für den
+    // Cache-Patch unten) UND liefert am Ende den modified_at-Zeitstempel.
+    let result: Result<(String, Vec<PathBuf>), String> = (|| {
+        let mut touched = Vec::new();
+
         // Auto-Repoint für Scene-Kette: alten timeline-after lesen, mit neuem
         // vergleichen, bei Änderung repointen — bevor die neue Entity geschrieben wird.
         if let Entity::Scene(ref scene) = entity {
@@ -1302,7 +1320,7 @@ fn update_entity(state: State<'_, AppState>, path: String, entity: Entity, body:
             let new_after = scene.timeline_after.as_deref().unwrap_or("");
             // Alten timeline-after aus der Datei lesen.
             let old_after = {
-                if let Some(le) = cached_entities(&state, &root)
+                if let Some(le) = read_entities(&state, &root)
                     .into_iter()
                     .find(|le| le.entity.id() == scene_id)
                 {
@@ -1314,7 +1332,7 @@ fn update_entity(state: State<'_, AppState>, path: String, entity: Entity, body:
                     String::new()
                 }
             };
-            sweb::writer::repoint_scene_timeline(&root, scene_id, &old_after, new_after)?;
+            touched.extend(sweb::writer::repoint_scene_timeline(&root, scene_id, &old_after, new_after)?);
         }
 
         // Auto-Repoint für Kapitel-Kette: alten `after` lesen, mit neuem vergleichen,
@@ -1323,7 +1341,7 @@ fn update_entity(state: State<'_, AppState>, path: String, entity: Entity, body:
             let chapter_id = &chapter.common.id;
             let new_after = chapter.after.as_deref().unwrap_or("");
             let old_after = {
-                if let Some(le) = cached_entities(&state, &root)
+                if let Some(le) = read_entities(&state, &root)
                     .into_iter()
                     .find(|le| le.entity.id() == chapter_id)
                 {
@@ -1335,17 +1353,27 @@ fn update_entity(state: State<'_, AppState>, path: String, entity: Entity, body:
                     String::new()
                 }
             };
-            sweb::writer::repoint_chapter_timeline(&root, chapter_id, &old_after, new_after)?;
+            touched.extend(sweb::writer::repoint_chapter_timeline(&root, chapter_id, &old_after, new_after)?);
         }
 
         let written_path = match &entity {
             Entity::SceneVersion(_) => sweb::writer::write_scene_version(&root, &entity, &body)?,
             _ => sweb::writer::write_entity(&root, &entity, &body)?,
         };
-        Ok(file_modified_at(&written_path))
+        let modified_at = file_modified_at(&written_path);
+        touched.push(written_path);
+        Ok((modified_at, touched))
     })();
-    invalidate_entity_cache(&state);
-    result
+
+    // Bei Erfolg präzise patchen; bei einem Fehler mittendrin (ein Repoint
+    // kann schon eine Nachbar-Datei geschrieben haben, bevor der eigentliche
+    // Write fehlschlägt) lieber den ganzen Cache verwerfen als einen nicht
+    // mehr genau bekannten Teilstand stehen lassen.
+    match &result {
+        Ok((_, touched)) => patch_entity_cache(&state, &root, touched),
+        Err(_) => invalidate_entity_cache(&state),
+    }
+    result.map(|(modified_at, _)| modified_at)
 }
 
 // Ein einzelner Eintrag einer Batch-Schreib-Anfrage (siehe update_entities_batch).
@@ -1366,8 +1394,14 @@ fn update_entities_batch(state: State<'_, AppState>, path: String, updates: Vec<
     let root = PathBuf::from(&path);
     let pairs: Vec<(Entity, String)> = updates.into_iter().map(|u| (u.entity, u.body)).collect();
     let result = sweb::writer::write_entities_batch(&root, &pairs);
-    invalidate_entity_cache(&state);
-    result
+    match &result {
+        Ok(touched) => patch_entity_cache(&state, &root, touched),
+        // Rollback bei einem Fehler mittendrin (siehe write_entities_batch) —
+        // welche Dateien effektiv wieder beim Alt-Inhalt liegen, ist hier
+        // nicht einzeln aufschlüsselbar, also lieber den ganzen Cache verwerfen.
+        Err(_) => invalidate_entity_cache(&state),
+    }
+    result.map(|_| ())
 }
 
 // Sorgt dafür, dass `path` ein Git-Repo ist (idempotent, siehe
@@ -1486,7 +1520,7 @@ pub fn run() {
         .manage(AppState {
             story_path: Mutex::new(None),
             image_pool: Mutex::new(None),
-            entity_cache: Mutex::new(None),
+            entity_cache: Mutex::new(sweb::cache::EntityCache::new()),
             watcher: Mutex::new(None),
             image_pool_path: Mutex::new(None),
             image_watcher: Mutex::new(None),
@@ -1607,11 +1641,17 @@ fn watcher_loop(handle: tauri::AppHandle) {
 
             if let Some(path) = &wanted {
                 let h = handle.clone();
-                match watcher::spawn_watcher(path.clone(), move |_p| {
+                let watched_root = path.clone();
+                match watcher::spawn_watcher(path.clone(), move |changed_path| {
                     // Externe Änderung (Chat-Agent, anderer Editor, git
-                    // checkout außerhalb von git_restore, ...) — Cache
-                    // verwerfen, damit der nächste Read neu von der Platte liest.
-                    *h.state::<AppState>().entity_cache.lock().unwrap() = None;
+                    // checkout außerhalb von git_restore, ...) — GENAU die
+                    // gemeldete Datei neu einlesen/patchen statt den ganzen
+                    // Cache zu verwerfen (siehe EntityCache::patch_path).
+                    h.state::<AppState>()
+                        .entity_cache
+                        .lock()
+                        .unwrap()
+                        .patch_path(&watched_root, changed_path);
                     let _ = h.emit("story-changed", "story files changed");
                 }) {
                     Ok(w) => {
