@@ -252,15 +252,15 @@ fn event_body(title: &str) -> String {
 // danach denselben Vorgänger, und full_timeline() musste den Fork per
 // Tie-Break auflösen, statt dass der Nutzer je eine bewusste Entscheidung
 // dazu getroffen hätte (siehe docs/ux-workflow-notes.md, Timeline-Dualismus).
-fn find_timeline_successor(root: &Path, after_id: &str) -> Option<(PathBuf, String)> {
-    parser::load_entities(root)
-        .into_iter()
+fn find_timeline_successor(loaded: &[parser::LoadedEntity], after_id: &str) -> Option<(PathBuf, String)> {
+    loaded
+        .iter()
         .find(|le| match &le.entity {
             Entity::Event(ev) => ev.timeline_after.as_deref() == Some(after_id),
             Entity::Scene(s) => s.timeline_after.as_deref() == Some(after_id),
             _ => false,
         })
-        .map(|le| (le.path, le.entity.id().to_string()))
+        .map(|le| (le.path.clone(), le.entity.id().to_string()))
 }
 
 // Der eigene `timeline-after`-Wert einer Entität (Event ODER Scene), als
@@ -268,12 +268,12 @@ fn find_timeline_successor(root: &Path, after_id: &str) -> Option<(PathBuf, Stri
 // gebraucht, um bei einem Predecessor-Wechsel zu erkennen, ob gerade ein
 // bereits vorhandener Knoten sich direkt vor mich geschoben hat (siehe
 // is_insertion in update_event/repoint_scene_timeline).
-fn entity_timeline_after(root: &Path, id: &str) -> String {
-    parser::load_entities(root)
-        .into_iter()
-        .find_map(|le| match le.entity {
-            Entity::Event(ev) if ev.common.id == id => Some(ev.timeline_after.unwrap_or_default()),
-            Entity::Scene(s) if s.common.id == id => Some(s.timeline_after.unwrap_or_default()),
+fn entity_timeline_after(loaded: &[parser::LoadedEntity], id: &str) -> String {
+    loaded
+        .iter()
+        .find_map(|le| match &le.entity {
+            Entity::Event(ev) if ev.common.id == id => Some(ev.timeline_after.clone().unwrap_or_default()),
+            Entity::Scene(s) if s.common.id == id => Some(s.timeline_after.clone().unwrap_or_default()),
             _ => None,
         })
         .unwrap_or_default()
@@ -320,9 +320,9 @@ fn set_timeline_after(path: &Path, new_after: &str) -> Result<(), String> {
 // Findet das aktuelle Ende der Event-Kette (das Event, auf das kein anderes
 // Event mehr zeigt). Gibt (Pfad, ID) zurück oder None, wenn keine Events
 // existieren.
-fn find_chain_end(root: &Path) -> Option<(PathBuf, String)> {
-    let events: Vec<_> = parser::load_entities(root)
-        .into_iter()
+fn find_chain_end(loaded: &[parser::LoadedEntity]) -> Option<(PathBuf, String)> {
+    let events: Vec<_> = loaded
+        .iter()
         .filter(|le| matches!(&le.entity, Entity::Event(_)))
         .collect();
     events
@@ -358,18 +358,18 @@ fn find_chain_beginning(root: &Path) -> Option<(PathBuf, String)> {
 // Kanten erreichbar ist. Läuft über Events UND Szenen (gemeinsame Kette,
 // siehe find_timeline_successor) -- rein Event-basiert würde einen Zyklus
 // übersehen, der über eine Szene zurückführt.
-fn would_create_cycle(root: &Path, from_id: &str, after_id: &str) -> bool {
+fn would_create_cycle(loaded: &[parser::LoadedEntity], from_id: &str, after_id: &str) -> bool {
     if from_id == after_id || after_id.is_empty() {
         return after_id == from_id;
     }
-    let edges: Vec<(String, String)> = parser::load_entities(root)
-        .into_iter()
-        .filter_map(|le| match le.entity {
+    let edges: Vec<(String, String)> = loaded
+        .iter()
+        .filter_map(|le| match &le.entity {
             Entity::Event(ev) if ev.common.id != from_id => {
-                ev.timeline_after.map(|t| (ev.common.id, t))
+                ev.timeline_after.clone().map(|t| (ev.common.id.clone(), t))
             }
             Entity::Scene(s) if s.common.id != from_id => {
-                s.timeline_after.map(|t| (s.common.id, t))
+                s.timeline_after.clone().map(|t| (s.common.id.clone(), t))
             }
             _ => None,
         })
@@ -411,15 +411,20 @@ pub fn create_event(root: &Path, id: &str, story: &str, title: &str, description
         return Err(format!("Datei existiert bereits: {}", path.display()));
     }
 
+    // Einmal laden, statt für jeden der folgenden Lookups den Ordner erneut
+    // zu scannen — effective_after/would_create_cycle/successor betrachten
+    // alle denselben (unveränderten) Stand, VOR dem Schreiben unten.
+    let loaded = parser::load_entities(root);
+
     // Wenn kein Vorgänger gewählt wurde, automatisch ans Ende der Kette hängen.
     let effective_after = if after.is_empty() {
-        find_chain_end(root).map(|(_, id)| id).unwrap_or_default()
+        find_chain_end(&loaded).map(|(_, id)| id).unwrap_or_default()
     } else {
         after.to_string()
     };
 
     if !effective_after.is_empty() {
-        if would_create_cycle(root, id, &effective_after) {
+        if would_create_cycle(&loaded, id, &effective_after) {
             return Err(format!(
                 "Einfügen nach '{}' würde einen Zyklus erzeugen."
                 , effective_after
@@ -433,7 +438,7 @@ pub fn create_event(root: &Path, id: &str, story: &str, title: &str, description
     let successor = if effective_after.is_empty() {
         None
     } else {
-        find_timeline_successor(root, &effective_after)
+        find_timeline_successor(&loaded, &effective_after)
     };
 
     let content = format!(
@@ -478,6 +483,15 @@ pub fn update_event(
     let old_after = extract_field(&content, "timeline-after:");
     let repositioned = after != old_after;
 
+    // Einmal laden für alle folgenden Lookups (is_insertion/Schritt 1/Schritt
+    // 2) — sie fragen alle den Stand VOR dem Schreiben unten ab. Schritt 1
+    // schreibt zwar bereits eine andere Datei (succ_path), aber das betrifft
+    // nie das Kriterium, das Schritt 2 sucht (wer zeigt auf `after`) -- die
+    // ist nur relevant für die eigene Position von succ_path, nicht dafür,
+    // ob es auf `after` zeigt (das tat es vorher nicht, sonst wäre es nicht
+    // über "zeigt auf `id`" gefunden worden, da `id` != `after`).
+    let loaded = parser::load_entities(root);
+
     // Nur repointen, wenn sich die Position tatsächlich ändert — sonst würde
     // Schritt 1 den alten Nachfolger schon umhängen, während dieses Event
     // selbst (noch nicht neu geschrieben) weiterhin auf denselben Vorgänger
@@ -503,12 +517,12 @@ pub fn update_event(
     // tun) soll der alte Nachfolger die Lücke schließen.
     let is_insertion = repositioned
         && !after.is_empty()
-        && entity_timeline_after(root, after) == old_after;
+        && entity_timeline_after(&loaded, after) == old_after;
 
     // Schritt 1: Event aus der alten Position herausnehmen.
     // Der alte Nachfolger (S) zeigt jetzt auf den alten Vorgänger (old_after).
     if repositioned && !is_insertion {
-        if let Some((succ_path, _)) = find_timeline_successor(root, &id) {
+        if let Some((succ_path, _)) = find_timeline_successor(&loaded, &id) {
             set_timeline_after(&succ_path, &old_after)?;
         }
     }
@@ -518,7 +532,7 @@ pub fn update_event(
     let new_successor = if !repositioned || after.is_empty() {
         None
     } else {
-        find_timeline_successor(root, after)
+        find_timeline_successor(&loaded, after)
     };
 
     let fm = event_frontmatter(&id, &story, title, description, after, date, importance, category, status);
@@ -544,11 +558,15 @@ pub fn update_event(
 // Löscht eine Event-Datei. Beim Löschen wird der Nachfolger auf den Vorgänger
 // umgehängt (verkettete Liste): A -> B -> S, B löschen -> S wird "nach A".
 pub fn delete_event(root: &Path, id: &str) -> Result<(), String> {
+    // Einmal laden — Datei-Lookup UND Nachfolger-Suche fragen denselben,
+    // unveränderten Stand ab (beide VOR dem Löschen unten).
+    let loaded = parser::load_entities(root);
+
     // Die Event-Datei finden.
-    let event_path = parser::load_entities(root)
-        .into_iter()
+    let event_path = loaded
+        .iter()
         .find(|le| matches!(&le.entity, Entity::Event(ev) if ev.common.id == id))
-        .map(|le| le.path)
+        .map(|le| le.path.clone())
         .ok_or_else(|| format!("Event '{id}' nicht gefunden"))?;
 
     // Vorgänger (B's timeline-after) und Nachfolger (wer zeigt auf B) VOR dem
@@ -559,7 +577,7 @@ pub fn delete_event(root: &Path, id: &str) -> Result<(), String> {
     let successor = if predecessor.is_empty() {
         None
     } else {
-        find_timeline_successor(root, id)
+        find_timeline_successor(&loaded, id)
     };
 
     // Datei löschen.
@@ -639,7 +657,7 @@ pub fn create_chapter(
     let successor = if after.is_empty() {
         None
     } else {
-        find_chapter_successor(root, after)
+        find_chapter_successor(&parser::load_entities(root), after)
     };
 
     let mut fm = String::from("---\n");
@@ -882,7 +900,7 @@ pub fn create_scene(
     let successor = if after.is_empty() {
         None
     } else {
-        find_timeline_successor(root, after)
+        find_timeline_successor(&parser::load_entities(root), after)
     };
 
     let mut fm = String::from("---\n");
@@ -946,16 +964,21 @@ pub fn repoint_scene_timeline(
         return Ok(());
     }
 
+    // Einmal laden für beide Lookups unten (is_insertion/Schritt 1/Schritt 2)
+    // — wie bei update_event betrifft Schritt 1s Schreiben nie das Kriterium,
+    // das Schritt 2 sucht.
+    let loaded = parser::load_entities(root);
+
     // "Verschiebung" vs. "Einfügung" (analog zu update_event, siehe dort für
     // die ausführliche Begründung): zeigt der neue Vorgänger selbst schon auf
     // meinen alten Vorgänger, schiebt sich hier nur ein bereits vorhandener
     // Knoten direkt vor mich -- mein alter Nachfolger gehört nicht dazu und
     // darf nicht umgehängt werden.
-    let is_insertion = !new_after.is_empty() && entity_timeline_after(root, new_after) == old_after;
+    let is_insertion = !new_after.is_empty() && entity_timeline_after(&loaded, new_after) == old_after;
 
     // Schritt 1: alten Nachfolger auf alten Vorgänger umhängen.
     if !is_insertion {
-        if let Some((succ_path, succ_id)) = find_timeline_successor(root, scene_id) {
+        if let Some((succ_path, succ_id)) = find_timeline_successor(&loaded, scene_id) {
             // Nicht auf sich selbst umhängen (falls der Nachfolger die Szene selbst ist).
             if succ_id != scene_id {
                 set_timeline_after(&succ_path, old_after)?;
@@ -965,7 +988,7 @@ pub fn repoint_scene_timeline(
 
     // Schritt 2: neuen Nachfolger auf diese Szene umhängen.
     if !new_after.is_empty() {
-        if let Some((succ_path, succ_id)) = find_timeline_successor(root, new_after) {
+        if let Some((succ_path, succ_id)) = find_timeline_successor(&loaded, new_after) {
             // Nicht auf sich selbst umhängen.
             if succ_id != scene_id {
                 set_timeline_after(&succ_path, scene_id)?;
@@ -983,14 +1006,14 @@ pub fn repoint_scene_timeline(
 // `timeline-`-Präfix), um die "drei Achsen getrennt"-Regel zu respektieren.
 
 // ID des Nachfolgers zurück. None, wenn `after_id` keinen Chapter-Nachfolger hat.
-fn find_chapter_successor(root: &Path, after_id: &str) -> Option<(PathBuf, String)> {
-    parser::load_entities(root)
-        .into_iter()
+fn find_chapter_successor(loaded: &[parser::LoadedEntity], after_id: &str) -> Option<(PathBuf, String)> {
+    loaded
+        .iter()
         .find(|le| match &le.entity {
             Entity::Chapter(c) => c.after.as_deref() == Some(after_id),
             _ => false,
         })
-        .map(|le| (le.path, le.entity.id().to_string()))
+        .map(|le| (le.path.clone(), le.entity.id().to_string()))
 }
 
 // Ändert das `after`-Feld einer Chapter-Datei auf einen neuen Wert.
@@ -1037,8 +1060,11 @@ pub fn repoint_chapter_timeline(
         return Ok(());
     }
 
+    // Einmal laden für beide Lookups (siehe repoint_scene_timeline).
+    let loaded = parser::load_entities(root);
+
     // Schritt 1: alten Nachfolger auf alten Vorgänger umhängen.
-    if let Some((succ_path, succ_id)) = find_chapter_successor(root, chapter_id) {
+    if let Some((succ_path, succ_id)) = find_chapter_successor(&loaded, chapter_id) {
         if succ_id != chapter_id {
             set_chapter_after(&succ_path, old_after)?;
         }
@@ -1046,7 +1072,7 @@ pub fn repoint_chapter_timeline(
 
     // Schritt 2: neuen Nachfolger auf dieses Kapitel umhängen.
     if !new_after.is_empty() {
-        if let Some((succ_path, succ_id)) = find_chapter_successor(root, new_after) {
+        if let Some((succ_path, succ_id)) = find_chapter_successor(&loaded, new_after) {
             if succ_id != chapter_id {
                 set_chapter_after(&succ_path, chapter_id)?;
             }
@@ -1213,12 +1239,16 @@ pub fn create_scene_version(
         return Err(format!("Version existiert bereits: {}", path.display()));
     }
 
-    // Vor dem Schreiben prüfen, ob dies die ERSTE Version dieser Szene ist --
-    // danach würde load_entities die neue Datei schon mitzählen. Eine Szene
-    // ohne markierte Version wäre sonst inkonsistent: die UI zeigt den Stern
-    // erst, seit die Versions-Liste sichtbar ist, setzt ihn aber nirgends
-    // automatisch (siehe ScenesView.tsx effectiveVersion-Kommentar).
-    let is_first_version = !parser::load_entities(root).into_iter().any(
+    // Vor dem Schreiben laden (einmal, für beide Lookups unten) und prüfen,
+    // ob dies die ERSTE Version dieser Szene ist -- danach würde load_entities
+    // die neue Datei schon mitzählen. Eine Szene ohne markierte Version wäre
+    // sonst inkonsistent: die UI zeigt den Stern erst, seit die Versions-Liste
+    // sichtbar ist, setzt ihn aber nirgends automatisch (siehe ScenesView.tsx
+    // effectiveVersion-Kommentar). Der Scene-Datei-Lookup unten (nach dem
+    // Schreiben) nutzt denselben, hier schon geladenen Stand -- das Schreiben
+    // betrifft nur die neue Versions-Datei, nie die Scene-Datei selbst.
+    let loaded = parser::load_entities(root);
+    let is_first_version = !loaded.iter().any(
         |le| matches!(&le.entity, Entity::SceneVersion(v) if v.scene == scene_id),
     );
 
@@ -1244,10 +1274,10 @@ pub fn create_scene_version(
         .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
 
     if is_first_version {
-        if let Some(scene_path) = parser::load_entities(root)
-            .into_iter()
+        if let Some(scene_path) = loaded
+            .iter()
             .find(|le| matches!(&le.entity, Entity::Scene(s) if s.common.id == scene_id))
-            .map(|le| le.path)
+            .map(|le| le.path.clone())
         {
             set_scene_selected_version(&scene_path, version_id)?;
         }

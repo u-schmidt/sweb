@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 // Eine geladene Datei: Pfad + geparste Entity + der Body (Inhalt nach dem Frontmatter)
 // + Zeitpunkt der letzten Dateiänderung.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct LoadedEntity {
     pub path: PathBuf,
     pub entity: Entity,
