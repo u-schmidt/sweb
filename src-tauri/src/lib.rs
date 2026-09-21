@@ -114,6 +114,18 @@ fn invalidate_entity_cache(state: &State<'_, AppState>) {
     *state.entity_cache.lock().unwrap() = None;
 }
 
+// Der `modified_at`-Zeitstempel einer Datei, im selben Format wie
+// parser::load_entities ihn für StoryData.modified_at berechnet (Unix-Sekunden
+// als String, leer bei einem Fehler — z.B. Datei gerade gelöscht).
+fn file_modified_at(path: &Path) -> String {
+    std::fs::metadata(path)
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs().to_string())
+        .unwrap_or_default()
+}
+
 // ============ Settings ============
 // Persistente App-Einstellungen, gespeichert als JSON im App-Config-Verzeichnis
 // (macOS: ~/Library/Application Support/com.sweb.app/settings.json).
@@ -1268,15 +1280,21 @@ fn thumbnail_dir_path(app: &tauri::AppHandle) -> Option<PathBuf> {
 // das Backend wählt automatisch `write_scene_version`, da die reine ID kollidiert.
 // Für Szenen mit geändertem `timeline-after` wird vor dem Schreiben ein
 // Auto-Repoint der Scene-Kette durchgeführt (analog zu `update_event`).
+// Rückgabewert: der neue `modified_at`-Zeitstempel der geschriebenen Datei
+// (gleiches Format wie StoryData.modified_at, siehe parser::load_entities).
+// So kann die UI nach einem reinen Inhalts-Save (kein Feld geändert, siehe
+// EditorView.flushSave) ihren lokalen Stand gezielt aktualisieren, statt einen
+// kompletten `load_story`-Reload auszulösen, nur um diesen einen Zeitstempel
+// zu bekommen.
 #[tauri::command]
-fn update_entity(state: State<'_, AppState>, path: String, entity: Entity, body: String) -> Result<(), String> {
+fn update_entity(state: State<'_, AppState>, path: String, entity: Entity, body: String) -> Result<String, String> {
     let root = PathBuf::from(&path);
 
     // In eine Closure gefasst, damit invalidate_entity_cache unten IMMER läuft
     // (auch bei einem Fehler mittendrin, z.B. nach einem Repoint, der schon
     // eine andere Datei geschrieben hat, bevor write_entity fehlschlägt) —
     // ein stehengebliebener Cache aus einem Zwischenstand wäre sonst falsch.
-    let result = (|| -> Result<(), String> {
+    let result = (|| -> Result<String, String> {
         // Auto-Repoint für Scene-Kette: alten timeline-after lesen, mit neuem
         // vergleichen, bei Änderung repointen — bevor die neue Entity geschrieben wird.
         if let Entity::Scene(ref scene) = entity {
@@ -1320,11 +1338,11 @@ fn update_entity(state: State<'_, AppState>, path: String, entity: Entity, body:
             sweb::writer::repoint_chapter_timeline(&root, chapter_id, &old_after, new_after)?;
         }
 
-        match &entity {
+        let written_path = match &entity {
             Entity::SceneVersion(_) => sweb::writer::write_scene_version(&root, &entity, &body)?,
             _ => sweb::writer::write_entity(&root, &entity, &body)?,
         };
-        Ok(())
+        Ok(file_modified_at(&written_path))
     })();
     invalidate_entity_cache(&state);
     result

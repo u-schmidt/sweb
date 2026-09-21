@@ -383,6 +383,25 @@ function App() {
     }
   }
 
+  // Gegenstück zum kompletten `loadStory()`-Reload für einen reinen
+  // Inhalts-Save (siehe EditorView.flushSave/onContentSaved): update_entity
+  // hat bereits genau EINE Datei geschrieben und dabei bestätigt, dass sich
+  // kein Referenz-Feld geändert hat (sonst hätte die Autosave-Quelle
+  // EditorView es gar nicht anders senden können — sie editiert nur den Body,
+  // nie die Entity-Felder). `entities`/`edges` bleiben deshalb unverändert;
+  // nur `bodies`/`modified_at` für genau diesen einen Key werden gepatcht,
+  // statt die ganze Story neu vom Backend zu lesen.
+  function patchSavedBody(bodyKey: string, newBody: string, modifiedAt: string) {
+    setStory((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        bodies: { ...prev.bodies, [bodyKey]: newBody },
+        modified_at: { ...prev.modified_at, [bodyKey]: modifiedAt },
+      };
+    });
+  }
+
   // Manueller Refresh (Header-Button): lädt die Story neu, ohne dass der
   // Nutzer dafür die Sicht wechseln muss (bisher der einzige verlässliche
   // Weg, z.B. eine vom Agenten neu angelegte Szene in der aktuellen Sicht
@@ -685,6 +704,7 @@ function App() {
               storyPath={storyPath ?? ""}
               entityId={activeEntityId}
               onReload={() => loadStory(storyPath ?? "")}
+              onContentSaved={patchSavedBody}
               registerBeforeNavigate={registerBeforeNavigate}
               onNavigateToEntity={goToEntity}
               initialScrollTop={editorScrollRef.current[activeEntityId]}

@@ -41,6 +41,13 @@ interface Props {
   storyPath: string;
   entityId: string;
   onReload: () => Promise<void>;
+  // Gegenstück zu onReload für einen reinen Inhalts-Save (siehe flushSave
+  // unten): patcht nur `bodies`/`modified_at` für DIESE Entität in App.tsx'
+  // Story-Zustand, statt die komplette Story neu zu laden. EditorView ändert
+  // hier nie Entity-Felder (nur `body`, siehe Datei-Kommentar oben) — ein
+  // Autosave kann die Referenz-Kanten also nie betreffen, ein voller Reload
+  // holt dafür nichts nach, was hier nicht schon lokal bekannt wäre.
+  onContentSaved: (bodyKey: string, newBody: string, modifiedAt: string) => void;
   // Trägt die Autosave-Flush-Funktion in App.tsx ein/aus, damit die globalen
   // Zurück/Übersicht-Buttons dort ausstehende Änderungen vor dem Navigieren
   // abwarten können — siehe Datei-Kommentar oben.
@@ -67,6 +74,7 @@ export default function EditorView({
   storyPath,
   entityId,
   onReload,
+  onContentSaved,
   registerBeforeNavigate,
   onNavigateToEntity,
   initialScrollTop,
@@ -175,12 +183,17 @@ export default function EditorView({
     setStatus("saving");
     setError(null);
     try {
-      await invoke("update_entity", {
+      // Reiner Inhalts-Save (siehe onContentSaved-Kommentar oben): kein
+      // update_entities_batch/onReload mehr nötig — modifiedAt kommt direkt
+      // vom Backend zurück (ein stat() auf die gerade geschriebene Datei,
+      // keine erneute Verzeichnis-Lesung), und der lokale Patch reicht, weil
+      // sich weder Entity-Felder noch damit die Graph-Kanten ändern konnten.
+      const modifiedAt = await invoke<string>("update_entity", {
         path: storyPath,
         entity,
         body: currentBody,
       });
-      await onReload();
+      onContentSaved(bodyKey, currentBody, modifiedAt);
       if (generation === generationRef.current) {
         lastSavedRef.current = currentBody;
         setStatus("saved");

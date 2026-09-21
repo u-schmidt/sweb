@@ -640,8 +640,12 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       if (idx === -1) throw `Entität '${entity.id}' nicht gefunden (Mock)`;
       entities[idx] = { ...entity };
       bodies[bodyKey(entity)] = args.body ?? "";
-      modifiedAt[bodyKey(entity)] = nowTs();
-      return null;
+      const ts = nowTs();
+      modifiedAt[bodyKey(entity)] = ts;
+      // Spiegelt den echten Rückgabewert (siehe update_entity in lib.rs):
+      // der neue modified_at-Zeitstempel, den EditorView.flushSave für den
+      // lokalen Patch statt eines vollen Reloads nutzt.
+      return ts;
     }
 
     // Spiegelt write_entities_batch (writer.rs): alles oder nichts. Alle
