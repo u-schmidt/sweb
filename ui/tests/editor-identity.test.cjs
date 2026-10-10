@@ -1,0 +1,205 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const ts = require('typescript');
+const source = path.join(__dirname, '../src');
+
+function load(file, dependencies = {}, globals = {}) {
+  const exports = {};
+  const compiled = ts.transpileModule(fs.readFileSync(path.join(source, file), 'utf8'), {
+    compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 },
+  }).outputText;
+  vm.runInNewContext(compiled, {
+    exports, require: name => {
+      if (!(name in dependencies)) throw new Error(`Unexpected dependency: ${name}`);
+      return dependencies[name];
+    }, ...globals,
+  });
+  return exports;
+}
+const identity = load('lib/editorDraft.ts');
+const resolution = load('lib/editorEntity.ts');
+const versionBody = load('lib/sceneVersion.ts');
+
+// Controlled hook/timer harness executes the actual EditorView and its keyed child.
+// Save requests are recorded at the IPC boundary; no real story is touched.
+function editorHarness(invokeOverride) {
+  let active, index, effects, component, props, tree;
+  const timers = new Map(), writes = [], saved = [];
+  let nextTimer = 0;
+  const equal = (a, b) => a && b && a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
+  const react = {
+    useState(initial) {
+      const owner = active, i = index++;
+      if (!owner.slots[i]) owner.slots[i] = { value: typeof initial === 'function' ? initial() : initial };
+      return [owner.slots[i].value, value => {
+        owner.slots[i].value = typeof value === 'function' ? value(owner.slots[i].value) : value;
+      }];
+    },
+    useRef(initial) {
+      const i = index++;
+      if (!active.slots[i]) active.slots[i] = { value: { current: initial } };
+      return active.slots[i].value;
+    },
+    useMemo(fn, deps) {
+      const i = index++;
+      if (!active.slots[i] || !equal(active.slots[i].deps, deps)) active.slots[i] = { deps, value: fn() };
+      return active.slots[i].value;
+    },
+    useEffect(fn, deps) {
+      const owner = active, i = index++;
+      if (!owner.slots[i] || !equal(owner.slots[i].deps, deps)) effects.push(() => {
+        owner.slots[i]?.cleanup?.(); owner.slots[i] = { deps, cleanup: fn() };
+      });
+    },
+  };
+  const jsx = (type, props, key) => ({ type, props, key });
+  const dependencies = {
+    react, 'react/jsx-runtime': { jsx, jsxs: jsx },
+    '../runtime/tauri': { invoke: (command, args) => {
+      writes.push(args); return invokeOverride ? invokeOverride(args) : Promise.resolve('123');
+    } },
+    '../lib/editorDraft': identity, '../lib/editorEntity': resolution,
+    '../lib/sceneVersion': versionBody, '../lib/markdown': { renderMarkdown: body => body },
+    './SceneContextRail': { useSceneContextRailTabs: () => [] },
+    '../lib/sidePanel': { usePublishSidePanelTabs: () => {} },
+    './CodeMirrorEditor': { default: 'CodeMirrorEditor' }, './SceneVersionFields': { default: 'SceneVersionFields' },
+    'lucide-react': Object.fromEntries(['AlertCircle', 'Check', 'Eye', 'Loader2', 'Pencil', 'RefreshCw', 'Search'].map(name => [name, name])),
+  };
+  component = load('components/EditorView.tsx', dependencies, {
+    setTimeout(fn) { const id = ++nextTimer; timers.set(id, fn); return id; },
+    clearTimeout(id) { timers.delete(id); },
+  }).default;
+  function unmount() {
+    if (active) for (const slot of active.slots) slot?.cleanup?.();
+    active = null;
+  }
+  function render(nextProps = props) {
+    props = nextProps;
+    const child = component(props);
+    if (active && active.key !== child.key) unmount();
+    if (!active) active = { key: child.key, slots: [] };
+    index = 0; effects = []; tree = child.type(child.props);
+    for (const effect of effects) effect();
+    return tree;
+  }
+  function find(node, predicate) {
+    if (!node || typeof node !== 'object') return null;
+    if (predicate(node)) return node;
+    for (const child of [node.props?.children].flat()) { const result = find(child, predicate); if (result) return result; }
+    return null;
+  }
+  return {
+    writes, saved, render, unmount,
+    change(body, rerender = true) {
+      find(tree, node => typeof node.props?.onChange === 'function').props.onChange(body);
+      if (rerender) render();
+    },
+    async tick() { const pending = [...timers.values()]; timers.clear(); await Promise.all(pending.map(fn => fn())); },
+    body() { return find(tree, node => node.type === 'CodeMirrorEditor')?.props.value; },
+    parts() { return find(tree, node => node.type === 'SceneVersionFields')?.props.initialParts; },
+    props(overrides = {}) {
+      return { entities: [{ type: 'character', id: 'a', title: 'A' }, { type: 'character', id: 'b', title: 'B' }],
+        edges: [], bodies: { a: 'Body A', b: 'Body B' }, frontmatterLines: {}, storyPath: '/story-one', entityId: 'a',
+        onReload: async () => {}, onContentSaved: (...args) => saved.push(args), ...overrides };
+    },
+  };
+}
+
+const settle = async () => { await Promise.resolve(); await Promise.resolve(); };
+
+test('switching A to B then leaving never saves B text into A', async () => {
+  const h = editorHarness(); const props = h.props();
+  h.render(props); h.change('A saved'); await h.tick(); h.render();
+  h.render({ ...props, entityId: 'b' }); h.change('B draft'); h.unmount(); await settle();
+  assert.deepEqual(h.writes.map(w => [w.path, w.entity.id, w.body]), [
+    ['/story-one', 'a', 'A saved'], ['/story-one', 'b', 'B draft'],
+  ]);
+});
+
+test('switching before debounce flushes the departing draft to its own target', async () => {
+  const h = editorHarness(); const props = h.props();
+  h.render(props); h.change('A pending', false);
+  h.render({ ...props, entityId: 'b' });
+  assert.equal(h.body(), 'Body B'); h.change('B pending'); await h.tick();
+  assert.deepEqual(h.writes.map(w => [w.entity.id, w.body]), [['a', 'A pending'], ['b', 'B pending']]);
+});
+
+test('the same entity ID in two stories owns distinct draft/timer state', async () => {
+  const h = editorHarness(); const props = h.props();
+  h.render(props); h.change('First story draft');
+  h.render({ ...props, storyPath: '/story-two', bodies: { a: 'Other story A' } });
+  assert.equal(h.body(), 'Other story A'); h.change('Second story draft'); await h.tick();
+  assert.deepEqual(h.writes.map(w => [w.path, w.entity.id, w.body]), [
+    ['/story-one', 'a', 'First story draft'], ['/story-two', 'a', 'Second story draft'],
+  ]);
+});
+
+test('v1 in different scenes is bound to the full scene/version identity', async () => {
+  const h = editorHarness(); const props = h.props({ entities: [
+    { type: 'scene-version', scene: 'scene-a', id: 'v1', title: '' },
+    { type: 'scene-version', scene: 'scene-b', id: 'v1', title: '' },
+  ], entityId: 'scene-a::v1', bodies: { 'scene-a::v1': 'A version', 'scene-b::v1': 'B version' } });
+  h.render(props); h.change('A prose'); h.render({ ...props, entityId: 'scene-b::v1' });
+  assert.equal(h.body(), 'B version'); h.change('B prose'); await h.tick();
+  assert.deepEqual(h.writes.map(w => [w.entity.scene, w.entity.id, w.body]), [['scene-a', 'v1', 'A prose'], ['scene-b', 'v1', 'B prose']]);
+  assert.deepEqual(h.saved.map(s => [s[0], s[1]]), [['/story-one', 'scene-a::v1'], ['/story-one', 'scene-b::v1']]);
+});
+
+test('a late save completion stays with its originating story and cannot change B draft', async () => {
+  let finish;
+  const h = editorHarness(args => args.path === '/story-one' ? new Promise(resolve => { finish = resolve; }) : Promise.resolve('new'));
+  const props = h.props(); h.render(props); h.change('Old draft');
+  const pending = h.tick();
+  h.render({ ...props, storyPath: '/story-two', bodies: { a: 'New initial' } }); h.change('New draft');
+  finish('old'); await pending; h.render();
+  assert.equal(h.body(), 'New draft');
+  assert.deepEqual([...h.saved[0]], ['/story-one', 'a', 'Old draft', 'old']);
+});
+
+test('late acknowledgements do not patch another story with the same body key', () => {
+  const current = { path: '/story-two', data: { bodies: { 'scene::v1': 'new' }, modified_at: {} } };
+  assert.equal(identity.patchDraftSave(current, '/story-one', 'scene::v1', 'old', '1'), current);
+  const updated = identity.patchDraftSave(current, '/story-two', 'scene::v1', 'saved', '2');
+  assert.equal(updated.data.bodies['scene::v1'], 'saved'); assert.equal(current.data.bodies['scene::v1'], 'new');
+});
+
+test('ordinary IDs cannot resolve scene versions or ambiguous ordinary entities', () => {
+  const entities = [{ type: 'scene-version', scene: 'scene', id: 'v1' }, { type: 'character', id: 'v1', title: 'Character' }];
+  assert.equal(resolution.resolveEditorEntity(entities, 'v1').entity.type, 'character');
+  assert.equal(resolution.resolveEditorEntity(entities.slice(0, 1), 'v1').entity, null);
+  assert.equal(resolution.resolveEditorEntity([...entities, { type: 'chapter', id: 'v1' }], 'v1').entity, null);
+});
+
+test('late loads and stale watcher reloads cannot swap the selected story', () => {
+  const scope = new identity.StoryLoadScope(); scope.select('/one'); const old = scope.begin('/one');
+  scope.select('/two'); const current = scope.begin('/two');
+  assert.equal(scope.begin('/one'), null); assert.equal(scope.isCurrent('/one', old), false);
+  assert.equal(scope.isCurrent('/two', current), true);
+  const newer = scope.begin('/two'); assert.equal(scope.isCurrent('/two', current), false);
+  assert.equal(scope.isCurrent('/two', newer), true);
+});
+
+test('draft keys separate story/entity tuples without concatenation collisions', () => {
+  assert.notEqual(identity.editorDraftKey('/one', 'scene::v1'), identity.editorDraftKey('/two', 'scene::v1'));
+  assert.notEqual(identity.editorDraftKey('/one::scene', 'v1'), identity.editorDraftKey('/one', 'scene::v1'));
+});
+
+
+test('structured beats/prose/notes seed from the newly opened version', async () => {
+  const h = editorHarness();
+  const bodies = {
+    'scene::v1': '## Beats\n1. A\n\n## Ausformulierung\nA prose\n\n## Notizen\nA notes',
+    'scene::v2': '## Beats\n1. B\n\n## Ausformulierung\nB prose\n\n## Notizen\nB notes',
+  };
+  const props = h.props({ entities: [{ type: 'scene-version', scene: 'scene', id: 'v1' }, { type: 'scene-version', scene: 'scene', id: 'v2' }], bodies, entityId: 'scene::v1' });
+  h.render(props); h.change(bodies['scene::v1'] + ' draft');
+  h.render({ ...props, entityId: 'scene::v2' });
+  assert.equal(h.parts().prose, 'B prose'); assert.equal(h.parts().notes, 'B notes');
+  assert.equal(h.parts().beats, '1. B');
+  await settle();
+  assert.equal(h.writes[0].entity.id, 'v1');
+  assert.equal(resolution.resolveEditorEntity(props.entities, 'scene::v1::extra').entity, null);
+});

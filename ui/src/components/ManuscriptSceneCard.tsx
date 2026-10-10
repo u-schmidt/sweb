@@ -49,7 +49,11 @@ import { extractProse, wordCount, formatWordCount, splitSceneVersionBody, joinSc
 
 const PROSE_AUTOSAVE_DELAY_MS = 800;
 
-export default function ManuscriptSceneCard({
+export default function ManuscriptSceneCard(props: Parameters<typeof BoundManuscriptSceneCard>[0]) {
+  return <BoundManuscriptSceneCard key={JSON.stringify([props.storyPath, props.scene.id, props.effectiveVersion?.id])} {...props} />;
+}
+
+function BoundManuscriptSceneCard({
   index,
   scene: s,
   sceneVersions,

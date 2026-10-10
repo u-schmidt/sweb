@@ -20,16 +20,18 @@ export function resolveEditorEntity(entities: Entity[], entityId: string): Resol
   const sceneVersionScene = isSceneVersionKey ? entityId.split("::")[0] : null;
   const sceneVersionId = isSceneVersionKey ? entityId.split("::")[1] : null;
 
-  const entity = isSceneVersionKey
-    ? entities.find((e) => e.type === "scene-version" && e.scene === sceneVersionScene && e.id === sceneVersionId) ?? null
-    : entities.find((e) => e.id === entityId) ?? null;
+  const candidates = entities.filter((e) => isSceneVersionKey
+    ? entityId.split("::").length === 2 && e.type === "scene-version" && e.scene === sceneVersionScene && e.id === sceneVersionId
+    : e.type !== "scene-version" && e.id === entityId);
+  // A plain ID never selects a scene version; ambiguous entities are unsafe to edit.
+  const entity = candidates.length === 1 ? candidates[0] : null;
 
   // Titel: Scene-Versionen haben kein eigenes `title` — baue ihn aus der
   // zugehörigen Scene + Label auf (z.B. "Treffen — Version V1").
   const displayTitle = entity
     ? entity.type === "scene-version"
       ? (() => {
-          const scene = entity.scene ? entities.find((e) => e.id === entity.scene) : null;
+          const scene = entity.scene ? entities.find((e) => e.type === "scene" && e.id === entity.scene) : null;
           const base = scene?.title ?? entity.scene ?? entity.id;
           return `${base} — Version ${entity.label || entity.id}`;
         })()

@@ -22,6 +22,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "../runtime/tauri";
 import { AlertCircle, Check, Eye, Loader2, Pencil, RefreshCw, Search } from "lucide-react";
 import { renderMarkdown } from "../lib/markdown";
+import { editorDraftKey } from "../lib/editorDraft";
 import { resolveEditorEntity } from "../lib/editorEntity";
 import { splitSceneVersionBody } from "../lib/sceneVersion";
 import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from "./CodeMirrorEditor";
@@ -47,7 +48,7 @@ interface Props {
   // hier nie Entity-Felder (nur `body`, siehe Datei-Kommentar oben) — ein
   // Autosave kann die Referenz-Kanten also nie betreffen, ein voller Reload
   // holt dafür nichts nach, was hier nicht schon lokal bekannt wäre.
-  onContentSaved: (bodyKey: string, newBody: string, modifiedAt: string) => void;
+  onContentSaved: (storyPath: string, bodyKey: string, newBody: string, modifiedAt: string) => void;
   // Trägt die Autosave-Flush-Funktion in App.tsx ein/aus, damit die globalen
   // Zurück/Übersicht-Buttons dort ausstehende Änderungen vor dem Navigieren
   // abwarten können — siehe Datei-Kommentar oben.
@@ -66,7 +67,13 @@ const AUTOSAVE_DELAY_MS = 800;
 
 type SaveStatus = "saved" | "saving" | "error";
 
-export default function EditorView({
+// Identity boundary: refs, timers and structured fields belong to one story/entity.
+// Keying here also protects callers other than App from reusing a draft for another target.
+export default function EditorView(props: Props) {
+  return <BoundEditorView key={editorDraftKey(props.storyPath, props.entityId)} {...props} />;
+}
+
+function BoundEditorView({
   entities,
   edges,
   bodies,
@@ -115,25 +122,7 @@ export default function EditorView({
   // heraus — siehe SceneVersionFields-Kommentar).
   const [structuredResetKey, setStructuredResetKey] = useState(0);
 
-  // Bei Wechsel der offenen Entität (Stack-Push/Pop) den Editor neu seeden.
-  // Hängt NUR von entityId ab, NICHT von initialBody: nach einem Autosave
-  // ruft flushSave onReload() auf, das die Story neu lädt und bodies neu
-  // aufbaut — initialBody ist dann ein neuer String (gleicher Inhalt, neue
-  // Referenz). Würde der Effect darauf reagieren, setzte er body zurück und
-  // die Textarea verlöre die Cursor-Position (Sprung ans Dateiende). Der
-  // lokale Draft bleibt beim Reload unangetastet; nur ein echter
-  // Entitätswechsel (neue entityId) reseedet.
-  useEffect(() => {
-    setBody(initialBody);
-    lastSavedRef.current = initialBody;
-    bodyRef.current = initialBody;
-    setStatus("saved");
-    setError(null);
-    setExternalChange(null);
-    setStructuredResetKey((k) => k + 1);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entityId]);
-
+  // A target change remounts this component; data reloads preserve its local draft.
   useEffect(() => {
     bodyRef.current = body;
   }, [body]);
@@ -193,7 +182,7 @@ export default function EditorView({
         entity,
         body: currentBody,
       });
-      onContentSaved(bodyKey, currentBody, modifiedAt);
+      onContentSaved(storyPath, bodyKey, currentBody, modifiedAt);
       if (generation === generationRef.current) {
         lastSavedRef.current = currentBody;
         setStatus("saved");
@@ -207,9 +196,14 @@ export default function EditorView({
   }
 
   function handleChange(value: string) {
+    // Update synchronously: cleanup can run before the next body effect.
+    bodyRef.current = value;
     setBody(value);
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => flushSave(value), AUTOSAVE_DELAY_MS);
+    debounceRef.current = setTimeout(() => {
+      debounceRef.current = null;
+      return flushSave(value);
+    }, AUTOSAVE_DELAY_MS);
   }
 
   // Beim Unmount (Zurück/Übersicht/Sidebar-Wechsel): ausstehende Änderung
@@ -222,7 +216,8 @@ export default function EditorView({
     return () => {
       if (debounceRef.current) {
         clearTimeout(debounceRef.current);
-        flushSave(bodyRef.current);
+        debounceRef.current = null;
+        void flushSaveRef.current(bodyRef.current);
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -230,7 +225,8 @@ export default function EditorView({
 
   // Immer die aktuelle flushSave-Closure hinter einer stabilen Referenz
   // halten, damit die EINMALIG (Mount) registrierte Flush-Funktion nie eine
-  // veraltete `entity`/`storyPath`-Bindung aus einem früheren Render benutzt.
+  // veraltete Entity-Metadaten aus einem früheren Render benutzt. Die
+  // story/entity-Bindung selbst bleibt innerhalb dieser Instanz unverändert.
   const flushSaveRef = useRef(flushSave);
   useEffect(() => {
     flushSaveRef.current = flushSave;

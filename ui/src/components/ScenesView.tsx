@@ -832,7 +832,11 @@ const NOTES_AUTOSAVE_DELAY_MS = 800;
 // joinSceneVersionBody (Beats/Ausformulierung bleiben unangetastet) — folgt
 // nicht der Konvention (z.B. ältere Dateien), bleibt es lesend (extractNotes
 // als Fallback), wie ManuscriptSceneCard es für die Ausformulierung schon vormacht.
-function SceneNotesCard({
+function SceneNotesCard(props: Parameters<typeof BoundSceneNotesCard>[0]) {
+  return <BoundSceneNotesCard key={JSON.stringify([props.storyPath, props.sceneId, props.effectiveVersion?.id])} {...props} />;
+}
+
+function BoundSceneNotesCard({
   sceneId,
   effectiveVersion,
   rawBody,

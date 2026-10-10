@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke, listen, isMacTauriWindow } from "./runtime/tauri";
 import { applyTheme } from "./lib/theme";
+import { editorDraftKey, patchDraftSave, StoryLoadScope, type StorySnapshot } from "./lib/editorDraft";
 import { resolveEditorEntity } from "./lib/editorEntity";
 import { ArrowLeft, FolderOpen, Home, Plus, Loader2, RefreshCw, Search, X, PanelRight } from "lucide-react";
 import Sidebar from "./components/Sidebar";
@@ -64,8 +65,16 @@ const VIEW_LABELS: Record<string, string> = {
 const RESERVE_TRAFFIC_LIGHTS = isMacTauriWindow();
 
 function App() {
-  const [story, setStory] = useState<StoryData | null>(null);
+  const [loadedStory, setLoadedStory] = useState<StorySnapshot | null>(null);
   const [storyPath, setStoryPath] = useState<string | null>(null);
+  const loadScope = useRef(new StoryLoadScope());
+  // Never pair a newly selected root with entities/bodies from the previous story.
+  const story = loadedStory?.path === storyPath ? loadedStory.data : null;
+  function selectStory(path: string) {
+    loadScope.current.select(path);
+    setStoryPath(path);
+  }
+
   // Der Story-Pfad in der Sicht des Agenten (Container-Pfad, über die
   // konfigurierten agent_path_mappings umgerechnet). Wird bei jeder
   // storyPath-Änderung neu geladen; ohne Mappings = identisch zu storyPath.
@@ -155,6 +164,7 @@ function App() {
   // gerade aktiv ist.
   const [openEntityIds, setOpenEntityIds] = useState<string[]>([]);
   const [activeEntityId, setActiveEntityId] = useState<string | null>(null);
+  const activeEditorKey = editorDraftKey(storyPath ?? "", activeEntityId ?? "");
 
   // Die Entität, die in der aktuell sichtbaren Sicht gerade ausgewählt/offen
   // ist — wird beim Drilldown auf den Stack gelegt, damit "Zurück" genau dorthin
@@ -328,7 +338,7 @@ function App() {
         applyTheme(settings.theme);
         if (settings.image_pool_path) setImagePoolPath(settings.image_pool_path);
         if (settings.last_story_path) {
-          setStoryPath(settings.last_story_path);
+          selectStory(settings.last_story_path);
           await loadStory(settings.last_story_path);
         }
       } catch (e) {
@@ -344,7 +354,7 @@ function App() {
       setError(null);
       const path = await invoke<string | null>("open_story");
       if (path) {
-        setStoryPath(path);
+        selectStory(path);
         await loadStory(path);
       }
     } catch (e) {
@@ -360,7 +370,7 @@ function App() {
       setLoading("Lege Story an…");
       const path = await invoke<string | null>("create_story", { title });
       if (path) {
-        setStoryPath(path);
+        selectStory(path);
         await loadStory(path);
       }
     } catch (e) {
@@ -371,15 +381,17 @@ function App() {
   }
 
   async function loadStory(path: string) {
+    const generation = loadScope.current.begin(path);
+    if (generation === null) return;
     setLoading("Lade Story…");
     try {
       setError(null);
       const result = await invoke<StoryData>("load_story", { path });
-      setStory(result);
+      if (loadScope.current.isCurrent(path, generation)) setLoadedStory({ path, data: result });
     } catch (e) {
-      setError(String(e));
+      if (loadScope.current.isCurrent(path, generation)) setError(String(e));
     } finally {
-      setLoading(null);
+      if (loadScope.current.isCurrent(path, generation)) setLoading(null);
     }
   }
 
@@ -391,15 +403,8 @@ function App() {
   // nie die Entity-Felder). `entities`/`edges` bleiben deshalb unverändert;
   // nur `bodies`/`modified_at` für genau diesen einen Key werden gepatcht,
   // statt die ganze Story neu vom Backend zu lesen.
-  function patchSavedBody(bodyKey: string, newBody: string, modifiedAt: string) {
-    setStory((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        bodies: { ...prev.bodies, [bodyKey]: newBody },
-        modified_at: { ...prev.modified_at, [bodyKey]: modifiedAt },
-      };
-    });
+  function patchSavedBody(path: string, bodyKey: string, newBody: string, modifiedAt: string) {
+    setLoadedStory((prev) => patchDraftSave(prev, path, bodyKey, newBody, modifiedAt));
   }
 
   // Manueller Refresh (Header-Button): lädt die Story neu, ohne dass der
@@ -604,7 +609,7 @@ function App() {
       </header>
 
       {/* Content area: sidebar + main content */}
-      <div className="flex flex-1 min-h-0">
+      <div key={storyPath ?? "no-story"} className="flex flex-1 min-h-0">
         <Sidebar
           currentView={currentView}
           onNavigate={navigateToView}
@@ -707,13 +712,13 @@ function App() {
               onContentSaved={patchSavedBody}
               registerBeforeNavigate={registerBeforeNavigate}
               onNavigateToEntity={goToEntity}
-              initialScrollTop={editorScrollRef.current[activeEntityId]}
+              initialScrollTop={editorScrollRef.current[activeEditorKey]}
               onScrollChange={(top) => {
-                editorScrollRef.current[activeEntityId] = top;
+                editorScrollRef.current[activeEditorKey] = top;
               }}
-              initialSelection={editorSelectionRef.current[activeEntityId]}
+              initialSelection={editorSelectionRef.current[activeEditorKey]}
               onSelectionChange={(selection) => {
-                editorSelectionRef.current[activeEntityId] = selection;
+                editorSelectionRef.current[activeEditorKey] = selection;
               }}
             />
           )}
