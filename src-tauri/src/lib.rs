@@ -750,6 +750,7 @@ struct StoryData {
     bodies: HashMap<String, String>,
     // Zeitpunkt der letzten Dateiänderung pro Entitäts-ID (Unix-Timestamp als String).
     modified_at: HashMap<String, String>,
+    revisions: HashMap<String, String>,
     // Anzahl Frontmatter-Zeilen pro Entitäts-ID — der Editor zeigt nur `body`
     // an, versetzt seine Zeilennummern aber um diesen Betrag, damit sie mit
     // der echten Datei übereinstimmen (die der KI-Agent unversetzt liest).
@@ -897,6 +898,7 @@ fn load_story(state: State<'_, AppState>, path: String) -> Result<StoryData, Str
     // Body der richtigen Version jeder Szene zuverlässig.
     let mut bodies: HashMap<String, String> = HashMap::new();
     let mut modified_at: HashMap<String, String> = HashMap::new();
+    let mut revisions = HashMap::new();
     let mut frontmatter_lines: HashMap<String, usize> = HashMap::new();
     for le in &loaded {
         let key = match &le.entity {
@@ -905,6 +907,7 @@ fn load_story(state: State<'_, AppState>, path: String) -> Result<StoryData, Str
         };
         bodies.insert(key.clone(), le.body.clone());
         modified_at.insert(key.clone(), le.modified_at.clone());
+        revisions.insert(key.clone(), le.revision.clone());
         frontmatter_lines.insert(key, le.frontmatter_lines);
     }
     let entities: Vec<Entity> = loaded.into_iter().map(|le| le.entity).collect();
@@ -930,6 +933,7 @@ fn load_story(state: State<'_, AppState>, path: String) -> Result<StoryData, Str
         edges: graph.edges,
         bodies,
         modified_at,
+        revisions,
         frontmatter_lines,
     })
 }
@@ -1366,6 +1370,23 @@ fn update_entity(state: State<'_, AppState>, path: String, entity: Entity, body:
     result.map(|(modified_at, _)| modified_at)
 }
 
+// Text-only editor save: preserves all frontmatter bytes and refuses a stale revision.
+#[tauri::command]
+fn update_entity_body(state: State<'_, AppState>, path: String, entity: Entity, body: String, expected_revision: String) -> Result<sweb::revision::BodySaveReceipt, sweb::revision::BodySaveError> {
+    let root = PathBuf::from(path);
+    let result = sweb::revision::save_body(&root, &entity, &body, &expected_revision);
+    // Reload precisely on success, and discard cached stale data on conflict/error.
+    match &result {
+        Ok(_) => {
+            if let Ok(target) = sweb::writer::resolve_entity_path(&root, &entity) {
+                patch_entity_cache(&state, &root, &[target]);
+            } else { invalidate_entity_cache(&state); }
+        }
+        Err(_) => invalidate_entity_cache(&state),
+    }
+    result
+}
+
 // Ein einzelner Eintrag einer Batch-Schreib-Anfrage (siehe update_entities_batch).
 #[derive(Deserialize)]
 struct BatchEntityUpdate {
@@ -1532,6 +1553,7 @@ pub fn run() {
             update_event,
             delete_event,
             update_entity,
+            update_entity_body,
             update_entities_batch,
             create_entity,
             create_chapter,

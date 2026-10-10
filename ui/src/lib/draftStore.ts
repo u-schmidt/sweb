@@ -6,6 +6,7 @@ export interface DraftSnapshot {
   status: DraftStatus;
   error: string | null;
   externalChange: string | null;
+  externalRevision: string | null;
   recoveryError: string | null;
   resetVersion: number;
   isSaving: boolean;
@@ -22,17 +23,22 @@ const PREFIX = "sweb.draft.v1:";
 export class EditorDraft {
   private savedBody: string;
   private observedBody: string;
+  private savedRevision: string | null;
+  private observedRevision: string | null;
+  private deferredObservation: { body: string; revision: string } | null = null;
   private state: DraftSnapshot;
   private listeners = new Set<() => void>();
-  private writer: ((body: string) => Promise<void>) | null = null;
+  private writer: ((body: string, expectedRevision: string | null) => Promise<string | void>) | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private running: Promise<boolean> | null = null;
   private savingBody: string | null = null;
 
-  constructor(private key: string, initialBody: string, private options: Options) {
+  constructor(private key: string, initialBody: string, private options: Options, initialRevision: string | null = null) {
     this.savedBody = initialBody;
+    this.savedRevision = initialRevision;
+    this.observedRevision = initialRevision;
     this.observedBody = initialBody;
-    this.state = { body: initialBody, status: "saved", error: null, externalChange: null, recoveryError: null, resetVersion: 0, isSaving: false };
+    this.state = { body: initialBody, status: "saved", error: null, externalChange: null, externalRevision: null, recoveryError: null, resetVersion: 0, isSaving: false };
     try {
       const raw = options.storage?.getItem(PREFIX + key);
       if (raw) {
@@ -41,9 +47,11 @@ export class EditorDraft {
         if (recovery.body === initialBody) options.storage?.removeItem(PREFIX + key);
         if (recovery.body !== initialBody) {
           this.savedBody = recovery.base;
+          this.savedRevision = typeof recovery.baseRevision === "string" ? recovery.baseRevision : null;
           this.state = { ...this.state, body: recovery.body, status: "pending", error: typeof recovery.error === "string" ? recovery.error : null };
-          if (recovery.base !== initialBody) {
+          if (recovery.base !== initialBody || (initialRevision !== null && this.savedRevision !== initialRevision)) {
             this.state.externalChange = initialBody;
+            this.state.externalRevision = initialRevision;
             this.state.status = "conflict";
           } else if (this.state.error) this.state.status = "error";
         }
@@ -56,7 +64,7 @@ export class EditorDraft {
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };
   };
-  configure(writer: (body: string) => Promise<void>): void {
+  configure(writer: (body: string, expectedRevision: string | null) => Promise<string | void>): void {
     const first = this.writer === null;
     this.writer = writer;
     if (first) this.publish({});
@@ -67,7 +75,7 @@ export class EditorDraft {
     if (persist && this.options.storage) {
       try {
         if (this.state.body === this.savedBody && !this.state.error && this.state.externalChange === null && (this.savingBody === null || this.savingBody === this.state.body)) this.options.storage.removeItem(PREFIX + this.key);
-        else this.options.storage.setItem(PREFIX + this.key, JSON.stringify({ body: this.state.body, base: this.savedBody, error: this.state.error }));
+        else this.options.storage.setItem(PREFIX + this.key, JSON.stringify({ body: this.state.body, base: this.savedBody, baseRevision: this.savedRevision, error: this.state.error }));
         this.state.recoveryError = null;
       } catch (error) { this.state.recoveryError = String(error); }
     }
@@ -92,16 +100,33 @@ export class EditorDraft {
   }
 
   /** Observe disk echoes without replacing a dirty or currently-saving draft. */
-  observe(body: string): void {
-    if (body === this.observedBody) return;
+  observe(body: string, revision: string | null = null): void {
+    if (body === this.observedBody && revision === this.observedRevision) return;
     this.observedBody = body;
-    if (body === this.savedBody || body === this.state.body || body === this.savingBody) return;
+    this.observedRevision = revision;
+    // A watcher may observe our publication before its acknowledgement arrives.
+    // Compare that observation with the acknowledged hash before deciding it is ours.
+    if (this.running && this.savingBody !== null && revision !== null && revision !== this.savedRevision) {
+      this.deferredObservation = { body, revision };
+      return;
+    }
+    if (revision !== null ? revision === this.savedRevision : body === this.savedBody || body === this.state.body || body === this.savingBody) return;
     if (this.state.body === this.savedBody && !this.running) {
       this.savedBody = body;
-      this.publish({ body, status: "saved", error: null, externalChange: null, resetVersion: this.state.resetVersion + 1 });
+      this.savedRevision = revision;
+      this.publish({ body, status: "saved", error: null, externalChange: null, externalRevision: null, resetVersion: this.state.resetVersion + 1 });
     } else {
       this.cancelTimer();
-      this.publish({ externalChange: body, status: "conflict" });
+      this.publish({ externalChange: body, externalRevision: revision, status: "conflict" });
+    }
+  }
+
+  private checkDeferredObservation(): void {
+    const observed = this.deferredObservation;
+    this.deferredObservation = null;
+    if (observed && observed.revision !== this.savedRevision) {
+      this.cancelTimer();
+      this.publish({ externalChange: observed.body, externalRevision: observed.revision, status: "conflict" });
     }
   }
 
@@ -109,12 +134,14 @@ export class EditorDraft {
     const body = this.state.externalChange;
     if (body === null || this.running) return;
     this.cancelTimer(); this.savedBody = body;
-    this.publish({ body, status: "saved", error: null, externalChange: null, resetVersion: this.state.resetVersion + 1 });
+    this.savedRevision = this.state.externalRevision;
+    this.publish({ body, status: "saved", error: null, externalChange: null, externalRevision: null, resetVersion: this.state.resetVersion + 1 });
   }
   keepLocal(): void {
     if (this.state.externalChange === null || this.running) return;
     this.savedBody = this.state.externalChange;
-    this.publish({ externalChange: null, status: "pending", error: null });
+    this.savedRevision = this.state.externalRevision;
+    this.publish({ externalChange: null, externalRevision: null, status: this.state.body === this.savedBody ? "saved" : "pending", error: null });
     this.schedule();
   }
 
@@ -136,12 +163,20 @@ export class EditorDraft {
       this.publish({ status: "saving", error: null, isSaving: true });
       try {
         if (!writer) throw new Error("Kein Speicherziel verfügbar");
-        await writer(body);
+        const revision = await writer(body, this.savedRevision);
         this.savedBody = body;
+        if (typeof revision === "string") this.savedRevision = revision;
+        this.checkDeferredObservation();
         this.publish({ status: this.state.externalChange !== null ? "conflict" : this.state.body === body ? "saved" : "pending", error: null });
       } catch (error) {
         this.cancelTimer();
-        this.publish({ status: this.state.externalChange !== null ? "conflict" : "error", error: String(error) });
+        this.checkDeferredObservation();
+        const failure = error as { kind?: string; message?: string; current?: { body: string; revision: string } } | null;
+        if (failure?.kind === "conflict" && typeof failure.current?.body === "string" && typeof failure.current?.revision === "string") {
+          this.publish({ status: "conflict", externalChange: failure.current.body, externalRevision: failure.current.revision, error: null });
+        } else {
+          this.publish({ status: this.state.externalChange !== null ? "conflict" : "error", error: failure?.message ?? String(error) });
+        }
         return false;
       } finally { this.savingBody = null; }
     }
@@ -166,23 +201,23 @@ export class EditorDraftStore {
   }
   constructor(private options: Options = {}) {}
   /** Discover recovery copies for existing files and observe watcher updates while away. */
-  restoreStory(path: string, bodies: Record<string, string>): void {
+  restoreStory(path: string, bodies: Record<string, string>, revisions: Record<string, string> = {}): void {
     let added = false;
     for (const [entityKey, body] of Object.entries(bodies)) {
       const key = editorDraftKey(path, entityKey);
       const existing = this.drafts.get(key);
-      if (existing) { existing.observe(body); continue; }
+      if (existing) { existing.observe(body, revisions[entityKey] ?? null); continue; }
       try {
-        if (this.options.storage?.getItem(PREFIX + key)) { this.open(path, entityKey, body); added = true; }
+        if (this.options.storage?.getItem(PREFIX + key)) { this.open(path, entityKey, body, revisions[entityKey] ?? null); added = true; }
       } catch { /* Opening the editor reports recovery storage errors. */ }
     }
     if (added) for (const listener of this.listeners) listener();
   }
-  open(path: string, entityKey: string, initialBody: string): EditorDraft {
+  open(path: string, entityKey: string, initialBody: string, initialRevision: string | null = null): EditorDraft {
     const key = editorDraftKey(path, entityKey);
     let draft = this.drafts.get(key);
     if (!draft) {
-      draft = new EditorDraft(key, initialBody, this.options);
+      draft = new EditorDraft(key, initialBody, this.options, initialRevision);
       draft.subscribe(() => { for (const listener of this.listeners) listener(); });
       this.drafts.set(key, draft);
     }

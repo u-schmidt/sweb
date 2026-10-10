@@ -127,6 +127,10 @@ function freshModifiedAt(entities: AnyEntity[]): Record<string, string> {
 let entities: AnyEntity[] = freshEntities();
 let bodies: Record<string, string> = freshBodies();
 let modifiedAt: Record<string, string> = freshModifiedAt(entities);
+// Opaque fixture revision: covers entity metadata and body, like the native byte hash.
+function mockRevision(entity: AnyEntity): string {
+  return JSON.stringify([entity, bodies[bodyKey(entity)] ?? ""]);
+}
 // Statisch (kein `let`): ändert sich in der Mock-Session nie, da Entitäts-
 // Felder hier nicht wirklich zu YAML re-serialisiert werden.
 const frontmatterLines: Record<string, number> = freshFrontmatterLines();
@@ -609,6 +613,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
         entities: sortEntitiesByChapterChain(entities),
         edges: buildGraphEdges(entities),
         bodies: { ...bodies },
+        revisions: Object.fromEntries(entities.map(entity => [bodyKey(entity), mockRevision(entity)])),
         modified_at: { ...modifiedAt },
         frontmatter_lines: { ...frontmatterLines },
       };
@@ -632,6 +637,19 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       const after = checkpoints.get(args.after);
       if (!before || !after) return [];
       return diffMockEntities(before.entities, after.entities, before.bodies, after.bodies);
+    }
+
+    case "update_entity_body": {
+      const idx = findIndex(args.entity);
+      if (idx === -1) throw { kind: "io", message: "Entität nicht gefunden (Mock)", current: null };
+      const current = entities[idx];
+      const revision = mockRevision(current);
+      if (args.expectedRevision !== revision) {
+        throw { kind: "conflict", message: "Datei geändert (Mock)", current: { body: bodies[bodyKey(current)] ?? "", revision } };
+      }
+      bodies[bodyKey(current)] = args.body;
+      const ts = nowTs(); modifiedAt[bodyKey(current)] = ts;
+      return { modified_at: ts, revision: mockRevision(current) };
     }
 
     case "update_entity": {

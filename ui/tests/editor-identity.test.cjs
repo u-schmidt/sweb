@@ -64,7 +64,8 @@ function editorHarness(invokeOverride) {
   const dependencies = {
     react, 'react/jsx-runtime': { jsx, jsxs: jsx },
     '../runtime/tauri': { invoke: (command, args) => {
-      writes.push(args); return invokeOverride ? invokeOverride(args) : Promise.resolve('123');
+      assert.equal(command, 'update_entity_body');
+      writes.push(args); return Promise.resolve(invokeOverride ? invokeOverride(args) : '123').then(result => typeof result === 'string' ? { modified_at: result, revision: 'saved:' + args.body } : result);
     } },
     '../lib/draftStore': { ...draftModule, editorDraftStore: store },
     '../lib/editorDraft': identity, '../lib/editorEntity': resolution,
@@ -107,7 +108,8 @@ function editorHarness(invokeOverride) {
     body() { return find(tree, node => node.type === 'CodeMirrorEditor')?.props.value; },
     parts() { return find(tree, node => node.type === 'SceneVersionFields')?.props.initialParts; },
     props(overrides = {}) {
-      return { entities: [{ type: 'character', id: 'a', title: 'A' }, { type: 'character', id: 'b', title: 'B' }],
+      const bodies = overrides.bodies ?? { a: 'Body A', b: 'Body B' };
+      return { revisions: Object.fromEntries(Object.keys(bodies).map(key => [key, 'base:' + key])), entities: [{ type: 'character', id: 'a', title: 'A' }, { type: 'character', id: 'b', title: 'B' }],
         edges: [], bodies: { a: 'Body A', b: 'Body B' }, frontmatterLines: {}, storyPath: '/story-one', entityId: 'a',
         onReload: async () => {}, onContentSaved: (...args) => saved.push(args), ...overrides };
     },
@@ -162,7 +164,7 @@ test('a late save completion stays with its originating story and cannot change 
   h.render({ ...props, storyPath: '/story-two', bodies: { a: 'New initial' } }); h.change('New draft');
   finish('old'); await pending; h.render();
   assert.equal(h.body(), 'New draft');
-  assert.deepEqual([...h.saved[0]], ['/story-one', 'a', 'Old draft', 'old']);
+  assert.deepEqual([...h.saved[0]], ['/story-one', 'a', 'Old draft', 'old', 'saved:Old draft']);
 });
 
 test('late acknowledgements do not patch another story with the same body key', () => {
@@ -219,4 +221,39 @@ test('failed saves survive navigation and reopen with their draft and retry stat
   assert.equal(h.body(), 'Recover me');
   fail = false; h.change('Recover me'); await h.tick(); h.unmount(); await settle(); h.render(props);
   assert.equal(h.body(), 'Recover me');
+});
+
+
+test('the editor sends the loaded file revision and advances it after a save', async () => {
+  const h = editorHarness(); const props = h.props(); h.render(props);
+  h.change('first'); await h.tick(); h.render(); h.change('second'); await h.tick();
+  assert.equal(h.writes[0].expectedRevision, 'base:a');
+  assert.equal(h.writes[1].expectedRevision, 'saved:first');
+});
+
+test('a backend conflict keeps the editor draft and sends no blind retry on navigation', async () => {
+  const h = editorHarness(() => Promise.reject({ kind: 'conflict', current: { body: 'external', revision: 'external revision' } }));
+  const props = h.props(); h.render(props); h.change('local'); await h.tick(); h.render();
+  assert.equal(h.body(), 'local'); h.unmount(); await settle(); assert.equal(h.writes.length, 1);
+  h.render(props); assert.equal(h.body(), 'local');
+});
+
+test('save acknowledgements patch the revision alongside body and display timestamp', () => {
+  const current = { path: '/story', data: { bodies: { a: 'old' }, revisions: { a: 'r0', b: 'b0' }, modified_at: {} } };
+  const patched = identity.patchDraftSave(current, '/story', 'a', 'new', '123', 'r1');
+  assert.equal(patched.data.revisions.a, 'r1'); assert.equal(patched.data.revisions.b, 'b0');
+  assert.equal(patched.data.bodies.a, 'new'); assert.equal(patched.data.modified_at.a, '123');
+});
+
+
+test('browser mock exposes guarded revisions and preserves current metadata in text saves', async () => {
+  const { mockInvoke } = load('mock/mockBackend.ts', {}, { setTimeout(fn) { fn(); return 0; } });
+  const initial = await mockInvoke('load_story', {}), tom = initial.entities.find(e => e.id === 'tom');
+  await mockInvoke('update_entity', { entity: { ...tom, title: 'New metadata' }, body: initial.bodies.tom });
+  await assert.rejects(mockInvoke('update_entity_body', { entity: tom, body: 'local', expectedRevision: initial.revisions.tom }), error => error.kind === 'conflict');
+  const fresh = await mockInvoke('load_story', {});
+  const receipt = await mockInvoke('update_entity_body', { entity: tom, body: 'local', expectedRevision: fresh.revisions.tom });
+  const result = await mockInvoke('load_story', {});
+  assert.equal(result.entities.find(e => e.id === 'tom').title, 'New metadata');
+  assert.equal(result.bodies.tom, 'local'); assert.equal(result.revisions.tom, receipt.revision);
 });

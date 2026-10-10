@@ -80,7 +80,7 @@ function App() {
   }
 
   useEffect(() => {
-    if (loadedStory?.path === storyPath) editorDraftStore.restoreStory(loadedStory.path, loadedStory.data.bodies);
+    if (loadedStory?.path === storyPath) editorDraftStore.restoreStory(loadedStory.path, loadedStory.data.bodies, loadedStory.data.revisions);
   }, [loadedStory, storyPath]);
   // Der Story-Pfad in der Sicht des Agenten (Container-Pfad, über die
   // konfigurierten agent_path_mappings umgerechnet). Wird bei jeder
@@ -403,15 +403,15 @@ function App() {
   }
 
   // Gegenstück zum kompletten `loadStory()`-Reload für einen reinen
-  // Inhalts-Save (siehe EditorView.flushSave/onContentSaved): update_entity
+  // Inhalts-Save (siehe EditorView.flushSave/onContentSaved): update_entity_body
   // hat bereits genau EINE Datei geschrieben und dabei bestätigt, dass sich
   // kein Referenz-Feld geändert hat (sonst hätte die Autosave-Quelle
   // EditorView es gar nicht anders senden können — sie editiert nur den Body,
   // nie die Entity-Felder). `entities`/`edges` bleiben deshalb unverändert;
-  // nur `bodies`/`modified_at` für genau diesen einen Key werden gepatcht,
+  // nur `bodies`/`modified_at`/Revision für genau diesen einen Key werden gepatcht,
   // statt die ganze Story neu vom Backend zu lesen.
-  function patchSavedBody(path: string, bodyKey: string, newBody: string, modifiedAt: string) {
-    setLoadedStory((prev) => patchDraftSave(prev, path, bodyKey, newBody, modifiedAt));
+  function patchSavedBody(path: string, bodyKey: string, newBody: string, modifiedAt: string, revision: string) {
+    setLoadedStory((prev) => patchDraftSave(prev, path, bodyKey, newBody, modifiedAt, revision));
   }
 
   // Manueller Refresh (Header-Button): lädt die Story neu, ohne dass der
@@ -722,6 +722,7 @@ function App() {
               entities={story.entities}
               edges={story.edges}
               bodies={story.bodies}
+              revisions={story.revisions}
               frontmatterLines={story.frontmatter_lines}
               storyPath={storyPath ?? ""}
               entityId={activeEntityId}

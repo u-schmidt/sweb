@@ -36,6 +36,7 @@ interface Props {
   entities: Entity[];
   edges: Edge[];
   bodies: Record<string, string>;
+  revisions: Record<string, string>;
   // Anzahl Frontmatter-Zeilen pro Entität, gleiches Key-Schema wie `bodies`
   // — für Zeilennummern im Editor, die mit der echten Datei übereinstimmen
   // (siehe CodeMirrorEditor firstLineOffset). Fehlender Eintrag = 0.
@@ -44,12 +45,12 @@ interface Props {
   entityId: string;
   onReload: () => Promise<void>;
   // Gegenstück zu onReload für einen reinen Inhalts-Save (siehe flushSave
-  // unten): patcht nur `bodies`/`modified_at` für DIESE Entität in App.tsx'
+  // unten): patcht nur `bodies`/`modified_at`/Revision für DIESE Entität in App.tsx'
   // Story-Zustand, statt die komplette Story neu zu laden. EditorView ändert
   // hier nie Entity-Felder (nur `body`, siehe Datei-Kommentar oben) — ein
   // Autosave kann die Referenz-Kanten also nie betreffen, ein voller Reload
   // holt dafür nichts nach, was hier nicht schon lokal bekannt wäre.
-  onContentSaved: (storyPath: string, bodyKey: string, newBody: string, modifiedAt: string) => void;
+  onContentSaved: (storyPath: string, bodyKey: string, newBody: string, modifiedAt: string, revision: string) => void;
   // Trägt die Autosave-Flush-Funktion in App.tsx ein/aus, damit die globalen
   // Zurück/Übersicht-Buttons dort ausstehende Änderungen vor dem Navigieren
   // abwarten können — siehe Datei-Kommentar oben.
@@ -75,6 +76,7 @@ function BoundEditorView({
   entities,
   edges,
   bodies,
+  revisions,
   frontmatterLines,
   storyPath,
   entityId,
@@ -88,10 +90,11 @@ function BoundEditorView({
   onSelectionChange,
 }: Props) {
   const { entity, displayTitle, bodyKey } = resolveEditorEntity(entities, entityId);
+  const initialRevision = revisions[bodyKey] ?? null;
   const initialBody = entity ? bodies[bodyKey] ?? "" : "";
   const entityFrontmatterLines = entity ? frontmatterLines[bodyKey] ?? 0 : 0;
 
-  const [draft] = useState(() => editorDraftStore.open(storyPath, entityId, initialBody));
+  const [draft] = useState(() => editorDraftStore.open(storyPath, entityId, initialBody, initialRevision));
   const [snapshot, setSnapshot] = useState(() => draft.snapshot());
   const { body, status, error, externalChange, recoveryError } = snapshot;
   const structuredResetKey = snapshot.resetVersion;
@@ -107,14 +110,16 @@ function BoundEditorView({
   }, [draft]);
 
   useEffect(() => {
-    draft.configure(async (currentBody) => {
+    draft.configure(async (currentBody, expectedRevision) => {
       if (!entity) throw new Error("Entität nicht gefunden");
-      const modifiedAt = await invoke<string>("update_entity", { path: storyPath, entity, body: currentBody });
-      onContentSaved(storyPath, bodyKey, currentBody, modifiedAt);
+      if (!expectedRevision) throw new Error("Dateirevision fehlt — bitte Story neu laden");
+      const receipt = await invoke<{ modified_at: string; revision: string }>("update_entity_body", { path: storyPath, entity, body: currentBody, expectedRevision });
+      onContentSaved(storyPath, bodyKey, currentBody, receipt.modified_at, receipt.revision);
+      return receipt.revision;
     });
   }, [draft, entity, storyPath, bodyKey, onContentSaved]);
 
-  useEffect(() => { draft.observe(initialBody); }, [draft, initialBody]);
+  useEffect(() => { draft.observe(initialBody, initialRevision); }, [draft, initialBody, initialRevision]);
 
   function handleChange(value: string) { draft.edit(value); }
   function flushSave() { return draft.flush(); }
@@ -255,7 +260,7 @@ function BoundEditorView({
         <div className="flex items-center gap-2 text-amber-300 bg-amber-950/40 border-b border-amber-800 text-xs px-4 py-2 shrink-0">
           <AlertCircle size={12} className="shrink-0" />
           <span className="flex-1">
-            Die Datei wurde extern geändert (z.B. vom Agenten), während du noch ungespeicherte Änderungen hast.
+            Die Datei oder ihre Metadaten wurden extern geändert. Dein Entwurf bleibt erhalten; automatisches Speichern ist pausiert.
           </span>
           <button
             disabled={snapshot.isSaving}
@@ -269,9 +274,17 @@ function BoundEditorView({
             onClick={dismissExternalChange}
             className="text-ink-muted hover:text-ink-secondary underline underline-offset-2 shrink-0"
           >
-            Meine Version behalten
+            Eigenen Text speichern
           </button>
         </div>
+      )}
+
+      {externalChange !== null && (
+        <details className="text-xs px-4 py-2 border-b border-line shrink-0">
+          <summary className="cursor-pointer text-amber-300">Externe Textversion ansehen</summary>
+          <pre className="whitespace-pre-wrap max-h-48 overflow-auto mt-2 text-ink-secondary">{externalChange || "(Leerer Text)"}</pre>
+          <p className="text-ink-muted mt-2">„Externe Version übernehmen“ ersetzt deinen Entwurf. „Eigenen Text speichern“ schreibt deinen Text mit den aktuellen Metadaten der Datei.</p>
+        </details>
       )}
 
       {/* Inhalt: Textarea oder Vorschau — jeweils auf max-w-3xl begrenzt und

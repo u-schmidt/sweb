@@ -136,3 +136,82 @@ test('an external change observed during a write remains a conflict after acknow
   assert.equal(d.snapshot().status, 'conflict');
   assert.equal(d.snapshot().body, 'local'); assert.equal(d.snapshot().externalChange, 'external');
 });
+
+
+test('revision acknowledgements become the base of subsequent serialized writes', async () => {
+  const f = fixture(memoryStorage()), d = f.store.open('/story', 'a', 'base', 'r0'); const writes = []; let finish;
+  d.configure((body, revision) => { writes.push([body, revision]); return writes.length === 1 ? new Promise(resolve => { finish = resolve; }) : Promise.resolve('r2'); });
+  d.edit('first'); const pending = d.flush(); await settle(); d.edit('latest'); finish('r1'); await pending;
+  assert.deepEqual(writes, [['first', 'r0'], ['latest', 'r1']]);
+  d.edit('third'); await d.flush(); assert.deepEqual(writes[2], ['third', 'r2']);
+});
+
+test('backend conflicts retain the latest draft, pause writes, and retry against the chosen revision', async () => {
+  const storage = memoryStorage(), f = fixture(storage), d = f.store.open('/story', 'a', 'base', 'r0'); let calls = 0;
+  d.configure(async () => { calls++; throw { kind: 'conflict', message: 'changed', current: { body: 'external', revision: 'r1' } }; });
+  d.edit('local'); assert.equal(await d.flush(), false);
+  assert.equal(d.snapshot().status, 'conflict'); assert.equal(d.snapshot().body, 'local');
+  assert.equal(d.snapshot().externalChange, 'external'); assert.equal(d.snapshot().externalRevision, 'r1');
+  await f.tick(); assert.equal(await d.flush(), false); assert.equal(calls, 1);
+  d.keepLocal(); d.configure(async (body, revision) => { assert.equal(body, 'local'); assert.equal(revision, 'r1'); return 'r2'; });
+  assert.equal(await d.flush(), true); assert.equal(storage.values.size, 0);
+});
+
+test('a second external change during explicit retry produces another conflict', async () => {
+  const f = fixture(memoryStorage()), d = f.store.open('/story', 'a', 'base', 'r0');
+  d.edit('local'); d.observe('external', 'r1'); d.keepLocal();
+  d.configure(async (body, revision) => { assert.equal(revision, 'r1'); throw { kind: 'conflict', current: { body: 'external again', revision: 'r2' } }; });
+  assert.equal(await d.flush(), false); assert.equal(d.snapshot().body, 'local');
+  assert.equal(d.snapshot().externalRevision, 'r2');
+});
+
+test('metadata-only revisions conflict with dirty drafts and refresh clean bases', async () => {
+  const f = fixture(memoryStorage()), d = f.store.open('/story', 'a', 'base', 'r0');
+  d.edit('local'); f.store.restoreStory('/story', { a: 'base' }, { a: 'metadata changed' });
+  assert.equal(d.snapshot().status, 'conflict'); assert.equal(d.snapshot().externalChange, 'base');
+  d.adoptExternal(); d.configure(async (body, revision) => { assert.equal(revision, 'metadata changed'); return 'r2'; });
+  d.edit('new'); assert.equal(await d.flush(), true);
+  d.observe('new', 'metadata changed again');
+  d.configure(async (body, revision) => { assert.equal(revision, 'metadata changed again'); return 'r3'; });
+  d.edit('newer'); assert.equal(await d.flush(), true);
+});
+
+test('restart recovery checks metadata revisions even when the disk body is unchanged', () => {
+  const storage = memoryStorage(), f = fixture(storage), d = f.store.open('/story', 'a', 'base', 'r0'); d.edit('local');
+  const next = fixture(storage), recovered = next.store.open('/story', 'a', 'base', 'r1');
+  assert.equal(recovered.snapshot().status, 'conflict'); assert.equal(recovered.snapshot().body, 'local');
+  assert.equal(recovered.snapshot().externalRevision, 'r1');
+});
+
+test('watcher acknowledgement received before the write receipt is matched by hash', async () => {
+  for (const watcherRevision of ['r1', 'external metadata']) {
+    const f = fixture(memoryStorage()), d = f.store.open('/story', 'a', 'base', 'r0'); let finish;
+    d.configure(() => new Promise(resolve => { finish = resolve; }));
+    d.edit('local'); const pending = d.flush(); await settle(); d.observe('local', watcherRevision); finish('r1');
+    assert.equal(await pending, watcherRevision === 'r1');
+    assert.equal(d.snapshot().status, watcherRevision === 'r1' ? 'saved' : 'conflict');
+  }
+});
+
+test('structured IO errors remain readable and retain the local draft', async () => {
+  const f = fixture(memoryStorage()), d = f.store.open('/story', 'a', 'base', 'r0');
+  d.configure(async () => { throw { kind: 'io', message: 'file deleted', current: null }; });
+  d.edit('local'); assert.equal(await d.flush(), false);
+  assert.equal(d.snapshot().error, 'file deleted'); assert.equal(d.snapshot().body, 'local');
+});
+
+
+test('watcher body normalization before acknowledgement does not create a false conflict', async () => {
+  const f = fixture(memoryStorage()), d = f.store.open('/story', 'a', 'base', 'r0'); let finish;
+  d.configure(() => new Promise(resolve => { finish = resolve; }));
+  d.edit('local\n'); const pending = d.flush(); await settle(); d.observe('local', 'r1'); finish('r1');
+  assert.equal(await pending, true); assert.equal(d.snapshot().status, 'saved'); assert.equal(d.snapshot().body, 'local\n');
+});
+
+test('an external revision during a write stops queued newer edits after acknowledgement', async () => {
+  const f = fixture(memoryStorage()), d = f.store.open('/story', 'a', 'base', 'r0'); let finish; let writes = 0;
+  d.configure(() => { writes++; return new Promise(resolve => { finish = resolve; }); });
+  d.edit('first'); const pending = d.flush(); await settle(); d.edit('latest'); d.observe('external', 'external revision');
+  finish('r1'); assert.equal(await pending, false); assert.equal(writes, 1);
+  assert.equal(d.snapshot().body, 'latest'); assert.equal(d.snapshot().externalChange, 'external');
+});

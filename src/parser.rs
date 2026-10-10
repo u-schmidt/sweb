@@ -11,6 +11,8 @@ pub struct LoadedEntity {
     pub entity: Entity,
     pub body: String,
     pub modified_at: String,
+    // Hash of the exact bytes read, including frontmatter and newline formatting.
+    pub revision: String,
     // Anzahl Frontmatter-Zeilen (inkl. beider `---`-Trennzeilen) — der UI-
     // Editor zeigt nur `body` an, nummeriert seine Zeilen aber um genau
     // diesen Betrag versetzt, damit sie mit der echten Datei übereinstimmen
@@ -52,6 +54,7 @@ pub fn load_one(path: &Path) -> Option<LoadedEntity> {
             entity,
             body: extract_body(&content),
             modified_at,
+            revision: crate::revision::content_revision(content.as_bytes()),
             frontmatter_lines: frontmatter_line_count(&content),
         }),
         Err(msg) => {

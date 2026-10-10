@@ -4,6 +4,14 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+static WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn lock_writes() -> io::Result<std::sync::MutexGuard<'static, ()>> {
+    WRITE_LOCK
+        .lock()
+        .map_err(|_| io::Error::other("Write lock poisoned"))
+}
+
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 struct Staged {
@@ -91,21 +99,49 @@ fn commit(staged: &Staged, path: &Path, create: bool) -> io::Result<()> {
 }
 
 pub(crate) fn write(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> {
+    let _lock = lock_writes()?;
     let path = path.as_ref();
     let staged = stage(path, bytes.as_ref(), "write")?;
     commit(&staged, path, false)
 }
 
 pub(crate) fn create(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> {
+    let _lock = lock_writes()?;
     let path = path.as_ref();
     let staged = stage(path, bytes.as_ref(), "write")?;
     commit(&staged, path, true)
+}
+
+// Serializes Sweb replacements and compares again after staging, immediately before rename.
+pub(crate) fn write_if_unchanged(
+    path: &Path,
+    original: &[u8],
+    replacement: &[u8],
+) -> io::Result<bool> {
+    write_if_unchanged_with(path, original, replacement, || {})
+}
+
+fn write_if_unchanged_with(
+    path: &Path,
+    original: &[u8],
+    replacement: &[u8],
+    before_check: impl FnOnce(),
+) -> io::Result<bool> {
+    let _lock = lock_writes()?;
+    let staged = stage(path, replacement, "write")?;
+    before_check();
+    if fs::read(path)? != original {
+        return Ok(false);
+    }
+    commit(&staged, path, false)?;
+    Ok(true)
 }
 
 // Every new file and recovery copy is durable before the first replacement.
 // Interrupted batches leave .sweb-recovery-* copies beside their originals.
 // These are manual recovery files, not a promise of a filesystem transaction.
 pub(crate) fn write_batch(updates: &[(PathBuf, String)]) -> Result<(), String> {
+    let _lock = lock_writes().map_err(|e| e.to_string())?;
     write_batch_with(updates, |staged, path| commit(staged, path, false))
 }
 
@@ -162,6 +198,20 @@ mod tests {
         ));
         fs::create_dir_all(&path).unwrap();
         path
+    }
+    #[test]
+    fn guarded_replace_checks_after_staging_and_retains_external_bytes() {
+        let dir = directory();
+        let path = dir.join("a.md");
+        fs::write(&path, "base").unwrap();
+        let result = write_if_unchanged_with(&path, b"base", b"local", || {
+            fs::write(&path, "external").unwrap();
+        })
+        .unwrap();
+        assert!(!result);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "external");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        fs::remove_dir_all(dir).unwrap();
     }
     #[test]
     fn staging_does_not_touch_original_and_failed_commit_cleans_up() {

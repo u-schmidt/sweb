@@ -17,6 +17,7 @@ export function patchDraftSave(
   bodyKey: string,
   body: string,
   modifiedAt: string,
+  revision: string,
 ): StorySnapshot | null {
   if (!snapshot || snapshot.path !== path) return snapshot;
   return {
@@ -24,6 +25,7 @@ export function patchDraftSave(
     data: {
       ...snapshot.data,
       bodies: { ...snapshot.data.bodies, [bodyKey]: body },
+      revisions: { ...snapshot.data.revisions, [bodyKey]: revision },
       modified_at: { ...snapshot.data.modified_at, [bodyKey]: modifiedAt },
     },
   };

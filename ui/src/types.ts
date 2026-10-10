@@ -73,6 +73,7 @@ export interface StoryData {
   entities: Entity[];
   edges: Edge[];
   bodies: Record<string, string>; // id -> Body (Inhalt nach dem Frontmatter)
+  revisions: Record<string, string>; // SHA-256 of the exact loaded file bytes
   modified_at: Record<string, string>; // id -> Unix-Timestamp (String)
   frontmatter_lines: Record<string, number>; // id -> Anzahl Frontmatter-Zeilen (für Editor-Zeilennummern)
 }
