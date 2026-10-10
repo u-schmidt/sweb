@@ -101,7 +101,15 @@ function editorHarness(invokeOverride) {
   return {
     writes, saved, render, unmount,
     change(body, rerender = true) {
-      find(tree, node => typeof node.props?.onChange === 'function').props.onChange(body);
+      const input = find(tree, node => typeof node.props?.onChange === 'function');
+      if (input) input.props.onChange(body);
+      else {
+        const structured = find(tree, node => typeof node.props?.onFieldChange === 'function');
+        const next = versionBody.editableSceneVersionParts(body);
+        for (const field of ['beats', 'prose', 'notes']) {
+          if (next[field] !== structured.props.initialParts[field]) structured.props.onFieldChange(field, next[field]);
+        }
+      }
       if (rerender) render();
     },
     async tick() { const pending = [...timers.values()]; timers.clear(); await Promise.all(pending.map(fn => fn())); },

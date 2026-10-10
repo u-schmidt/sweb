@@ -25,7 +25,7 @@ import { renderMarkdown } from "../lib/markdown";
 import { editorDraftStore, type DraftStatus } from "../lib/draftStore";
 import { editorDraftKey } from "../lib/editorDraft";
 import { resolveEditorEntity } from "../lib/editorEntity";
-import { splitSceneVersionBody } from "../lib/sceneVersion";
+import { editableSceneVersionParts, editableSceneVersionLineOffsets, replaceSceneVersionField } from "../lib/sceneVersion";
 import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from "./CodeMirrorEditor";
 import SceneVersionFields from "./SceneVersionFields";
 import { useSceneContextRailTabs } from "./SceneContextRail";
@@ -138,18 +138,6 @@ function BoundEditorView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft]);
 
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const saveNow = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
-        event.preventDefault();
-        void draft.flush();
-      }
-    };
-    window.addEventListener("keydown", saveNow);
-    return () => window.removeEventListener("keydown", saveNow);
-  }, [draft]);
-
   // Manueller Refresh-Button: lädt die Story neu (falls der Watcher eine
   // Änderung mal verpasst hat) — die Übernahme läuft danach über denselben
   // Effect wie bei einer automatisch erkannten externen Änderung.
@@ -164,13 +152,12 @@ function BoundEditorView({
 
   // Nur für Scene-Versionen relevant: liefert null (→ Fallback auf den
   // rohen Editor unten), wenn der Body nicht der erwarteten
-  // Beats/Ausformulierung(/Notizen)-Struktur folgt. Hängt bewusst NUR von
-  // structuredResetKey ab, nicht von `body`: eigene Eingaben reseeden die Felder nicht.
+  // Beats/Ausformulierung(/Notizen)-Struktur folgt. Felder zeigen den gemeinsamen
+  // Entwurf, einschließlich Änderungen aus anderen Ansichten.
   const sceneVersionParts = useMemo(() => {
     if (!entity || entity.type !== "scene-version") return null;
-    return splitSceneVersionBody(body);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [structuredResetKey, entity?.type]);
+    return editableSceneVersionParts(body);
+  }, [body, entity?.type]);
 
   // Seitenleisten-Tabs (Kontext/Pfad) nur bei einer Scene-Version mit
   // erkannter Struktur — siehe docs/ux-workflow-notes.md (Problem 1). Beide
@@ -182,6 +169,7 @@ function BoundEditorView({
     entities,
     edges,
     bodies,
+    revisions,
     storyPath,
     onReload,
     onNavigateToEntity,
@@ -304,12 +292,16 @@ function BoundEditorView({
                 <SceneVersionFields
                   initialParts={sceneVersionParts}
                   resetKey={structuredResetKey}
-                  onChange={handleChange}
+                  onFieldChange={(field, value) => {
+                    const next = replaceSceneVersionField(draft.snapshot().body, field, value);
+                    if (next !== null) draft.edit(next);
+                  }}
                   initialScrollTop={initialScrollTop}
                   onScrollChange={onScrollChange}
                   initialSelection={initialSelection}
                   onSelectionChange={onSelectionChange}
                   frontmatterLines={entityFrontmatterLines}
+                  lineOffsets={editableSceneVersionLineOffsets(body) ?? undefined}
                 />
               ) : (
                 <CodeMirrorEditor

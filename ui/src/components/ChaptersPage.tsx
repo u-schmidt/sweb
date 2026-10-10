@@ -8,11 +8,11 @@
 
 import { useEffect, useMemo, useRef, useState, type MutableRefObject, type UIEvent } from "react";
 import { invoke } from "../runtime/tauri";
-import { BookOpen, ChevronUp, ChevronDown, ChevronsUp, ChevronsDown, X, Star, AlertTriangle, ListOrdered, Pencil, Eye, StickyNote } from "lucide-react";
+import { BookOpen, ChevronUp, ChevronDown, ChevronsUp, ChevronsDown, X, Star, AlertTriangle, ListOrdered, StickyNote } from "lucide-react";
 import type { Entity, TimelineItem } from "../types";
 import ImagesSection from "./ImagesSection";
 import Dropdown from "./Dropdown";
-import CodeMirrorEditor from "./CodeMirrorEditor";
+import InlineNotesCard from "./shared/InlineNotesCard";
 import InlineField from "./shared/InlineField";
 import EntityListColumn from "./shared/EntityListColumn";
 import EntityDetailHeader from "./shared/EntityDetailHeader";
@@ -22,7 +22,6 @@ import { flattenTimeline } from "../lib/characterPath";
 import { resolveChapterScenes, buildManuscript } from "../lib/manuscriptChapter";
 import { formatWordCount } from "../lib/sceneVersion";
 import { useEntityCrud } from "../hooks/useEntityCrud";
-import { renderMarkdown } from "../lib/markdown";
 import { statusStage } from "../lib/statusMeta";
 import { slugify } from "../lib/slugify";
 import { useEscapeKey } from "../hooks/useEscapeKey";
@@ -31,6 +30,7 @@ import { usePublishSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
 interface Props {
   entities: Entity[];
   bodies: Record<string, string>;
+  revisions: Record<string, string>;
   storyPath: string;
   storySlug: string;
   imagePoolPath: string;
@@ -57,7 +57,7 @@ interface Props {
   collapsedScenesRef?: MutableRefObject<Set<string>>;
 }
 
-export default function ChaptersPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, onNavigateToEntity, onOpenEditor, initialSelectedId, focusRequestId, onConsumeFocusRequest, scrollPositionsRef, collapsedScenesRef }: Props) {
+export default function ChaptersPage({ entities, bodies, revisions, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, onNavigateToEntity, onOpenEditor, initialSelectedId, focusRequestId, onConsumeFocusRequest, scrollPositionsRef, collapsedScenesRef }: Props) {
   const {
     items: chapters,
     selected,
@@ -77,7 +77,6 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
     setSaving,
     confirmDelete,
     setConfirmDelete,
-    saveBody,
     saveImages,
     deleteSelected,
   } = useEntityCrud({
@@ -371,7 +370,7 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
           label: "Notizen",
           icon: StickyNote,
           render: () => (
-            <ChapterNotesCard chapterId={selected.id} body={body} onSave={saveBody} />
+            <InlineNotesCard key={JSON.stringify([storyPath, selected.id])} entity={selected} entityKey={selected.id} body={body} revision={revisions[selected.id] ?? null} storyPath={storyPath} onReload={onReload} />
           ),
         },
       ]
@@ -540,6 +539,7 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
                       isCollapsed={collapsedScenes.has(s.id)}
                       onToggleCollapsed={() => toggleCollapsed(s.id)}
                       focusName={s.focus ? charName(s.focus) : null}
+                      revision={effectiveVersion ? revisions[`${s.id}::${effectiveVersion.id}`] ?? null : null}
                       rawBody={effectiveVersion ? bodies[`${s.id}::${effectiveVersion.id}`] ?? "" : ""}
                       storyPath={storyPath}
                       onReload={onReload}
@@ -572,91 +572,7 @@ export default function ChaptersPage({ entities, bodies, storyPath, storySlug, i
   );
 }
 
-const NOTES_AUTOSAVE_DELAY_MS = 800;
 
-// ChapterNotesCard — der "Notizen"-Tab im globalen SidePanel (siehe
-// sidePanelTabs oben; früher ein Block am Ende der Hauptspalte, siehe
-// docs/ux-workflow-notes.md). Direkt editierbar über dasselbe Pencil/Eye-
-// Umschalter-Muster wie EntityQuickCard in SceneContextRail (auf Nutzer-
-// Wunsch bewusst dieses Rail-Muster wiederverwendet statt eines neuen).
-function ChapterNotesCard({
-  chapterId,
-  body,
-  onSave,
-}: {
-  chapterId: string;
-  body: string;
-  onSave: (body: string) => Promise<void>;
-}) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(body);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Nur bei Kapitel-Wechsel reseeden (nicht bei jedem Reload nach dem eigenen
-  // Autosave) — dasselbe Muster wie EntityQuickCard/ManuscriptSceneCard.
-  useEffect(() => {
-    setDraft(body);
-    setEditing(false);
-    setError(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chapterId]);
-
-  async function save(value: string) {
-    setSaving(true);
-    setError(null);
-    try {
-      await onSave(value);
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  function handleChange(value: string) {
-    setDraft(value);
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => save(value), NOTES_AUTOSAVE_DELAY_MS);
-  }
-
-  return (
-    <div className="flex-1 min-h-0 flex flex-col p-2.5">
-      <div className="flex items-center justify-between mb-1.5">
-        <span className="text-[10px] uppercase tracking-wide text-ink-faint">Notizen</span>
-        <button
-          onClick={() => setEditing((e) => !e)}
-          title={editing ? "Vorschau" : "Bearbeiten"}
-          className="text-ink-faint hover:text-ink-muted p-0.5"
-        >
-          {editing ? <Eye size={12} /> : <Pencil size={12} />}
-        </button>
-      </div>
-      <div className="flex-1 min-h-0 overflow-auto">
-        {editing ? (
-          <CodeMirrorEditor
-            compact
-            value={draft}
-            onChange={handleChange}
-            autoFocus
-            className="h-full w-full text-xs"
-          />
-        ) : draft.trim() ? (
-          <div className="text-xs text-ink-secondary leading-relaxed">{renderMarkdown(draft)}</div>
-        ) : (
-          <p className="text-xs text-ink-faint italic">Keine Notizen.</p>
-        )}
-      </div>
-      {saving && <p className="text-[10px] text-ink-faint mt-1">Speichert…</p>}
-      {error && <p className="text-[10px] text-red-400 mt-1">{error}</p>}
-    </div>
-  );
-}
-
-// Modal zum Anlegen eines neuen Kapitels mit `after`-Kette (Lese-Reihenfolge).
-// Ruft `create_chapter` auf (nicht das generische `create_entity`), damit der
-// `after`-Vorgänger gesetzt und die Kette automatisch repointet wird.
 function CreateChapterModal({
   storyPath,
   storySlug,

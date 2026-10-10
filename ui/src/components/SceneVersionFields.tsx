@@ -1,32 +1,17 @@
-/** SceneVersionFields — strukturierter Editor für eine Scene-Version: statt
- *  Beats/Ausformulierung/Notizen als einen rohen Text-Block (bisheriges
- *  EditorView-Verhalten) drei eigene CodeMirror-Boxen, die dieselbe
- *  Beats/Ausformulierung/Notizen-Gliederung zeigen, die ScenesView schon
- *  lesend anzeigt (siehe extractBeats/extractProse/extractNotes).
- *
- *  Hält den Body NICHT selbst als Wahrheit — `parts` ist reiner Editier-
- *  Zustand, der bei jeder Änderung sofort über `onChange(joinSceneVersionBody(...))`
- *  nach oben gemeldet wird. EditorView bleibt damit die einzige Quelle für
- *  Autosave/Speichern-Status/Konflikt-Behandlung, exakt wie beim bisherigen
- *  einzelnen CodeMirrorEditor — hier ändert sich nur, WIE der Inhalt
- *  editiert wird, nicht die Speicher-Pipeline darunter.
- *
- *  `resetKey` erhöht EditorView genau dann, wenn `initialParts` neu
- *  maßgeblich ist (Entität gewechselt, externe Änderung übernommen) — NICHT
- *  bei jedem eigenen Tastendruck (der Body ändert sich dabei auch, aber aus
- *  dieser Komponente selbst heraus). Ohne diese Unterscheidung würde jede
- *  eigene Änderung den lokalen Zustand sofort wieder aus dem frisch
- *  erzeugten Body zurücksetzen. */
+/** Structured scene fields project the shared body draft. Each input reports only
+ * its own field; the parent applies it to the latest draft, so edits from another
+ * surface cannot be replaced by stale sibling fields. Local state only controls
+ * whether the notes box is expanded. */
 
 import { useEffect, useRef, useState } from "react";
 import { Plus, Search } from "lucide-react";
 import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from "./CodeMirrorEditor";
-import { joinSceneVersionBody, sceneVersionLineOffsets, type SceneVersionParts } from "../lib/sceneVersion";
+import { sceneVersionLineOffsets, type SceneVersionField, type SceneVersionParts, type SceneVersionLineOffsets } from "../lib/sceneVersion";
 
 interface Props {
   initialParts: SceneVersionParts;
   resetKey: number;
-  onChange: (joinedBody: string) => void;
+  onFieldChange: (field: SceneVersionField, value: string) => void;
   initialScrollTop?: number;
   onScrollChange?: (top: number) => void;
   initialSelection?: Selection;
@@ -35,6 +20,7 @@ interface Props {
   // CodeMirrorEditor firstLineOffset. Wird zu den lokal berechneten
   // Beats/Ausformulierung/Notizen-Offsets addiert.
   frontmatterLines?: number;
+  lineOffsets?: SceneVersionLineOffsets;
 }
 
 const BOX_CLASS = "border border-line rounded-md overflow-hidden";
@@ -61,14 +47,15 @@ function FieldLabel({ label, onSearch }: { label: string; onSearch: () => void }
 export default function SceneVersionFields({
   initialParts,
   resetKey,
-  onChange,
+  onFieldChange,
   initialScrollTop,
   onScrollChange,
   initialSelection,
   onSelectionChange,
   frontmatterLines = 0,
+  lineOffsets,
 }: Props) {
-  const [parts, setParts] = useState(initialParts);
+  const parts = initialParts;
   const [notesOpen, setNotesOpen] = useState(!!initialParts.notes.trim());
   const beatsRef = useRef<CodeMirrorEditorHandle>(null);
   const proseRef = useRef<CodeMirrorEditorHandle>(null);
@@ -77,19 +64,16 @@ export default function SceneVersionFields({
   // Reseed NUR wenn resetKey sich ändert (Entitätswechsel/externe Änderung
   // übernommen) — siehe Komponenten-Kommentar oben.
   useEffect(() => {
-    setParts(initialParts);
     setNotesOpen(!!initialParts.notes.trim());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resetKey]);
-
-  function update(next: SceneVersionParts) {
-    setParts(next);
-    onChange(joinSceneVersionBody(next));
-  }
+  useEffect(() => {
+    if (initialParts.notes.trim()) setNotesOpen(true);
+  }, [!!initialParts.notes.trim()]);
 
   // Live neu berechnet (nicht nur bei resetKey): Tippen in der Beats-Box
   // verschiebt die realen Zeilennummern der Ausformulierung-/Notizen-Box.
-  const offsets = sceneVersionLineOffsets(parts);
+  const offsets = lineOffsets ?? sceneVersionLineOffsets(parts);
 
   return (
     <div className="h-full w-full flex flex-col gap-3">
@@ -100,7 +84,7 @@ export default function SceneVersionFields({
           <CodeMirrorEditor
             ref={beatsRef}
             value={parts.beats}
-            onChange={(v) => update({ ...parts, beats: v })}
+            onChange={(v) => onFieldChange("beats", v)}
             placeholder={"1. ..."}
             className="h-full w-full font-mono text-sm"
             firstLineOffset={frontmatterLines + offsets.beats}
@@ -119,7 +103,7 @@ export default function SceneVersionFields({
           <CodeMirrorEditor
             ref={proseRef}
             value={parts.prose}
-            onChange={(v) => update({ ...parts, prose: v })}
+            onChange={(v) => onFieldChange("prose", v)}
             autoFocus
             className="h-full w-full font-mono"
             initialScrollTop={initialScrollTop}
@@ -142,7 +126,7 @@ export default function SceneVersionFields({
               <CodeMirrorEditor
                 ref={notesRef}
                 value={parts.notes}
-                onChange={(v) => update({ ...parts, notes: v })}
+                onChange={(v) => onFieldChange("notes", v)}
                 className="h-full w-full font-mono text-sm"
                 firstLineOffset={frontmatterLines + offsets.notes}
               />

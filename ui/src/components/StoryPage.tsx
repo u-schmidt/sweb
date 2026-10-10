@@ -25,6 +25,7 @@ import { buildManuscript } from "../lib/manuscriptChapter";
 interface Props {
   entities: Entity[];
   bodies: Record<string, string>;
+  revisions: Record<string, string>;
   modifiedAt: Record<string, string>;
   storyPath: string;
   imagePoolPath: string;
@@ -114,6 +115,7 @@ function entityWordCount(e: Entity, bodies: Record<string, string>): number {
 export default function StoryPage({
   entities,
   bodies,
+  revisions,
   modifiedAt,
   storyPath,
   imagePoolPath,
@@ -175,15 +177,6 @@ export default function StoryPage({
         0
       )
     : 0;
-
-  async function saveDocBody(doc: Entity, newBody: string) {
-    await invoke("update_entity", {
-      path: storyPath,
-      entity: doc,
-      body: newBody,
-    });
-    await onReload();
-  }
 
   // Fortschritts-Status der Story (sofort gespeichert, wie die Version-Status-
   // Auswahl in ScenesView — ein einzelnes Feld, kein Metadaten-Formular gibt
@@ -462,7 +455,11 @@ export default function StoryPage({
         <MarkdownEditor
           title={`${editingDoc.title} — Dokument`}
           initialBody={bodies[editingDoc.id] ?? ""}
-          onSave={(newBody) => saveDocBody(editingDoc, newBody)}
+          entity={entities.find(e => e.type === "document" && e.id === editingDoc.id) ?? editingDoc}
+          entityKey={editingDoc.id}
+          storyPath={storyPath}
+          revision={revisions[editingDoc.id] ?? null}
+          onReload={onReload}
           onClose={() => setEditingDoc(null)}
         />
       )}

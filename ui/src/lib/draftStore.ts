@@ -64,6 +64,7 @@ export class EditorDraft {
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };
   };
+  hasWriter(): boolean { return this.writer !== null; }
   configure(writer: (body: string, expectedRevision: string | null) => Promise<string | void>): void {
     const first = this.writer === null;
     this.writer = writer;
@@ -200,6 +201,12 @@ export class EditorDraftStore {
     });
   }
   constructor(private options: Options = {}) {}
+  /** Explicit app-wide save; unopened recovery copies wait until their writer is configured. */
+  async flushStory(path: string): Promise<boolean> {
+    const drafts = [...this.drafts].filter(([key, draft]) => JSON.parse(key)[0] === path && draft.hasWriter());
+    const results = await Promise.all(drafts.map(([, draft]) => draft.flush()));
+    return results.every(Boolean);
+  }
   /** Discover recovery copies for existing files and observe watcher updates while away. */
   restoreStory(path: string, bodies: Record<string, string>, revisions: Record<string, string> = {}): void {
     let added = false;

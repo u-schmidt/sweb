@@ -22,9 +22,13 @@ import EntityPickerField from "./shared/EntityPickerField";
 import { parseGlossary, serializeGlossary, type GlossarySection } from "../lib/glossary";
 import { slugify } from "../lib/slugify";
 
+import { useEntityDraft } from "../hooks/useEntityDraft";
+import DraftFeedback from "./shared/DraftFeedback";
+
 interface Props {
   entities: Entity[];
   bodies: Record<string, string>;
+  revisions: Record<string, string>;
   storyPath: string;
   storySlug: string;
   onReload: () => Promise<void>;
@@ -50,7 +54,7 @@ function defaultPromoteType(heading: string): PromoteType {
   return "concept";
 }
 
-export default function GlossaryPage({ entities, bodies, storyPath, storySlug, onReload, onNavigateToEntity }: Props) {
+export default function GlossaryPage({ entities, bodies, revisions, storyPath, storySlug, onReload, onNavigateToEntity }: Props) {
   const [creating, setCreating] = useState(false);
   const [rawEditOpen, setRawEditOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -64,16 +68,13 @@ export default function GlossaryPage({ entities, bodies, storyPath, storySlug, o
     ?.map((id) => entities.find((e) => e.type === "document" && e.id === id))
     .filter(Boolean)[0] as Entity | undefined;
   const body = doc ? bodies[doc.id] ?? "" : "";
-  const parsed = useMemo(() => parseGlossary(body), [body]);
+  const { draft, snapshot } = useEntityDraft({ storyPath, entityKey: doc?.id ?? "", entity: doc ?? null, body, revision: doc ? revisions[doc.id] ?? null : null, onReload });
+  const parsed = useMemo(() => parseGlossary(snapshot.body), [snapshot.body]);
 
   async function persist(sections: GlossarySection[]) {
     if (!doc) return;
-    await invoke("update_entity", {
-      path: storyPath,
-      entity: doc,
-      body: serializeGlossary(parsed.preamble, sections),
-    });
-    await onReload();
+    draft.edit(serializeGlossary(parsed.preamble, sections));
+    if (!await draft.flush()) throw new Error(draft.snapshot().error ?? "Entwurf erhalten — externen Konflikt zuerst lösen");
   }
 
   function addEntry(sectionIndex: number, name: string, description: string) {
@@ -223,14 +224,17 @@ export default function GlossaryPage({ entities, bodies, storyPath, storySlug, o
         ))}
       </div>
 
+      <DraftFeedback draft={draft} snapshot={snapshot} />
+
       {rawEditOpen && (
         <MarkdownEditor
           title="Glossar — Dokument"
           initialBody={body}
-          onSave={async (newBody) => {
-            await invoke("update_entity", { path: storyPath, entity: doc, body: newBody });
-            await onReload();
-          }}
+          entity={doc ?? null}
+          entityKey={doc?.id ?? ""}
+          storyPath={storyPath}
+          revision={doc ? revisions[doc.id] ?? null : null}
+          onReload={onReload}
           onClose={() => setRawEditOpen(false)}
         />
       )}

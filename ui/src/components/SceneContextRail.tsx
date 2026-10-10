@@ -31,6 +31,9 @@ import CodeMirrorEditor from "./CodeMirrorEditor";
 import { CharacterPathTab } from "./CharacterPathTab";
 import type { Entity, Edge, TimelineItem } from "../types";
 
+import { useEntityDraft } from "../hooks/useEntityDraft";
+import DraftFeedback from "./shared/DraftFeedback";
+
 const AUTOSAVE_DELAY_MS = 800;
 
 interface RailArgs {
@@ -40,6 +43,7 @@ interface RailArgs {
   entities: Entity[];
   edges: Edge[];
   bodies: Record<string, string>;
+  revisions: Record<string, string>;
   storyPath: string;
   onReload: () => Promise<void>;
   onNavigateToEntity?: (view: string, id: string) => void;
@@ -50,6 +54,7 @@ export function useSceneContextRailTabs({
   entities,
   edges,
   bodies,
+  revisions,
   storyPath,
   onReload,
   onNavigateToEntity,
@@ -145,6 +150,7 @@ export function useSceneContextRailTabs({
                 entity={context.focus}
                 badge="Fokus"
                 body={bodies[context.focus.id] ?? ""}
+                revision={revisions[context.focus.id] ?? null}
                 storyPath={storyPath}
                 onReload={onReload}
                 onNavigateToEntity={onNavigateToEntity}
@@ -155,6 +161,7 @@ export function useSceneContextRailTabs({
               <EntityQuickCard
                 entity={context.location}
                 body={bodies[context.location.id] ?? ""}
+                revision={revisions[context.location.id] ?? null}
                 storyPath={storyPath}
                 onReload={onReload}
                 onNavigateToEntity={onNavigateToEntity}
@@ -188,6 +195,7 @@ export function useSceneContextRailTabs({
                       key={other.id}
                       entity={other}
                       body={bodies[other.id] ?? ""}
+                revision={revisions[other.id] ?? null}
                       storyPath={storyPath}
                       onReload={onReload}
                       onNavigateToEntity={onNavigateToEntity}
@@ -224,6 +232,7 @@ export function useSceneContextRailTabs({
     isEmpty,
     expandedOthers,
     bodies,
+    revisions,
     storyPath,
     onReload,
     onNavigateToEntity,
@@ -242,6 +251,7 @@ interface CardProps {
   entity: Entity;
   badge?: string;
   body: string;
+  revision: string | null;
   storyPath: string;
   onReload: () => Promise<void>;
   onNavigateToEntity?: (view: string, id: string) => void;
@@ -271,18 +281,21 @@ interface CardProps {
 //    Trennlinie zum Rest der Karte) — ein verschachtelter
 //    Rahmen-in-Rahmen-in-Rahmen war der Hauptgrund, warum trotz "editierbar"
 //    kaum Platz zum Lesen blieb.
-// Speichert jedes Feld für sich selbst über das bestehende, typ-unabhängige
-// `update_entity` — kein expliziter Edit-Modus wie auf den Asset-Seiten:
-// jede Änderung speichert selbst (debounced bei Text, sofort bei der
-// Status-Auswahl).
-function EntityQuickCard({ entity, badge, body, storyPath, onReload, onNavigateToEntity }: CardProps) {
+// Beschreibung: gemeinsamer, revisionsgeprüfter Textentwurf. Metadaten
+// nutzen weiterhin update_entity und warten zuerst den Text-Save ab.
+function EntityQuickCard(props: CardProps) {
+  return <BoundEntityQuickCard key={JSON.stringify([props.storyPath, props.entity.id])} {...props} />;
+}
+
+function BoundEntityQuickCard({ entity, badge, body, revision, storyPath, onReload, onNavigateToEntity }: CardProps) {
+  const { draft, snapshot } = useEntityDraft({ storyPath, entityKey: entity.id, entity, body, revision, onReload });
   const meta = ENTITY_TYPE_META[entity.type];
   const Icon = meta?.icon;
   const isCharacter = entity.type === "character";
 
   const [role, setRole] = useState(entity.role ?? "");
   const [roleEditing, setRoleEditing] = useState(false);
-  const [bodyDraft, setBodyDraft] = useState(body);
+  const bodyDraft = snapshot.body;
   // Gerenderte Markdown-Ansicht (Default) vs. roher CodeMirror-Editor —
   // dasselbe Edit/Vorschau-Muster wie EditorView, nur kompakt. Strukturierte
   // Notizen (Bullet-Listen wie "Alter: 28, Wohnort: USA, ...") sind als
@@ -302,7 +315,6 @@ function EntityQuickCard({ entity, badge, body, storyPath, onReload, onNavigateT
   useEffect(() => {
     setRole(entity.role ?? "");
     setRoleEditing(false);
-    setBodyDraft(body);
     setBodyEditing(false);
     setError(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -317,14 +329,15 @@ function EntityQuickCard({ entity, badge, body, storyPath, onReload, onNavigateT
     return () => document.removeEventListener("mousedown", onDocClick);
   }, [statusOpen]);
 
-  async function save(patch: Partial<Entity>, patchedBody?: string) {
+  async function save(patch: Partial<Entity>) {
     setSaving(true);
     setError(null);
     try {
+      if (!await draft.flush()) throw new Error("Textentwurf zuerst speichern oder Konflikt lösen");
       await invoke("update_entity", {
         path: storyPath,
         entity: { ...entity, ...patch },
-        body: patchedBody ?? body,
+        body: draft.snapshot().body,
       });
       await onReload();
     } catch (e) {
@@ -340,11 +353,7 @@ function EntityQuickCard({ entity, badge, body, storyPath, onReload, onNavigateT
     debounceRef.current = setTimeout(() => save({ role: value }), AUTOSAVE_DELAY_MS);
   }
 
-  function handleBodyChange(value: string) {
-    setBodyDraft(value);
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => save({}, value), AUTOSAVE_DELAY_MS);
-  }
+  function handleBodyChange(value: string) { draft.edit(value); }
 
   const stage = statusStage(entity.status);
 
@@ -414,7 +423,7 @@ function EntityQuickCard({ entity, badge, body, storyPath, onReload, onNavigateT
         <div className="flex items-center justify-between px-2.5 pt-1.5">
           <span className="text-[10px] text-ink-faint">Beschreibung</span>
           <button
-            onClick={() => setBodyEditing((e) => !e)}
+            onClick={() => { if (bodyEditing) void draft.flush(); setBodyEditing((e) => !e); }}
             title={bodyEditing ? "Vorschau" : "Bearbeiten"}
             className="text-ink-faint hover:text-ink-muted p-0.5"
           >
@@ -438,6 +447,7 @@ function EntityQuickCard({ entity, badge, body, storyPath, onReload, onNavigateT
         )}
       </div>
 
+      <DraftFeedback draft={draft} snapshot={snapshot} showSaved={bodyEditing} />
       {saving && <p className="text-[10px] text-ink-faint">Speichert…</p>}
       {error && <p className="text-[10px] text-red-400">{error}</p>}
     </div>

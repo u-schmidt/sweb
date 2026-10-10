@@ -139,26 +139,6 @@ export function useEntityCrud({
     }
   }
 
-  // Speichert den Body via update_entity (Entity unverändert, nur Body neu).
-  async function saveBody(newBody: string) {
-    if (!selected) return;
-    setSaving(true);
-    setError(null);
-    try {
-      await invoke("update_entity", {
-        path: storyPath,
-        entity: selected,
-        body: newBody,
-      });
-      await onReload();
-    } catch (e) {
-      setError(String(e));
-      throw e; // an den Aufrufer weiterreichen (zeigt den Fehler dort, z.B. ChapterNotesCard)
-    } finally {
-      setSaving(false);
-    }
-  }
-
   // Speichert die Bilder-Referenzen (Hashes) einer Entität.
   async function saveImages(newImages: string[]) {
     if (!selected) return;
@@ -215,7 +195,6 @@ export function useEntityCrud({
     setSaving,
     confirmDelete,
     setConfirmDelete,
-    saveBody,
     saveImages,
     deleteSelected,
   };

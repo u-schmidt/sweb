@@ -73,6 +73,7 @@ import { usePublishSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
 interface Props {
   entities: Entity[];
   bodies: Record<string, string>;
+  revisions: Record<string, string>;
   storyPath: string;
   storySlug: string;
   onReload: () => Promise<void>;
@@ -92,6 +93,7 @@ interface Props {
 export default function ManuscriptView({
   entities,
   bodies,
+  revisions,
   storyPath,
   storySlug,
   onReload,
@@ -529,6 +531,7 @@ export default function ManuscriptView({
                       isCollapsed={!expandedScenes.has(s.id)}
                       onToggleCollapsed={() => toggleExpanded(s.id)}
                       focusName={s.focus ? charName(s.focus) : null}
+                      revision={effectiveVersion ? revisions[`${s.id}::${effectiveVersion.id}`] ?? null : null}
                       rawBody={effectiveVersion ? bodies[`${s.id}::${effectiveVersion.id}`] ?? "" : ""}
                       storyPath={storyPath}
                       onReload={onReload}

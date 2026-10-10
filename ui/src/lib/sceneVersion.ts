@@ -134,3 +134,53 @@ export function joinSceneVersionBody(parts: SceneVersionParts): string {
   }
   return result;
 }
+
+
+export type SceneVersionField = "beats" | "prose" | "notes";
+
+function sceneFieldRanges(body: string): Record<SceneVersionField, { start: number; end: number; next: boolean }> | null {
+  if (!splitSceneVersionBody(body)) return null;
+  const beats = body.indexOf(BEATS_HEADER), prose = body.indexOf(PROSE_HEADER), notes = body.indexOf(NOTES_HEADER);
+  const hasNotes = notes > prose;
+  return {
+    beats: { start: beats + BEATS_HEADER.length, end: prose, next: true },
+    prose: { start: prose + PROSE_HEADER.length, end: hasNotes ? notes : body.length, next: hasNotes },
+    notes: { start: hasNotes ? notes + NOTES_HEADER.length : body.length, end: body.length, next: false },
+  };
+}
+
+/** Strip only section separators, preserving typed spaces and newlines inside the field. */
+export function editableSceneVersionParts(body: string): SceneVersionParts | null {
+  const ranges = sceneFieldRanges(body);
+  if (!ranges) return null;
+  const value = (field: SceneVersionField) => {
+    const range = ranges[field];
+    let text = body.slice(range.start, range.end).replace(/^(?:\r?\n){1,2}/, "");
+    if (range.next) text = text.replace(/(?:\r?\n){1,2}$/, "");
+    return text;
+  };
+  return { preamble: body.slice(0, body.indexOf(BEATS_HEADER)), beats: value("beats"), prose: value("prose"), notes: value("notes") };
+}
+
+/** Replace one field in the latest draft, leaving all other sections byte-for-byte intact. */
+export function replaceSceneVersionField(body: string, field: SceneVersionField, value: string): string | null {
+  const ranges = sceneFieldRanges(body);
+  if (!ranges) return null;
+  if (field === "notes" && body.indexOf(NOTES_HEADER) <= body.indexOf(PROSE_HEADER)) {
+    return value ? `${body}\n\n${NOTES_HEADER}\n\n${value}` : body;
+  }
+  const range = ranges[field];
+  return `${body.slice(0, range.start)}\n\n${value}${range.next ? "\n\n" : ""}${body.slice(range.end)}`;
+}
+
+
+export function editableSceneVersionLineOffsets(body: string): SceneVersionLineOffsets | null {
+  const ranges = sceneFieldRanges(body);
+  if (!ranges) return null;
+  const offset = (field: SceneVersionField) => {
+    const range = ranges[field];
+    const padding = body.slice(range.start, range.end).match(/^(?:\r?\n){1,2}/)?.[0] ?? "";
+    return countLines(body.slice(0, range.start + padding.length));
+  };
+  return { beats: offset("beats"), prose: offset("prose"), notes: offset("notes") };
+}

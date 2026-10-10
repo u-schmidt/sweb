@@ -39,15 +39,16 @@
  *  derselben Stelle im Menü stehen. */
 
 import { useEffect, useState, useRef } from "react";
-import { invoke } from "../runtime/tauri";
+import { useEntityDraft } from "../hooks/useEntityDraft";
+import DraftFeedback from "./shared/DraftFeedback";
 import { BookOpen, ChevronDown, ChevronRight, Star, Edit3, Pencil, MoreHorizontal, Scissors, ArrowRight, ArrowLeft } from "lucide-react";
 import type { Entity } from "../types";
 import CodeMirrorEditor from "./CodeMirrorEditor";
 import { renderMarkdown } from "../lib/markdown";
 import { statusStage } from "../lib/statusMeta";
-import { extractProse, wordCount, formatWordCount, splitSceneVersionBody, joinSceneVersionBody } from "../lib/sceneVersion";
+import { extractProse, wordCount, formatWordCount, editableSceneVersionParts } from "../lib/sceneVersion";
 
-const PROSE_AUTOSAVE_DELAY_MS = 800;
+
 
 export default function ManuscriptSceneCard(props: Parameters<typeof BoundManuscriptSceneCard>[0]) {
   return <BoundManuscriptSceneCard key={JSON.stringify([props.storyPath, props.scene.id, props.effectiveVersion?.id])} {...props} />;
@@ -63,6 +64,7 @@ function BoundManuscriptSceneCard({
   onToggleCollapsed,
   focusName,
   rawBody,
+  revision,
   storyPath,
   onReload,
   onNavigateToEntity,
@@ -79,6 +81,7 @@ function BoundManuscriptSceneCard({
   onToggleCollapsed: () => void;
   focusName: string | null;
   rawBody: string;
+  revision: string | null;
   storyPath: string;
   onReload: () => Promise<void>;
   onNavigateToEntity?: (view: string, id: string) => void;
@@ -96,19 +99,17 @@ function BoundManuscriptSceneCard({
     moveToPreviousChapter: (() => void) | null;
   };
 }) {
+  const { draft: sharedDraft, snapshot, editField } = useEntityDraft({ storyPath, entityKey: `${s.id}::${effectiveVersion?.id ?? ""}`, entity: effectiveVersion, body: rawBody, revision, onReload });
   const stage = statusStage(effectiveVersion?.status);
   // `null` = Body folgt nicht der Beats/Ausformulierung-Konvention (siehe
   // splitSceneVersionBody) — dann bleibt es beim reinen Lesen + Verweis auf
   // den vollen Editor, statt einen Body zu erraten/zu verstümmeln.
-  const parts = effectiveVersion ? splitSceneVersionBody(rawBody) : null;
+  const parts = effectiveVersion ? editableSceneVersionParts(snapshot.body) : null;
   const canEditInline = !!parts;
-  const staticProse = parts ? parts.prose : extractProse(rawBody);
+  const staticProse = parts ? parts.prose : extractProse(snapshot.body);
 
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(staticProse);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const draft = staticProse;
 
   // Drei-Punkte-Menü (nur readingMode, siehe Datei-Kommentar). Eigenes,
   // schlichtes Menü statt des generischen Dropdown.tsx, weil das eine
@@ -130,38 +131,7 @@ function BoundManuscriptSceneCard({
     fn?.();
   }
 
-  // Nur bei Szenen-/Versionswechsel reseeden (nicht bei jedem Reload nach dem
-  // eigenen Autosave) — dasselbe Muster wie EntityQuickCard.
-  useEffect(() => {
-    setDraft(staticProse);
-    setEditing(false);
-    setError(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [s.id, effectiveVersion?.id]);
-
-  async function save(nextProse: string) {
-    if (!effectiveVersion || !parts) return;
-    setSaving(true);
-    setError(null);
-    try {
-      await invoke("update_entity", {
-        path: storyPath,
-        entity: { ...effectiveVersion, type: "scene-version" },
-        body: joinSceneVersionBody({ ...parts, prose: nextProse }),
-      });
-      await onReload();
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  function handleChange(value: string) {
-    setDraft(value);
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => save(value), PROSE_AUTOSAVE_DELAY_MS);
-  }
+  function handleChange(value: string) { editField("prose", value); }
 
   const words = wordCount(draft);
 
@@ -181,10 +151,8 @@ function BoundManuscriptSceneCard({
           className="w-full text-sm"
         />
         <div className="flex items-center gap-2 mt-1.5">
-          {saving && <span className="text-[10px] text-ink-faint">Speichert…</span>}
-          {error && <span className="text-[10px] text-red-400">{error}</span>}
           <button
-            onClick={() => setEditing(false)}
+            onClick={() => { void sharedDraft.flush(); setEditing(false); }}
             className="ml-auto text-[11px] text-ink-muted hover:text-ink-secondary"
           >
             Fertig
@@ -336,6 +304,7 @@ function BoundManuscriptSceneCard({
           )}
         </div>
         {!isCollapsed && <div className="pb-1">{proseBody}</div>}
+        <DraftFeedback draft={sharedDraft} snapshot={snapshot} showSaved={editing && !isCollapsed} />
       </div>
     );
   }
@@ -440,6 +409,7 @@ function BoundManuscriptSceneCard({
 
       {/* Ausformulierung der effektiven Version — anklickbar editierbar. */}
       {!isCollapsed && <div className="px-4 py-3">{proseBody}</div>}
+      <div className="px-4 pb-2"><DraftFeedback draft={sharedDraft} snapshot={snapshot} showSaved={editing && !isCollapsed} /></div>
     </div>
   );
 }

@@ -71,6 +71,16 @@ function App() {
   const [, setDraftRevision] = useState(0);
   useEffect(() => editorDraftStore.subscribe(() => setDraftRevision((n) => n + 1)), []);
   const unsavedDrafts = editorDraftStore.unsaved(storyPath ?? "");
+  useEffect(() => {
+    const saveNow = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s" && storyPath) {
+        event.preventDefault();
+        void editorDraftStore.flushStory(storyPath);
+      }
+    };
+    window.addEventListener("keydown", saveNow);
+    return () => window.removeEventListener("keydown", saveNow);
+  }, [storyPath]);
   const loadScope = useRef(new StoryLoadScope());
   // Never pair a newly selected root with entities/bodies from the previous story.
   const story = loadedStory?.path === storyPath ? loadedStory.data : null;
@@ -451,6 +461,7 @@ function App() {
     ? {
         entities: story.entities,
         bodies: story.bodies,
+        revisions: story.revisions,
         storyPath: storyPath ?? "",
         imagePoolPath,
         onPickImagePool: pickImagePool,
@@ -649,6 +660,7 @@ function App() {
             <StoryPage
               entities={story.entities}
               bodies={story.bodies}
+              revisions={story.revisions}
               modifiedAt={story.modified_at}
               storyPath={storyPath ?? ""}
               imagePoolPath={imagePoolPath}
@@ -707,6 +719,7 @@ function App() {
             <ManuscriptView
               entities={story.entities}
               bodies={story.bodies}
+              revisions={story.revisions}
               storyPath={storyPath ?? ""}
               storySlug={storySlug}
               onReload={() => loadStory(storyPath ?? "")}
