@@ -989,12 +989,7 @@ fn create_event(state: State<'_, AppState>, path: String, id: String, story: Str
 #[tauri::command]
 fn update_event(state: State<'_, AppState>, path: String, id: String, title: String, description: String, after: String, date: String, importance: Option<u8>, category: String, status: String) -> Result<(), String> {
     let root = PathBuf::from(&path);
-    let loaded = read_entities(&state, &root);
-    let event_path = loaded
-        .into_iter()
-        .find(|le| matches!(&le.entity, Entity::Event(ev) if ev.common.id == id))
-        .map(|le| le.path)
-        .ok_or_else(|| format!("Event '{id}' nicht gefunden"))?;
+    let event_path = sweb::writer::resolve_id_path(&root, &id, "event")?;
     let result = sweb::writer::update_event(&root, &event_path, &title, &description, &after, &date, importance, &category, &status);
     // Bei Erfolg präzise patchen (die Funktion meldet exakt, was sie
     // angefasst hat); bei einem Fehler mittendrin (z.B. Schritt 1 hat schon
@@ -1311,6 +1306,7 @@ fn update_entity(state: State<'_, AppState>, path: String, entity: Entity, body:
     // In eine Closure gefasst: sammelt alle berührten Pfade (für den
     // Cache-Patch unten) UND liefert am Ende den modified_at-Zeitstempel.
     let result: Result<(String, Vec<PathBuf>), String> = (|| {
+        let target = sweb::writer::resolve_entity_path(&root, &entity)?;
         let mut touched = Vec::new();
 
         // Auto-Repoint für Scene-Kette: alten timeline-after lesen, mit neuem
@@ -1320,9 +1316,7 @@ fn update_entity(state: State<'_, AppState>, path: String, entity: Entity, body:
             let new_after = scene.timeline_after.as_deref().unwrap_or("");
             // Alten timeline-after aus der Datei lesen.
             let old_after = {
-                if let Some(le) = read_entities(&state, &root)
-                    .into_iter()
-                    .find(|le| le.entity.id() == scene_id)
+                if let Some(le) = sweb::parser::load_one(&target)
                 {
                     match le.entity {
                         Entity::Scene(s) => s.timeline_after.as_deref().unwrap_or("").to_string(),
@@ -1341,9 +1335,7 @@ fn update_entity(state: State<'_, AppState>, path: String, entity: Entity, body:
             let chapter_id = &chapter.common.id;
             let new_after = chapter.after.as_deref().unwrap_or("");
             let old_after = {
-                if let Some(le) = read_entities(&state, &root)
-                    .into_iter()
-                    .find(|le| le.entity.id() == chapter_id)
+                if let Some(le) = sweb::parser::load_one(&target)
                 {
                     match le.entity {
                         Entity::Chapter(c) => c.after.as_deref().unwrap_or("").to_string(),
@@ -1356,10 +1348,8 @@ fn update_entity(state: State<'_, AppState>, path: String, entity: Entity, body:
             touched.extend(sweb::writer::repoint_chapter_timeline(&root, chapter_id, &old_after, new_after)?);
         }
 
-        let written_path = match &entity {
-            Entity::SceneVersion(_) => sweb::writer::write_scene_version(&root, &entity, &body)?,
-            _ => sweb::writer::write_entity(&root, &entity, &body)?,
-        };
+        sweb::writer::write_entity_to(&target, &entity, &body)?;
+        let written_path = target;
         let modified_at = file_modified_at(&written_path);
         touched.push(written_path);
         Ok((modified_at, touched))
@@ -1383,7 +1373,7 @@ struct BatchEntityUpdate {
     body: String,
 }
 
-// Schreibt mehrere Entitäten in einer Charge — alles oder nichts (siehe
+// Schreibt mehrere Entitäten gestagt, mit Rollback bei Laufzeitfehlern (siehe
 // writer::write_entities_batch). Für Änderungen, die mehrere Dateien
 // gleichzeitig betreffen (z.B. eine Kapitel-Reihenfolge, die scene.chapter an
 // mehreren Szenen synchron hält): ein einziger IPC-Roundtrip statt N
@@ -1642,16 +1632,15 @@ fn watcher_loop(handle: tauri::AppHandle) {
             if let Some(path) = &wanted {
                 let h = handle.clone();
                 let watched_root = path.clone();
-                match watcher::spawn_watcher(path.clone(), move |changed_path| {
-                    // Externe Änderung (Chat-Agent, anderer Editor, git
-                    // checkout außerhalb von git_restore, ...) — GENAU die
-                    // gemeldete Datei neu einlesen/patchen statt den ganzen
-                    // Cache zu verwerfen (siehe EntityCache::patch_path).
-                    h.state::<AppState>()
-                        .entity_cache
-                        .lock()
-                        .unwrap()
-                        .patch_path(&watched_root, changed_path);
+                match watcher::spawn_watcher_batch(path.clone(), move |changed_paths| {
+                    let state = h.state::<AppState>();
+                    let mut cache = state.entity_cache.lock().unwrap();
+                    if changed_paths.iter().any(|path| path == &watched_root) {
+                        cache.invalidate();
+                    } else {
+                        for path in changed_paths { cache.patch_path(&watched_root, path); }
+                    }
+                    drop(cache);
                     let _ = h.emit("story-changed", "story files changed");
                 }) {
                     Ok(w) => {

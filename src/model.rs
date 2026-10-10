@@ -239,18 +239,18 @@ impl Entity {
         }
     }
 
-    // Der Entitätstyp (aus dem gemeinsamen Common-Feld).
+    // Der Entitätstyp wird aus der Enum-Variante ermittelt.
     pub fn entity_type(&self) -> &str {
         match self {
-            Entity::Scene(e) => &e.common.entity_type,
-            Entity::Character(e) => &e.common.entity_type,
-            Entity::Location(e) => &e.common.entity_type,
-            Entity::SceneVersion(e) => &e.common.entity_type,
-            Entity::Story(e) => &e.common.entity_type,
-            Entity::Chapter(e) => &e.common.entity_type,
-            Entity::Event(e) => &e.common.entity_type,
-            Entity::Concept(e) => &e.common.entity_type,
-            Entity::Document(e) => &e.common.entity_type,
+            Entity::Scene(_) => "scene",
+            Entity::Character(_) => "character",
+            Entity::Location(_) => "location",
+            Entity::SceneVersion(_) => "scene-version",
+            Entity::Story(_) => "story",
+            Entity::Chapter(_) => "chapter",
+            Entity::Event(_) => "event",
+            Entity::Concept(_) => "concept",
+            Entity::Document(_) => "document",
         }
     }
 

@@ -1,5 +1,5 @@
 use crate::model::Entity;
-use crate::parser;
+use crate::{parser, persistence};
 use std::path::{Path, PathBuf};
 
 // ============ Writer ============
@@ -64,44 +64,124 @@ fn target_dir(root: &Path, entity_type: &str) -> Result<PathBuf, String> {
 // generiert) + Body. Findet den Dateipfad über die ID im Story-Root.
 // Für Scene-Versionen wird stattdessen `write_scene_version` genutzt, weil deren
 // reine ID (`v1`, `v2`) über Szenen hinweg kollidiert.
-pub fn write_entity(root: &Path, entity: &Entity, body: &str) -> Result<PathBuf, String> {
-    // Dateipfad über die ID finden.
-    let id = entity.id();
-    let path = parser::load_entities(root)
-        .into_iter()
-        .find(|le| le.entity.id() == id)
-        .map(|le| le.path)
-        .ok_or_else(|| format!("Entität '{id}' nicht gefunden"))?;
+// Ordinary IDs are global; version IDs are scoped to their scene.
+fn same_identity(a: &Entity, b: &Entity) -> bool {
+    match (a, b) {
+        (Entity::SceneVersion(a), Entity::SceneVersion(b)) => a.scene == b.scene && a.common.id == b.common.id,
+        (Entity::SceneVersion(_), _) | (_, Entity::SceneVersion(_)) => false,
+        _ => a.id() == b.id(),
+    }
+}
 
+fn unique<'a>(loaded: &'a [parser::LoadedEntity], matches: impl Fn(&Entity) -> bool) -> Result<&'a parser::LoadedEntity, String> {
+    let mut found = loaded.iter().filter(|le| matches(&le.entity));
+    let first = found.next().ok_or_else(|| "Entität nicht gefunden".to_string())?;
+    if let Some(second) = found.next() {
+        return Err(format!("Mehrdeutige Identität: {} und {}", first.path.display(), second.path.display()));
+    }
+    Ok(first)
+}
+
+pub fn resolve_entity_path(root: &Path, entity: &Entity) -> Result<PathBuf, String> {
+    let loaded = parser::load_entities(root);
+    let found = unique(&loaded, |candidate| same_identity(candidate, entity))?;
+    if found.entity.entity_type() != entity.entity_type() {
+        return Err(format!("Entität '{}' hat Typ {}, erwartet {}", entity.id(), found.entity.entity_type(), entity.entity_type()));
+    }
+    Ok(found.path.clone())
+}
+
+pub fn resolve_id_path(root: &Path, id: &str, expected_type: &str) -> Result<PathBuf, String> {
+    let loaded = parser::load_entities(root);
+    let found = unique(&loaded, |candidate| !matches!(candidate, Entity::SceneVersion(_)) && candidate.id() == id)?;
+    if found.entity.entity_type() != expected_type {
+        return Err(format!("Entität '{id}' hat falschen Typ"));
+    }
+    Ok(found.path.clone())
+}
+
+fn validate_id(id: &str) -> Result<(), String> {
+    if id.trim().is_empty() || id == "." || id == ".." || id.chars().any(|c| c == '/' || c == '\\' || c.is_control()) {
+        return Err("Ungültige Entitäts-ID".into());
+    }
+    Ok(())
+}
+
+fn ensure_new_id(root: &Path, id: &str) -> Result<(), String> {
+    validate_id(id)?;
+    if parser::load_entities(root).iter().any(|le| !matches!(le.entity, Entity::SceneVersion(_)) && le.entity.id() == id) {
+        return Err(format!("Entitäts-ID '{id}' existiert bereits"));
+    }
+    Ok(())
+}
+
+pub fn write_entity(root: &Path, entity: &Entity, body: &str) -> Result<PathBuf, String> {
+    let path = resolve_entity_path(root, entity)?;
     write_entity_to(&path, entity, body)?;
     Ok(path)
 }
 
-// Schreibt eine Scene-Version. Der Pfad wird über den Parser-Lookup gefunden
-// (rekursiver Scan), weil die reine Versions-ID nicht eindeutig ist und die
-// Datei in einem Unterordner (z.B. `Scenes/`) liegen kann — `root.join(...)`
-// würde den Pfad falsch raten. Match auf `scene:` + `id:`.
 pub fn write_scene_version(root: &Path, entity: &Entity, body: &str) -> Result<PathBuf, String> {
-    let (scene_id, version_id) = match entity {
-        Entity::SceneVersion(v) => (&v.scene, &v.common.id),
-        _ => return Err("write_scene_version erwartet eine SceneVersion-Entity".into()),
-    };
-    let path = parser::load_entities(root)
-        .into_iter()
-        .find(|le| {
-            matches!(&le.entity, Entity::SceneVersion(v) if &v.scene == scene_id && &v.common.id == version_id)
-        })
-        .map(|le| le.path)
-        .ok_or_else(|| format!("Scene-Version '{version_id}' von '{scene_id}' nicht gefunden"))?;
-    write_entity_to(&path, entity, body)?;
-    Ok(path)
+    if !matches!(entity, Entity::SceneVersion(_)) {
+        return Err("write_scene_version erwartet eine SceneVersion-Entity".into());
+    }
+    write_entity(root, entity, body)
 }
 
 // Schreibt die Entity + Body in eine bekannte Datei (kein Lookup nötig).
-// Frontmatter via serde_yaml aus der Entity (flach, `type`-Feld inklusive).
-pub fn write_entity_to(path: &Path, entity: &Entity, body: &str) -> Result<(), String> {
-    let yaml = serde_yaml::to_string(entity)
-        .map_err(|e| format!("Frontmatter konnte nicht generiert werden: {e}"))?;
+// Schema-Felder werden ersetzt, eigene YAML-Felder bleiben erhalten.
+// Retain custom YAML keys from disk, while replacing/removing fields owned by the schema.
+// YAML formatting/comments may be normalized; custom values are preserved semantically.
+fn render_entity(path: &Path, entity: &Entity, body: &str) -> Result<String, String> {
+    let mut mapping = match std::fs::read_to_string(path) {
+        Ok(content) => match parser::extract_frontmatter(&content) {
+            Some(frontmatter) => {
+                frontmatter_parts(&content)?;
+                let existing = parser::parse_entity(&frontmatter)?;
+                if !same_identity(&existing, entity) || existing.entity_type() != entity.entity_type() {
+                    return Err(format!("Identität von {} stimmt nicht mit dem Update überein", path.display()));
+                }
+                serde_yaml::from_str::<serde_yaml::Mapping>(&frontmatter).map_err(|e| e.to_string())?
+            }
+            None => serde_yaml::Mapping::new(),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_yaml::Mapping::new(),
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    };
+    let common = ["type", "id", "title", "story", "created", "status"];
+    let fields: &[&str] = match entity {
+        Entity::Scene(_) => &["focus", "characters", "location", "chapter", "timeline-after", "event", "images", "date", "selected-version"],
+        Entity::Character(_) => &["role", "kind", "aliases", "images", "relationships"],
+        Entity::Location(_) => &["parent", "images"],
+        Entity::SceneVersion(_) => &["scene", "label"],
+        Entity::Story(_) => &["genre", "slug", "world-lore", "guidelines", "glossary", "images"],
+        Entity::Chapter(_) => &["order", "after", "images"],
+        Entity::Event(_) => &["timeline-after", "description", "images", "date", "importance", "category"],
+        Entity::Concept(_) => &["kind", "images"],
+        Entity::Document(_) => &[],
+    };
+    let previous_relationships = mapping.get(serde_yaml::Value::String("relationships".into())).cloned();
+    for key in common.iter().chain(fields.iter()) { mapping.remove(serde_yaml::Value::String((*key).into())); }
+    let serde_yaml::Value::Mapping(mut updated) = serde_yaml::to_value(entity).map_err(|e| e.to_string())? else {
+        return Err("Frontmatter ist kein Mapping".into());
+    };
+    if let (Some(serde_yaml::Value::Sequence(previous)), Some(serde_yaml::Value::Sequence(current))) =
+        (previous_relationships, updated.get_mut(serde_yaml::Value::String("relationships".into()))) {
+        for relationship in current {
+            let Some(fields) = relationship.as_mapping_mut() else { continue };
+            let target = fields.get(serde_yaml::Value::String("target".into()));
+            let matches: Vec<_> = previous.iter().filter_map(|value| value.as_mapping()).filter(|old| old.get(serde_yaml::Value::String("target".into())) == target).collect();
+            if matches.len() == 1 {
+                for (key, value) in matches[0] {
+                    if !matches!(key.as_str(), Some("target" | "label" | "reverse_label")) {
+                        fields.entry(key.clone()).or_insert_with(|| value.clone());
+                    }
+                }
+            }
+        }
+    }
+    mapping.extend(updated);
+    let yaml = serde_yaml::to_string(&mapping).map_err(|e| format!("Frontmatter konnte nicht generiert werden: {e}"))?;
     let mut content = String::from("---\n");
     content.push_str(&yaml);
     content.push_str("---\n");
@@ -122,86 +202,28 @@ pub fn write_entity_to(path: &Path, entity: &Entity, body: &str) -> Result<(), S
         content.push_str(body.trim_start());
         content.push('\n');
     }
-    std::fs::write(path, content)
-        .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
-    Ok(())
+    Ok(content)
 }
 
-// Schreibt mehrere Entitäten als eine Charge — alles oder nichts.
-//
-// Hintergrund: einige Änderungen betreffen mehrere Dateien gleichzeitig, z.B.
-// eine Kapitel-Reihenfolge, die auch `scene.chapter` an mehreren Szenen
-// synchron hält (ChaptersPage). Ohne Batch schreibt die UI
-// dafür N einzelne `update_entity`-Aufrufe nacheinander — schlägt einer davon
-// mittendrin fehl (Datei gelöscht, keine Schreibrechte, Platte voll), bleibt
-// ein halb-synchronisierter Zustand zurück (z.B. Chapter.order aktualisiert,
-// aber nur die Hälfte der Szenen).
-//
-// Es gibt kein echtes Transaktionsprotokoll für lose Markdown-Dateien, aber
-// ein Best-Effort-Ablauf reicht für den hier relevanten Fehlerfall:
-//   1) ALLE Zielpfade auflösen, BEVOR irgendetwas geschrieben wird — eine
-//      nicht gefundene Entität mittendrin darf keine Teilschreibung
-//      hinterlassen.
-//   2) Den bisherigen Inhalt jeder Zieldatei sichern (für den Rollback).
-//   3) Schreiben. Schlägt ein einzelner Schreibvorgang fehl, werden alle in
-//      dieser Charge bereits geschriebenen Dateien auf ihren Ursprungszustand
-//      zurückgesetzt, bevor der Fehler gemeldet wird.
-// Gibt bei Erfolg alle geschriebenen Dateipfade zurück — siehe create_event.
-// Bei einem Rollback (Fehler) ist der zurückgerollte Zwischenstand für den
-// Cache-Patch nicht einzeln aufschlüsselbar (welche Dateien effektiv wieder
-// beim Alt-Inhalt liegen); der Aufrufer soll dann stattdessen den ganzen
-// Cache invalidieren (seltener Fehlerfall, Präzision lohnt sich hier nicht).
+pub fn write_entity_to(path: &Path, entity: &Entity, body: &str) -> Result<(), String> {
+    let content = render_entity(path, entity, body)?;
+    persistence::write(path, content).map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))
+}
+
+// Prepare every replacement and recovery copy before publishing a batch.
+// Runtime failures roll back atomically per file; rollback errors report recovery paths.
+// Multiple files are not a filesystem transaction: interrupted batches retain recovery copies.
 pub fn write_entities_batch(root: &Path, updates: &[(Entity, String)]) -> Result<Vec<PathBuf>, String> {
-    if updates.is_empty() {
-        return Ok(vec![]);
-    }
-
-    // 1) Zielpfade auflösen (Scene-Versionen wie in write_scene_version über
-    //    scene+id, alles andere wie in write_entity über die ID-Suche).
     let loaded = parser::load_entities(root);
-    let mut targets: Vec<(PathBuf, &Entity, &str)> = Vec::with_capacity(updates.len());
+    let mut rendered = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for (entity, body) in updates {
-        let path = match entity {
-            Entity::SceneVersion(v) => {
-                let p = root.join(format!("{}_{}.md", v.scene, v.common.id));
-                if !p.exists() {
-                    return Err(format!(
-                        "Scene-Version '{}' von '{}' nicht gefunden",
-                        v.common.id, v.scene
-                    ));
-                }
-                p
-            }
-            _ => loaded
-                .iter()
-                .find(|le| le.entity.id() == entity.id())
-                .map(|le| le.path.clone())
-                .ok_or_else(|| format!("Entität '{}' nicht gefunden", entity.id()))?,
-        };
-        targets.push((path, entity, body.as_str()));
+        let found = unique(&loaded, |candidate| same_identity(candidate, entity))?;
+        if !seen.insert(found.path.clone()) { return Err("Mehrfaches Update derselben Datei in einer Charge".into()); }
+        rendered.push((found.path.clone(), render_entity(&found.path, entity, body)?));
     }
-
-    // 2) Ursprungsinhalt sichern.
-    let mut originals: Vec<(PathBuf, String)> = Vec::with_capacity(targets.len());
-    for (path, _, _) in &targets {
-        let content = std::fs::read_to_string(path)
-            .map_err(|e| format!("Fehler beim Lesen von {}: {e}", path.display()))?;
-        originals.push((path.clone(), content));
-    }
-
-    // 3) Schreiben, mit Rollback bei einem Fehler mittendrin.
-    for (i, (path, entity, body)) in targets.iter().enumerate() {
-        if let Err(e) = write_entity_to(path, entity, body) {
-            for (rollback_path, original) in &originals[..i] {
-                let _ = std::fs::write(rollback_path, original);
-            }
-            return Err(format!(
-                "Schreiben fehlgeschlagen, Änderungen wurden zurückgerollt: {e}"
-            ));
-        }
-    }
-
-    Ok(targets.into_iter().map(|(path, _, _)| path).collect())
+    persistence::write_batch(&rendered)?;
+    Ok(rendered.into_iter().map(|(path, _)| path).collect())
 }
 
 // Baut das Frontmatter eines Events als YAML-String.
@@ -284,42 +306,36 @@ fn entity_timeline_after(loaded: &[parser::LoadedEntity], id: &str) -> String {
         .unwrap_or_default()
 }
 
+// Parse only the delimited frontmatter. Never edit a similarly named body or nested key.
+fn frontmatter_parts(content: &str) -> Result<(serde_yaml::Mapping, &str), String> {
+    let count = parser::frontmatter_line_count(content);
+    if count == 0 { return Err("Kein abgeschlossenes Frontmatter".into()); }
+    let offset: usize = content.split_inclusive('\n').take(count).map(str::len).sum();
+    let yaml = parser::extract_frontmatter(content).ok_or("Kein Frontmatter")?;
+    let mapping = serde_yaml::from_str(&yaml).map_err(|e| format!("Ungültiges Frontmatter: {e}"))?;
+    Ok((mapping, &content[offset..]))
+}
+
+fn render_mapping(mapping: &serde_yaml::Mapping, body: &str) -> Result<String, String> {
+    let yaml = serde_yaml::to_string(mapping).map_err(|e| e.to_string())?;
+    Ok(format!("---\n{yaml}---\n{body}"))
+}
+
+fn set_frontmatter_field(path: &Path, field: &str, value: &str) -> Result<(), String> {
+    let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let (mut mapping, body) = frontmatter_parts(&content)?;
+    let key = serde_yaml::Value::String(field.into());
+    if value.is_empty() { mapping.remove(&key); }
+    else { mapping.insert(key, serde_yaml::Value::String(value.into())); }
+    persistence::write(path, render_mapping(&mapping, body)?).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 // Ändert das `timeline-after`-Feld einer Datei auf einen neuen Wert.
 // `new_after` leer = Feld entfernen. Der Body bleibt erhalten.
 // Ändert NUR die timeline-after-Zeile — der Rest der Datei (auch bei Szenen
 // mit vielen Feldern) bleibt unangetastet.
 fn set_timeline_after(path: &Path, new_after: &str) -> Result<(), String> {
-    let content = std::fs::read_to_string(path)
-        .map_err(|e| format!("Fehler beim Lesen von {}: {e}", path.display()))?;
-
-    let mut lines: Vec<String> = content.lines().map(|l| l.to_string()).collect();
-    let mut replaced = false;
-
-    // Die timeline-after-Zeile im Frontmatter suchen und ersetzen.
-    for line in lines.iter_mut() {
-        if line.trim_start().starts_with("timeline-after:") {
-            if new_after.is_empty() {
-                *line = String::new(); // Feld entfernen (leere Zeile)
-            } else {
-                *line = format!("timeline-after: {new_after}");
-            }
-            replaced = true;
-            break;
-        }
-    }
-
-    // Feld existierte nicht -> vor dem schließenden --- einfügen.
-    if !replaced && !new_after.is_empty() {
-        // Die schließende --- Zeile finden und davor einfügen.
-        if let Some(idx) = lines.iter().rposition(|l| l.trim() == "---") {
-            lines.insert(idx, format!("timeline-after: {new_after}"));
-        }
-    }
-
-    let new_content = lines.join("\n");
-    std::fs::write(path, new_content)
-        .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
-    Ok(())
+    set_frontmatter_field(path, "timeline-after", new_after)
 }
 
 // Findet das aktuelle Ende der Event-Kette (das Event, auf das kein anderes
@@ -413,6 +429,7 @@ fn would_create_cycle(loaded: &[parser::LoadedEntity], from_id: &str, after_id: 
 // ggf. Index 1 = ein umgehängter Nachfolger) — für den Cache-Patch im
 // Tauri-Layer (siehe src-tauri/src/lib.rs, EntityCache::patch_path).
 pub fn create_event(root: &Path, id: &str, story: &str, title: &str, description: &str, after: &str, date: &str, importance: Option<u8>, category: &str, status: &str) -> Result<Vec<PathBuf>, String> {
+    ensure_new_id(root, id)?;
     let path = target_dir(root, "event")?.join(format!("{id}.md"));
     if path.exists() {
         return Err(format!("Datei existiert bereits: {}", path.display()));
@@ -453,7 +470,7 @@ pub fn create_event(root: &Path, id: &str, story: &str, title: &str, description
         event_frontmatter(id, story, title, description, &effective_after, date, importance, category, status),
         event_body(title)
     );
-    std::fs::write(&path, content)
+    persistence::create(&path, content)
         .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
 
     // Den bisherigen Nachfolger auf das neue Event umhängen.
@@ -489,9 +506,12 @@ pub fn update_event(
     let content = std::fs::read_to_string(path)
         .map_err(|e| format!("Fehler beim Lesen von {}: {e}", path.display()))?;
 
-    let story = extract_field(&content, "story:");
-    let id = extract_field(&content, "id:");
-    let old_after = extract_field(&content, "timeline-after:");
+    let (mut frontmatter, original_body) = frontmatter_parts(&content)?;
+    let existing = parser::parse_entity(&parser::extract_frontmatter(&content).unwrap())?;
+    let Entity::Event(event) = &existing else { return Err("Datei ist kein Event".into()); };
+    if resolve_entity_path(root, &existing)? != path { return Err("Event-Pfad stimmt nicht überein".into()); }
+    let id = event.common.id.clone();
+    let old_after = event.timeline_after.clone().unwrap_or_default();
     let repositioned = after != old_after;
 
     // Einmal laden für alle folgenden Lookups (is_insertion/Schritt 1/Schritt
@@ -549,10 +569,16 @@ pub fn update_event(
         find_timeline_successor(&loaded, after)
     };
 
-    let fm = event_frontmatter(&id, &story, title, description, after, date, importance, category, status);
-    let body = split_after_frontmatter(&content);
-    let new_content = format!("{fm}{body}");
-    std::fs::write(path, new_content)
+    for (key, value) in [("title", title), ("description", description), ("timeline-after", after), ("date", date), ("category", category), ("status", status)] {
+        let key = serde_yaml::Value::String(key.into());
+        if value.is_empty() { frontmatter.remove(&key); }
+        else { frontmatter.insert(key, serde_yaml::Value::String(value.into())); }
+    }
+    let importance_key = serde_yaml::Value::String("importance".into());
+    if let Some(value) = importance { frontmatter.insert(importance_key, serde_yaml::to_value(value).map_err(|e| e.to_string())?); }
+    else { frontmatter.remove(&importance_key); }
+    let new_content = render_mapping(&frontmatter, original_body)?;
+    persistence::write(path, new_content)
         .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
 
     if let Some((succ_path, _)) = new_successor {
@@ -580,11 +606,7 @@ pub fn delete_event(root: &Path, id: &str) -> Result<Vec<PathBuf>, String> {
     let loaded = parser::load_entities(root);
 
     // Die Event-Datei finden.
-    let event_path = loaded
-        .iter()
-        .find(|le| matches!(&le.entity, Entity::Event(ev) if ev.common.id == id))
-        .map(|le| le.path.clone())
-        .ok_or_else(|| format!("Event '{id}' nicht gefunden"))?;
+    let event_path = resolve_id_path(root, id, "event")?;
 
     // Vorgänger (B's timeline-after) und Nachfolger (wer zeigt auf B) VOR dem
     // Löschen bestimmen.
@@ -630,6 +652,10 @@ pub fn create_entity(
     story: &str,
     title: &str,
 ) -> Result<PathBuf, String> {
+    ensure_new_id(root, id)?;
+    if !matches!(type_, "character" | "location" | "chapter" | "concept") {
+        return Err(format!("Unbekannter generischer Entitätstyp: {type_}"));
+    }
     let path = target_dir(root, type_)?.join(format!("{id}.md"));
     if path.exists() {
         return Err(format!("Datei existiert bereits: {}", path.display()));
@@ -649,7 +675,7 @@ pub fn create_entity(
     let body = format!("\n# {title}\n");
 
     let content = format!("{fm}{body}");
-    std::fs::write(&path, content)
+    persistence::create(&path, content)
         .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
     Ok(path)
 }
@@ -668,6 +694,7 @@ pub fn create_chapter(
     title: &str,
     after: &str,
 ) -> Result<Vec<PathBuf>, String> {
+    ensure_new_id(root, chapter_id)?;
     let path = target_dir(root, "chapter")?.join(format!("{chapter_id}.md"));
     if path.exists() {
         return Err(format!("Kapitel existiert bereits: {}", path.display()));
@@ -697,7 +724,7 @@ pub fn create_chapter(
 
     let body = format!("\n# {title}\n");
     let content = format!("{fm}{body}");
-    std::fs::write(&path, content)
+    persistence::create(&path, content)
         .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
 
     // Den bisherigen Nachfolger auf das neue Kapitel umhängen.
@@ -726,6 +753,7 @@ pub fn create_document(
     title: &str,
     role: &str,
 ) -> Result<Vec<PathBuf>, String> {
+    ensure_new_id(root, id)?;
     if role != "world-lore" && role != "guidelines" && role != "glossary" {
         return Err(format!("Unbekannte Dokument-Rolle: {role}"));
     }
@@ -744,7 +772,7 @@ pub fn create_document(
         format!("# {title}\n")
     };
     let content = format!("---\ntype: document\nid: {id}\nstory: {story}\ntitle: {title}\n---\n\n{body}");
-    std::fs::write(&path, &content)
+    persistence::create(&path, &content)
         .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
 
     // Die Story finden und die Dokument-ID an die passende Referenz hängen.
@@ -812,6 +840,7 @@ pub fn create_story(root: &Path, title: &str) -> Result<PathBuf, String> {
     if slug.is_empty() {
         return Err("Story-Titel darf nicht leer sein".into());
     }
+    ensure_new_id(root, &slug)?;
     let path = root.join(format!("{slug}.md"));
     if path.exists() {
         return Err(format!("Story-Datei existiert bereits: {}", path.display()));
@@ -821,7 +850,7 @@ pub fn create_story(root: &Path, title: &str) -> Result<PathBuf, String> {
     let content = format!(
         "---\ntype: story\nid: {slug}\ntitle: {title}\nstory: null\ncreated: {created}\ngenre: \nslug: {slug}\nworld-lore: []\nguidelines: []\nglossary: []\nimages: []\n---\n\n# {title}\n"
     );
-    std::fs::write(&path, content)
+    persistence::create(&path, content)
         .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
     Ok(path)
 }
@@ -851,27 +880,9 @@ pub fn slugify(s: &str) -> String {
 // danach ggf. bereinigte Szenen) — siehe create_event.
 pub fn delete_entity(root: &Path, id: &str) -> Result<Vec<PathBuf>, String> {
     let loaded = parser::load_entities(root);
-    let path = loaded
-        .iter()
-        .find(|le| le.entity.id() == id)
-        .map(|le| le.path.clone())
-        .ok_or_else(|| format!("Entität '{id}' nicht gefunden"))?;
-
-    // Welcher Typ wird gelöscht? (für die Bereinigung der Szenen)
-    let entity_type = loaded
-        .iter()
-        .find(|le| le.entity.id() == id)
-        .map(|le| match &le.entity {
-            Entity::Scene(_) => "scene",
-            Entity::Character(_) => "character",
-            Entity::Location(_) => "location",
-            Entity::SceneVersion(_) => "scene-version",
-            Entity::Story(_) => "story",
-            Entity::Chapter(_) => "chapter",
-            Entity::Event(_) => "event",
-            Entity::Concept(_) => "concept",
-            Entity::Document(_) => "document",
-        });
+    let found = unique(&loaded, |candidate| !matches!(candidate, Entity::SceneVersion(_)) && candidate.id() == id)?;
+    let path = found.path.clone();
+    let entity_type = Some(found.entity.entity_type());
 
     // Referenzierende Szenen bereinigen, BEVOR die Datei gelöscht wird.
     let mut cleaned_up = Vec::new();
@@ -922,6 +933,7 @@ pub fn create_scene(
     after: &str,
     event: &str,
 ) -> Result<Vec<PathBuf>, String> {
+    ensure_new_id(root, scene_id)?;
     let path = target_dir(root, "scene")?.join(format!("{scene_id}.md"));
     if path.exists() {
         return Err(format!("Szene existiert bereits: {}", path.display()));
@@ -966,7 +978,7 @@ pub fn create_scene(
 
     let body = format!("\n# {title}\n");
     let content = format!("{fm}{body}");
-    std::fs::write(&path, content)
+    persistence::create(&path, content)
         .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
 
     // Den bisherigen Nachfolger auf die neue Szene umhängen.
@@ -1060,34 +1072,7 @@ fn find_chapter_successor(loaded: &[parser::LoadedEntity], after_id: &str) -> Op
 
 // Ändert das `after`-Feld einer Chapter-Datei auf einen neuen Wert.
 fn set_chapter_after(path: &Path, new_after: &str) -> Result<(), String> {
-    let content = std::fs::read_to_string(path)
-        .map_err(|e| format!("Fehler beim Lesen von {}: {e}", path.display()))?;
-
-    let mut lines: Vec<String> = content.lines().map(|l| l.to_string()).collect();
-    let mut replaced = false;
-
-    for line in lines.iter_mut() {
-        if line.trim_start().starts_with("after:") {
-            if new_after.is_empty() {
-                *line = String::new();
-            } else {
-                *line = format!("after: {new_after}");
-            }
-            replaced = true;
-            break;
-        }
-    }
-
-    if !replaced && !new_after.is_empty() {
-        if let Some(idx) = lines.iter().rposition(|l| l.trim() == "---") {
-            lines.insert(idx, format!("after: {new_after}"));
-        }
-    }
-
-    let new_content = lines.join("\n");
-    std::fs::write(path, new_content)
-        .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
-    Ok(())
+    set_frontmatter_field(path, "after", new_after)
 }
 
 // Repointet die Kapitel-Kette, wenn ein Kapitel sein `after` ändert.
@@ -1141,10 +1126,8 @@ pub fn repoint_chapter_timeline(
 // bereinigte Chapter/Szenen/Events) — siehe create_event.
 pub fn delete_scene(root: &Path, scene_id: &str) -> Result<Vec<PathBuf>, String> {
     let entities = parser::load_entities(root);
-    let scene_entry = entities
-        .iter()
-        .find(|le| le.entity.id() == scene_id)
-        .ok_or_else(|| format!("Szene '{scene_id}' nicht gefunden"))?;
+    let scene_entry = unique(&entities, |candidate| !matches!(candidate, Entity::SceneVersion(_)) && candidate.id() == scene_id)?;
+    if !matches!(scene_entry.entity, Entity::Scene(_)) { return Err("Entität ist keine Szene".into()); }
     let scene_path = scene_entry.path.clone();
     // Vorgänger der gelöschten Szene auf der Timeline (für das Umhängen ihres
     // Nachfolgers, falls einer existiert).
@@ -1215,30 +1198,7 @@ pub fn delete_scene(root: &Path, scene_id: &str) -> Result<Vec<PathBuf>, String>
 // den "Feld existiert schon"-Fall geschrieben wurden und im "existiert
 // noch nicht"-Zweig vor die ÖFFNENDE `---`-Zeile einfügen würden).
 fn set_scene_selected_version(path: &Path, version_id: &str) -> Result<(), String> {
-    let content = std::fs::read_to_string(path)
-        .map_err(|e| format!("Fehler beim Lesen von {}: {e}", path.display()))?;
-
-    let mut lines: Vec<String> = content.lines().map(|l| l.to_string()).collect();
-    let mut replaced = false;
-
-    for line in lines.iter_mut() {
-        if line.trim_start().starts_with("selected-version:") {
-            *line = format!("selected-version: {}", yaml_scalar(version_id));
-            replaced = true;
-            break;
-        }
-    }
-
-    if !replaced {
-        if let Some(idx) = lines.iter().rposition(|l| l.trim() == "---") {
-            lines.insert(idx, format!("selected-version: {}", yaml_scalar(version_id)));
-        }
-    }
-
-    let new_content = lines.join("\n");
-    std::fs::write(path, new_content)
-        .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
-    Ok(())
+    set_frontmatter_field(path, "selected-version", version_id)
 }
 
 // Einmaliger Reparatur-Helfer für Bestandsdaten von vor `create_scene_version`s
@@ -1293,6 +1253,16 @@ pub fn create_scene_version(
     label: &str,
     status: &str,
 ) -> Result<Vec<PathBuf>, String> {
+    validate_id(scene_id)?;
+    validate_id(version_id)?;
+    let existing = parser::load_entities(root);
+    if existing.iter().any(|le| matches!(&le.entity, Entity::SceneVersion(v) if v.scene == scene_id && v.common.id == version_id)) {
+        return Err(format!("Version '{version_id}' von '{scene_id}' existiert bereits"));
+    }
+    // If a parent exists, refuse an ambiguous or incorrectly typed identity before writing.
+    if existing.iter().any(|le| !matches!(le.entity, Entity::SceneVersion(_)) && le.entity.id() == scene_id) {
+        resolve_id_path(root, scene_id, "scene")?;
+    }
     let path = target_dir(root, "scene-version")?.join(format!("{scene_id}_{version_id}.md"));
     if path.exists() {
         return Err(format!("Version existiert bereits: {}", path.display()));
@@ -1329,7 +1299,7 @@ pub fn create_scene_version(
     );
 
     let content = format!("{fm}{body}");
-    std::fs::write(&path, content)
+    persistence::create(&path, content)
         .map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))?;
 
     let mut touched = vec![path];
@@ -1352,13 +1322,8 @@ pub fn create_scene_version(
 // Unterordner (z.B. `Scenes/`) liegen kann — `root.join(...)` würde ihn falsch raten.
 // Gibt den gelöschten Dateipfad zurück — siehe create_event.
 pub fn delete_scene_version(root: &Path, scene_id: &str, version_id: &str) -> Result<Vec<PathBuf>, String> {
-    let path = parser::load_entities(root)
-        .into_iter()
-        .find(|le| {
-            matches!(&le.entity, Entity::SceneVersion(v) if &v.scene == scene_id && &v.common.id == version_id)
-        })
-        .map(|le| le.path)
-        .ok_or_else(|| format!("Version '{version_id}' von '{scene_id}' nicht gefunden"))?;
+    let loaded = parser::load_entities(root);
+    let path = unique(&loaded, |candidate| matches!(candidate, Entity::SceneVersion(v) if v.scene == scene_id && v.common.id == version_id))?.path.clone();
     std::fs::remove_file(&path)
         .map_err(|e| format!("Fehler beim Löschen von {}: {e}", path.display()))?;
     Ok(vec![path])
@@ -1372,31 +1337,6 @@ fn extract_field(content: &str, key: &str) -> String {
         }
     }
     String::new()
-}
-
-// Trennt den Body ab: gibt alles nach dem schließenden --- zurück.
-// Fehlt der Marker, wird ein leerer Body (nur Zeilenumbruch) geliefert.
-fn split_after_frontmatter(content: &str) -> String {
-    let lines: Vec<&str> = content.lines().collect();
-    // Erste Zeile muss --- sein.
-    if lines.first().map(|l| l.trim() != "---").unwrap_or(true) {
-        return String::new();
-    }
-    let mut body = String::new();
-    // Ab Index 1 suchen: die zweite --- Zeile schließt das Frontmatter.
-    for (i, line) in lines.iter().enumerate().skip(1) {
-        if line.trim() == "---" {
-            body = lines[i + 1..].join("\n");
-            break;
-        }
-    }
-    // Sicherstellen, dass der Body mit einer Leerzeile nach dem Frontmatter beginnt.
-    if body.is_empty() {
-        body.push('\n');
-    } else if !body.starts_with('\n') {
-        body.insert(0, '\n');
-    }
-    body
 }
 
 // ============ Tests ============
@@ -3108,4 +3048,129 @@ mod tests {
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
+    fn safety_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("sweb-safety-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap(); dir
+    }
+
+    #[test]
+    fn custom_frontmatter_survives_and_cleared_schema_fields_stay_cleared() {
+        let dir = safety_dir("metadata"); let path = dir.join("scene.md");
+        std::fs::write(&path, "---\ntype: scene\nid: scene\nevent: old-event\nselected-version: v1\ncustom-notes: {tags: [one, two], published: false}\ncustom-number: 42\n---\nOriginal\n").unwrap();
+        let mut entity = parser::load_one(&path).unwrap().entity;
+        let Entity::Scene(scene) = &mut entity else { panic!() };
+        scene.event = None; scene.selected_version = None;
+        write_entity_to(&path, &entity, "New text ").unwrap();
+        let content = std::fs::read_to_string(&path).unwrap();
+        let value: serde_yaml::Value = serde_yaml::from_str(&parser::extract_frontmatter(&content).unwrap()).unwrap();
+        assert_eq!(value["custom-notes"]["tags"][1].as_str(), Some("two"));
+        assert_eq!(value["custom-notes"]["published"].as_bool(), Some(false));
+        assert_eq!(value["custom-number"].as_u64(), Some(42));
+        assert!(value.get("event").is_none()); assert!(value.get("selected-version").is_none());
+        assert!(content.ends_with("New text \n"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn duplicate_ordinary_ids_are_rejected_before_save_or_delete() {
+        let dir = safety_dir("identity");
+        let character = create_entity(&dir, "character", "same", "", "Character").unwrap();
+        assert!(create_chapter(&dir, "same", "", "Chapter", "").is_err());
+        let duplicate = dir.join("external.md");
+        std::fs::write(&duplicate, "---\ntype: chapter\nid: same\n---\nChapter\n").unwrap();
+        let original = std::fs::read(&character).unwrap(); let other = std::fs::read(&duplicate).unwrap();
+        let entity = parser::load_one(&character).unwrap().entity;
+        assert!(write_entity(&dir, &entity, "overwrite").is_err());
+        assert!(delete_entity(&dir, "same").is_err());
+        assert_eq!(std::fs::read(&character).unwrap(), original);
+        assert_eq!(std::fs::read(&duplicate).unwrap(), other);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn type_mismatch_and_direct_identity_change_do_not_overwrite() {
+        let dir = safety_dir("type");
+        let path = create_entity(&dir, "character", "same", "", "Character").unwrap();
+        let original = std::fs::read(&path).unwrap();
+        let wrong = parser::parse_entity("type: chapter\nid: same\n").unwrap();
+        assert!(write_entity(&dir, &wrong, "overwrite").is_err());
+        assert!(write_entity_to(&path, &wrong, "overwrite").is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn scoped_version_batch_uses_actual_paths_and_ignores_ordinary_id_collision() {
+        let dir = safety_dir("versions");
+        let ordinary = create_entity(&dir, "character", "v1", "", "Character").unwrap();
+        let original = std::fs::read(&ordinary).unwrap();
+        let a = create_scene_version(&dir, "scene-a", "v1", "A", "draft").unwrap()[0].clone();
+        let b = create_scene_version(&dir, "scene-b", "v1", "B", "draft").unwrap()[0].clone();
+        let renamed = dir.join("unusual-name.md"); std::fs::rename(&a, &renamed).unwrap();
+        let a_entity = parser::load_one(&renamed).unwrap().entity;
+        let b_entity = parser::load_one(&b).unwrap().entity;
+        write_entities_batch(&dir, &[(a_entity.clone(), "A prose".into()), (b_entity, "B prose".into())]).unwrap();
+        assert!(std::fs::read_to_string(&renamed).unwrap().contains("A prose"));
+        assert!(std::fs::read_to_string(&b).unwrap().contains("B prose"));
+        assert_eq!(std::fs::read(&ordinary).unwrap(), original);
+        assert!(create_scene_version(&dir, "scene-a", "v1", "Again", "").is_err());
+        std::fs::copy(&renamed, dir.join("duplicate.md")).unwrap();
+        assert!(write_scene_version(&dir, &a_entity, "overwrite").is_err());
+        assert!(delete_scene_version(&dir, "scene-a", "v1").is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn batch_rejects_duplicate_targets_before_writing() {
+        let dir = safety_dir("batch");
+        let path = create_entity(&dir, "character", "one", "", "One").unwrap();
+        let entity = parser::load_one(&path).unwrap().entity;
+        let original = std::fs::read(&path).unwrap();
+        assert!(write_entities_batch(&dir, &[(entity.clone(), "first".into()), (entity, "second".into())]).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn unsafe_ids_cannot_escape_story_root() {
+        let dir = safety_dir("ids");
+        assert!(create_entity(&dir, "character", "../escape", "", "Escape").is_err());
+        assert!(create_scene_version(&dir, "../escape", "v1", "", "").is_err());
+        assert!(create_entity(&dir, "made-up-type", "valid", "", "Name").is_err());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn event_form_preserves_custom_fields_created_and_images() {
+        let dir = safety_dir("event-metadata");
+        let path = create_event(&dir, "event", "story", "Title", "", "", "", None, "", "").unwrap()[0].clone();
+        std::fs::write(&path, "---\ntype: event\nid: event\ncreated: 2026-01-01\nimages: [cover]\ncustom: {timeline-after: untouched}\n---\nBody\n---\ntimeline-after: body text\n").unwrap();
+        update_event(&dir, &path, "New", "", "", "", None, "", "").unwrap();
+        set_timeline_after(&path, "predecessor").unwrap();
+        let content = std::fs::read_to_string(&path).unwrap();
+        let yaml: serde_yaml::Value = serde_yaml::from_str(&parser::extract_frontmatter(&content).unwrap()).unwrap();
+        assert_eq!(yaml["custom"]["timeline-after"].as_str(), Some("untouched"));
+        assert_eq!(yaml["images"][0].as_str(), Some("cover"));
+        assert_eq!(yaml["created"].as_str(), Some("2026-01-01"));
+        assert!(content.ends_with("Body\n---\ntimeline-after: body text\n"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn relationship_custom_fields_survive_and_known_optional_fields_can_be_cleared() {
+        let dir = safety_dir("relationship"); let path = dir.join("character.md");
+        std::fs::write(&path, "---\ntype: character\nid: character\nrelationships:\n  - target: friend\n    label: Friend\n    reverse_label: Former\n    custom-strength: 3\n---\n").unwrap();
+        let mut entity = parser::load_one(&path).unwrap().entity;
+        let Entity::Character(character) = &mut entity else { panic!() };
+        character.relationships[0].reverse_label = None;
+        write_entity_to(&path, &entity, "").unwrap();
+        let content = std::fs::read_to_string(path).unwrap();
+        let yaml: serde_yaml::Value = serde_yaml::from_str(&parser::extract_frontmatter(&content).unwrap()).unwrap();
+        assert_eq!(yaml["relationships"][0]["custom-strength"].as_u64(), Some(3));
+        assert!(yaml["relationships"][0].get("reverse_label").is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
 }
