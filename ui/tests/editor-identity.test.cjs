@@ -22,6 +22,7 @@ function load(file, dependencies = {}, globals = {}) {
 const identity = load('lib/editorDraft.ts');
 const resolution = load('lib/editorEntity.ts');
 const versionBody = load('lib/sceneVersion.ts');
+const draftModule = load('lib/draftStore.ts', { './editorDraft': identity }, { setTimeout, clearTimeout });
 
 // Controlled hook/timer harness executes the actual EditorView and its keyed child.
 // Save requests are recorded at the IPC boundary; no real story is touched.
@@ -56,11 +57,16 @@ function editorHarness(invokeOverride) {
     },
   };
   const jsx = (type, props, key) => ({ type, props, key });
+  const store = new draftModule.EditorDraftStore({
+    schedule(fn) { const id = ++nextTimer; timers.set(id, fn); return id; },
+    cancel(id) { timers.delete(id); },
+  });
   const dependencies = {
     react, 'react/jsx-runtime': { jsx, jsxs: jsx },
     '../runtime/tauri': { invoke: (command, args) => {
       writes.push(args); return invokeOverride ? invokeOverride(args) : Promise.resolve('123');
     } },
+    '../lib/draftStore': { ...draftModule, editorDraftStore: store },
     '../lib/editorDraft': identity, '../lib/editorEntity': resolution,
     '../lib/sceneVersion': versionBody, '../lib/markdown': { renderMarkdown: body => body },
     './SceneContextRail': { useSceneContextRailTabs: () => [] },
@@ -152,7 +158,7 @@ test('a late save completion stays with its originating story and cannot change 
   let finish;
   const h = editorHarness(args => args.path === '/story-one' ? new Promise(resolve => { finish = resolve; }) : Promise.resolve('new'));
   const props = h.props(); h.render(props); h.change('Old draft');
-  const pending = h.tick();
+  const pending = h.tick(); await settle();
   h.render({ ...props, storyPath: '/story-two', bodies: { a: 'New initial' } }); h.change('New draft');
   finish('old'); await pending; h.render();
   assert.equal(h.body(), 'New draft');
@@ -202,4 +208,15 @@ test('structured beats/prose/notes seed from the newly opened version', async ()
   await settle();
   assert.equal(h.writes[0].entity.id, 'v1');
   assert.equal(resolution.resolveEditorEntity(props.entities, 'scene::v1::extra').entity, null);
+});
+
+
+test('failed saves survive navigation and reopen with their draft and retry state', async () => {
+  let fail = true;
+  const h = editorHarness(() => fail ? Promise.reject(new Error('disk full')) : Promise.resolve('saved'));
+  const props = h.props(); h.render(props); h.change('Recover me'); await h.tick();
+  h.unmount(); await settle(); h.render(props);
+  assert.equal(h.body(), 'Recover me');
+  fail = false; h.change('Recover me'); await h.tick(); h.unmount(); await settle(); h.render(props);
+  assert.equal(h.body(), 'Recover me');
 });

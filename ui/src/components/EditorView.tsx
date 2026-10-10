@@ -8,7 +8,7 @@
  *
  *  Autosave, Obsidian-Stil (wie MarkdownEditor): Änderungen werden nach einer
  *  kurzen Schreibpause automatisch gespeichert; Schließen/Zurück speichert
- *  ausstehende Änderungen sofort statt sie zu verwerfen.
+ *  ausstehende Änderungen sofort. Bei Fehlern bleibt der Entwurf im Store erhalten.
  *
  *  Navigation: Zurück/"Zurück zur Übersicht" leben als generische Buttons im
  *  globalen Header (App.tsx, navStack-getrieben) statt hier — der Editor
@@ -22,6 +22,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "../runtime/tauri";
 import { AlertCircle, Check, Eye, Loader2, Pencil, RefreshCw, Search } from "lucide-react";
 import { renderMarkdown } from "../lib/markdown";
+import { editorDraftStore, type DraftStatus } from "../lib/draftStore";
 import { editorDraftKey } from "../lib/editorDraft";
 import { resolveEditorEntity } from "../lib/editorEntity";
 import { splitSceneVersionBody } from "../lib/sceneVersion";
@@ -63,9 +64,6 @@ interface Props {
   onSelectionChange?: (selection: Selection) => void;
 }
 
-const AUTOSAVE_DELAY_MS = 800;
-
-type SaveStatus = "saved" | "saving" | "error";
 
 // Identity boundary: refs, timers and structured fields belong to one story/entity.
 // Keying here also protects callers other than App from reusing a draft for another target.
@@ -93,168 +91,59 @@ function BoundEditorView({
   const initialBody = entity ? bodies[bodyKey] ?? "" : "";
   const entityFrontmatterLines = entity ? frontmatterLines[bodyKey] ?? 0 : 0;
 
-  const [body, setBody] = useState(initialBody);
+  const [draft] = useState(() => editorDraftStore.open(storyPath, entityId, initialBody));
+  const [snapshot, setSnapshot] = useState(() => draft.snapshot());
+  const { body, status, error, externalChange, recoveryError } = snapshot;
+  const structuredResetKey = snapshot.resetVersion;
   const [mode, setMode] = useState<"edit" | "preview">("edit");
-  const [status, setStatus] = useState<SaveStatus>("saved");
-  const [error, setError] = useState<string | null>(null);
-  // Extern geänderte Version (z.B. vom Agenten geschrieben), während lokal
-  // ungespeicherte Änderungen bestehen — siehe Effect weiter unten. Nicht
-  // gesetzt, wenn KEINE lokalen Änderungen anstehen: dann wird automatisch
-  // übernommen, ohne den Nutzer zu fragen.
-  const [externalChange, setExternalChange] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  // Nur für den generischen Einzelfeld-Fallback unten relevant (Scene-
-  // Versionen mit erkannter Struktur haben ihre eigenen Refs pro Feld, siehe
-  // SceneVersionFields).
   const plainEditorRef = useRef<CodeMirrorEditorHandle>(null);
 
-  const lastSavedRef = useRef(initialBody);
-  const bodyRef = useRef(initialBody);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const generationRef = useRef(0);
-
-  // Erhöht sich genau dann, wenn `body` von AUSSEN neu maßgeblich wird
-  // (Entitätswechsel, externe Änderung übernommen) — NICHT bei jeder eigenen
-  // Änderung. SceneVersionFields nutzt das, um seinen lokalen
-  // Beats/Ausformulierung/Notizen-Zustand aus dem frischen Body neu
-  // abzuleiten, ohne bei jedem eigenen Tastendruck zurückgesetzt zu werden
-  // (der Body ändert sich dabei ja auch, aber aus dieser Komponente selbst
-  // heraus — siehe SceneVersionFields-Kommentar).
-  const [structuredResetKey, setStructuredResetKey] = useState(0);
-
-  // A target change remounts this component; data reloads preserve its local draft.
   useEffect(() => {
-    bodyRef.current = body;
-  }, [body]);
+    const update = () => setSnapshot(draft.snapshot());
+    const unsubscribe = draft.subscribe(update);
+    update();
+    return unsubscribe;
+  }, [draft]);
 
-  // Reagiert auf externe Änderungen an der GLEICHEN, bereits offenen Entität
-  // (z.B. der Agent hat die Datei währenddessen bearbeitet) — anders als der
-  // Effect oben, der nur bei Entitätswechsel reseedet. Zwei Fälle, die wir
-  // hier auseinanderhalten müssen:
-  //  - initialBody === bodyRef.current: bereits übernommen (u.a. der Fall
-  //    direkt nach dem eigenen Autosave-Reload) → nichts zu tun.
-  //  - initialBody === lastSavedRef.current: das ist nur das Echo des
-  //    eigenen letzten Saves, während lokal schon weitergetippt wurde → auch
-  //    nichts zu tun (sonst würde jede eigene Änderung sich selbst fälschlich
-  //    als "extern geändert" melden).
-  //  - sonst: echte externe Änderung. Ohne lokale ungespeicherte Änderungen
-  //    (bodyRef === lastSavedRef) gefahrlos automatisch übernehmen; MIT
-  //    ungespeicherten Änderungen NICHT stillschweigend überschreiben,
-  //    sondern dem Nutzer die Wahl lassen (Banner unten).
   useEffect(() => {
-    if (initialBody === bodyRef.current) return;
-    if (initialBody === lastSavedRef.current) return;
-    if (bodyRef.current === lastSavedRef.current) {
-      setBody(initialBody);
-      lastSavedRef.current = initialBody;
-      bodyRef.current = initialBody;
-      setExternalChange(null);
-      // Dieser Zweig aktualisiert `body` (Preview sieht die neue Version
-      // dadurch sofort), aber SceneVersionFields hält seinen eigenen
-      // Beats/Ausformulierung/Notizen-Zustand und reseedet NUR bei
-      // structuredResetKey-Wechsel (siehe dessen Kommentar oben). Ohne diese
-      // Zeile blieb die strukturierte Ansicht nach einer externen Änderung
-      // (z.B. der Agent schreibt neue Beats) auf dem alten Stand hängen —
-      // sichtbar nur im rohen Preview-Modus, nicht im Bearbeiten-Modus. War
-      // ein echter Bug, kein Edge-Case: jede stille Auto-Übernahme (kein
-      // Konflikt-Banner, siehe Kommentar oben) traf das.
-      setStructuredResetKey((k) => k + 1);
-    } else {
-      setExternalChange(initialBody);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialBody]);
-
-  async function flushSave(currentBody: string) {
-    if (!entity) return;
-    if (currentBody === lastSavedRef.current) return;
-    const generation = ++generationRef.current;
-    setStatus("saving");
-    setError(null);
-    try {
-      // Reiner Inhalts-Save (siehe onContentSaved-Kommentar oben): kein
-      // update_entities_batch/onReload mehr nötig — modifiedAt kommt direkt
-      // vom Backend zurück (ein stat() auf die gerade geschriebene Datei,
-      // keine erneute Verzeichnis-Lesung), und der lokale Patch reicht, weil
-      // sich weder Entity-Felder noch damit die Graph-Kanten ändern konnten.
-      const modifiedAt = await invoke<string>("update_entity", {
-        path: storyPath,
-        entity,
-        body: currentBody,
-      });
+    draft.configure(async (currentBody) => {
+      if (!entity) throw new Error("Entität nicht gefunden");
+      const modifiedAt = await invoke<string>("update_entity", { path: storyPath, entity, body: currentBody });
       onContentSaved(storyPath, bodyKey, currentBody, modifiedAt);
-      if (generation === generationRef.current) {
-        lastSavedRef.current = currentBody;
-        setStatus("saved");
-      }
-    } catch (e) {
-      if (generation === generationRef.current) {
-        setError(String(e));
-        setStatus("error");
-      }
-    }
-  }
+    });
+  }, [draft, entity, storyPath, bodyKey, onContentSaved]);
 
-  function handleChange(value: string) {
-    // Update synchronously: cleanup can run before the next body effect.
-    bodyRef.current = value;
-    setBody(value);
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => {
-      debounceRef.current = null;
-      return flushSave(value);
-    }, AUTOSAVE_DELAY_MS);
-  }
+  useEffect(() => { draft.observe(initialBody); }, [draft, initialBody]);
 
-  // Beim Unmount (Zurück/Übersicht/Sidebar-Wechsel): ausstehende Änderung
-  // sofort speichern. Deckt Navigationswege ab, die NICHT über goBack/goToRoot
-  // laufen (z.B. ein Sidebar-Klick auf eine andere Top-Level-Sicht) — für die
-  // beiden navStack-Wege übernimmt registerBeforeNavigate unten dieselbe
-  // Aufgabe bereits VOR dem Unmount (flushSave ist idempotent, siehe Guard
-  // dort: ein doppelter Aufruf mit unverändertem Body ist ein No-Op).
+  function handleChange(value: string) { draft.edit(value); }
+  function flushSave() { return draft.flush(); }
+  function adoptExternalChange() { draft.adoptExternal(); }
+  function dismissExternalChange() { draft.keepLocal(); }
+
   useEffect(() => {
+    registerBeforeNavigate?.(async () => { await draft.flush(); });
+    // The store owns outstanding work and errors after this view leaves.
+    // Failure can no longer discard text by unmounting the component.
     return () => {
-      if (debounceRef.current) {
-        clearTimeout(debounceRef.current);
-        debounceRef.current = null;
-        void flushSaveRef.current(bodyRef.current);
+      registerBeforeNavigate?.(null);
+      void draft.flush();
+    };
+    // registerBeforeNavigate writes the same App ref; it changes identity on parent renders.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const saveNow = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        void draft.flush();
       }
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Immer die aktuelle flushSave-Closure hinter einer stabilen Referenz
-  // halten, damit die EINMALIG (Mount) registrierte Flush-Funktion nie eine
-  // veraltete Entity-Metadaten aus einem früheren Render benutzt. Die
-  // story/entity-Bindung selbst bleibt innerhalb dieser Instanz unverändert.
-  const flushSaveRef = useRef(flushSave);
-  useEffect(() => {
-    flushSaveRef.current = flushSave;
-  });
-
-  useEffect(() => {
-    registerBeforeNavigate?.(() => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-      return flushSaveRef.current(bodyRef.current);
-    });
-    return () => registerBeforeNavigate?.(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  function adoptExternalChange() {
-    if (externalChange === null) return;
-    setBody(externalChange);
-    lastSavedRef.current = externalChange;
-    bodyRef.current = externalChange;
-    setExternalChange(null);
-    setStructuredResetKey((k) => k + 1);
-  }
-
-  function dismissExternalChange() {
-    // Lokale Version behalten — sie überschreibt die externe beim nächsten
-    // Autosave ohnehin wieder, hier nur den Banner ausblenden.
-    setExternalChange(null);
-  }
+    window.addEventListener("keydown", saveNow);
+    return () => window.removeEventListener("keydown", saveNow);
+  }, [draft]);
 
   // Manueller Refresh-Button: lädt die Story neu (falls der Watcher eine
   // Änderung mal verpasst hat) — die Übernahme läuft danach über denselben
@@ -271,10 +160,10 @@ function BoundEditorView({
   // Nur für Scene-Versionen relevant: liefert null (→ Fallback auf den
   // rohen Editor unten), wenn der Body nicht der erwarteten
   // Beats/Ausformulierung(/Notizen)-Struktur folgt. Hängt bewusst NUR von
-  // structuredResetKey ab, nicht von `body` — siehe dessen Kommentar oben.
+  // structuredResetKey ab, nicht von `body`: eigene Eingaben reseeden die Felder nicht.
   const sceneVersionParts = useMemo(() => {
     if (!entity || entity.type !== "scene-version") return null;
-    return splitSceneVersionBody(bodyRef.current);
+    return splitSceneVersionBody(body);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [structuredResetKey, entity?.type]);
 
@@ -321,6 +210,12 @@ function BoundEditorView({
             <Search size={14} />
           </button>
         )}
+        <button
+          onClick={() => void flushSave()}
+          disabled={status === "saved" || status === "conflict" || snapshot.isSaving}
+          title="Jetzt speichern (Strg/⌘+S)"
+          className="text-xs px-2 py-1 rounded border border-line text-ink-secondary disabled:opacity-40"
+        >Speichern</button>
         <div className="flex items-center border border-line-strong rounded overflow-hidden shrink-0">
           <button
             onClick={() => setMode("edit")}
@@ -363,12 +258,14 @@ function BoundEditorView({
             Die Datei wurde extern geändert (z.B. vom Agenten), während du noch ungespeicherte Änderungen hast.
           </span>
           <button
+            disabled={snapshot.isSaving}
             onClick={adoptExternalChange}
             className="text-amber-200 hover:text-amber-100 underline underline-offset-2 shrink-0"
           >
             Externe Version übernehmen
           </button>
           <button
+            disabled={snapshot.isSaving}
             onClick={dismissExternalChange}
             className="text-ink-muted hover:text-ink-secondary underline underline-offset-2 shrink-0"
           >
@@ -427,12 +324,18 @@ function BoundEditorView({
         </div>
       )}
 
+      {recoveryError && (
+        <div className="text-amber-400 text-xs px-4 py-2 border-t border-line">
+          Die lokale Wiederherstellungskopie konnte nicht gespeichert werden. Der Entwurf bleibt in dieser Sitzung erhalten: {recoveryError}
+        </div>
+      )}
+
       {error && (
         <div className="flex items-center gap-2 text-red-400 text-xs px-4 py-2 border-t border-line">
           <AlertCircle size={12} className="shrink-0" />
-          <span className="flex-1">Speichern fehlgeschlagen: {error}</span>
+          <span className="flex-1">Speichern fehlgeschlagen — Entwurf erhalten: {error}</span>
           <button
-            onClick={() => flushSave(body)}
+            onClick={() => flushSave()}
             className="text-ink-secondary hover:text-ink underline underline-offset-2 shrink-0"
           >
             Erneut versuchen
@@ -443,7 +346,10 @@ function BoundEditorView({
   );
 }
 
-function SaveStatusLine({ status }: { status: SaveStatus }) {
+function SaveStatusLine({ status }: { status: DraftStatus }) {
+  if (status === "pending" || status === "conflict") {
+    return <p className="text-[11px] text-amber-400">{status === "conflict" ? "Extern geändert — Entwurf erhalten" : "Änderungen ausstehend"}</p>;
+  }
   if (status === "saving") {
     return (
       <p className="text-[11px] text-ink-muted inline-flex items-center gap-1">

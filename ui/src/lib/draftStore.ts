@@ -1,0 +1,197 @@
+import { editorDraftKey } from "./editorDraft";
+
+export type DraftStatus = "saved" | "pending" | "saving" | "error" | "conflict";
+export interface DraftSnapshot {
+  body: string;
+  status: DraftStatus;
+  error: string | null;
+  externalChange: string | null;
+  recoveryError: string | null;
+  resetVersion: number;
+  isSaving: boolean;
+}
+type StorageBackend = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+interface Options {
+  storage?: StorageBackend;
+  schedule?: typeof setTimeout;
+  cancel?: typeof clearTimeout;
+}
+const PREFIX = "sweb.draft.v1:";
+
+/** Owns text independently of mounted editors. One write at a time per identity. */
+export class EditorDraft {
+  private savedBody: string;
+  private observedBody: string;
+  private state: DraftSnapshot;
+  private listeners = new Set<() => void>();
+  private writer: ((body: string) => Promise<void>) | null = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private running: Promise<boolean> | null = null;
+  private savingBody: string | null = null;
+
+  constructor(private key: string, initialBody: string, private options: Options) {
+    this.savedBody = initialBody;
+    this.observedBody = initialBody;
+    this.state = { body: initialBody, status: "saved", error: null, externalChange: null, recoveryError: null, resetVersion: 0, isSaving: false };
+    try {
+      const raw = options.storage?.getItem(PREFIX + key);
+      if (raw) {
+        const recovery = JSON.parse(raw);
+        if (typeof recovery.body !== "string" || typeof recovery.base !== "string") throw new Error("Ungültige Entwurfsdaten");
+        if (recovery.body === initialBody) options.storage?.removeItem(PREFIX + key);
+        if (recovery.body !== initialBody) {
+          this.savedBody = recovery.base;
+          this.state = { ...this.state, body: recovery.body, status: "pending", error: typeof recovery.error === "string" ? recovery.error : null };
+          if (recovery.base !== initialBody) {
+            this.state.externalChange = initialBody;
+            this.state.status = "conflict";
+          } else if (this.state.error) this.state.status = "error";
+        }
+      }
+    } catch (error) { this.state.recoveryError = String(error); }
+  }
+
+  snapshot = (): DraftSnapshot => this.state;
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
+  configure(writer: (body: string) => Promise<void>): void {
+    const first = this.writer === null;
+    this.writer = writer;
+    if (first) this.publish({});
+  }
+
+  private publish(patch: Partial<DraftSnapshot>, persist = true): void {
+    this.state = { ...this.state, ...patch };
+    if (persist && this.options.storage) {
+      try {
+        if (this.state.body === this.savedBody && !this.state.error && this.state.externalChange === null && (this.savingBody === null || this.savingBody === this.state.body)) this.options.storage.removeItem(PREFIX + this.key);
+        else this.options.storage.setItem(PREFIX + this.key, JSON.stringify({ body: this.state.body, base: this.savedBody, error: this.state.error }));
+        this.state.recoveryError = null;
+      } catch (error) { this.state.recoveryError = String(error); }
+    }
+    for (const listener of this.listeners) listener();
+  }
+  private cancelTimer(): void {
+    if (this.timer !== null) (this.options.cancel ?? clearTimeout)(this.timer);
+    this.timer = null;
+  }
+  private schedule(): void {
+    this.cancelTimer();
+    if (this.state.externalChange !== null) return;
+    this.timer = (this.options.schedule ?? setTimeout)(() => {
+      this.timer = null;
+      return this.flush();
+    }, 800);
+  }
+
+  edit(body: string): void {
+    this.publish({ body, error: null, status: this.state.externalChange !== null ? "conflict" : this.running ? "saving" : body === this.savedBody ? "saved" : "pending" });
+    this.schedule();
+  }
+
+  /** Observe disk echoes without replacing a dirty or currently-saving draft. */
+  observe(body: string): void {
+    if (body === this.observedBody) return;
+    this.observedBody = body;
+    if (body === this.savedBody || body === this.state.body || body === this.savingBody) return;
+    if (this.state.body === this.savedBody && !this.running) {
+      this.savedBody = body;
+      this.publish({ body, status: "saved", error: null, externalChange: null, resetVersion: this.state.resetVersion + 1 });
+    } else {
+      this.cancelTimer();
+      this.publish({ externalChange: body, status: "conflict" });
+    }
+  }
+
+  adoptExternal(): void {
+    const body = this.state.externalChange;
+    if (body === null || this.running) return;
+    this.cancelTimer(); this.savedBody = body;
+    this.publish({ body, status: "saved", error: null, externalChange: null, resetVersion: this.state.resetVersion + 1 });
+  }
+  keepLocal(): void {
+    if (this.state.externalChange === null || this.running) return;
+    this.savedBody = this.state.externalChange;
+    this.publish({ externalChange: null, status: "pending", error: null });
+    this.schedule();
+  }
+
+  flush(): Promise<boolean> {
+    this.cancelTimer();
+    if (this.running) return this.running;
+    if (this.state.externalChange !== null) return Promise.resolve(false);
+    if (this.state.body === this.savedBody && !this.state.error) return Promise.resolve(true);
+    // Defer drain one microtask so running is installed before synchronous writer failures.
+    this.running = Promise.resolve().then(() => this.drain()).finally(() => { this.running = null; this.publish({ isSaving: false }); });
+    return this.running;
+  }
+  private async drain(): Promise<boolean> {
+    while (this.state.body !== this.savedBody || this.state.error !== null) {
+      if (this.state.externalChange !== null) return false;
+      const body = this.state.body;
+      const writer = this.writer;
+      this.savingBody = body;
+      this.publish({ status: "saving", error: null, isSaving: true });
+      try {
+        if (!writer) throw new Error("Kein Speicherziel verfügbar");
+        await writer(body);
+        this.savedBody = body;
+        this.publish({ status: this.state.externalChange !== null ? "conflict" : this.state.body === body ? "saved" : "pending", error: null });
+      } catch (error) {
+        this.cancelTimer();
+        this.publish({ status: this.state.externalChange !== null ? "conflict" : "error", error: String(error) });
+        return false;
+      } finally { this.savingBody = null; }
+    }
+    this.cancelTimer();
+    return this.state.externalChange === null;
+  }
+}
+
+export class EditorDraftStore {
+  private drafts = new Map<string, EditorDraft>();
+  private listeners = new Set<() => void>();
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  }
+  unsaved(path: string): { entityKey: string; snapshot: DraftSnapshot }[] {
+    return [...this.drafts].flatMap(([key, draft]) => {
+      const [storyPath, entityKey] = JSON.parse(key) as [string, string];
+      const snapshot = draft.snapshot();
+      return storyPath === path && (snapshot.status !== "saved" || snapshot.isSaving) ? [{ entityKey, snapshot }] : [];
+    });
+  }
+  constructor(private options: Options = {}) {}
+  /** Discover recovery copies for existing files and observe watcher updates while away. */
+  restoreStory(path: string, bodies: Record<string, string>): void {
+    let added = false;
+    for (const [entityKey, body] of Object.entries(bodies)) {
+      const key = editorDraftKey(path, entityKey);
+      const existing = this.drafts.get(key);
+      if (existing) { existing.observe(body); continue; }
+      try {
+        if (this.options.storage?.getItem(PREFIX + key)) { this.open(path, entityKey, body); added = true; }
+      } catch { /* Opening the editor reports recovery storage errors. */ }
+    }
+    if (added) for (const listener of this.listeners) listener();
+  }
+  open(path: string, entityKey: string, initialBody: string): EditorDraft {
+    const key = editorDraftKey(path, entityKey);
+    let draft = this.drafts.get(key);
+    if (!draft) {
+      draft = new EditorDraft(key, initialBody, this.options);
+      draft.subscribe(() => { for (const listener of this.listeners) listener(); });
+      this.drafts.set(key, draft);
+    }
+    return draft;
+  }
+}
+
+function recoveryStorage(): StorageBackend | undefined {
+  try { return typeof window === "undefined" ? undefined : window.localStorage; }
+  catch { return undefined; }
+}
+export const editorDraftStore = new EditorDraftStore({ storage: recoveryStorage() });

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke, listen, isMacTauriWindow } from "./runtime/tauri";
 import { applyTheme } from "./lib/theme";
+import { editorDraftStore } from "./lib/draftStore";
 import { editorDraftKey, patchDraftSave, StoryLoadScope, type StorySnapshot } from "./lib/editorDraft";
 import { resolveEditorEntity } from "./lib/editorEntity";
 import { ArrowLeft, FolderOpen, Home, Plus, Loader2, RefreshCw, Search, X, PanelRight } from "lucide-react";
@@ -67,6 +68,9 @@ const RESERVE_TRAFFIC_LIGHTS = isMacTauriWindow();
 function App() {
   const [loadedStory, setLoadedStory] = useState<StorySnapshot | null>(null);
   const [storyPath, setStoryPath] = useState<string | null>(null);
+  const [, setDraftRevision] = useState(0);
+  useEffect(() => editorDraftStore.subscribe(() => setDraftRevision((n) => n + 1)), []);
+  const unsavedDrafts = editorDraftStore.unsaved(storyPath ?? "");
   const loadScope = useRef(new StoryLoadScope());
   // Never pair a newly selected root with entities/bodies from the previous story.
   const story = loadedStory?.path === storyPath ? loadedStory.data : null;
@@ -75,6 +79,9 @@ function App() {
     setStoryPath(path);
   }
 
+  useEffect(() => {
+    if (loadedStory?.path === storyPath) editorDraftStore.restoreStory(loadedStory.path, loadedStory.data.bodies);
+  }, [loadedStory, storyPath]);
   // Der Story-Pfad in der Sicht des Agenten (Container-Pfad, über die
   // konfigurierten agent_path_mappings umgerechnet). Wird bei jeder
   // storyPath-Änderung neu geladen; ohne Mappings = identisch zu storyPath.
@@ -552,6 +559,16 @@ function App() {
           <span className="text-ink-muted text-xs truncate max-w-[200px]" title={storyPath ?? undefined}>
             {storyEntity.title}
           </span>
+        )}
+
+        {unsavedDrafts.length > 0 && (
+          <button
+            onClick={() => openEditor(unsavedDrafts.find((entry) => entry.snapshot.error || entry.snapshot.externalChange !== null)?.entityKey ?? unsavedDrafts[0].entityKey)}
+            title="Erhaltenen Entwurf öffnen"
+            className="text-xs text-amber-400 px-2 py-1 rounded hover:bg-surface-1"
+          >
+            {unsavedDrafts.length} {unsavedDrafts.length === 1 ? "Entwurf nicht gespeichert" : "Entwürfe nicht gespeichert"}
+          </button>
         )}
 
         {loading && (
