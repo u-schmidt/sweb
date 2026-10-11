@@ -35,15 +35,19 @@ function loadStoredWidth(): number {
 
 interface Props {
   onClose: () => void;
+  open: boolean;
+  viewId: string;
+  chatContextSummary: string[];
   chatContext: string;
   chatStoryPath: string;
 }
 
-export default function SidePanel({ onClose, chatContext, chatStoryPath }: Props) {
+export default function SidePanel({ onClose, open, viewId, chatContextSummary, chatContext, chatStoryPath }: Props) {
   const publishedTabs = useSidePanelTabs();
   const [width, setWidth] = useState<number>(loadStoredWidth);
   const [resizing, setResizing] = useState(false);
-  const [activeTabId, setActiveTabId] = useState<string | null>(null);
+  const [tabsByView, setTabsByView] = useState<Record<string, string>>({});
+  const [chatInput, setChatInput] = useState("");
 
   // Chat ist immer da, egal was die aktive Sicht beisteuert — hinten
   // angehängt, damit eine Sicht mit eigenen Tabs (Kontext/Pfad/…) die per
@@ -53,10 +57,10 @@ export default function SidePanel({ onClose, chatContext, chatStoryPath }: Props
     id: "chat",
     label: "Chat",
     icon: Bot,
-    render: () => <ChatPanel context={chatContext} storyPath={chatStoryPath} />,
+    render: () => <ChatPanel context={chatContext} contextSummary={chatContextSummary} storyPath={chatStoryPath} input={chatInput} onInputChange={setChatInput} />,
   };
   const tabs = [...publishedTabs, chatTab];
-  const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
+  const activeTab = tabs.find((t) => t.id === tabsByView[viewId]) ?? tabs[0];
 
   function persistWidth(next: number) {
     setWidth(next);
@@ -93,7 +97,7 @@ export default function SidePanel({ onClose, chatContext, chatStoryPath }: Props
   return (
     <aside
       className="sweb-side-panel relative shrink-0 border-l border-line flex flex-col min-h-0 bg-surface-0"
-      style={{ width }}
+      style={{ width, display: open ? undefined : "none" }}
     >
       <div
         onMouseDown={onResizeMouseDown}
@@ -116,7 +120,7 @@ export default function SidePanel({ onClose, chatContext, chatStoryPath }: Props
               icon={tab.icon ? <tab.icon size={12} /> : null}
               label={tab.label}
               active={tab.id === activeTab.id}
-              onClick={() => setActiveTabId(tab.id)}
+              onClick={() => setTabsByView(prev => ({ ...prev, [viewId]: tab.id }))}
             />
           ))
         ) : (
@@ -141,7 +145,7 @@ export default function SidePanel({ onClose, chatContext, chatStoryPath }: Props
         </button>
       </div>
 
-      <div className="flex-1 min-h-0 flex flex-col">{activeTab.render()}</div>
+      <div className="flex-1 min-h-0 flex flex-col">{open && activeTab.render()}</div>
     </aside>
   );
 }
@@ -150,6 +154,7 @@ function TabButton({ icon, label, active, onClick }: { icon: React.ReactNode; la
   return (
     <button
       onClick={onClick}
+      aria-pressed={active}
       className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium transition-colors ${
         active ? "bg-surface-2 text-ink" : "text-ink-muted hover:text-ink-secondary hover:bg-surface-1"
       }`}

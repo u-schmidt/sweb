@@ -152,9 +152,9 @@ function App() {
   // Chat-Sessions (Verlauf, Umschalten, Persistenz) leben vollständig in
   // ChatPanel selbst — pro Story gespeichert (siehe list_chat_sessions in
   // src-tauri/src/lib.rs), braucht deshalb keinen Zustand mehr hier oben.
-  // Die Entität, die der Nutzer gerade in der Hauptansicht fokussiert hat
-  // (für den Chat-Kontext). Views melden sie per onFocusChange.
-  const [focusedEntity, setFocusedEntity] = useState<string | null>(null);
+  // Current focus belongs to its view; a scene must not leak into manuscript
+  // or story context after navigation. Views report selection and clearing.
+  const [focusedByView, setFocusedByView] = useState<Record<string, string | null>>({});
 
   // Zuletzt gewählte Entität PRO Sicht (view -> id), damit die Auswahl beim
   // Zurückwechseln zu einer Sicht erhalten bleibt statt auf das erste Element
@@ -468,7 +468,7 @@ function App() {
         onImagePoolLoading: setLoading,
         onReload: () => loadStory(storyPath ?? ""),
         onFocusChange: (id: string | null) => {
-          setFocusedEntity(id);
+          setFocusedByView(prev => ({ ...prev, [currentView]: id }));
           if (id) setLastSelectedByView((prev) => ({ ...prev, [currentView]: id }));
         },
         onNavigateToEntity: goToEntity,
@@ -483,19 +483,11 @@ function App() {
   // ist + welche Entität der Nutzer fokussiert hat. So weiß der Agent, woran
   // der Nutzer gerade arbeitet. Im Editor-View ist das die offene Editor-Datei
   // (letzter Stack-Eintrag), nicht die in der Hauptansicht fokussierte Entität.
-  const focused = focusedEntity && story
-    ? story.entities.find((e) => e.id === focusedEntity)
-    : null;
-  // Scene-Versionen kommen als `${scene}::${id}` (reine Versions-ID kollidiert
-  // über Szenen hinweg) — für den Chat-Kontext in scene + id auflösen.
-  const editorEntity = currentView === "editor" && activeEntityId && story
-    ? activeEntityId.includes("::")
-      ? story.entities.find((e) => {
-          const [scene, id] = activeEntityId.split("::");
-          return e.type === "scene-version" && e.scene === scene && e.id === id;
-        })
-      : story.entities.find((e) => e.id === activeEntityId)
-    : null;
+  const focusedKey = focusedByView[currentView];
+  const focused = focusedKey && story ? resolveEditorEntity(story.entities, focusedKey).entity : null;
+  const editorResolution = currentView === "editor" && activeEntityId && story
+    ? resolveEditorEntity(story.entities, activeEntityId) : null;
+  const editorEntity = editorResolution?.entity;
   // Unabhängig von currentView (anders als editorEntity oben): die
   // Sidebar-Einträge "offene Editor-Tabs" sollen auch sichtbar bleiben,
   // während man gerade eine ANDERE Sicht durchsucht — genau dafür sind sie da.
@@ -507,20 +499,26 @@ function App() {
       }))
     : [];
   const chatContext = [
-    `Ansicht: ${VIEW_LABELS[currentView] ?? currentView}`,
+    `Ansicht: ${VIEW_LABELS[currentView] ?? (currentView === "editor" ? "Schreiben" : currentView)}`,
     storyEntity ? `Story: ${storyEntity.title}` : null,
     // Der Story-Pfad, den der Agent sehen kann (Container-Pfad, über die
     // konfigurierten agent_path_mappings umgerechnet). So muss der Agent
     // nicht mehr raten, wo die Story liegt.
-    storyPath ? `Story-Pfad: ${agentStoryPath}` : null,
+    storyPath ? `Story-Pfad: ${agentStoryPath ?? storyPath}` : null,
     editorEntity
-      ? `Offene Datei: ${editorEntity.type} "${editorEntity.title}" (${editorEntity.id})`
+      ? `Offene Datei: ${editorResolution?.displayTitle} (${editorResolution?.bodyKey})`
       : focused
         ? `Fokussierte Entität: ${focused.type} "${focused.title}" (${focused.id})`
         : null,
   ]
     .filter(Boolean)
     .join(" | ");
+
+  const chatContextSummary = [
+    `Ansicht: ${VIEW_LABELS[currentView] ?? (currentView === "editor" ? "Schreiben" : currentView)}`,
+    storyEntity ? `Story: ${storyEntity.title}` : null,
+    editorEntity ? `Text: ${editorResolution?.displayTitle}` : focused ? `Auswahl: ${focused.title}` : null,
+  ].filter((line): line is string => line !== null);
 
   return (
     <div className="h-screen flex flex-col bg-surface-0 text-ink">
@@ -768,13 +766,14 @@ function App() {
             immer nur einen Tab (Chat oder einen von der aktiven Sicht
             beigesteuerten, siehe lib/sidePanel.ts), siehe
             docs/ux-workflow-notes.md Problem C #8. */}
-        {sidePanelOpen && (
-          <SidePanel
-            onClose={toggleSidePanelOpen}
-            chatContext={chatContext}
-            chatStoryPath={storyPath ?? ""}
-          />
-        )}
+        <SidePanel
+          onClose={toggleSidePanelOpen}
+          open={sidePanelOpen}
+          viewId={currentView}
+          chatContextSummary={chatContextSummary}
+          chatContext={chatContext}
+          chatStoryPath={storyPath ?? ""}
+        />
       </div>
 
       {/* Globale Suche (Cmd/Ctrl+K) — siehe CommandPalette.tsx */}

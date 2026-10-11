@@ -44,3 +44,18 @@ retains the existing immediate, undoable metadata action; chapter assignment
 retains structural review and Apply. The manuscript lists version
 issues and scenes omitted from all resolved chapter lists, with links to scene
 details and chapter assignment. Reading fallback behavior remains unchanged.
+
+## Context continuity follow-up
+
+The side panel remembers its tool choice separately for each view, including
+when hidden and reopened. The unsent Chat composer survives tool/view switches
+and panel closing within the current story session; it is not persisted to disk.
+Closing Chat retains its existing cancellation behavior for active requests.
+The next-message context shows view, story and current selection on readable
+lines, with technical context available in a disclosure. Editor context uses
+the same unambiguous entity resolution and scene/version identity as the editor;
+focus from another view no longer leaks into manuscript or overview context.
+
+Verification: 73 regression tests and the production build pass. Browser fixture
+checks cover independent tool choices, composer preservation across tool and
+panel switches, and readable manuscript/editor context. No messages were sent.

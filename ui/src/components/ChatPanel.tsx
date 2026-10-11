@@ -82,20 +82,26 @@ const SEND_TIMEOUT_MS = 5 * 60 * 1000;
 
 export default function ChatPanel({
   context,
+  contextSummary,
   storyPath,
+  input,
+  onInputChange: setInput,
 }: {
   // Rendert als EIN Tab-Inhalt im gemeinsamen SidePanel (siehe dessen
   // Kommentar, docs/ux-workflow-notes.md Problem C #8) — kein eigenes
   // Aside/eigene Breite/eigenes Sichtbarkeits-Prop mehr hier; Sichtbarkeit
   // ist einfach "ist der Chat-Tab gerade ausgewählt", von SidePanel über
-  // die normale Tab-Auswahl (SidePanel-internes activeTabId) entschieden.
+  // die pro Sicht gemerkte Tab-Auswahl entschieden. Der Composer lebt im
+  // SidePanel und überlebt einen Wechsel zu einem anderen Werkzeug.
   context: string;
+  contextSummary: string[];
+  input: string;
+  onInputChange: (value: string) => void;
   // Story, der die Sessions gehören (siehe Kommentar oben) — leer, wenn
   // (noch) keine Story geladen ist; Persistenz ist dann deaktiviert
   // (Sessions bleiben rein im Speicher dieses Panels).
   storyPath: string;
 }) {
-  const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorKind, setErrorKind] = useState<string | null>(null);
@@ -830,9 +836,13 @@ export default function ChatPanel({
 
       {/* Kontext-Anzeige: was der Agent gerade "sieht" */}
       {context && (
-        <div className="px-4 py-1.5 border-b border-line bg-surface-1/50 text-[11px] text-ink-muted truncate" title={context}>
-          <span className="text-ink-faint">Kontext: </span>
-          {context}
+        <div className="px-4 py-2 border-b border-line bg-surface-1/50 text-xs text-ink-muted">
+          <p className="font-medium text-ink-secondary mb-1">Kontext für die nächste Nachricht</p>
+          {contextSummary.map((line, index) => <p key={index} className="break-words">{line}</p>)}
+          <details className="mt-1">
+            <summary className="cursor-pointer text-ink-faint hover:text-ink-secondary">Technische Details</summary>
+            <p className="mt-1 break-all">{context}</p>
+          </details>
         </div>
       )}
 
