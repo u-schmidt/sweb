@@ -20,6 +20,7 @@ import GlossaryPage from "./components/GlossaryPage";
 import SettingsPage from "./components/SettingsPage";
 import GraphView from "./components/graph/GraphView";
 import EditorView from "./components/EditorView";
+import WritingDesk, { firstDeskTarget } from "./components/WritingDesk";
 import type { Selection } from "./components/CodeMirrorEditor";
 import type { StoryData } from "./types";
 
@@ -58,7 +59,14 @@ const VIEW_LABELS: Record<string, string> = {
   concepts: "Konzepte",
   glossary: "Glossar",
   settings: "Einstellungen",
+  editor: "Schreiben",
 };
+
+// "Welt" in der Sidebar: vier Nachschlage-Sichten hinter einer Tab-Leiste.
+// Die View-IDs bleiben einzeln bestehen, damit Deep-Links (goToEntity) und die
+// pro Sicht gemerkte Auswahl unverändert funktionieren.
+const WORLD_VIEWS = ["characters", "locations", "concepts", "glossary"];
+const DESK_RESUME_KEY = "sweb.deskLastText:";
 
 // Einmal beim Modul-Laden ermittelt (ändert sich nicht zur Laufzeit): reserviert
 // in der Kopfzeile Platz für die nativen macOS-Traffic-Lights, die dank
@@ -182,6 +190,14 @@ function App() {
   const [openEntityIds, setOpenEntityIds] = useState<string[]>([]);
   const [activeEntityId, setActiveEntityId] = useState<string | null>(null);
   const activeEditorKey = editorDraftKey(storyPath ?? "", activeEntityId ?? "");
+  const [lastWorldView, setLastWorldView] = useState("characters");
+  useEffect(() => {
+    if (WORLD_VIEWS.includes(currentView)) setLastWorldView(currentView);
+  }, [currentView]);
+  // "Schreiben" setzt beim zuletzt bearbeiteten Text dieser Story wieder an.
+  useEffect(() => {
+    if (storyPath && activeEntityId) window.localStorage.setItem(DESK_RESUME_KEY + storyPath, activeEntityId);
+  }, [storyPath, activeEntityId]);
 
   // Die Entität, die in der aktuell sichtbaren Sicht gerade ausgewählt/offen
   // ist — wird beim Drilldown auf den Stack gelegt, damit "Zurück" genau dorthin
@@ -207,6 +223,14 @@ function App() {
     setOpenEntityIds((prev) => (prev.includes(entityId) ? prev : [...prev, entityId]));
     setActiveEntityId(entityId);
     setCurrentView("editor");
+  }
+
+  // Textwechsel innerhalb des Schreibtischs (Gliederung, Versionsumschalter):
+  // kein navStack-Eintrag — Szene für Szene durchzugehen soll keine
+  // Zurück-Kette aufbauen.
+  function switchDeskEntity(entityId: string) {
+    setOpenEntityIds((prev) => (prev.includes(entityId) ? prev : [...prev, entityId]));
+    setActiveEntityId(entityId);
   }
 
   // Aktiviert einen bereits offenen Editor-Tab (Sidebar-Klick auf einen der
@@ -295,7 +319,13 @@ function App() {
   // erwarten lässt.
   function navigateToView(view: string) {
     setNavStack([]);
-    setCurrentView(view);
+    if (view === "editor" && story && !(activeEntityId && resolveEditorEntity(story.entities, activeEntityId).entity)) {
+      const stored = window.localStorage.getItem(DESK_RESUME_KEY + (storyPath ?? ""));
+      const resume = stored && resolveEditorEntity(story.entities, stored).entity ? stored : firstDeskTarget(story.entities);
+      if (resume) switchDeskEntity(resume);
+      else setActiveEntityId(null);
+    }
+    setCurrentView(view === "world" ? lastWorldView : view);
   }
 
   // Scroll- und Cursor-Position je Editor-Entität, damit "Zurück zum Editor"
@@ -492,7 +522,7 @@ function App() {
   // Sidebar-Einträge "offene Editor-Tabs" sollen auch sichtbar bleiben,
   // während man gerade eine ANDERE Sicht durchsucht — genau dafür sind sie da.
   const openEditorEntities = story
-    ? openEntityIds.map((id) => ({
+    ? openEntityIds.filter((id) => !id.includes("::")).map((id) => ({
         id,
         title: resolveEditorEntity(story.entities, id).displayTitle || id,
         active: currentView === "editor" && id === activeEntityId,
@@ -689,14 +719,6 @@ function App() {
             <ScenesView {...entityViewProps} storySlug={storySlug} />
           )}
 
-          {story && currentView === "characters" && entityViewProps && (
-            <CharactersPage {...entityViewProps} storySlug={storySlug} edges={story.edges} />
-          )}
-
-          {story && currentView === "locations" && entityViewProps && (
-            <LocationsPage {...entityViewProps} storySlug={storySlug} />
-          )}
-
           {story && currentView === "chapters" && entityViewProps && (
             <ChaptersPage
               {...entityViewProps}
@@ -706,12 +728,30 @@ function App() {
             />
           )}
 
-          {story && currentView === "concepts" && entityViewProps && (
-            <ConceptsPage {...entityViewProps} storySlug={storySlug} />
-          )}
-
-          {story && currentView === "glossary" && entityViewProps && (
-            <GlossaryPage {...entityViewProps} storySlug={storySlug} />
+          {story && WORLD_VIEWS.includes(currentView) && entityViewProps && (
+            <div className="h-full flex flex-col">
+              <div role="tablist" aria-label="Welt" className="flex items-center gap-1 px-3 py-1.5 border-b border-line shrink-0">
+                {WORLD_VIEWS.map((view) => (
+                  <button
+                    key={view}
+                    role="tab"
+                    aria-selected={view === currentView}
+                    onClick={() => navigateToView(view)}
+                    className={`px-2.5 py-1 rounded text-xs font-medium ${
+                      view === currentView ? "bg-surface-2 text-ink" : "text-ink-muted hover:text-ink-secondary hover:bg-surface-1"
+                    }`}
+                  >
+                    {VIEW_LABELS[view]}
+                  </button>
+                ))}
+              </div>
+              <div className="flex-1 min-h-0">
+                {currentView === "characters" && <CharactersPage {...entityViewProps} storySlug={storySlug} edges={story.edges} />}
+                {currentView === "locations" && <LocationsPage {...entityViewProps} storySlug={storySlug} />}
+                {currentView === "concepts" && <ConceptsPage {...entityViewProps} storySlug={storySlug} />}
+                {currentView === "glossary" && <GlossaryPage {...entityViewProps} storySlug={storySlug} />}
+              </div>
+            </div>
           )}
 
           {story && currentView === "manuscript" && (
@@ -729,28 +769,41 @@ function App() {
             />
           )}
 
-          {story && currentView === "editor" && activeEntityId && (
-            <EditorView
+          {story && currentView === "editor" && (
+            <WritingDesk
               entities={story.entities}
-              edges={story.edges}
               bodies={story.bodies}
-              revisions={story.revisions}
-              frontmatterLines={story.frontmatter_lines}
               storyPath={storyPath ?? ""}
-              entityId={activeEntityId}
+              storySlug={storySlug}
+              activeEntityId={activeEntityId}
+              onOpen={switchDeskEntity}
               onReload={() => loadStory(storyPath ?? "")}
-              onContentSaved={patchSavedBody}
-              registerBeforeNavigate={registerBeforeNavigate}
               onNavigateToEntity={goToEntity}
-              initialScrollTop={editorScrollRef.current[activeEditorKey]}
-              onScrollChange={(top) => {
-                editorScrollRef.current[activeEditorKey] = top;
-              }}
-              initialSelection={editorSelectionRef.current[activeEditorKey]}
-              onSelectionChange={(selection) => {
-                editorSelectionRef.current[activeEditorKey] = selection;
-              }}
-            />
+            >
+              {activeEntityId ? (
+                <EditorView
+                  entities={story.entities}
+                  edges={story.edges}
+                  bodies={story.bodies}
+                  revisions={story.revisions}
+                  frontmatterLines={story.frontmatter_lines}
+                  storyPath={storyPath ?? ""}
+                  entityId={activeEntityId}
+                  onReload={() => loadStory(storyPath ?? "")}
+                  onContentSaved={patchSavedBody}
+                  registerBeforeNavigate={registerBeforeNavigate}
+                  onNavigateToEntity={goToEntity}
+                  initialScrollTop={editorScrollRef.current[activeEditorKey]}
+                  onScrollChange={(top) => {
+                    editorScrollRef.current[activeEditorKey] = top;
+                  }}
+                  initialSelection={editorSelectionRef.current[activeEditorKey]}
+                  onSelectionChange={(selection) => {
+                    editorSelectionRef.current[activeEditorKey] = selection;
+                  }}
+                />
+              ) : null}
+            </WritingDesk>
           )}
 
           {currentView === "settings" && <SettingsPage />}

@@ -3,7 +3,8 @@
  *  Erstnutzer — man musste jeden Eintrag einzeln hovern, um zu wissen, was
  *  er tut). */
 
-import { Home, BookOpen, Map, MapPin, Users, Layers, Lightbulb, Network, NotebookText, Globe, Settings, Pencil, X, Search, LucideIcon } from "lucide-react";
+import { useState } from "react";
+import { Home, BookOpen, Map, Users, Layers, Network, NotebookText, Settings, Pencil, FileText, X, Search, ChevronDown, ChevronRight, LucideIcon } from "lucide-react";
 import { isMacTauriWindow } from "../runtime/tauri";
 
 const SEARCH_SHORTCUT_HINT = isMacTauriWindow() ? "⌘K" : "Strg+K";
@@ -14,25 +15,28 @@ type NavItem = {
   view: string;
 };
 
-const OVERVIEW: NavItem = { icon: Home, label: "Story", view: "story" };
-const WRITING_ITEMS: NavItem[] = [
-  { icon: NotebookText, label: "Manuskript", view: "manuscript" },
-];
-const PLANNING_ITEMS: NavItem[] = [
+// Vier Ziele statt zehn: Schreiben ist der eine Schreibtisch (Gliederung +
+// Editor, siehe WritingDesk.tsx), Welt bündelt Charaktere/Orte/Konzepte/Glossar
+// (Tabs in App.tsx). Die früheren Einzelsichten bleiben unter "Weitere
+// Ansichten" erreichbar, bis sich zeigt, ob sie noch jemand braucht.
+const MAIN_ITEMS: NavItem[] = [
+  { icon: Home, label: "Story", view: "story" },
+  { icon: Pencil, label: "Schreiben", view: "editor" },
   { icon: Map, label: "Timeline", view: "timeline" },
+  { icon: Users, label: "Welt", view: "world" },
+];
+const LEGACY_ITEMS: NavItem[] = [
+  { icon: NotebookText, label: "Manuskript", view: "manuscript" },
   { icon: Layers, label: "Kapitel", view: "chapters" },
   { icon: BookOpen, label: "Szenen", view: "scenes" },
   { icon: Network, label: "Graph", view: "graph" },
 ];
-const REFERENCE_ITEMS: NavItem[] = [
-  { icon: Users, label: "Charaktere", view: "characters" },
-  { icon: MapPin, label: "Orte", view: "locations" },
-  { icon: Lightbulb, label: "Konzepte", view: "concepts" },
-  { icon: Globe, label: "Glossar", view: "glossary" },
-];
+const WORLD_VIEWS = ["characters", "locations", "concepts", "glossary"];
+const LEGACY_STORAGE_KEY = "sweb.legacyNavOpen";
 const PURPOSE: Record<string, string> = {
-  story: "Story-Übersicht", manuscript: "Manuskript lesen und schreiben",
-  timeline: "Zeitliche Abfolge planen", chapters: "Kapitel und Lesereihenfolge organisieren",
+  story: "Story-Übersicht", editor: "Schreiben: Gliederung und Text",
+  timeline: "Zeitliche Abfolge planen", world: "Charaktere, Orte, Konzepte und Glossar",
+  manuscript: "Manuskript lesen", chapters: "Kapitel und Lesereihenfolge organisieren",
   scenes: "Szenen, Versionen und Metadaten verwalten", graph: "Verbindungen erkunden",
 };
 
@@ -43,12 +47,9 @@ const BOTTOM_ITEMS: NavItem[] = [
 interface Props {
   currentView: string;
   onNavigate: (view: string) => void;
-  // Editor-Tabs, die im Hintergrund offen sind (auch während man gerade eine
-  // andere Sicht durchsucht) — löst das Navigations-Problem, dass ein
-  // Sidebar-Klick weg vom Editor sonst nur über Szene -> Version -> Bearbeiten
-  // wieder rückgängig zu machen war. Mehrere können gleichzeitig offen sein
-  // (Einfügereihenfolge); `active`: gerade sichtbar (Highlight wie bei den
-  // anderen Einträgen).
+  // Offene Texte, die nicht in der Gliederung des Schreibtischs stehen
+  // (Charakter-, Orts-, Konzepttexte …) — Szenen erreicht man dort direkt.
+  // `active`: gerade sichtbar.
   openEntities: { id: string; title: string; active: boolean }[];
   onSelectEntity: (id: string) => void;
   onCloseEntity: (id: string) => void;
@@ -56,9 +57,15 @@ interface Props {
 }
 
 export default function Sidebar({ currentView, onNavigate, openEntities, onSelectEntity, onCloseEntity, onOpenSearch }: Props) {
+  const [legacyOpen, setLegacyOpen] = useState(() => window.localStorage.getItem(LEGACY_STORAGE_KEY) === "1");
+  const legacyActive = LEGACY_ITEMS.some((item) => item.view === currentView);
+  const isActive = (view: string) =>
+    view === "world" ? WORLD_VIEWS.includes(currentView)
+      : view === "editor" ? currentView === "editor" && !openEntities.some((e) => e.active)
+      : currentView === view;
   const renderItem = (item: NavItem) => {
     const Icon = item.icon;
-    const active = currentView === item.view;
+    const active = isActive(item.view);
     return (
       <button
         key={item.view}
@@ -95,16 +102,13 @@ export default function Sidebar({ currentView, onNavigate, openEntities, onSelec
         <div className="border-t border-line my-1" />
       </div>
       <nav aria-label="Story-Navigation" className="flex-1 min-h-0 overflow-y-auto pb-2">
-      {renderItem(OVERVIEW)}
-      <div className="px-4 pt-4 pb-1 text-xs font-medium text-ink-secondary">Schreiben</div>
-      {WRITING_ITEMS.map(renderItem)}
+      {MAIN_ITEMS.slice(0, 2).map(renderItem)}
       {openEntities.length > 0 && (
         <div className="flex flex-col">
-          <div className="px-4 pt-2 pb-1 text-xs text-ink-muted">Offene Texte</div>
           {openEntities.map((entity) => (
             <div
               key={entity.id}
-              className={`group w-full flex items-center gap-2 pl-4 pr-2 py-2.5 text-sm border-l-2 ${
+              className={`group w-full flex items-center gap-2 pl-4 pr-2 py-1.5 text-sm border-l-2 ${
                 entity.active
                   ? "text-ink border-ink-secondary bg-surface-1"
                   : "text-ink-muted border-transparent hover:bg-surface-1/50"
@@ -116,7 +120,7 @@ export default function Sidebar({ currentView, onNavigate, openEntities, onSelec
                 aria-current={entity.active ? "page" : undefined}
                 className="flex-1 min-w-0 flex items-center gap-3 cursor-pointer text-left"
               >
-                <Pencil size={16} className={`shrink-0 ${entity.active ? "" : "text-ink-muted"}`} />
+                <FileText size={14} className="shrink-0 ml-4" />
                 <span className="truncate">{entity.title}</span>
               </button>
               <button
@@ -131,13 +135,19 @@ export default function Sidebar({ currentView, onNavigate, openEntities, onSelec
           ))}
         </div>
       )}
-      <div className="px-4 pt-4 pb-1 text-xs font-medium text-ink-secondary">Planen</div>
-      {PLANNING_ITEMS.map(renderItem)}
-      <div className="px-4 pt-4 pb-1 text-xs font-medium text-ink-secondary">Nachschlagen</div>
-      {REFERENCE_ITEMS.map(renderItem)}
+      {MAIN_ITEMS.slice(2).map(renderItem)}
       </nav>
       <div className="flex flex-col">
         <div className="border-t border-line my-1" />
+        <button
+          onClick={() => setLegacyOpen((prev) => { window.localStorage.setItem(LEGACY_STORAGE_KEY, prev ? "0" : "1"); return !prev; })}
+          aria-expanded={legacyOpen || legacyActive}
+          className="w-full flex items-center gap-3 px-4 py-2 text-xs text-ink-muted hover:text-ink-secondary cursor-pointer"
+        >
+          {legacyOpen || legacyActive ? <ChevronDown size={14} className="shrink-0" /> : <ChevronRight size={14} className="shrink-0" />}
+          Weitere Ansichten
+        </button>
+        {(legacyOpen || legacyActive) && LEGACY_ITEMS.map(renderItem)}
         {BOTTOM_ITEMS.map(renderItem)}
       </div>
     </aside>

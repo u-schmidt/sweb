@@ -1,0 +1,320 @@
+/** WritingDesk — the one writing screen: chapter/scene outline on the left,
+ *  the editor for the chosen text beside it (passed as children, see App.tsx),
+ *  Kontext/Pfad/Chat in the global side panel. Replaces the round trip through
+ *  Manuskript, Kapitel and Szenen for everyday writing; those views still exist
+ *  under "Weitere Ansichten" in the sidebar.
+ *
+ *  A scene opens on its manuscript version (selected, otherwise the first one).
+ *  Versions only surface as a switcher when a scene has more than one. Scenes
+ *  are reordered and moved between chapters by dragging them in the outline. */
+
+import { useMemo, useState, type DragEvent, type ReactNode } from "react";
+import { invoke } from "../runtime/tauri";
+import { ChevronDown, ChevronRight, Plus, SlidersHorizontal, Star } from "lucide-react";
+import type { Entity } from "../types";
+import { buildManuscript, resolveChapterScenes, type ManuscriptEntry } from "../lib/manuscriptChapter";
+import { planSceneMove, uniqueId } from "../lib/outlineMove";
+import { formatWordCount } from "../lib/sceneVersion";
+import { slugify } from "../lib/slugify";
+import { statusStage } from "../lib/statusMeta";
+
+interface Props {
+  entities: Entity[];
+  bodies: Record<string, string>;
+  storyPath: string;
+  storySlug: string;
+  activeEntityId: string | null;
+  onOpen: (entityKey: string) => void;
+  onReload: () => Promise<void>;
+  onNavigateToEntity: (view: string, id: string) => void;
+  children: ReactNode;
+}
+
+type Adding = { kind: "scene"; chapterId: string } | { kind: "chapter" };
+type DropTarget = { chapterId: string; beforeSceneId: string | null };
+
+// Survives leaving and re-entering the desk within one app session.
+let collapsedChapters = new Set<string>();
+
+function buildOutline(entities: Entity[], bodies: Record<string, string>) {
+  const scenes = entities.filter((e) => e.type === "scene");
+  const versions = entities.filter((e) => e.type === "scene-version");
+  // Chapters arrive in reading order from load_story.
+  const chapters = entities
+    .filter((e) => e.type === "chapter")
+    .map((chapter) => ({ chapter, entries: buildManuscript(resolveChapterScenes(chapter, scenes), versions, bodies) }));
+  const placed = new Set(chapters.flatMap((c) => c.entries.map((m) => m.scene.id)));
+  const loose = buildManuscript(scenes.filter((s) => !placed.has(s.id)), versions, bodies);
+  return { scenes, chapters, loose };
+}
+
+function entryKey(entry: ManuscriptEntry): string | null {
+  return entry.effectiveVersion ? `${entry.scene.id}::${entry.effectiveVersion.id}` : null;
+}
+
+// Where "Schreiben" lands when nothing is open yet: the first scene in reading order.
+export function firstDeskTarget(entities: Entity[]): string | null {
+  const { chapters, loose } = buildOutline(entities, {});
+  for (const entry of [...chapters.flatMap((c) => c.entries), ...loose]) {
+    const key = entryKey(entry);
+    if (key) return key;
+  }
+  return null;
+}
+
+export default function WritingDesk({ entities, bodies, storyPath, storySlug, activeEntityId, onOpen, onReload, onNavigateToEntity, children }: Props) {
+  const { scenes, chapters, loose } = useMemo(() => buildOutline(entities, bodies), [entities, bodies]);
+  const [collapsed, setCollapsedState] = useState(collapsedChapters);
+  const [adding, setAdding] = useState<Adding | null>(null);
+  const [title, setTitle] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
+
+  const activeSceneId = activeEntityId?.includes("::") ? activeEntityId.split("::")[0] : null;
+  const activeEntry = [...chapters.flatMap((c) => c.entries), ...loose].find((m) => m.scene.id === activeSceneId) ?? null;
+
+  function toggleChapter(id: string) {
+    const next = new Set(collapsed);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    collapsedChapters = next;
+    setCollapsedState(next);
+  }
+
+  async function run(action: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openScene(entry: ManuscriptEntry) {
+    const key = entryKey(entry);
+    if (key) return onOpen(key);
+    // A scene without any text file yet: create the first version on demand.
+    void run(async () => {
+      await invoke("create_scene_version", { path: storyPath, sceneId: entry.scene.id, versionId: "v1", label: "", status: "draft" });
+      await onReload();
+      onOpen(`${entry.scene.id}::v1`);
+    });
+  }
+
+  function submitAdding() {
+    const name = title.trim();
+    if (!adding || !name) return;
+    const id = uniqueId(slugify(name) || adding.kind, entities.map((e) => e.id));
+    void run(async () => {
+      if (adding.kind === "chapter") {
+        const last = chapters[chapters.length - 1]?.chapter.id ?? "";
+        await invoke("create_chapter", { path: storyPath, chapterId: id, story: storySlug, title: name, after: last });
+        await onReload();
+      } else {
+        const target = chapters.find((c) => c.chapter.id === adding.chapterId);
+        if (!target) return;
+        // Timeline placement is planning work; a new scene starts unplaced.
+        await invoke("create_scene", { path: storyPath, sceneId: id, story: storySlug, title: name, focus: "", location: "", characters: [], after: "", event: "" });
+        await invoke("create_scene_version", { path: storyPath, sceneId: id, versionId: "v1", label: "", status: "draft" });
+        await invoke("update_entities_batch", {
+          path: storyPath,
+          updates: [
+            { entity: { ...target.chapter, order: [...target.entries.map((m) => m.scene.id), id] } },
+            { entity: { type: "scene", id, title: name, story: storySlug, characters: [], images: [], chapter: adding.chapterId } },
+          ],
+        });
+        await onReload();
+        onOpen(`${id}::v1`);
+      }
+      setAdding(null);
+      setTitle("");
+    });
+  }
+
+  function dropOn(target: DropTarget) {
+    const sceneId = dragId;
+    setDragId(null);
+    setDropTarget(null);
+    if (!sceneId) return;
+    const updates = planSceneMove(
+      chapters.map((c) => ({ chapter: c.chapter, sceneIds: c.entries.map((m) => m.scene.id) })),
+      scenes, sceneId, target.chapterId, target.beforeSceneId,
+    );
+    if (!updates) return;
+    void run(async () => {
+      await invoke("update_entities_batch", { path: storyPath, updates });
+      await onReload();
+    });
+  }
+
+  function dragOver(e: DragEvent, target: DropTarget) {
+    if (!dragId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (dropTarget?.chapterId !== target.chapterId || dropTarget.beforeSceneId !== target.beforeSceneId) setDropTarget(target);
+  }
+
+  const isDrop = (chapterId: string, beforeSceneId: string | null) =>
+    dropTarget?.chapterId === chapterId && dropTarget.beforeSceneId === beforeSceneId;
+
+  function sceneRow(entry: ManuscriptEntry, chapterId: string | null) {
+    const { scene, effectiveVersion, words } = entry;
+    const active = scene.id === activeSceneId;
+    return (
+      <div
+        key={scene.id}
+        draggable
+        onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", scene.id); setDragId(scene.id); }}
+        onDragEnd={() => { setDragId(null); setDropTarget(null); }}
+        onDragOver={chapterId ? (e) => dragOver(e, { chapterId, beforeSceneId: scene.id }) : undefined}
+        onDrop={chapterId ? (e) => { e.preventDefault(); e.stopPropagation(); dropOn({ chapterId, beforeSceneId: scene.id }); } : undefined}
+        className={`group flex items-center border-t-2 ${chapterId && isDrop(chapterId, scene.id) ? "border-ink-secondary" : "border-transparent"} ${dragId === scene.id ? "opacity-40" : ""}`}
+      >
+        <button
+          onClick={() => openScene(entry)}
+          aria-current={active ? "page" : undefined}
+          title={scene.title}
+          className={`flex-1 min-w-0 flex items-center gap-2 pl-7 pr-2 py-1.5 text-left text-sm cursor-pointer ${
+            active ? "bg-surface-1 text-ink" : "text-ink-muted hover:text-ink-secondary hover:bg-surface-1/50"
+          }`}
+        >
+          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusStage(effectiveVersion?.status).dotClass}`} title={statusStage(effectiveVersion?.status).label} />
+          <span className="truncate flex-1">{scene.title}</span>
+          {words > 0 && <span className="text-[10px] text-ink-faint tabular-nums shrink-0">{formatWordCount(words)}</span>}
+        </button>
+      </div>
+    );
+  }
+
+  const titleInput = (placeholder: string) => (
+    <input
+      autoFocus
+      value={title}
+      disabled={busy}
+      onChange={(e) => setTitle(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") submitAdding();
+        if (e.key === "Escape") { setAdding(null); setTitle(""); }
+      }}
+      onBlur={() => { if (!title.trim()) setAdding(null); }}
+      placeholder={placeholder}
+      aria-label={placeholder}
+      className="mx-3 my-1 w-[calc(100%-1.5rem)] bg-surface-0 border border-line-strong rounded px-2 py-1 text-sm text-ink outline-none focus:border-ink-muted"
+    />
+  );
+
+  return (
+    <div className="h-full flex min-w-0">
+      <aside className="w-60 shrink-0 border-r border-line flex flex-col min-h-0">
+        <nav aria-label="Gliederung" className="flex-1 min-h-0 overflow-y-auto py-2">
+          {chapters.map(({ chapter, entries }, index) => {
+            const open = !collapsed.has(chapter.id);
+            return (
+              <div
+                key={chapter.id}
+                onDragOver={(e) => dragOver(e, { chapterId: chapter.id, beforeSceneId: null })}
+                onDrop={(e) => { e.preventDefault(); dropOn({ chapterId: chapter.id, beforeSceneId: null }); }}
+                className={`pb-2 ${isDrop(chapter.id, null) ? "bg-surface-1/60" : ""}`}
+              >
+                <div className="group flex items-center pr-2">
+                  <button
+                    onClick={() => toggleChapter(chapter.id)}
+                    aria-expanded={open}
+                    title={chapter.title}
+                    className="flex-1 min-w-0 flex items-center gap-1.5 pl-2 py-1.5 text-left text-xs font-semibold text-ink-secondary hover:text-ink cursor-pointer"
+                  >
+                    {open ? <ChevronDown size={12} className="shrink-0" /> : <ChevronRight size={12} className="shrink-0" />}
+                    <span className="text-ink-muted tabular-nums shrink-0">{index + 1}</span>
+                    <span className="truncate">{chapter.title}</span>
+                  </button>
+                  <button
+                    onClick={() => { if (!open) toggleChapter(chapter.id); setTitle(""); setAdding({ kind: "scene", chapterId: chapter.id }); }}
+                    title={`Neue Szene in ${chapter.title}`}
+                    aria-label={`Neue Szene in ${chapter.title}`}
+                    className="shrink-0 p-1 rounded text-ink-faint opacity-60 group-hover:opacity-100 focus-visible:opacity-100 hover:text-ink-secondary hover:bg-surface-2"
+                  >
+                    <Plus size={12} />
+                  </button>
+                </div>
+                {open && entries.map((entry) => sceneRow(entry, chapter.id))}
+                {open && entries.length === 0 && adding?.kind !== "scene" && (
+                  <p className="pl-7 pr-2 py-1 text-xs text-ink-faint">Noch keine Szene</p>
+                )}
+                {adding?.kind === "scene" && adding.chapterId === chapter.id && titleInput("Titel der neuen Szene")}
+              </div>
+            );
+          })}
+
+          {adding?.kind === "chapter" ? titleInput("Titel des neuen Kapitels") : (
+            <button
+              onClick={() => { setTitle(""); setAdding({ kind: "chapter" }); }}
+              className="w-full flex items-center gap-1.5 pl-2 pr-2 py-1.5 text-xs text-ink-muted hover:text-ink-secondary cursor-pointer"
+            >
+              <Plus size={12} /> Kapitel
+            </button>
+          )}
+
+          {loose.length > 0 && (
+            <div className="mt-3 pt-2 border-t border-line">
+              <div className="pl-2 pr-2 py-1.5 text-xs font-semibold text-ink-muted" title="Diese Szenen stehen in keinem Kapitel. Zieh sie in ein Kapitel, um sie ins Manuskript aufzunehmen.">
+                Ohne Kapitel
+              </div>
+              {loose.map((entry) => sceneRow(entry, null))}
+            </div>
+          )}
+        </nav>
+        {error && <p className="px-3 py-2 text-xs text-red-400 border-t border-line break-words">{error}</p>}
+      </aside>
+
+      <div className="flex-1 min-w-0 h-full flex flex-col">
+        {activeEntry && (
+          <div className="flex items-center gap-1.5 px-4 py-1.5 border-b border-line shrink-0 text-xs">
+            {activeEntry.sceneVersions.length > 1 && (
+              <>
+                <span className="text-ink-muted">Version</span>
+                {activeEntry.sceneVersions.map((v) => {
+                  const key = `${activeEntry.scene.id}::${v.id}`;
+                  const inManuscript = v.id === activeEntry.selectedVersion?.id;
+                  return (
+                    <button
+                      key={v.id}
+                      onClick={() => onOpen(key)}
+                      aria-pressed={key === activeEntityId}
+                      title={inManuscript ? "Diese Version steht im Manuskript" : undefined}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded ${
+                        key === activeEntityId ? "bg-surface-2 text-ink" : "text-ink-muted hover:text-ink-secondary hover:bg-surface-1"
+                      }`}
+                    >
+                      {inManuscript && <Star size={10} />}
+                      {v.label || v.id}
+                    </button>
+                  );
+                })}
+              </>
+            )}
+            <button
+              onClick={() => onNavigateToEntity("scenes", activeEntry.scene.id)}
+              title="Fokus, Ort, Anwesende, Versionen und Timeline-Zuordnung dieser Szene"
+              className="ml-auto inline-flex items-center gap-1 px-2 py-0.5 rounded text-ink-muted hover:text-ink-secondary hover:bg-surface-1"
+            >
+              <SlidersHorizontal size={11} /> Szenendetails
+            </button>
+          </div>
+        )}
+        <div className="flex-1 min-h-0">
+          {children ?? (
+            <p className="p-6 text-sm text-ink-muted">
+              {chapters.length === 0 ? "Lege links ein Kapitel an, um mit dem Schreiben zu beginnen." : "Wähle links eine Szene."}
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

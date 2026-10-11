@@ -27,13 +27,15 @@ export function resolveEditorEntity(entities: Entity[], entityId: string): Resol
   const entity = candidates.length === 1 ? candidates[0] : null;
 
   // Titel: Scene-Versionen haben kein eigenes `title` — baue ihn aus der
-  // zugehörigen Scene + Label auf (z.B. "Treffen — Version V1").
+  // zugehörigen Scene + Label auf (z.B. "Treffen — Version V1"), sobald es mehr als eine gibt.
   const displayTitle = entity
     ? entity.type === "scene-version"
       ? (() => {
           const scene = entity.scene ? entities.find((e) => e.type === "scene" && e.id === entity.scene) : null;
           const base = scene?.title ?? entity.scene ?? entity.id;
-          return `${base} — Version ${entity.label || entity.id}`;
+          // Die Version gehört nur zum Titel, wenn es etwas zu unterscheiden gibt.
+          const alternatives = entities.filter((e) => e.type === "scene-version" && e.scene === entity.scene).length;
+          return alternatives > 1 ? `${base} — Version ${entity.label || entity.id}` : base;
         })()
       : entity.title
     : "";
