@@ -25,3 +25,12 @@ The persistence model remains autosave for text and reviewed Apply for structura
 4. Save/review polish and visual hierarchy: consistent text sizes, contrast, form labels, and lighter presentation for optional covers.
 
 This pass establishes clearer entry points without consolidating or removing the existing Manuskript, Kapitel and Szenen views. Those views can be evaluated after manual use of the new navigation.
+
+## Adaptive panel follow-up
+
+The right-hand panel leaves at least 480px for the main content beside the
+192px navigation. Below 932px window width it floats over the content instead
+of squeezing the editor. Hiding it restores an unobstructed writing area.
+Resizing starts from the visible width and respects available space; the stored
+preferred width returns when the window grows. Main content can shrink without
+forcing the application horizontally wider.

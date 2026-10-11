@@ -638,7 +638,7 @@ function App() {
       </header>
 
       {/* Content area: sidebar + main content */}
-      <div key={storyPath ?? "no-story"} className="flex flex-1 min-h-0">
+      <div key={storyPath ?? "no-story"} className="relative flex flex-1 min-h-0">
         <Sidebar
           currentView={currentView}
           onNavigate={navigateToView}
@@ -648,7 +648,7 @@ function App() {
           onOpenSearch={() => setPaletteOpen(true)}
         />
 
-        <div className="flex-1 min-h-0 overflow-auto">
+        <div className="flex-1 min-w-0 min-h-0 overflow-auto">
           {error && <p className="text-red-400 text-sm p-6">Fehler: {error}</p>}
 
           {!story && !error && (

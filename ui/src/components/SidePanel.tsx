@@ -67,14 +67,16 @@ export default function SidePanel({ onClose, chatContext, chatStoryPath }: Props
   function onResizeMouseDown(e: React.MouseEvent) {
     e.preventDefault();
     const startX = e.clientX;
-    const startWidth = width;
+    const startWidth = e.currentTarget.parentElement?.getBoundingClientRect().width ?? width;
     setResizing(true);
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
 
     function handleMove(ev: MouseEvent) {
       const delta = startX - ev.clientX; // nach links ziehen = breiter
-      const max = Math.min(MAX_WIDTH, window.innerWidth - 240);
+      const max = Math.min(MAX_WIDTH, window.innerWidth < 932
+        ? window.innerWidth - 48
+        : window.innerWidth - 192 - 480);
       persistWidth(Math.min(max, Math.max(MIN_WIDTH, startWidth + delta)));
     }
     function handleUp() {
@@ -90,7 +92,7 @@ export default function SidePanel({ onClose, chatContext, chatStoryPath }: Props
 
   return (
     <aside
-      className="relative shrink-0 border-l border-line flex flex-col min-h-0 bg-surface-0"
+      className="sweb-side-panel relative shrink-0 border-l border-line flex flex-col min-h-0 bg-surface-0"
       style={{ width }}
     >
       <div
@@ -132,6 +134,7 @@ export default function SidePanel({ onClose, chatContext, chatStoryPath }: Props
         <button
           onClick={onClose}
           title="Seitenleiste schließen"
+          aria-label="Seitenleiste schließen"
           className="text-ink-faint hover:text-ink-secondary p-1 rounded hover:bg-surface-1 shrink-0"
         >
           <X size={14} />

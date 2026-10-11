@@ -130,3 +130,16 @@ html, body {
 #root {
   min-height: 100vh;
 }
+
+/* Leave 480px for writing beside the 192px navigation. Restore the preferred
+   panel width automatically when more space becomes available. */
+.sweb-side-panel { max-width: calc(100vw - 192px - 480px); }
+@media (max-width: 931px) {
+  .sweb-side-panel {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 30;
+    max-width: calc(100% - 48px);
+    box-shadow: -12px 0 28px rgb(0 0 0 / 25%);
+  }
+}
