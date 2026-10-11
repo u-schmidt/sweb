@@ -238,26 +238,13 @@ pub fn write_entities_metadata_batch(root: &Path, entities: &[Entity]) -> Result
     for entity in entities {
         let found = unique(&loaded, |candidate| same_identity(candidate, entity))?;
         if !seen.insert(found.path.clone()) { return Err("Mehrfaches Update derselben Datei in einer Charge".into()); }
-        rendered.push((found.path.clone(), render_metadata(&found.path, entity)?.1));
+        // The bytes each replacement was prepared from travel with it: write_batch refuses a
+        // file that no longer has them instead of overwriting a newer edit.
+        let (original, content) = render_metadata(&found.path, entity)?;
+        rendered.push(persistence::BatchWrite { path: found.path.clone(), original, content });
     }
     persistence::write_batch(&rendered)?;
-    Ok(rendered.into_iter().map(|(path, _)| path).collect())
-}
-
-// Prepare every replacement and recovery copy before publishing a batch.
-// Runtime failures roll back atomically per file; rollback errors report recovery paths.
-// Multiple files are not a filesystem transaction: interrupted batches retain recovery copies.
-pub fn write_entities_batch(root: &Path, updates: &[(Entity, String)]) -> Result<Vec<PathBuf>, String> {
-    let loaded = parser::load_entities(root);
-    let mut rendered = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    for (entity, body) in updates {
-        let found = unique(&loaded, |candidate| same_identity(candidate, entity))?;
-        if !seen.insert(found.path.clone()) { return Err("Mehrfaches Update derselben Datei in einer Charge".into()); }
-        rendered.push((found.path.clone(), render_entity(&found.path, entity, body)?));
-    }
-    persistence::write_batch(&rendered)?;
-    Ok(rendered.into_iter().map(|(path, _)| path).collect())
+    Ok(rendered.into_iter().map(|update| update.path).collect())
 }
 
 // Baut das Frontmatter eines Events als YAML-String.
@@ -1982,7 +1969,7 @@ mod tests {
     }
 
     #[test]
-    fn write_entities_batch_schreibt_alle_dateien() {
+    fn metadata_batch_schreibt_alle_dateien() {
         let dir = std::env::temp_dir().join(format!("sweb_writer_batch_ok_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
@@ -2026,7 +2013,7 @@ mod tests {
             ),
         ];
 
-        write_entities_batch(&dir, &updates).unwrap();
+        write_entities_metadata_batch(&dir, &updates.into_iter().map(|(entity, _)| entity).collect::<Vec<_>>()).unwrap();
 
         let loaded = parser::load_entities(&dir);
         for id in ["scene-1", "scene-2"] {
@@ -2039,7 +2026,7 @@ mod tests {
     }
 
     #[test]
-    fn write_entities_batch_schreibt_nichts_wenn_eine_entitaet_fehlt() {
+    fn metadata_batch_schreibt_nichts_wenn_eine_entitaet_fehlt() {
         // Eine der Zielentitäten existiert nicht -> die GESAMTE Charge muss
         // abgelehnt werden, BEVOR irgendetwas geschrieben wird (kein
         // Teilzustand: scene-1 darf nicht aktualisiert sein).
@@ -2073,7 +2060,7 @@ mod tests {
             ),
         ];
 
-        let result = write_entities_batch(&dir, &updates);
+        let result = write_entities_metadata_batch(&dir, &updates.into_iter().map(|(entity, _)| entity).collect::<Vec<_>>());
         assert!(result.is_err());
         // scene-1 darf NICHT verändert worden sein (Pfad-Auflösung passiert
         // komplett vor dem ersten Schreibvorgang).
@@ -2084,7 +2071,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn write_entities_batch_rollt_bei_schreibfehler_mittendrin_zurueck() {
+    fn metadata_batch_rollt_bei_schreibfehler_mittendrin_zurueck() {
         use std::os::unix::fs::PermissionsExt;
 
         let dir = std::env::temp_dir().join(format!("sweb_writer_batch_rollback_{}", std::process::id()));
@@ -2112,7 +2099,7 @@ mod tests {
             (make_scene("scene-1", "Geändert 1"), String::new()),
             (make_scene("scene-2", "Geändert 2"), String::new()),
         ];
-        let result = write_entities_batch(&dir, &updates);
+        let result = write_entities_metadata_batch(&dir, &updates.into_iter().map(|(entity, _)| entity).collect::<Vec<_>>());
         assert!(result.is_err(), "Schreiben auf eine schreibgeschützte Datei muss fehlschlagen");
 
         // Aufräumen: Schreibschutz zurücksetzen, bevor der Ordner gelöscht wird.
@@ -3061,7 +3048,7 @@ mod tests {
     }
 
     #[test]
-    fn write_entities_batch_gibt_alle_geschriebenen_pfade_zurueck() {
+    fn metadata_batch_gibt_alle_geschriebenen_pfade_zurueck() {
         let dir = std::env::temp_dir().join(format!("sweb_writer_touched_batch_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
@@ -3077,7 +3064,7 @@ mod tests {
             role: None, kind: None, aliases: vec![], images: vec![], relationships: vec![],
         });
 
-        let touched = write_entities_batch(&dir, &[(tom, "".into()), (felix, "".into())]).unwrap();
+        let touched = write_entities_metadata_batch(&dir, &[tom, felix]).unwrap();
         assert_eq!(touched, vec![tom_path, felix_path]);
 
         std::fs::remove_dir_all(&dir).unwrap();
@@ -3144,9 +3131,15 @@ mod tests {
         let renamed = dir.join("unusual-name.md"); std::fs::rename(&a, &renamed).unwrap();
         let a_entity = parser::load_one(&renamed).unwrap().entity;
         let b_entity = parser::load_one(&b).unwrap().entity;
-        write_entities_batch(&dir, &[(a_entity.clone(), "A prose".into()), (b_entity, "B prose".into())]).unwrap();
-        assert!(std::fs::read_to_string(&renamed).unwrap().contains("A prose"));
-        assert!(std::fs::read_to_string(&b).unwrap().contains("B prose"));
+        let relabel = |entity: &Entity, label: &str| {
+            let mut entity = entity.clone();
+            let Entity::SceneVersion(version) = &mut entity else { panic!() };
+            version.label = label.into();
+            entity
+        };
+        write_entities_metadata_batch(&dir, &[relabel(&a_entity, "A relabeled"), relabel(&b_entity, "B relabeled")]).unwrap();
+        assert!(std::fs::read_to_string(&renamed).unwrap().contains("A relabeled"));
+        assert!(std::fs::read_to_string(&b).unwrap().contains("B relabeled"));
         assert_eq!(std::fs::read(&ordinary).unwrap(), original);
         assert!(create_scene_version(&dir, "scene-a", "v1", "Again", "").is_err());
         std::fs::copy(&renamed, dir.join("duplicate.md")).unwrap();
@@ -3161,7 +3154,7 @@ mod tests {
         let path = create_entity(&dir, "character", "one", "", "One").unwrap();
         let entity = parser::load_one(&path).unwrap().entity;
         let original = std::fs::read(&path).unwrap();
-        assert!(write_entities_batch(&dir, &[(entity.clone(), "first".into()), (entity, "second".into())]).is_err());
+        assert!(write_entities_metadata_batch(&dir, &[entity.clone(), entity]).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), original);
         std::fs::remove_dir_all(dir).unwrap();
     }

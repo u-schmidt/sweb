@@ -34,7 +34,7 @@ struct AppState {
     // EINE Datei neu ein (Aufrufer kennt den Pfad -- writer.rs-Funktionen
     // geben ihn zurück, der Watcher liefert ihn im Dateiereignis). Nur für
     // seltene "viele Dateien auf einmal"-Fälle (git_restore, ein
-    // fehlgeschlagenes write_entities_batch-Rollback) bleibt `invalidate` --
+    // fehlgeschlagenes write_entities_metadata_batch-Rollback) bleibt `invalidate` --
     // Präzision lohnt sich dort nicht, siehe die jeweiligen Aufrufstellen.
     entity_cache: Mutex<sweb::cache::EntityCache>,
     watcher: Mutex<Option<watcher::ManagedWatcher>>,
@@ -98,7 +98,7 @@ fn patch_entity_cache(state: &State<'_, AppState>, root: &Path, touched: &[PathB
 // Verwirft den gesamten Entity-Cache. Nur für Fälle, in denen ein präzises
 // Patchen sich nicht lohnt oder nicht sicher möglich ist: git_restore (ein
 // `git checkout` kann beliebig viele Dateien auf einmal ersetzen), ein
-// fehlgeschlagenes write_entities_batch-Rollback (welche Dateien effektiv
+// fehlgeschlagenes write_entities_metadata_batch-Rollback (welche Dateien effektiv
 // wieder beim Alt-Inhalt liegen, ist nicht einzeln aufschlüsselbar), und
 // externe Änderungen über den Datei-Watcher (siehe watcher_loop) — dort wird
 // inzwischen aber ebenfalls patch_entity_cache mit dem gemeldeten Pfad
@@ -1399,7 +1399,7 @@ struct BatchEntityUpdate {
 }
 
 // Schreibt mehrere Entitäten gestagt, mit Rollback bei Laufzeitfehlern (siehe
-// writer::write_entities_batch). Für Änderungen, die mehrere Dateien
+// writer::write_entities_metadata_batch). Für Änderungen, die mehrere Dateien
 // gleichzeitig betreffen (z.B. eine Kapitel-Reihenfolge, die scene.chapter an
 // mehreren Szenen synchron hält): ein einziger IPC-Roundtrip statt N
 // einzelner `update_entity`-Aufrufe, und kein halb-synchronisierter Zustand
@@ -1412,7 +1412,7 @@ fn update_entities_batch(state: State<'_, AppState>, path: String, updates: Vec<
     let result = sweb::writer::write_entities_metadata_batch(&root, &entities);
     match &result {
         Ok(touched) => patch_entity_cache(&state, &root, touched),
-        // Rollback bei einem Fehler mittendrin (siehe write_entities_batch) —
+        // Rollback bei einem Fehler mittendrin (siehe write_entities_metadata_batch) —
         // welche Dateien effektiv wieder beim Alt-Inhalt liegen, ist hier
         // nicht einzeln aufschlüsselbar, also lieber den ganzen Cache verwerfen.
         Err(_) => invalidate_entity_cache(&state),

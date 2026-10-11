@@ -8,7 +8,7 @@ All Markdown writes in `writer.rs` go through `persistence.rs` and write into th
 
 A write overwrites from the start of the file and trims it afterwards, so the file is never empty in between. A write that fails, for example on a full volume, restores the original content from memory and reports the error. Read-only files are refused unchanged. Filesystems that do not implement fsync are tolerated.
 
-Batch saves read every target before the first write. A failure restores the files the batch already wrote, except a file that was changed again in the meantime, which is kept and reported.
+Batch saves carry, for every file, the bytes its replacement was prepared from. Before the first write every file must still have exactly those bytes, otherwise nothing is written. Each file is compared once more immediately before its own write; a change found there stops the batch and restores the files it already wrote. A file that was changed again after the batch wrote it is kept and reported. The instant between the last comparison and the write cannot be closed on a plain filesystem; this applies to single saves too.
 
 Limits: this is not atomic replacement. A crash or power loss in the middle of a write can leave that one file with mixed old and new content, and an interrupted batch can be partially applied. Unsaved editor text is retained separately by the draft store. Git checkpoints are the recovery path for everything else.
 
@@ -38,7 +38,7 @@ YAML comments, formatting and scalar presentation may be normalized by serializa
 
 ## Validation
 
-- 199 Rust tests and 48 UI tests pass; Tauri `cargo check --locked --offline` passes.
+- 201 Rust tests and 55 UI tests pass; Tauri `cargo check --locked --offline` passes.
 - APFS probe: after a text and a metadata save the file kept its inode, creation date, extended attributes and hard link; a symlinked file was saved through its link.
 - exFAT and FAT32 disk images: text save, metadata save, batch, and creation of a character and a scene all succeeded with no stray files.
 - Completely full exFAT and FAT32 volumes: an oversized save returned "No space left on device" and the original content was intact; a shorter save then succeeded.
