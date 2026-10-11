@@ -502,7 +502,7 @@ function App() {
   const openEditorEntities = story
     ? openEntityIds.map((id) => ({
         id,
-        title: resolveEditorEntity(story.entities, id).displayTitle,
+        title: resolveEditorEntity(story.entities, id).displayTitle || id,
         active: currentView === "editor" && id === activeEntityId,
       }))
     : [];

@@ -475,6 +475,7 @@ export default function ManuscriptView({
             {chapters.length} Kapitel, {totalScenes} Szene{totalScenes === 1 ? "" : "n"}
             {totalWords > 0 ? `, ${formatWordCount(totalWords)} Wörter` : ""}
           </p>
+          <p className="text-sm text-ink-muted mt-2">Lesen oder direkt weiterschreiben. „Schreiben“ öffnet Beats, Ausformulierung und Notizen der angezeigten Version.</p>
           {structureError && <p className="text-xs text-red-400 mt-1.5">{structureError}</p>}
         </div>
 

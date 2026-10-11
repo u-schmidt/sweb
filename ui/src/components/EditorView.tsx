@@ -188,9 +188,9 @@ function BoundEditorView({
     <div className="h-full flex flex-col">
       {/* Header: Titel + Modus + Neu-laden. Zurück/Übersicht sitzen jetzt im
           globalen App-Header (siehe Datei-Kommentar oben). */}
-      <div className="flex items-center gap-2 px-4 py-2 border-b border-line shrink-0">
-        <div className="min-w-0 flex-1">
-          <h2 className="text-sm font-semibold text-ink truncate">{displayTitle}</h2>
+      <div className="flex flex-wrap items-center gap-2 px-4 py-2 border-b border-line shrink-0">
+        <div className="min-w-0 w-full">
+          <h2 className="text-sm font-semibold text-ink break-words" title={displayTitle}>{displayTitle}</h2>
           <SaveStatusLine status={status} />
         </div>
         {mode === "edit" && !sceneVersionParts && (
@@ -212,16 +212,18 @@ function BoundEditorView({
         <div className="flex items-center border border-line-strong rounded overflow-hidden shrink-0">
           <button
             onClick={() => setMode("edit")}
-            title="Bearbeiten"
+            title={entity?.type === "scene-version" ? "Schreiben" : "Bearbeiten"}
+            aria-pressed={mode === "edit"}
             className={`px-2 py-1 text-xs inline-flex items-center gap-1 ${
               mode === "edit" ? "bg-surface-2 text-ink" : "text-ink-muted hover:text-ink-secondary"
             }`}
           >
-            <Pencil size={11} /> Bearbeiten
+            <Pencil size={11} /> {entity?.type === "scene-version" ? "Schreiben" : "Bearbeiten"}
           </button>
           <button
             onClick={() => setMode("preview")}
             title="Vorschau"
+            aria-pressed={mode === "preview"}
             className={`px-2 py-1 text-xs inline-flex items-center gap-1 ${
               mode === "preview" ? "bg-surface-2 text-ink" : "text-ink-muted hover:text-ink-secondary"
             }`}

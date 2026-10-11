@@ -14,18 +14,27 @@ type NavItem = {
   view: string;
 };
 
-const NAV_ITEMS: NavItem[] = [
-  { icon: Home, label: "Story", view: "story" },
+const OVERVIEW: NavItem = { icon: Home, label: "Story", view: "story" };
+const WRITING_ITEMS: NavItem[] = [
+  { icon: NotebookText, label: "Manuskript", view: "manuscript" },
+];
+const PLANNING_ITEMS: NavItem[] = [
+  { icon: Map, label: "Timeline", view: "timeline" },
   { icon: Layers, label: "Kapitel", view: "chapters" },
   { icon: BookOpen, label: "Szenen", view: "scenes" },
-  { icon: NotebookText, label: "Manuskript", view: "manuscript" },
-  { icon: Map, label: "Timeline", view: "timeline" },
   { icon: Network, label: "Graph", view: "graph" },
+];
+const REFERENCE_ITEMS: NavItem[] = [
   { icon: Users, label: "Charaktere", view: "characters" },
   { icon: MapPin, label: "Orte", view: "locations" },
   { icon: Lightbulb, label: "Konzepte", view: "concepts" },
   { icon: Globe, label: "Glossar", view: "glossary" },
 ];
+const PURPOSE: Record<string, string> = {
+  story: "Story-Übersicht", manuscript: "Manuskript lesen und schreiben",
+  timeline: "Zeitliche Abfolge planen", chapters: "Kapitel und Lesereihenfolge organisieren",
+  scenes: "Szenen, Versionen und Metadaten verwalten", graph: "Verbindungen erkunden",
+};
 
 const BOTTOM_ITEMS: NavItem[] = [
   { icon: Settings, label: "Einstellungen", view: "settings" },
@@ -54,10 +63,11 @@ export default function Sidebar({ currentView, onNavigate, openEntities, onSelec
       <button
         key={item.view}
         onClick={() => onNavigate(item.view)}
-        title={item.label}
+        title={PURPOSE[item.view] ?? item.label}
+        aria-current={active ? "page" : undefined}
         className={`
           w-full flex items-center gap-3
-          px-4 py-2.5 text-sm transition-colors cursor-pointer
+          px-4 py-2 text-sm transition-colors cursor-pointer
           ${active
             ? "text-ink border-l-2 border-ink-secondary bg-surface-1"
             : "text-ink-muted hover:text-ink-secondary border-l-2 border-transparent hover:bg-surface-1/50"
@@ -76,7 +86,7 @@ export default function Sidebar({ currentView, onNavigate, openEntities, onSelec
         <button
           onClick={onOpenSearch}
           title={`Suchen (${SEARCH_SHORTCUT_HINT})`}
-          className="w-full flex items-center gap-3 px-4 py-2.5 text-sm transition-colors cursor-pointer text-ink-muted hover:text-ink-secondary border-l-2 border-transparent hover:bg-surface-1/50"
+          className="w-full flex items-center gap-3 px-4 py-2 text-sm transition-colors cursor-pointer text-ink-muted hover:text-ink-secondary border-l-2 border-transparent hover:bg-surface-1/50"
         >
           <Search size={16} className="shrink-0" />
           <span className="flex-1 text-left truncate">Suchen</span>
@@ -84,10 +94,13 @@ export default function Sidebar({ currentView, onNavigate, openEntities, onSelec
         </button>
         <div className="border-t border-line my-1" />
       </div>
-      <div className="flex flex-col">{NAV_ITEMS.map(renderItem)}</div>
+      <nav aria-label="Story-Navigation" className="flex-1 min-h-0 overflow-y-auto pb-2">
+      {renderItem(OVERVIEW)}
+      <div className="px-4 pt-4 pb-1 text-xs font-medium text-ink-secondary">Schreiben</div>
+      {WRITING_ITEMS.map(renderItem)}
       {openEntities.length > 0 && (
         <div className="flex flex-col">
-          <div className="border-t border-line my-1" />
+          <div className="px-4 pt-2 pb-1 text-xs text-ink-muted">Offene Texte</div>
           {openEntities.map((entity) => (
             <div
               key={entity.id}
@@ -99,7 +112,8 @@ export default function Sidebar({ currentView, onNavigate, openEntities, onSelec
             >
               <button
                 onClick={() => onSelectEntity(entity.id)}
-                title={`Zurück zum Editor: ${entity.title}`}
+                title={`Weiter schreiben: ${entity.title}`}
+                aria-current={entity.active ? "page" : undefined}
                 className="flex-1 min-w-0 flex items-center gap-3 cursor-pointer text-left"
               >
                 <Pencil size={16} className={`shrink-0 ${entity.active ? "" : "text-ink-muted"}`} />
@@ -107,9 +121,9 @@ export default function Sidebar({ currentView, onNavigate, openEntities, onSelec
               </button>
               <button
                 onClick={() => onCloseEntity(entity.id)}
-                title="Editor-Tab schließen"
-                aria-label="Editor-Tab schließen"
-                className="shrink-0 opacity-0 group-hover:opacity-100 text-ink-faint hover:text-ink-secondary p-0.5 rounded"
+                title={`Text schließen: ${entity.title}`}
+                aria-label={`Text schließen: ${entity.title}`}
+                className="shrink-0 opacity-50 group-hover:opacity-100 focus-visible:opacity-100 text-ink-faint hover:text-ink-secondary p-0.5 rounded"
               >
                 <X size={12} />
               </button>
@@ -117,7 +131,11 @@ export default function Sidebar({ currentView, onNavigate, openEntities, onSelec
           ))}
         </div>
       )}
-      <div className="flex-1" />
+      <div className="px-4 pt-4 pb-1 text-xs font-medium text-ink-secondary">Planen</div>
+      {PLANNING_ITEMS.map(renderItem)}
+      <div className="px-4 pt-4 pb-1 text-xs font-medium text-ink-secondary">Nachschlagen</div>
+      {REFERENCE_ITEMS.map(renderItem)}
+      </nav>
       <div className="flex flex-col">
         <div className="border-t border-line my-1" />
         {BOTTOM_ITEMS.map(renderItem)}

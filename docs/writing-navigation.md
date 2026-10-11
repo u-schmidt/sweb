@@ -1,0 +1,27 @@
+# Writing workflow and navigation — first UX pass
+
+Implemented after the safety work and Threaded S logo. The user chose writing flow and clearer navigation as the first UX priority.
+
+## Changes
+
+- Navigation now groups views by purpose: Schreiben (Manuskript and open texts), Planen (Timeline, Kapitel, Szenen, Graph), and Nachschlagen (Charaktere, Orte, Konzepte, Glossar). Story remains the overview. Existing view IDs, navigation history and default landing view remain intact.
+- The navigation area scrolls independently so open texts cannot push settings or reference views out of reach. Active destinations expose `aria-current`. Closing an open text is visible without hovering and names the affected text.
+- Manuscript and chapter scene headers expose a stable Schreiben action for the displayed version. Scene details use the same writing label. Inline prose corrections remain available through the existing pencil control.
+- Timeline scene previews separate Szenendetails from Schreiben and name the version in the writing action. Direct writing opens the selected version, or the only existing version when no selection exists. Missing selections, multiple unselected alternatives and duplicate identities require choosing a version in scene details. Opening an editor does not change the manuscript selection.
+- Editor identity has its own full-width row above the controls, preserving the scene title and version at smaller widths. Writing and preview modes expose their selected state.
+- Enter/Space on a child control inside a collapsible scene row no longer triggers the row's collapse shortcut or suppresses the child's action.
+
+The persistence model remains autosave for text and reviewed Apply for structural changes.
+
+## Verification
+
+70 UI tests pass, including selected-alternative routing, ambiguous identities and child-control keyboard handling in both manuscript and chapter rows. The production TypeScript/Vite build passes with the existing bundle-size warning. Browser checks used the disposable mock fixture: manuscript Schreiben via Enter, Timeline preview → Schreiben, open-text navigation, and the editor at 960×720. No real story files or agent requests were used. Browser error logs were empty.
+
+## Next passes
+
+1. Adaptive layout: protect writing width when navigation, entity lists and context/Chat compete for space. The current panel remains independently resizable and can still crowd smaller windows.
+2. Version choice: distinguish the open version, manuscript selection and status; surface missing selections and unassigned scenes in the manuscript.
+3. Context continuity: preserve useful per-view tools and make the active Chat context explicit.
+4. Save/review polish and visual hierarchy: consistent text sizes, contrast, form labels, and lighter presentation for optional covers.
+
+This pass establishes clearer entry points without consolidating or removing the existing Manuskript, Kapitel and Szenen views. Those views can be evaluated after manual use of the new navigation.

@@ -731,7 +731,7 @@ export default function ScenesView({
                       className="text-xs inline-flex items-center gap-1 text-ink-secondary hover:text-ink"
                     >
                       <Edit3 size={12} />
-                      Bearbeiten
+                      Schreiben
                     </button>
                     {sceneVersions.length === 1 && (
                       <>

@@ -24,8 +24,8 @@
  *  bearbeiten" richtig, aber Lärm für "ein ganzes Buch lesen". Statt zwei
  *  Komponenten zu pflegen, schaltet dieses eine Flag zwischen einer vollen
  *  Verwaltungs-Kopfzeile (Default, ChaptersPage unverändert) und einer
- *  schlanken Lese-Kopfzeile (nur Klappen/Fokus/Titel + Edit-Icon nur bei
- *  Hover) um — die eigentliche Editier-/Speicher-Logik bleibt in beiden
+ *  schlanken Lese-Kopfzeile (Klappen/Fokus/Titel + sichtbarem Schreiben-Button)
+ *  um — die eigentliche Editier-/Speicher-Logik bleibt in beiden
  *  Fällen exakt dieselbe.
  *
  *  `chapterActions` (nur readingMode, siehe docs/ux-workflow-notes.md,
@@ -201,7 +201,7 @@ function BoundManuscriptSceneCard({
           tabIndex={0}
           onClick={onToggleCollapsed}
           onKeyDown={(e) => {
-            if (e.key !== "Enter" && e.key !== " ") return;
+            if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
             e.preventDefault();
             onToggleCollapsed();
           }}
@@ -249,10 +249,11 @@ function BoundManuscriptSceneCard({
               {effectiveVersion && (
                 <button
                   onClick={() => onOpenEditor?.(`${s.id}::${effectiveVersion.id}`)}
-                  title="Beats/Notizen im vollen Editor bearbeiten"
-                  className="opacity-0 group-hover/header:opacity-100 transition-opacity text-ink-faint hover:text-ink-secondary p-0.5 rounded hover:bg-surface-2"
+                  title={`Szene schreiben: ${s.title} — ${effectiveVersion.label || effectiveVersion.id}`}
+                  aria-label={`Szene schreiben: ${s.title}`}
+                  className="inline-flex items-center gap-1 text-ink-secondary hover:text-ink px-2 py-1 rounded border border-line hover:bg-surface-2 focus-visible:outline focus-visible:outline-2"
                 >
-                  <Edit3 size={12} />
+                  <Edit3 size={12} /> Schreiben
                 </button>
               )}
               {chapterActions && (
@@ -261,7 +262,7 @@ function BoundManuscriptSceneCard({
                     onClick={() => setMenuOpen((v) => !v)}
                     title="Struktur bearbeiten"
                     aria-label="Struktur bearbeiten"
-                    className="opacity-0 group-hover/header:opacity-100 transition-opacity text-ink-faint hover:text-ink-secondary p-0.5 rounded hover:bg-surface-2"
+                    className="opacity-60 group-hover/header:opacity-100 focus-visible:opacity-100 transition-opacity text-ink-faint hover:text-ink-secondary p-0.5 rounded hover:bg-surface-2"
                   >
                     <MoreHorizontal size={12} />
                   </button>
@@ -321,7 +322,7 @@ function BoundManuscriptSceneCard({
         tabIndex={0}
         onClick={onToggleCollapsed}
         onKeyDown={(e) => {
-          if (e.key !== "Enter" && e.key !== " ") return;
+          if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
           e.preventDefault();
           onToggleCollapsed();
         }}
@@ -398,10 +399,11 @@ function BoundManuscriptSceneCard({
                 e.stopPropagation();
                 onOpenEditor?.(`${s.id}::${effectiveVersion.id}`);
               }}
-              title="Beats/Notizen im vollen Editor bearbeiten"
-              className="text-ink-faint hover:text-ink-secondary p-0.5 rounded hover:bg-surface-2"
+              title={`Szene schreiben: ${s.title} — ${effectiveVersion.label || effectiveVersion.id}`}
+              aria-label={`Szene schreiben: ${s.title}`}
+              className="text-xs inline-flex items-center gap-1 text-ink-secondary hover:text-ink px-2 py-1 rounded border border-line hover:bg-surface-2"
             >
-              <Edit3 size={13} />
+              <Edit3 size={13} /> Schreiben
             </button>
           )}
         </div>

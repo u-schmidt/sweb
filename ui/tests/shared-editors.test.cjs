@@ -204,3 +204,19 @@ test('partial edits retain actual field line offsets for legacy separator layout
   const next = fields.replaceSceneVersionField(body, 'notes', 'new note');
   assert.equal(fields.editableSceneVersionLineOffsets(next).prose, 5);
 });
+
+for (const readingMode of [true, false]) {
+  test(`scene-row keyboard shortcuts leave child controls usable (${readingMode ? 'manuscript' : 'chapter'})`, () => {
+    const h = harness(); let toggles = 0;
+    const card = h.mount(h.prose, h.proseProps({ readingMode, onToggleCollapsed: () => toggles++ }));
+    const row = card.find(node => node.props?.role === 'button');
+    const currentTarget = {}, child = {};
+    let prevented = false;
+    row.props.onKeyDown({ key: 'Enter', target: child, currentTarget, preventDefault() { prevented = true; } });
+    assert.equal(toggles, 0);
+    assert.equal(prevented, false);
+    row.props.onKeyDown({ key: 'Enter', target: currentTarget, currentTarget, preventDefault() { prevented = true; } });
+    assert.equal(toggles, 1);
+    assert.equal(prevented, true);
+  });
+}

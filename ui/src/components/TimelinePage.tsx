@@ -9,6 +9,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { sceneWritingTarget } from "../lib/writingTarget";
 import { invoke } from "../runtime/tauri";
 import {
   BookOpen,
@@ -95,6 +96,7 @@ interface Props {
   // Cross-View-Deep-Link: ein Szenen-Chip springt zur Szene in der
   // Szenen-Ansicht statt hier inline editierbar zu sein (siehe SceneChip).
   onNavigateToEntity?: (view: string, id: string) => void;
+  onOpenEditor?: (id: string) => void;
   // Meldet das ausgewählte Event nach oben (Chat-Kontext + "zuletzt gewählt
   // pro Sicht" in App.tsx, siehe useEntityCrud).
   onFocusChange?: (id: string | null) => void;
@@ -116,7 +118,7 @@ interface Props {
   reloadSignal?: number;
 }
 
-export default function TimelinePage({ storyPath, storySlug, entities, edges, onReload, onNavigateToEntity, onFocusChange, initialSelectedId, focusRequestId, onConsumeFocusRequest, reloadSignal }: Props) {
+export default function TimelinePage({ storyPath, storySlug, entities, edges, onReload, onNavigateToEntity, onOpenEditor, onFocusChange, initialSelectedId, focusRequestId, onConsumeFocusRequest, reloadSignal }: Props) {
   const [items, setItems] = useState<TimelineItem[]>([]);
   const [issues, setIssues] = useState<TimelineIssue[]>([]);
   const [issuesOpen, setIssuesOpen] = useState(false);
@@ -893,6 +895,8 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
         <ScenePreview
           scene={scenePreview}
           {...scenePreviewDetails}
+          writingTarget={sceneWritingTarget(entities, scenePreview.id)}
+          onWrite={onOpenEditor ? (entityKey) => { onOpenEditor(entityKey); setScenePreview(null); } : undefined}
           onClose={() => setScenePreview(null)}
           onOpen={() => {
             onNavigateToEntity?.("scenes", scenePreview.id);
@@ -1278,6 +1282,8 @@ function ScenePreview({
   focusName,
   locationName,
   characterNames,
+  writingTarget,
+  onWrite,
   onClose,
   onOpen,
 }: {
@@ -1285,6 +1291,8 @@ function ScenePreview({
   focusName: string | null;
   locationName: string | null;
   characterNames: string[];
+  writingTarget: ReturnType<typeof sceneWritingTarget>;
+  onWrite?: (entityKey: string) => void;
   onClose: () => void;
   onOpen: () => void;
 }) {
@@ -1333,14 +1341,16 @@ function ScenePreview({
             <p className="text-ink-faint">Keine weiteren Details.</p>
           )}
         </div>
+        {!writingTarget && onWrite && <p className="px-4 pb-3 text-xs text-ink-muted">Zum Schreiben eine eindeutige Version in den Szenendetails wählen oder anlegen.</p>}
         <div className="flex justify-end gap-2 px-4 py-3 border-t border-line">
           <button
             onClick={onOpen}
-            className="text-xs bg-zinc-200 hover:bg-white text-zinc-900 px-3 py-1.5 rounded font-medium inline-flex items-center gap-1.5"
+            className="text-xs border border-line-strong text-ink-secondary hover:text-ink px-3 py-1.5 rounded font-medium inline-flex items-center gap-1.5"
           >
             <ExternalLink size={12} />
-            Szene öffnen
+            Szenendetails
           </button>
+          {writingTarget && onWrite && <button onClick={() => onWrite(writingTarget.entityKey)} title={`Version ${writingTarget.versionLabel} schreiben`} className="text-xs bg-ink text-surface-0 px-3 py-1.5 rounded font-medium inline-flex items-center gap-1.5 hover:opacity-90"><Pencil size={12} /> Schreiben · {writingTarget.versionLabel}</button>}
         </div>
       </div>
     </div>
