@@ -506,7 +506,7 @@ function App() {
     // nicht mehr raten, wo die Story liegt.
     storyPath ? `Story-Pfad: ${agentStoryPath ?? storyPath}` : null,
     editorEntity
-      ? `Offene Datei: ${editorResolution?.displayTitle} (${editorResolution?.bodyKey})`
+      ? `Offene Datei: ${editorEntity.type} "${editorResolution?.displayTitle}" (${editorResolution?.bodyKey})`
       : focused
         ? `Fokussierte Entität: ${focused.type} "${focused.title}" (${focused.id})`
         : null,

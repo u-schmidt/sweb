@@ -72,7 +72,7 @@ function editorHarness(invokeOverride) {
     '../lib/sceneVersion': versionBody, '../lib/markdown': { renderMarkdown: body => body },
     './SceneContextRail': { useSceneContextRailTabs: () => [] },
     '../lib/sidePanel': { usePublishSidePanelTabs: () => {} },
-    './CodeMirrorEditor': { default: 'CodeMirrorEditor' }, './SceneVersionFields': { default: 'SceneVersionFields' }, './ManuscriptSelectionNotice': { default: 'ManuscriptSelectionNotice' },
+    './CodeMirrorEditor': { default: 'CodeMirrorEditor' }, './SceneVersionFields': { default: 'SceneVersionFields' },
     'lucide-react': Object.fromEntries(['AlertCircle', 'Check', 'Eye', 'Loader2', 'Pencil', 'RefreshCw', 'Search'].map(name => [name, name])),
   };
   component = load('components/EditorView.tsx', dependencies, {

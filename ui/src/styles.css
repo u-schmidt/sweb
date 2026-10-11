@@ -139,7 +139,7 @@ html, body {
     position: absolute;
     inset: 0 0 0 auto;
     z-index: 30;
-    max-width: calc(100% - 48px);
+    max-width: calc(100% - 192px);
     box-shadow: -12px 0 28px rgb(0 0 0 / 25%);
   }
 }

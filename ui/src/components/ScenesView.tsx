@@ -45,7 +45,6 @@ import Dropdown from "./Dropdown";
 import InlineNotesCard from "./shared/InlineNotesCard";
 import { renderMarkdown } from "../lib/markdown";
 import { STATUS_DROPDOWN_OPTIONS, statusStage } from "../lib/statusMeta";
-import ManuscriptSelectionNotice from "./ManuscriptSelectionNotice";
 import { extractBeats, extractProse } from "../lib/sceneVersion";
 import { flattenTimeline } from "../lib/characterPath";
 import { useEscapeKey } from "../hooks/useEscapeKey";
@@ -718,7 +717,6 @@ export default function ScenesView({
                 oben zu verschwinden. */}
             {effectiveVersion && (
               <div className="mt-6">
-                <div className="mb-2"><ManuscriptSelectionNotice scene={selected} versions={sceneVersions} openVersionId={effectiveVersion.id} /></div>
                 <div className="flex items-center justify-between mb-2">
                   <h2 className="text-sm font-semibold text-ink-secondary uppercase tracking-wide">
                     {sceneVersions.length === 1 ? "Text" : `Version ${effectiveVersion.label || effectiveVersion.id}`}

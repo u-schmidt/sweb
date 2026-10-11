@@ -79,7 +79,7 @@ export default function SidePanel({ onClose, open, viewId, chatContextSummary, c
     function handleMove(ev: MouseEvent) {
       const delta = startX - ev.clientX; // nach links ziehen = breiter
       const max = Math.min(MAX_WIDTH, window.innerWidth < 932
-        ? window.innerWidth - 48
+        ? window.innerWidth - 192
         : window.innerWidth - 192 - 480);
       persistWidth(Math.min(max, Math.max(MIN_WIDTH, startWidth + delta)));
     }
