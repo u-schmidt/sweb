@@ -66,6 +66,7 @@ import type { Entity } from "../types";
 import ManuscriptSceneCard from "./ManuscriptSceneCard";
 import { CreateSceneModal } from "./ScenesView";
 import { resolveChapterScenes, buildManuscript } from "../lib/manuscriptChapter";
+import { manuscriptSelection } from "../lib/manuscriptSelection";
 import { formatWordCount } from "../lib/sceneVersion";
 import { slugify } from "../lib/slugify";
 import { usePublishSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
@@ -287,6 +288,9 @@ export default function ManuscriptView({
     }
   }
 
+  const includedSceneIds = new Set(chapterManuscripts.flatMap(c => c.manuscript.map(m => m.scene.id)));
+  const unassignedScenes = allScenes.filter(s => !includedSceneIds.has(s.id));
+  const selectionIssues = allScenes.filter(s => includedSceneIds.has(s.id) && manuscriptSelection(s, allVersions).issue);
   const totalScenes = chapterManuscripts.reduce((sum, c) => sum + c.manuscript.length, 0);
   const totalWords = chapterManuscripts.reduce(
     (sum, c) => sum + c.manuscript.reduce((s, m) => s + m.words, 0),
@@ -476,6 +480,15 @@ export default function ManuscriptView({
             {totalWords > 0 ? `, ${formatWordCount(totalWords)} Wörter` : ""}
           </p>
           <p className="text-sm text-ink-muted mt-2">Lesen oder direkt weiterschreiben. „Schreiben“ öffnet Beats, Ausformulierung und Notizen der angezeigten Version.</p>
+          {(selectionIssues.length > 0 || unassignedScenes.length > 0) && (
+            <details className="mt-3 rounded border border-line p-3 text-sm">
+              <summary className="cursor-pointer text-amber-400">Manuskript prüfen: {selectionIssues.length} Versionsauswahl offen · {unassignedScenes.length} Szene{unassignedScenes.length === 1 ? "" : "n"} außerhalb der Kapitel</summary>
+              <p className="text-xs text-ink-muted mt-2">Szenen außerhalb der Kapitel werden hier nicht gelesen oder mitgezählt. Bei fehlender Auswahl zeigt der Lesefluss die erste vorhandene Version als Vorschau. Die Manuskript-Version wird in den Szenendetails über den Stern gewählt.</p>
+              {selectionIssues.map(s => <div key={`version-${s.id}`} className="mt-2 text-xs"><button onClick={() => onNavigateToEntity?.("scenes", s.id)} className="text-ink-secondary underline underline-offset-2">{s.title}</button><span className="text-amber-400"> — {manuscriptSelection(s, allVersions).label}</span></div>)}
+              {unassignedScenes.map(s => <div key={`chapter-${s.id}`} className="mt-2 text-xs"><button onClick={() => onNavigateToEntity?.("scenes", s.id)} className="text-ink-secondary underline underline-offset-2">{s.title}</button><span className="text-ink-muted"> — keinem vorhandenen Kapitel zugeordnet</span></div>)}
+              {unassignedScenes.length > 0 && chapters.length > 0 && <button onClick={() => onNavigateToEntity?.("chapters", chapters[0]?.id ?? "")} className="mt-3 text-xs text-ink-secondary underline underline-offset-2">Kapitelzuordnung bearbeiten</button>}
+            </details>
+          )}
           {structureError && <p className="text-xs text-red-400 mt-1.5">{structureError}</p>}
         </div>
 

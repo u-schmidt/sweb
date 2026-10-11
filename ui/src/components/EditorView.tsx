@@ -28,6 +28,7 @@ import { resolveEditorEntity } from "../lib/editorEntity";
 import { editableSceneVersionParts, editableSceneVersionLineOffsets, replaceSceneVersionField } from "../lib/sceneVersion";
 import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from "./CodeMirrorEditor";
 import SceneVersionFields from "./SceneVersionFields";
+import ManuscriptSelectionNotice from "./ManuscriptSelectionNotice";
 import { useSceneContextRailTabs } from "./SceneContextRail";
 import { usePublishSidePanelTabs } from "../lib/sidePanel";
 import type { Entity, Edge } from "../types";
@@ -90,6 +91,7 @@ function BoundEditorView({
   onSelectionChange,
 }: Props) {
   const { entity, displayTitle, bodyKey } = resolveEditorEntity(entities, entityId);
+  const parentScene = entity?.type === "scene-version" ? entities.find(e => e.type === "scene" && e.id === entity.scene) : null;
   const initialRevision = revisions[bodyKey] ?? null;
   const initialBody = entity ? bodies[bodyKey] ?? "" : "";
   const entityFrontmatterLines = entity ? frontmatterLines[bodyKey] ?? 0 : 0;
@@ -192,6 +194,7 @@ function BoundEditorView({
         <div className="min-w-0 w-full">
           <h2 className="text-sm font-semibold text-ink break-words" title={displayTitle}>{displayTitle}</h2>
           <SaveStatusLine status={status} />
+          {parentScene && entity && <ManuscriptSelectionNotice scene={parentScene} versions={entities} openVersionId={entity.id} onChoose={onNavigateToEntity ? () => onNavigateToEntity("scenes", parentScene.id) : undefined} />}
         </div>
         {mode === "edit" && !sceneVersionParts && (
           <button

@@ -45,6 +45,7 @@ import Dropdown from "./Dropdown";
 import InlineNotesCard from "./shared/InlineNotesCard";
 import { renderMarkdown } from "../lib/markdown";
 import { STATUS_DROPDOWN_OPTIONS, statusStage } from "../lib/statusMeta";
+import ManuscriptSelectionNotice from "./ManuscriptSelectionNotice";
 import { extractBeats, extractProse } from "../lib/sceneVersion";
 import { flattenTimeline } from "../lib/characterPath";
 import { useEscapeKey } from "../hooks/useEscapeKey";
@@ -655,6 +656,7 @@ export default function ScenesView({
                       <div key={v.id} className="inline-flex items-center gap-0.5">
                         <button
                           onClick={() => setActiveVersion(v.id)}
+                          aria-pressed={isActive}
                           className={`px-3 py-1.5 rounded text-xs font-medium border transition-colors inline-flex items-center gap-1.5 ${
                             isActive
                               ? "bg-surface-1 text-ink border-ink-secondary"
@@ -666,7 +668,9 @@ export default function ScenesView({
                         </button>
                         <button
                           onClick={() => setSelectedVersion(v.id)}
-                          title={isSelected ? "Als finale Version abwählen" : "Als finale Version für den Text markieren"}
+                          title={isSelected ? "Aus Manuskript-Auswahl entfernen" : "Für das Manuskript auswählen"}
+                          aria-label={`${v.label || v.id}: ${isSelected ? "Aus Manuskript-Auswahl entfernen" : "Für das Manuskript auswählen"}`}
+                          aria-pressed={isSelected}
                           className={`p-1 rounded transition-colors ${
                             isSelected ? "text-amber-400" : "text-ink-faint hover:text-amber-400"
                           }`}
@@ -714,6 +718,7 @@ export default function ScenesView({
                 oben zu verschwinden. */}
             {effectiveVersion && (
               <div className="mt-6">
+                <div className="mb-2"><ManuscriptSelectionNotice scene={selected} versions={sceneVersions} openVersionId={effectiveVersion.id} /></div>
                 <div className="flex items-center justify-between mb-2">
                   <h2 className="text-sm font-semibold text-ink-secondary uppercase tracking-wide">
                     {sceneVersions.length === 1 ? "Text" : `Version ${effectiveVersion.label || effectiveVersion.id}`}

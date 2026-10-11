@@ -34,3 +34,13 @@ of squeezing the editor. Hiding it restores an unobstructed writing area.
 Resizing starts from the visible width and respects available space; the stored
 preferred width returns when the window grows. Main content can shrink without
 forcing the application horizontally wider.
+
+## Version clarity follow-up
+
+Editor and scene details now separate manuscript selection from the open version
+and progress status. A single unselected version is labeled automatic; alternatives
+without selection and broken/ambiguous selections are flagged. Selecting a version
+retains the existing immediate, undoable metadata action; chapter assignment
+retains structural review and Apply. The manuscript lists version
+issues and scenes omitted from all resolved chapter lists, with links to scene
+details and chapter assignment. Reading fallback behavior remains unchanged.
