@@ -6,11 +6,11 @@ Branch: `codex/editor-revision-guards`, based on `codex/editor-draft-recovery`.
 
 Every loaded entity includes a SHA-256 revision of the exact file bytes read by the parser. The revision covers body, frontmatter, comments and newline formatting; the display timestamp is not used as a concurrency token. Story loads and cache patches carry this revision together with the parsed entity and body.
 
-The full editor uses a dedicated `update_entity_body` command with a mandatory expected revision. The backend resolves the exact identity, validates it against the file, checks its current revision, stages the new text, and compares the original bytes again immediately before atomic replacement. A changed file is rejected with its current body and revision. A deleted, unparseable, ambiguous or reidentified target fails without recreation or modification. Missing frontend revisions also prevent saving.
+The full editor uses a dedicated `update_entity_body` command with a mandatory expected revision. The backend resolves the exact identity, validates it against the file, checks its current revision, and compares the original bytes again immediately before writing the new text into the file. A changed file is rejected with its current body and revision. A deleted, unparseable, ambiguous or reidentified target fails without recreation or modification. Missing frontend revisions also prevent saving.
 
 Text saves retain the frontmatter prefix byte for byte and replace only the body. Stale entity metadata sent by the UI cannot replace current fields, and text saves cannot repoint scene/chapter chains. A delimiter at EOF receives the newline necessary to separate the new body.
 
-A shared persistence mutex serializes Sweb's staged replacements, creations and batches. Two guarded writes using the same old revision cannot both succeed. This serializes publication, not every structural operation's earlier reads or file deletions.
+A shared persistence mutex serializes Sweb's writes, creations and batches. Two guarded writes using the same old revision cannot both succeed. This serializes publication, not every structural operation's earlier reads or file deletions.
 
 ## Draft workflow
 

@@ -4,13 +4,13 @@ Branch: `codex/persistence-safety`.
 
 ## File writes
 
-All Markdown writes in `writer.rs` stage their complete contents beside the destination, preserve its permission bits, sync the staged file, and publish it atomically. Existing read-only files, directories and symlinks are rejected rather than silently replaced. New files use no-clobber hard-link publication, so a concurrently appearing destination is not overwritten. The filesystem must support hard links for creation. Unix parent directories are synced after publication.
+All Markdown writes in `writer.rs` go through `persistence.rs` and write into the existing file. The file itself is kept: its extended attributes (Finder tags and comments), creation date, permissions, hard links and symlinks survive a save, and sync clients see an ordinary modification. Nothing is renamed over the target and no temporary or recovery files are created in the story folder. New files use exclusive creation, so a concurrently appearing file is never overwritten. Only plain file I/O is required; exFAT and FAT32 volumes are supported.
 
-A write or sync error before publication leaves the original file intact. A directory-sync error after publication is reported even though the new contents may already be visible; callers must invalidate their cached state and retain the draft.
+A write overwrites from the start of the file and trims it afterwards, so the file is never empty in between. A write that fails, for example on a full volume, restores the original content from memory and reports the error. Read-only files are refused unchanged. Filesystems that do not implement fsync are tolerated.
 
-Batch saves resolve every target, reject duplicate targets, render every replacement and create synced recovery copies before changing live files. Runtime commit failures attempt rollback, including the failing target. Rollback errors name affected files and retained recovery copies instead of claiming success. Interrupted batches may leave `.sweb-recovery-*` files beside the originals; these contain original contents for manual recovery. Inspect their frontmatter identity before restoring them. They are not Markdown entities and are not loaded into the story.
+Batch saves read every target before the first write. A failure restores the files the batch already wrote, except a file that was changed again in the meantime, which is kept and reported.
 
-This is atomic replacement per file, not a multi-file filesystem transaction or automatic crash recovery. Existing structural create/delete/repoint workflows still consist of multiple operations; consolidating these into recoverable structural actions belongs to the agreed saving-workflow work.
+Limits: this is not atomic replacement. A crash or power loss in the middle of a write can leave that one file with mixed old and new content, and an interrupted batch can be partially applied. Unsaved editor text is retained separately by the draft store. Git checkpoints are the recovery path for everything else.
 
 ## Identity
 
@@ -22,7 +22,7 @@ Existing duplicate IDs are reported, not automatically renamed. External writers
 
 ## Watching
 
-A burst accumulates all relevant paths, deduplicated. Both ends of renames are included; an atomic rename from a temporary file also includes its Markdown destination. The Tauri callback patches the complete batch while holding the cache lock, then emits one notification. Directory changes, uncertain notifications, overflow/rescan flags and watcher errors request a full cache rescan. Continuous events flush within one second rather than postponing delivery indefinitely; pending paths are delivered on shutdown.
+A burst accumulates all relevant paths, deduplicated. Both ends of renames are included; an atomic rename from a temporary file (as other editors perform) also includes its Markdown destination. The Tauri callback patches the complete batch while holding the cache lock, then emits one notification. Directory changes, uncertain notifications, overflow/rescan flags and watcher errors request a full cache rescan. Continuous events flush within one second rather than postponing delivery indefinitely; pending paths are delivered on shutdown.
 
 Native canonical paths are normalized to the selected root spelling so path aliases do not create duplicate/stale cache entries. Ordinary atomic-save renames retain precise per-file patching instead of forcing a full story scan. Native watcher tests complement deterministic event/cache tests; native event aggregation varies by operating system.
 
@@ -38,10 +38,11 @@ YAML comments, formatting and scalar presentation may be normalized by serializa
 
 ## Validation
 
-- 189 Rust tests passed, including 20 new regression tests.
-- Tauri `cargo check --locked --offline` passed.
-- OS-enforced 200-byte file-size limit: saving 10,000 characters returned an error and kept the original file intact; no temporary file remained.
-- Native macOS watcher probe: disposable burst-created and renamed files were covered through notifications/full-rescan fallback.
+- 199 Rust tests and 48 UI tests pass; Tauri `cargo check --locked --offline` passes.
+- APFS probe: after a text and a metadata save the file kept its inode, creation date, extended attributes and hard link; a symlinked file was saved through its link.
+- exFAT and FAT32 disk images: text save, metadata save, batch, and creation of a character and a scene all succeeded with no stray files.
+- Completely full exFAT and FAT32 volumes: an oversized save returned "No space left on device" and the original content was intact; a shorter save then succeeded.
+- Not tested: network shares, Nextcloud/Google Drive synced folders, Windows, power loss, and the desktop app itself.
 - `git diff --check` passed.
 
 Existing compiler warnings in graph/images and the unused `find_chain_beginning` helper predate this branch.
