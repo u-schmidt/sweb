@@ -152,7 +152,6 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
       await invoke("update_entity", {
         path: storyPath,
         entity: { ...owner, relationships: (owner.relationships ?? []).filter((r) => r.target !== target) },
-        body: bodies[owner.id] ?? "",
       });
       await onReload();
     } catch (e) {
@@ -181,7 +180,6 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
             },
           ],
         },
-        body: bodies[selected.id] ?? "",
       });
       setAddingRelationship(false);
       setNewRelationTarget("");

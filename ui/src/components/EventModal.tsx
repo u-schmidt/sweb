@@ -16,7 +16,6 @@ interface Props {
   storySlug: string;
   items: TimelineItem[];      // für das "nach Element"-Dropdown (after) — nur Events
   scenes: Entity[];           // alle Szenen der Story (für die Szenen-Zuordnung)
-  bodies: Record<string, string>; // id -> Body, zum Erhalt beim Umhängen einer Szene
   editing: Extract<TimelineItem, { type: "event" }> | null; // null = neues Event, sonst Bearbeiten-Modus
   initialAfter?: string;      // Vorausgewählter "Nach"-Wert bei neuem Event (von "+"-Klick auf der Achse)
   onClose: () => void;
@@ -76,7 +75,7 @@ function CategoryField({
   );
 }
 
-export default function EventModal({ storyPath, storySlug, items, scenes, bodies, editing, initialAfter, onClose, onSaved, onDeleted, onScenesChanged }: Props) {
+export default function EventModal({ storyPath, storySlug, items, scenes, editing, initialAfter, onClose, onSaved, onDeleted, onScenesChanged }: Props) {
   const isEdit = editing !== null;
   const [id, setId] = useState(editing ? editing.id : "");
   const [title, setTitle] = useState(editing ? editing.title : "");
@@ -130,7 +129,6 @@ export default function EventModal({ storyPath, storySlug, items, scenes, bodies
         await invoke("update_entity", {
           path: storyPath,
           entity: { ...scene, event: editing.id },
-          body: bodies[sceneId] ?? "",
         });
       }
       for (const sceneId of removed) {
@@ -139,7 +137,6 @@ export default function EventModal({ storyPath, storySlug, items, scenes, bodies
         await invoke("update_entity", {
           path: storyPath,
           entity: { ...scene, event: undefined },
-          body: bodies[sceneId] ?? "",
         });
       }
       setAttachedSceneIds(ids);

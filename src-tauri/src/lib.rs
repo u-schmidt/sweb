@@ -1304,7 +1304,7 @@ fn thumbnail_dir_path(app: &tauri::AppHandle) -> Option<PathBuf> {
 // kompletten `load_story`-Reload auszulösen, nur um diesen einen Zeitstempel
 // zu bekommen.
 #[tauri::command]
-fn update_entity(state: State<'_, AppState>, path: String, entity: Entity, body: String) -> Result<String, String> {
+fn update_entity(state: State<'_, AppState>, path: String, entity: Entity, body: Option<String>) -> Result<String, String> {
     let root = PathBuf::from(&path);
 
     // In eine Closure gefasst: sammelt alle berührten Pfade (für den
@@ -1352,7 +1352,12 @@ fn update_entity(state: State<'_, AppState>, path: String, entity: Entity, body:
             touched.extend(sweb::writer::repoint_chapter_timeline(&root, chapter_id, &old_after, new_after)?);
         }
 
-        sweb::writer::write_entity_to(&target, &entity, &body)?;
+        // Without an explicit body this is a metadata save: the text on disk stays untouched.
+        // Only the initialization of a freshly created entity supplies a body.
+        match &body {
+            Some(body) => sweb::writer::write_entity_to(&target, &entity, body)?,
+            None => sweb::writer::write_entity_metadata_to(&target, &entity)?,
+        }
         let written_path = target;
         let modified_at = file_modified_at(&written_path);
         touched.push(written_path);
@@ -1391,7 +1396,6 @@ fn update_entity_body(state: State<'_, AppState>, path: String, entity: Entity, 
 #[derive(Deserialize)]
 struct BatchEntityUpdate {
     entity: Entity,
-    body: String,
 }
 
 // Schreibt mehrere Entitäten gestagt, mit Rollback bei Laufzeitfehlern (siehe
@@ -1403,8 +1407,9 @@ struct BatchEntityUpdate {
 #[tauri::command]
 fn update_entities_batch(state: State<'_, AppState>, path: String, updates: Vec<BatchEntityUpdate>) -> Result<(), String> {
     let root = PathBuf::from(&path);
-    let pairs: Vec<(Entity, String)> = updates.into_iter().map(|u| (u.entity, u.body)).collect();
-    let result = sweb::writer::write_entities_batch(&root, &pairs);
+    // Batches reorder and reassign; they never carry text (see write_entities_metadata_batch).
+    let entities: Vec<Entity> = updates.into_iter().map(|u| u.entity).collect();
+    let result = sweb::writer::write_entities_metadata_batch(&root, &entities);
     match &result {
         Ok(touched) => patch_entity_cache(&state, &root, touched),
         // Rollback bei einem Fehler mittendrin (siehe write_entities_batch) —

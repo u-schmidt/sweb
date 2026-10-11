@@ -81,12 +81,10 @@ pub fn save_body(
     if content_revision(original.as_bytes()) != expected_revision {
         return Err(BodySaveError::conflict(&original));
     }
-    let count = parser::frontmatter_line_count(&original);
-    let offset: usize = original
-        .split_inclusive('\n')
-        .take(count)
-        .map(str::len)
-        .sum();
+    // extract_frontmatter also accepts an unterminated block; replacing its "body" would drop the metadata.
+    let offset = parser::body_offset(&original).ok_or_else(|| {
+        BodySaveError::io("Kein abgeschlossenes Frontmatter (schließendes --- fehlt). Der Entwurf wurde nicht geschrieben.")
+    })?;
     let prefix = &original[..offset];
     // A closing delimiter at EOF needs a newline before the first body line.
     let separator = if prefix.ends_with('\n') {
@@ -221,6 +219,17 @@ mod tests {
         assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
         let body = parser::load_one(&path).unwrap().body;
         assert!(body == "first" || body == "second");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn unterminated_frontmatter_is_never_replaced_by_the_body() {
+        let base = "---\ntype: character\nid: a\ntitle: A\nrole: hero\n";
+        let (dir, path, entity) = fixture(base);
+        let error = save_body(&dir, &entity, "text", &content_revision(base.as_bytes())).unwrap_err();
+        assert_eq!(error.kind, "io");
+        assert!(error.message.contains("Frontmatter"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), base);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         std::fs::remove_dir_all(dir).unwrap();
     }
     #[test]

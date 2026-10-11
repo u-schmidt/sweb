@@ -158,9 +158,9 @@ export default function ManuscriptView({
       await invoke("update_entities_batch", {
         path: storyPath,
         updates: [
-          { entity: { ...fromChapter, order: fromOrder }, body: bodies[fromChapter.id] ?? "" },
-          { entity: { ...toChapter, order: toOrder }, body: bodies[toChapter.id] ?? "" },
-          { entity: { ...scene, chapter: toChapter.id }, body: bodies[scene.id] ?? "" },
+          { entity: { ...fromChapter, order: fromOrder } },
+          { entity: { ...toChapter, order: toOrder } },
+          { entity: { ...scene, chapter: toChapter.id } },
         ],
       });
       await onReload();
@@ -216,12 +216,9 @@ export default function ManuscriptView({
         await invoke("update_entities_batch", {
           path: storyPath,
           updates: [
-            {
-              entity: { type: "chapter", id: newId, title: newTitle, story: storySlug, after: chapter.id, order: movingIds, images: [] },
-              body: `\n# ${newTitle}\n`,
-            },
-            { entity: { ...chapter, order: remainingIds }, body: bodies[chapter.id] ?? "" },
-            ...movingScenes.map((s) => ({ entity: { ...s, chapter: newId }, body: bodies[s.id] ?? "" })),
+            { entity: { type: "chapter", id: newId, title: newTitle, story: storySlug, after: chapter.id, order: movingIds, images: [] } },
+            { entity: { ...chapter, order: remainingIds } },
+            ...movingScenes.map((s) => ({ entity: { ...s, chapter: newId } })),
           ],
         });
       } catch (e) {
@@ -265,7 +262,7 @@ export default function ManuscriptView({
       await invoke("update_entities_batch", {
         path: storyPath,
         updates: [
-          { entity: { ...entry.chapter, order: [...orderIds, sceneId] }, body: bodies[entry.chapter.id] ?? "" },
+          { entity: { ...entry.chapter, order: [...orderIds, sceneId] } },
           {
             entity: {
               type: "scene",
@@ -278,7 +275,6 @@ export default function ManuscriptView({
               images: [],
               chapter: chapterId,
             },
-            body: `\n# ${title}\n`,
           },
         ],
       });

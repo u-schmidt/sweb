@@ -127,7 +127,6 @@ export function useEntityCrud({
       await invoke("update_entity", {
         path: storyPath,
         entity: updated,
-        body: bodies[selected.id] ?? "",
       });
       setEditing(false);
       setDrafts({});
@@ -148,7 +147,6 @@ export function useEntityCrud({
       await invoke("update_entity", {
         path: storyPath,
         entity: { ...selected, images: newImages },
-        body: bodies[selected.id] ?? "",
       });
       await onReload();
     } catch (e) {

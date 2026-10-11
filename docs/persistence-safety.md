@@ -32,6 +32,10 @@ Entity saves merge schema-owned fields into the existing YAML mapping. Unknown c
 
 YAML comments, formatting and scalar presentation may be normalized by serialization. Known model fields remain owned by the schema. These changes do not yet add revision/conflict checks for stale known-field updates or repair the React draft/navigation problems from the review.
 
+## Metadata saves and text
+
+`update_entity` without a body and `update_entities_batch` are metadata saves: they keep everything after the closing frontmatter delimiter byte for byte and never take text from the UI, whose cached copy may be older than the file. A single save is refused if the file changes between reading and replacing it. Text changes go through the revision-checked `update_entity_body`; only the initialization of a newly promoted glossary entity passes a body to `update_entity`. Files without a closing `---` are refused by text and metadata saves alike. A failed batch rollback keeps, and reports, a file that was changed again in the meantime.
+
 ## Validation
 
 - 189 Rust tests passed, including 20 new regression tests.

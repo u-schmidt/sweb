@@ -657,7 +657,8 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       const idx = findIndex(entity);
       if (idx === -1) throw `Entität '${entity.id}' nicht gefunden (Mock)`;
       entities[idx] = { ...entity };
-      bodies[bodyKey(entity)] = args.body ?? "";
+      // Wie im Backend: ohne body bleibt der Text unangetastet (Metadaten-Save).
+      if (typeof args.body === "string") bodies[bodyKey(entity)] = args.body;
       const ts = nowTs();
       modifiedAt[bodyKey(entity)] = ts;
       // Spiegelt den echten Rückgabewert (siehe update_entity in lib.rs):
@@ -670,7 +671,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     // Ziel-Entities werden VOR dem ersten Schreiben aufgelöst; fehlt eine,
     // wird die gesamte Charge abgelehnt, bevor irgendetwas geändert wurde.
     case "update_entities_batch": {
-      const updates = args.updates as { entity: AnyEntity; body: string }[];
+      const updates = args.updates as { entity: AnyEntity }[];
       const indices = updates.map(({ entity }) => {
         const idx = findIndex(entity);
         if (idx === -1) throw `Entität '${entity.id}' nicht gefunden (Mock)`;
@@ -680,9 +681,8 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       const snapshotBodies = { ...bodies };
       const snapshotModifiedAt = { ...modifiedAt };
       try {
-        updates.forEach(({ entity, body }, i) => {
+        updates.forEach(({ entity }, i) => {
           entities[indices[i]] = { ...entity };
-          bodies[bodyKey(entity)] = body ?? "";
           modifiedAt[bodyKey(entity)] = nowTs();
         });
       } catch (e) {

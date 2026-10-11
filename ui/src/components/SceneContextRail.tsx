@@ -337,7 +337,6 @@ function BoundEntityQuickCard({ entity, badge, body, revision, storyPath, onRelo
       await invoke("update_entity", {
         path: storyPath,
         entity: { ...entity, ...patch },
-        body: draft.snapshot().body,
       });
       await onReload();
     } catch (e) {

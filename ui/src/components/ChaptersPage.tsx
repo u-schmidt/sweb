@@ -258,9 +258,9 @@ export default function ChaptersPage({ entities, bodies, revisions, storyPath, s
       );
 
       const updates = [
-        { entity: { ...selected, order: newOrder }, body: bodies[selected.id] ?? "" },
-        ...toAssign.map((s) => ({ entity: { ...s, chapter: selected.id }, body: bodies[s.id] ?? "" })),
-        ...toUnassign.map((s) => ({ entity: { ...s, chapter: undefined }, body: bodies[s.id] ?? "" })),
+        { entity: { ...selected, order: newOrder } },
+        ...toAssign.map((s) => ({ entity: { ...s, chapter: selected.id } })),
+        ...toUnassign.map((s) => ({ entity: { ...s, chapter: undefined } })),
       ];
       await invoke("update_entities_batch", { path: storyPath, updates });
       await onReload();

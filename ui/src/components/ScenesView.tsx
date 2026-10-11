@@ -282,7 +282,6 @@ export default function ScenesView({
       await invoke("update_entity", {
         path: storyPath,
         entity: updated,
-        body: bodies[selected.id] ?? "",
       });
       setSceneDrafts({});
       setEditingScene(false);
@@ -301,7 +300,6 @@ export default function ScenesView({
       await invoke("update_entity", {
         path: storyPath,
         entity: { ...selected, images: newImages },
-        body: bodies[selected.id] ?? "",
       });
       await onReload();
     } catch (e) {
@@ -420,7 +418,6 @@ export default function ScenesView({
       await invoke("update_entity", {
         path: storyPath,
         entity: { ...selected, "selected-version": next },
-        body: bodies[selected.id] ?? "",
       });
       await onReload();
     } catch (e) {
@@ -437,7 +434,6 @@ export default function ScenesView({
       await invoke("update_entity", {
         path: storyPath,
         entity: { ...effectiveVersion, status, type: "scene-version" },
-        body: bodies[`${selected.id}::${effectiveVersion.id}`] ?? "",
       });
       await onReload();
     } catch (e) {

@@ -157,13 +157,29 @@ fn write_batch_with(
         let replacement = stage(path, content.as_bytes(), "write")
             .map_err(|e| format!("{}: {e}", path.display()))?;
         sync_parent(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        prepared.push((path, recovery, replacement));
+        prepared.push((path, recovery, replacement, original, content));
     }
-    for (i, (path, _, replacement)) in prepared.iter().enumerate() {
+    for (i, (path, _, replacement, _, _)) in prepared.iter().enumerate() {
         if let Err(error) = replace(replacement, path) {
             let mut failures = Vec::new();
             // Include the failing target: replacement may have succeeded before fsync failed.
-            for (target, recovery, _) in &prepared[..=i] {
+            for (target, recovery, _, original, content) in &prepared[..=i] {
+                // Restore only what this batch wrote; anything else is a later external edit.
+                match fs::read(target) {
+                    Ok(current) if &current == original => continue,
+                    Ok(current) if current != content.as_bytes() => {
+                        failures.push(format!(
+                            "{} wurde erneut geändert; Rollback hat diese Änderung erhalten",
+                            target.display()
+                        ));
+                        continue;
+                    }
+                    Ok(_) => (),
+                    Err(e) => {
+                        failures.push(format!("{}: {e}", target.display()));
+                        continue;
+                    }
+                }
                 if let Err(e) = commit(recovery, target, false) {
                     failures.push(format!("{}: {e}", target.display()));
                 }
@@ -171,10 +187,10 @@ fn write_batch_with(
             if !failures.is_empty() {
                 let recovery_paths: Vec<_> = prepared
                     .iter()
-                    .map(|(_, backup, _)| backup.path.display().to_string())
+                    .map(|(_, backup, ..)| backup.path.display().to_string())
                     .collect();
                 // Keep all remaining recovery files for manual repair; never claim successful rollback.
-                for (_, recovery, _) in prepared {
+                for (_, recovery, ..) in prepared {
                     std::mem::forget(recovery);
                 }
                 return Err(format!("Schreiben fehlgeschlagen: {error}. Rollback fehlgeschlagen: {}. Recovery-Dateien: {}", failures.join("; "), recovery_paths.join(", ")));
@@ -250,6 +266,30 @@ mod tests {
         assert_eq!(fs::read_to_string(a).unwrap(), "a");
         assert_eq!(fs::read_to_string(b).unwrap(), "b");
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+        fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn batch_rollback_preserves_an_external_edit_and_keeps_recovery_copies() {
+        let dir = directory();
+        let a = dir.join("a.md");
+        let b = dir.join("b.md");
+        fs::write(&a, "a").unwrap();
+        fs::write(&b, "b").unwrap();
+        let result = write_batch_with(
+            &[(a.clone(), "new a".into()), (b.clone(), "new b".into())],
+            |staged, path| {
+                commit(staged, path, false)?;
+                if path == b {
+                    fs::write(&a, "external")?;
+                    return Err(io::Error::other("injected failure"));
+                }
+                Ok(())
+            },
+        );
+        let error = result.unwrap_err();
+        assert!(error.contains("Rollback hat diese Änderung erhalten"));
+        assert_eq!(fs::read_to_string(&a).unwrap(), "external");
+        assert_eq!(fs::read_to_string(&b).unwrap(), "b");
         fs::remove_dir_all(dir).unwrap();
     }
     #[test]

@@ -116,7 +116,7 @@ interface Props {
   reloadSignal?: number;
 }
 
-export default function TimelinePage({ storyPath, storySlug, entities, edges, bodies, onReload, onNavigateToEntity, onFocusChange, initialSelectedId, focusRequestId, onConsumeFocusRequest, reloadSignal }: Props) {
+export default function TimelinePage({ storyPath, storySlug, entities, edges, onReload, onNavigateToEntity, onFocusChange, initialSelectedId, focusRequestId, onConsumeFocusRequest, reloadSignal }: Props) {
   const [items, setItems] = useState<TimelineItem[]>([]);
   const [issues, setIssues] = useState<TimelineIssue[]>([]);
   const [issuesOpen, setIssuesOpen] = useState(false);
@@ -387,7 +387,6 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, bo
       await invoke("update_entity", {
         path: storyPath,
         entity: updated,
-        body: bodies[sceneId] ?? "",
       });
       load();
       await onReload();
@@ -908,7 +907,6 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, bo
           storySlug={storySlug}
           items={items}
           scenes={entities.filter((e) => e.type === "scene")}
-          bodies={bodies}
           editing={modal.kind === "edit" ? modal.item : null}
           initialAfter={modal.kind === "new" ? modal.after : undefined}
           onClose={() => setModal(null)}

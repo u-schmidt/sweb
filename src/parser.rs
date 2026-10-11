@@ -97,6 +97,16 @@ pub fn frontmatter_line_count(content: &str) -> usize {
     0
 }
 
+// Byte offset of the text after the closing delimiter line. None without a closed
+// frontmatter: such a file has no separable body, so body/metadata writers must refuse it.
+pub fn body_offset(content: &str) -> Option<usize> {
+    let count = frontmatter_line_count(content);
+    if count == 0 {
+        return None;
+    }
+    Some(content.split_inclusive('\n').take(count).map(str::len).sum())
+}
+
 // Sammelt rekursiv alle Dateien mit .md-Endung unterhalb von dir.
 fn collect_md_files(dir: &Path) -> Vec<PathBuf> {
     let mut result = Vec::new();

@@ -257,11 +257,29 @@ test('save acknowledgements patch the revision alongside body and display timest
 test('browser mock exposes guarded revisions and preserves current metadata in text saves', async () => {
   const { mockInvoke } = load('mock/mockBackend.ts', {}, { setTimeout(fn) { fn(); return 0; } });
   const initial = await mockInvoke('load_story', {}), tom = initial.entities.find(e => e.id === 'tom');
-  await mockInvoke('update_entity', { entity: { ...tom, title: 'New metadata' }, body: initial.bodies.tom });
+  await mockInvoke('update_entity', { entity: { ...tom, title: 'New metadata' } });
   await assert.rejects(mockInvoke('update_entity_body', { entity: tom, body: 'local', expectedRevision: initial.revisions.tom }), error => error.kind === 'conflict');
   const fresh = await mockInvoke('load_story', {});
   const receipt = await mockInvoke('update_entity_body', { entity: tom, body: 'local', expectedRevision: fresh.revisions.tom });
   const result = await mockInvoke('load_story', {});
   assert.equal(result.entities.find(e => e.id === 'tom').title, 'New metadata');
   assert.equal(result.bodies.tom, 'local'); assert.equal(result.revisions.tom, receipt.revision);
+});
+
+test('metadata saves never send or replace text', async () => {
+  const { mockInvoke } = load('mock/mockBackend.ts', {}, { setTimeout(fn) { fn(); return 0; } });
+  const initial = await mockInvoke('load_story', {}), tom = initial.entities.find(e => e.id === 'tom');
+  await mockInvoke('update_entity', { entity: { ...tom, title: 'Renamed' } });
+  await mockInvoke('update_entities_batch', { updates: [{ entity: { ...tom, title: 'Renamed again' } }] });
+  const result = await mockInvoke('load_story', {});
+  assert.equal(result.entities.find(e => e.id === 'tom').title, 'Renamed again');
+  assert.equal(result.bodies.tom, initial.bodies.tom);
+  // Only the initialization of a newly promoted glossary entity supplies text.
+  const sources = fs.readdirSync(path.join(__dirname, '../src/components')).filter(f => f.endsWith('.tsx'))
+    .map(f => [f, fs.readFileSync(path.join(__dirname, '../src/components', f), 'utf8')])
+    .concat([['useEntityCrud.ts', fs.readFileSync(path.join(__dirname, '../src/hooks/useEntityCrud.ts'), 'utf8')]]);
+  for (const [file, source] of sources) {
+    const calls = source.split(/invoke\("update_entit(?:y|ies_batch)",/).slice(1).map(part => part.slice(0, 600).split('});')[0]);
+    for (const call of calls) if (file !== 'GlossaryPage.tsx') assert.doesNotMatch(call, /\bbody:/, file);
+  }
 });

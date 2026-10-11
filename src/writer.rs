@@ -210,6 +210,40 @@ pub fn write_entity_to(path: &Path, entity: &Entity, body: &str) -> Result<(), S
     persistence::write(path, content).map_err(|e| format!("Fehler beim Schreiben von {}: {e}", path.display()))
 }
 
+// Metadata saves never carry text: the UI's cached body may be older than the file (agent or
+// editor edits). Everything after the closing delimiter is kept byte for byte.
+fn render_metadata(path: &Path, entity: &Entity) -> Result<(String, String), String> {
+    let original = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let offset = parser::body_offset(&original)
+        .ok_or_else(|| format!("{}: kein abgeschlossenes Frontmatter; nichts geschrieben", path.display()))?;
+    let frontmatter = render_entity(path, entity, "")?;
+    let content = format!("{frontmatter}{}", &original[offset..]);
+    Ok((original, content))
+}
+
+// Refuses instead of overwriting when the file changes between reading and replacing it.
+pub fn write_entity_metadata_to(path: &Path, entity: &Entity) -> Result<(), String> {
+    let (original, content) = render_metadata(path, entity)?;
+    match persistence::write_if_unchanged(path, original.as_bytes(), content.as_bytes()) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(format!("{} wurde gerade geändert; nichts geschrieben. Bitte erneut versuchen.", path.display())),
+        Err(e) => Err(format!("Fehler beim Schreiben von {}: {e}", path.display())),
+    }
+}
+
+pub fn write_entities_metadata_batch(root: &Path, entities: &[Entity]) -> Result<Vec<PathBuf>, String> {
+    let loaded = parser::load_entities(root);
+    let mut rendered = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for entity in entities {
+        let found = unique(&loaded, |candidate| same_identity(candidate, entity))?;
+        if !seen.insert(found.path.clone()) { return Err("Mehrfaches Update derselben Datei in einer Charge".into()); }
+        rendered.push((found.path.clone(), render_metadata(&found.path, entity)?.1));
+    }
+    persistence::write_batch(&rendered)?;
+    Ok(rendered.into_iter().map(|(path, _)| path).collect())
+}
+
 // Prepare every replacement and recovery copy before publishing a batch.
 // Runtime failures roll back atomically per file; rollback errors report recovery paths.
 // Multiple files are not a filesystem transaction: interrupted batches retain recovery copies.
@@ -3170,6 +3204,33 @@ mod tests {
         let yaml: serde_yaml::Value = serde_yaml::from_str(&parser::extract_frontmatter(&content).unwrap()).unwrap();
         assert_eq!(yaml["relationships"][0]["custom-strength"].as_u64(), Some(3));
         assert!(yaml["relationships"][0].get("reverse_label").is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn metadata_writes_keep_the_exact_text_on_disk() {
+        let dir = safety_dir("metadata-text"); let a = dir.join("a.md"); let b = dir.join("b.md");
+        std::fs::write(&a, "---\ntype: character\nid: a\ntitle: A\n---\r\n\r\n  newer text on disk  \r\n\r\n").unwrap();
+        std::fs::write(&b, "---\ntype: character\nid: b\ntitle: B\n---\nb text").unwrap();
+        let rename = |path: &Path, title: &str| {
+            let mut entity = parser::load_one(path).unwrap().entity;
+            let Entity::Character(c) = &mut entity else { panic!() };
+            c.common.title = title.into();
+            entity
+        };
+        write_entity_metadata_to(&a, &rename(&a, "A2")).unwrap();
+        let saved = std::fs::read_to_string(&a).unwrap();
+        assert!(saved.contains("title: A2") && saved.ends_with("---\n\r\n  newer text on disk  \r\n\r\n"));
+        write_entities_metadata_batch(&dir, &[rename(&a, "A3"), rename(&b, "B2")]).unwrap();
+        assert!(std::fs::read_to_string(&a).unwrap().ends_with("\r\n  newer text on disk  \r\n\r\n"));
+        let saved = std::fs::read_to_string(&b).unwrap();
+        assert!(saved.contains("title: B2") && saved.ends_with("---\nb text"));
+        // No closing delimiter: there is no text boundary to preserve, so nothing is written.
+        let open = "---\ntype: character\nid: a\ntitle: A\n";
+        let entity = rename(&a, "A4");
+        std::fs::write(&a, open).unwrap();
+        assert!(write_entity_metadata_to(&a, &entity).is_err());
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), open);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
