@@ -4,14 +4,18 @@
  *  Manuskript, Kapitel and Szenen for everyday writing; those views still exist
  *  under "Weitere Ansichten" in the sidebar.
  *
+ *  Many scenes are written long before they get a chapter, so scenes without
+ *  one are a full part of the outline: counted at the top and listed in
+ *  timeline order, the order they are planned in.
+ *
  *  A scene opens on its manuscript version (selected, otherwise the first one).
  *  Versions only surface as a switcher when a scene has more than one. Scenes
  *  are reordered and moved between chapters by dragging them in the outline. */
 
-import { useMemo, useState, type DragEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { invoke } from "../runtime/tauri";
 import { ChevronDown, ChevronRight, Plus, SlidersHorizontal, Star } from "lucide-react";
-import type { Entity } from "../types";
+import type { Entity, TimelineItem } from "../types";
 import { buildManuscript, resolveChapterScenes, type ManuscriptEntry } from "../lib/manuscriptChapter";
 import { planSceneMove, uniqueId } from "../lib/outlineMove";
 import { formatWordCount } from "../lib/sceneVersion";
@@ -63,7 +67,26 @@ export function firstDeskTarget(entities: Entity[]): string | null {
 }
 
 export default function WritingDesk({ entities, bodies, storyPath, storySlug, activeEntityId, onOpen, onReload, onNavigateToEntity, children }: Props) {
-  const { scenes, chapters, loose } = useMemo(() => buildOutline(entities, bodies), [entities, bodies]);
+  const outline = useMemo(() => buildOutline(entities, bodies), [entities, bodies]);
+  const { scenes, chapters } = outline;
+  // Chronological scene order from the backend; `entities` is a dependency so
+  // the order follows reloads (same pattern as ScenesView).
+  const [timelineOrder, setTimelineOrder] = useState<string[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    invoke<TimelineItem[]>("full_timeline", { path: storyPath })
+      .then((items) => {
+        if (cancelled) return;
+        setTimelineOrder(items.flatMap((item) => item.type === "standalone_scene" ? [item.id] : item.scenes.map((s) => s.id)));
+      })
+      .catch(() => { if (!cancelled) setTimelineOrder([]); });
+    return () => { cancelled = true; };
+  }, [storyPath, entities]);
+  const loose = useMemo(() => {
+    const position = (id: string) => { const at = timelineOrder.indexOf(id); return at === -1 ? Number.MAX_SAFE_INTEGER : at; };
+    return [...outline.loose].sort((a, b) => position(a.scene.id) - position(b.scene.id));
+  }, [outline.loose, timelineOrder]);
+  const looseRef = useRef<HTMLDivElement>(null);
   const [collapsed, setCollapsedState] = useState(collapsedChapters);
   const [adding, setAdding] = useState<Adding | null>(null);
   const [title, setTitle] = useState("");
@@ -212,6 +235,14 @@ export default function WritingDesk({ entities, bodies, storyPath, storySlug, ac
   return (
     <div className="h-full flex min-w-0">
       <aside className="w-60 shrink-0 border-r border-line flex flex-col min-h-0">
+        {loose.length > 0 && (
+          <button
+            onClick={() => looseRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
+            className="shrink-0 px-3 py-2 border-b border-line text-left text-xs text-ink-muted hover:text-ink-secondary cursor-pointer"
+          >
+            {scenes.length} Szenen · <span className="underline underline-offset-2">{loose.length} ohne Kapitel</span>
+          </button>
+        )}
         <nav aria-label="Gliederung" className="flex-1 min-h-0 overflow-y-auto py-2">
           {chapters.map(({ chapter, entries }, index) => {
             const open = !collapsed.has(chapter.id);
@@ -261,9 +292,10 @@ export default function WritingDesk({ entities, bodies, storyPath, storySlug, ac
           )}
 
           {loose.length > 0 && (
-            <div className="mt-3 pt-2 border-t border-line">
-              <div className="pl-2 pr-2 py-1.5 text-xs font-semibold text-ink-muted" title="Diese Szenen stehen in keinem Kapitel. Zieh sie in ein Kapitel, um sie ins Manuskript aufzunehmen.">
-                Ohne Kapitel
+            <div ref={looseRef} className="mt-3 pt-2 border-t border-line">
+              <div className="pl-2 pr-2 py-1.5 text-xs font-semibold text-ink-secondary" title="Diese Szenen stehen in keinem Kapitel, in der Reihenfolge der Timeline. Zieh sie in ein Kapitel, um sie ins Manuskript aufzunehmen.">
+                Ohne Kapitel · {loose.length}
+                <span className="block font-normal text-ink-faint">in Timeline-Reihenfolge</span>
               </div>
               {loose.map((entry) => sceneRow(entry, null))}
             </div>
