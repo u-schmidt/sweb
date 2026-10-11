@@ -562,6 +562,7 @@ function App() {
             <Home size={14} />
           </button>
         )}
+        <img src="/favicon.svg" alt="" aria-hidden="true" draggable={false} className="w-6 h-6 shrink-0" />
         <span className="text-sm font-semibold tracking-tight">Sweb</span>
         <span className="text-ink-faint text-[10px]">Story-Web</span>
         <div data-tauri-drag-region className="flex-1" />
