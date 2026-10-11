@@ -354,26 +354,23 @@ function BoundEditorView({
 }
 
 function SaveStatusLine({ status }: { status: DraftStatus }) {
-  if (status === "pending" || status === "conflict") {
-    return <p className="text-[11px] text-amber-400">{status === "conflict" ? "Extern geändert — Entwurf erhalten" : "Änderungen ausstehend"}</p>;
-  }
-  if (status === "saving") {
-    return (
-      <p className="text-[11px] text-ink-muted inline-flex items-center gap-1">
-        <Loader2 size={10} className="animate-spin" /> Speichert…
-      </p>
-    );
-  }
-  if (status === "error") {
-    return (
-      <p className="text-[11px] text-red-400 inline-flex items-center gap-1">
-        <AlertCircle size={10} /> Nicht gespeichert
-      </p>
-    );
-  }
+  const label = status === "pending" ? "Änderungen ausstehend"
+    : status === "conflict" ? "Extern geändert — Entwurf erhalten"
+    : status === "saving" ? "Speichert…"
+    : status === "error" ? "Nicht gespeichert" : "Gespeichert";
+  const color = status === "pending" || status === "conflict" ? "text-amber-400"
+    : status === "error" ? "text-red-400"
+    : status === "saving" ? "text-ink-muted" : "text-ink-faint";
+  // One fixed-height block for every state: inline-flex otherwise adds baseline space
+  // that the plain pending paragraph does not have, moving the editor on each autosave.
   return (
-    <p className="text-[11px] text-ink-faint inline-flex items-center gap-1">
-      <Check size={10} /> Gespeichert
+    <p className={`h-5 flex items-center gap-1 text-[11px] leading-5 min-w-0 ${color}`} title={label}>
+      <span className="w-2.5 shrink-0 flex items-center justify-center" aria-hidden="true">
+        {status === "saving" ? <Loader2 size={10} className="animate-spin" />
+          : status === "error" || status === "conflict" ? <AlertCircle size={10} />
+          : status === "saved" ? <Check size={10} /> : null}
+      </span>
+      <span className="truncate">{label}</span>
     </p>
   );
 }
