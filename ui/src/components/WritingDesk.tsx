@@ -14,7 +14,7 @@
 
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { invoke } from "../runtime/tauri";
-import { ChevronDown, ChevronRight, Plus, SlidersHorizontal, Star } from "lucide-react";
+import { ChevronDown, ChevronRight, Pencil, Plus, SlidersHorizontal, Star } from "lucide-react";
 import type { Entity, TimelineItem } from "../types";
 import { buildManuscript, resolveChapterScenes, type ManuscriptEntry } from "../lib/manuscriptChapter";
 import { planSceneMove, uniqueId } from "../lib/outlineMove";
@@ -34,7 +34,7 @@ interface Props {
   children: ReactNode;
 }
 
-type Adding = { kind: "scene"; chapterId: string } | { kind: "chapter" };
+type Adding = { kind: "scene"; chapterId: string } | { kind: "chapter" } | { kind: "rename"; chapterId: string };
 type DropTarget = { chapterId: string; beforeSceneId: string | null };
 
 // Survives leaving and re-entering the desk within one app session.
@@ -135,7 +135,14 @@ export default function WritingDesk({ entities, bodies, storyPath, storySlug, ac
     if (!adding || !name) return;
     const id = uniqueId(slugify(name) || adding.kind, entities.map((e) => e.id));
     void run(async () => {
-      if (adding.kind === "chapter") {
+      if (adding.kind === "rename") {
+        const target = chapters.find((c) => c.chapter.id === adding.chapterId)?.chapter;
+        // Metadata-only write: the chapter's own notes text stays as it is on disk.
+        if (target && target.title !== name) {
+          await invoke("update_entities_batch", { path: storyPath, updates: [{ entity: { ...target, title: name } }] });
+          await onReload();
+        }
+      } else if (adding.kind === "chapter") {
         const last = chapters[chapters.length - 1]?.chapter.id ?? "";
         await invoke("create_chapter", { path: storyPath, chapterId: id, story: storySlug, title: name, after: last });
         await onReload();
@@ -225,7 +232,7 @@ export default function WritingDesk({ entities, bodies, storyPath, storySlug, ac
         if (e.key === "Enter") submitAdding();
         if (e.key === "Escape") { setAdding(null); setTitle(""); }
       }}
-      onBlur={() => { if (!title.trim()) setAdding(null); }}
+      onBlur={() => { if (!title.trim() || adding?.kind === "rename") { setAdding(null); setTitle(""); } }}
       placeholder={placeholder}
       aria-label={placeholder}
       className="mx-3 my-1 w-[calc(100%-1.5rem)] bg-surface-0 border border-line-strong rounded px-2 py-1 text-sm text-ink outline-none focus:border-ink-muted"
@@ -253,9 +260,11 @@ export default function WritingDesk({ entities, bodies, storyPath, storySlug, ac
                 onDrop={(e) => { e.preventDefault(); dropOn({ chapterId: chapter.id, beforeSceneId: null }); }}
                 className={`pb-2 ${isDrop(chapter.id, null) ? "bg-surface-1/60" : ""}`}
               >
+                {adding?.kind === "rename" && adding.chapterId === chapter.id ? titleInput("Kapiteltitel") : (
                 <div className="group flex items-center pr-2">
                   <button
                     onClick={() => toggleChapter(chapter.id)}
+                    onDoubleClick={() => { setTitle(chapter.title); setAdding({ kind: "rename", chapterId: chapter.id }); }}
                     aria-expanded={open}
                     title={chapter.title}
                     className="flex-1 min-w-0 flex items-center gap-1.5 pl-2 py-1.5 text-left text-xs font-semibold text-ink-secondary hover:text-ink cursor-pointer"
@@ -263,6 +272,14 @@ export default function WritingDesk({ entities, bodies, storyPath, storySlug, ac
                     {open ? <ChevronDown size={12} className="shrink-0" /> : <ChevronRight size={12} className="shrink-0" />}
                     <span className="text-ink-muted tabular-nums shrink-0">{index + 1}</span>
                     <span className="truncate">{chapter.title}</span>
+                  </button>
+                  <button
+                    onClick={() => { setTitle(chapter.title); setAdding({ kind: "rename", chapterId: chapter.id }); }}
+                    title={`${chapter.title} umbenennen`}
+                    aria-label={`${chapter.title} umbenennen`}
+                    className="shrink-0 p-1 rounded text-ink-faint opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-ink-secondary hover:bg-surface-2"
+                  >
+                    <Pencil size={11} />
                   </button>
                   <button
                     onClick={() => { if (!open) toggleChapter(chapter.id); setTitle(""); setAdding({ kind: "scene", chapterId: chapter.id }); }}
@@ -273,6 +290,7 @@ export default function WritingDesk({ entities, bodies, storyPath, storySlug, ac
                     <Plus size={12} />
                   </button>
                 </div>
+                )}
                 {open && entries.map((entry) => sceneRow(entry, chapter.id))}
                 {open && entries.length === 0 && adding?.kind !== "scene" && (
                   <p className="pl-7 pr-2 py-1 text-xs text-ink-faint">Noch keine Szene</p>
