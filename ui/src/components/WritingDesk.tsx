@@ -8,6 +8,11 @@
  *  one are a full part of the outline: counted at the top and listed in
  *  timeline order, the order they are planned in.
  *
+ *  The outline has two orders. "Timeline" lists every scene under its event,
+ *  with the focus character's colour, because events and their clusters are
+ *  what the story is remembered by. "Kapitel" is the reading order, where the
+ *  book is assembled. Both lead to the same editor.
+ *
  *  A scene opens on its manuscript version (selected, otherwise the first one).
  *  Versions only surface as a switcher when a scene has more than one. Scenes
  *  are reordered and moved between chapters by dragging them in the outline. */
@@ -15,15 +20,17 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { invoke } from "../runtime/tauri";
 import { ChevronDown, ChevronRight, Pencil, Plus, SlidersHorizontal, Star } from "lucide-react";
-import type { Entity, TimelineItem } from "../types";
+import type { Edge, Entity, TimelineItem } from "../types";
 import { buildManuscript, resolveChapterScenes, type ManuscriptEntry } from "../lib/manuscriptChapter";
 import { planSceneMove, uniqueId } from "../lib/outlineMove";
 import { formatWordCount } from "../lib/sceneVersion";
 import { slugify } from "../lib/slugify";
 import { statusStage } from "../lib/statusMeta";
+import { useCharacterColors } from "../lib/characterColors";
 
 interface Props {
   entities: Entity[];
+  edges: Edge[];
   bodies: Record<string, string>;
   storyPath: string;
   storySlug: string;
@@ -35,6 +42,8 @@ interface Props {
 }
 
 type Adding = { kind: "scene"; chapterId: string } | { kind: "chapter" } | { kind: "rename"; chapterId: string };
+type OutlineMode = "timeline" | "chapters";
+const MODE_STORAGE_KEY = "sweb.deskOutlineMode";
 type DropTarget = { chapterId: string; beforeSceneId: string | null };
 
 // Survives leaving and re-entering the desk within one app session.
@@ -66,22 +75,32 @@ export function firstDeskTarget(entities: Entity[]): string | null {
   return null;
 }
 
-export default function WritingDesk({ entities, bodies, storyPath, storySlug, activeEntityId, onOpen, onReload, onNavigateToEntity, children }: Props) {
+export default function WritingDesk({ entities, edges, bodies, storyPath, storySlug, activeEntityId, onOpen, onReload, onNavigateToEntity, children }: Props) {
   const outline = useMemo(() => buildOutline(entities, bodies), [entities, bodies]);
   const { scenes, chapters } = outline;
   // Chronological scene order from the backend; `entities` is a dependency so
   // the order follows reloads (same pattern as ScenesView).
-  const [timelineOrder, setTimelineOrder] = useState<string[]>([]);
+  const [timeline, setTimeline] = useState<TimelineItem[]>([]);
+  const [mode, setModeState] = useState<OutlineMode>(() => window.localStorage.getItem(MODE_STORAGE_KEY) === "chapters" ? "chapters" : "timeline");
+  function setMode(next: OutlineMode) {
+    window.localStorage.setItem(MODE_STORAGE_KEY, next);
+    setModeState(next);
+  }
+  const characterColors = useCharacterColors(entities, edges);
+  const characterName = (id: string) => entities.find((e) => e.type === "character" && e.id === id)?.title ?? id;
   useEffect(() => {
     let cancelled = false;
     invoke<TimelineItem[]>("full_timeline", { path: storyPath })
       .then((items) => {
-        if (cancelled) return;
-        setTimelineOrder(items.flatMap((item) => item.type === "standalone_scene" ? [item.id] : item.scenes.map((s) => s.id)));
+        if (!cancelled) setTimeline(items);
       })
-      .catch(() => { if (!cancelled) setTimelineOrder([]); });
+      .catch(() => { if (!cancelled) setTimeline([]); });
     return () => { cancelled = true; };
   }, [storyPath, entities]);
+  const timelineOrder = useMemo(
+    () => timeline.flatMap((item) => item.type === "standalone_scene" ? [item.id] : item.scenes.map((s) => s.id)),
+    [timeline],
+  );
   const loose = useMemo(() => {
     const position = (id: string) => { const at = timelineOrder.indexOf(id); return at === -1 ? Number.MAX_SAFE_INTEGER : at; };
     return [...outline.loose].sort((a, b) => position(a.scene.id) - position(b.scene.id));
@@ -96,7 +115,10 @@ export default function WritingDesk({ entities, bodies, storyPath, storySlug, ac
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
 
   const activeSceneId = activeEntityId?.includes("::") ? activeEntityId.split("::")[0] : null;
-  const activeEntry = [...chapters.flatMap((c) => c.entries), ...loose].find((m) => m.scene.id === activeSceneId) ?? null;
+  const allEntries = useMemo(() => [...chapters.flatMap((c) => c.entries), ...loose], [chapters, loose]);
+  const entryFor = (sceneId: string) => allEntries.find((m) => m.scene.id === sceneId);
+  const activeEntry = allEntries.find((m) => m.scene.id === activeSceneId) ?? null;
+  const offTimeline = allEntries.filter((m) => !timelineOrder.includes(m.scene.id));
 
   function toggleChapter(id: string) {
     const next = new Set(collapsed);
@@ -199,7 +221,7 @@ export default function WritingDesk({ entities, bodies, storyPath, storySlug, ac
     return (
       <div
         key={scene.id}
-        draggable
+        draggable={mode === "chapters"}
         onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", scene.id); setDragId(scene.id); }}
         onDragEnd={() => { setDragId(null); setDropTarget(null); }}
         onDragOver={chapterId ? (e) => dragOver(e, { chapterId, beforeSceneId: scene.id }) : undefined}
@@ -210,11 +232,16 @@ export default function WritingDesk({ entities, bodies, storyPath, storySlug, ac
           onClick={() => openScene(entry)}
           aria-current={active ? "page" : undefined}
           title={scene.title}
-          className={`flex-1 min-w-0 flex items-center gap-2 pl-7 pr-2 py-1.5 text-left text-sm cursor-pointer ${
+          className={`flex-1 min-w-0 flex items-center gap-2 pl-5 pr-2 py-1.5 text-left text-sm cursor-pointer ${
             active ? "bg-surface-1 text-ink" : "text-ink-muted hover:text-ink-secondary hover:bg-surface-1/50"
           }`}
         >
           <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusStage(effectiveVersion?.status).dotClass}`} title={statusStage(effectiveVersion?.status).label} />
+          {scene.focus && (
+            <span className={`shrink-0 max-w-16 truncate rounded px-1 text-[9px] font-semibold uppercase tracking-wide ${characterColors.get(scene.focus) ?? "bg-surface-2 text-ink-muted"}`} title={`Fokus: ${characterName(scene.focus)}`}>
+              {characterName(scene.focus).split(" ")[0]}
+            </span>
+          )}
           <span className="truncate flex-1">{scene.title}</span>
           {words > 0 && <span className="text-[10px] text-ink-faint tabular-nums shrink-0">{formatWordCount(words)}</span>}
         </button>
@@ -241,8 +268,23 @@ export default function WritingDesk({ entities, bodies, storyPath, storySlug, ac
 
   return (
     <div className="h-full flex min-w-0">
-      <aside className="w-60 shrink-0 border-r border-line flex flex-col min-h-0">
-        {loose.length > 0 && (
+      <aside className="w-64 shrink-0 border-r border-line flex flex-col min-h-0">
+        <div role="tablist" aria-label="Reihenfolge der Gliederung" className="shrink-0 flex gap-1 px-2 py-1.5 border-b border-line">
+          {([["timeline", "Timeline"], ["chapters", "Kapitel"]] as const).map(([value, label]) => (
+            <button
+              key={value}
+              role="tab"
+              aria-selected={mode === value}
+              onClick={() => setMode(value)}
+              className={`flex-1 px-2 py-1 rounded text-xs font-medium cursor-pointer ${
+                mode === value ? "bg-surface-2 text-ink" : "text-ink-muted hover:text-ink-secondary hover:bg-surface-1"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {mode === "chapters" && loose.length > 0 && (
           <button
             onClick={() => looseRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
             className="shrink-0 px-3 py-2 border-b border-line text-left text-xs text-ink-muted hover:text-ink-secondary cursor-pointer"
@@ -250,6 +292,37 @@ export default function WritingDesk({ entities, bodies, storyPath, storySlug, ac
             {scenes.length} Szenen · <span className="underline underline-offset-2">{loose.length} ohne Kapitel</span>
           </button>
         )}
+        {mode === "timeline" && (
+          <nav aria-label="Gliederung" className="flex-1 min-h-0 overflow-y-auto py-2">
+            {timeline.map((item, index) => {
+              if (item.type === "standalone_scene") {
+                const entry = entryFor(item.id);
+                return entry ? <div key={`scene-${item.id}`} className="pb-2">{sceneRow(entry, null)}</div> : null;
+              }
+              const rows = item.scenes.map((stub) => entryFor(stub.id)).filter((m): m is ManuscriptEntry => !!m);
+              if (item.type === "unassigned_bucket" && rows.length === 0) return null;
+              return (
+                <div key={item.type === "event" ? `event-${item.id}` : `bucket-${index}`} className="pb-2">
+                  <div className="px-3 pt-1.5 pb-1">
+                    {item.type === "event" && item.date && <div className="text-[10px] text-ink-faint tabular-nums">{item.date}</div>}
+                    <div className={`text-xs font-semibold ${rows.length > 0 ? "text-ink-secondary" : "text-ink-faint"}`} title={item.type === "event" ? item.description || item.title : undefined}>
+                      {item.type === "event" ? item.title : "Ohne Event"}
+                    </div>
+                  </div>
+                  {rows.map((entry) => sceneRow(entry, null))}
+                </div>
+              );
+            })}
+            {offTimeline.length > 0 && timeline.length > 0 && (
+              <div className="mt-2 pt-2 border-t border-line">
+                <div className="px-3 py-1.5 text-xs font-semibold text-ink-muted">Nicht in der Timeline</div>
+                {offTimeline.map((entry) => sceneRow(entry, null))}
+              </div>
+            )}
+            {timeline.length === 0 && <p className="px-3 py-2 text-xs text-ink-faint">Noch keine Events oder Szenen.</p>}
+          </nav>
+        )}
+        {mode === "chapters" && (
         <nav aria-label="Gliederung" className="flex-1 min-h-0 overflow-y-auto py-2">
           {chapters.map(({ chapter, entries }, index) => {
             const open = !collapsed.has(chapter.id);
@@ -319,6 +392,7 @@ export default function WritingDesk({ entities, bodies, storyPath, storySlug, ac
             </div>
           )}
         </nav>
+        )}
         {error && <p className="px-3 py-2 text-xs text-red-400 border-t border-line break-words">{error}</p>}
       </aside>
 

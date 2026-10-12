@@ -772,6 +772,7 @@ function App() {
           {story && currentView === "editor" && (
             <WritingDesk
               entities={story.entities}
+              edges={story.edges}
               bodies={story.bodies}
               storyPath={storyPath ?? ""}
               storySlug={storySlug}
