@@ -4,7 +4,7 @@
  *  er tut). */
 
 import { useState } from "react";
-import { Home, BookOpen, Map, Users, Layers, Network, NotebookText, Settings, Pencil, FileText, X, Search, ChevronDown, ChevronRight, LucideIcon } from "lucide-react";
+import { Home, BookOpen, Map, MapPin, Users, Lightbulb, Globe, Layers, Network, NotebookText, Settings, Pencil, FileText, X, Search, ChevronDown, ChevronRight, LucideIcon } from "lucide-react";
 import { isMacTauriWindow } from "../runtime/tauri";
 
 const SEARCH_SHORTCUT_HINT = isMacTauriWindow() ? "⌘K" : "Strg+K";
@@ -15,15 +15,22 @@ type NavItem = {
   view: string;
 };
 
-// Vier Ziele statt zehn: Schreiben ist der eine Schreibtisch (Gliederung +
-// Editor, siehe WritingDesk.tsx), Welt bündelt Charaktere/Orte/Konzepte/Glossar
-// (Tabs in App.tsx). Die früheren Einzelsichten bleiben unter "Weitere
-// Ansichten" erreichbar, bis sich zeigt, ob sie noch jemand braucht.
+// Schreiben ist der eine Schreibtisch (Gliederung + Editor, siehe
+// WritingDesk.tsx). Die vier Nachschlage-Sichten bleiben direkt erreichbar —
+// eine gebündelte "Welt"-Sicht mit Tabs kostete nur einen Klick mehr, ohne
+// dass die Leiste dafür zu voll gewesen wäre. Die früheren Einzelsichten fürs
+// Manuskript bleiben unter "Weitere Ansichten", bis sich zeigt, ob sie noch
+// jemand braucht.
 const MAIN_ITEMS: NavItem[] = [
   { icon: Home, label: "Story", view: "story" },
   { icon: Pencil, label: "Schreiben", view: "editor" },
   { icon: Map, label: "Timeline", view: "timeline" },
-  { icon: Users, label: "Welt", view: "world" },
+];
+const REFERENCE_ITEMS: NavItem[] = [
+  { icon: Users, label: "Charaktere", view: "characters" },
+  { icon: MapPin, label: "Orte", view: "locations" },
+  { icon: Lightbulb, label: "Konzepte", view: "concepts" },
+  { icon: Globe, label: "Glossar", view: "glossary" },
 ];
 const LEGACY_ITEMS: NavItem[] = [
   { icon: NotebookText, label: "Manuskript", view: "manuscript" },
@@ -31,11 +38,10 @@ const LEGACY_ITEMS: NavItem[] = [
   { icon: BookOpen, label: "Szenen", view: "scenes" },
   { icon: Network, label: "Graph", view: "graph" },
 ];
-const WORLD_VIEWS = ["characters", "locations", "concepts", "glossary"];
 const LEGACY_STORAGE_KEY = "sweb.legacyNavOpen";
 const PURPOSE: Record<string, string> = {
   story: "Story-Übersicht", editor: "Schreiben: Gliederung und Text",
-  timeline: "Zeitliche Abfolge planen", world: "Charaktere, Orte, Konzepte und Glossar",
+  timeline: "Zeitliche Abfolge planen",
   manuscript: "Manuskript lesen", chapters: "Kapitel und Lesereihenfolge organisieren",
   scenes: "Szenen, Versionen und Metadaten verwalten", graph: "Verbindungen erkunden",
 };
@@ -60,8 +66,7 @@ export default function Sidebar({ currentView, onNavigate, openEntities, onSelec
   const [legacyOpen, setLegacyOpen] = useState(() => window.localStorage.getItem(LEGACY_STORAGE_KEY) === "1");
   const legacyActive = LEGACY_ITEMS.some((item) => item.view === currentView);
   const isActive = (view: string) =>
-    view === "world" ? WORLD_VIEWS.includes(currentView)
-      : view === "editor" ? currentView === "editor" && !openEntities.some((e) => e.active)
+    view === "editor" ? currentView === "editor" && !openEntities.some((e) => e.active)
       : currentView === view;
   const renderItem = (item: NavItem) => {
     const Icon = item.icon;
@@ -136,6 +141,8 @@ export default function Sidebar({ currentView, onNavigate, openEntities, onSelec
         </div>
       )}
       {MAIN_ITEMS.slice(2).map(renderItem)}
+      <div className="border-t border-line my-1" />
+      {REFERENCE_ITEMS.map(renderItem)}
       </nav>
       <div className="flex flex-col">
         <div className="border-t border-line my-1" />

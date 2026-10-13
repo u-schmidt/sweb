@@ -62,10 +62,6 @@ const VIEW_LABELS: Record<string, string> = {
   editor: "Schreiben",
 };
 
-// "Welt" in der Sidebar: vier Nachschlage-Sichten hinter einer Tab-Leiste.
-// Die View-IDs bleiben einzeln bestehen, damit Deep-Links (goToEntity) und die
-// pro Sicht gemerkte Auswahl unverändert funktionieren.
-const WORLD_VIEWS = ["characters", "locations", "concepts", "glossary"];
 const DESK_RESUME_KEY = "sweb.deskLastText:";
 
 // Einmal beim Modul-Laden ermittelt (ändert sich nicht zur Laufzeit): reserviert
@@ -190,10 +186,6 @@ function App() {
   const [openEntityIds, setOpenEntityIds] = useState<string[]>([]);
   const [activeEntityId, setActiveEntityId] = useState<string | null>(null);
   const activeEditorKey = editorDraftKey(storyPath ?? "", activeEntityId ?? "");
-  const [lastWorldView, setLastWorldView] = useState("characters");
-  useEffect(() => {
-    if (WORLD_VIEWS.includes(currentView)) setLastWorldView(currentView);
-  }, [currentView]);
   // "Schreiben" setzt beim zuletzt bearbeiteten Text dieser Story wieder an.
   useEffect(() => {
     if (storyPath && activeEntityId) window.localStorage.setItem(DESK_RESUME_KEY + storyPath, activeEntityId);
@@ -325,7 +317,7 @@ function App() {
       if (resume) switchDeskEntity(resume);
       else setActiveEntityId(null);
     }
-    setCurrentView(view === "world" ? lastWorldView : view);
+    setCurrentView(view);
   }
 
   // Scroll- und Cursor-Position je Editor-Entität, damit "Zurück zum Editor"
@@ -728,30 +720,20 @@ function App() {
             />
           )}
 
-          {story && WORLD_VIEWS.includes(currentView) && entityViewProps && (
-            <div className="h-full flex flex-col">
-              <div role="tablist" aria-label="Welt" className="flex items-center gap-1 px-3 py-1.5 border-b border-line shrink-0">
-                {WORLD_VIEWS.map((view) => (
-                  <button
-                    key={view}
-                    role="tab"
-                    aria-selected={view === currentView}
-                    onClick={() => navigateToView(view)}
-                    className={`px-2.5 py-1 rounded text-xs font-medium ${
-                      view === currentView ? "bg-surface-2 text-ink" : "text-ink-muted hover:text-ink-secondary hover:bg-surface-1"
-                    }`}
-                  >
-                    {VIEW_LABELS[view]}
-                  </button>
-                ))}
-              </div>
-              <div className="flex-1 min-h-0">
-                {currentView === "characters" && <CharactersPage {...entityViewProps} storySlug={storySlug} edges={story.edges} />}
-                {currentView === "locations" && <LocationsPage {...entityViewProps} storySlug={storySlug} />}
-                {currentView === "concepts" && <ConceptsPage {...entityViewProps} storySlug={storySlug} />}
-                {currentView === "glossary" && <GlossaryPage {...entityViewProps} storySlug={storySlug} />}
-              </div>
-            </div>
+          {story && currentView === "characters" && entityViewProps && (
+            <CharactersPage {...entityViewProps} storySlug={storySlug} edges={story.edges} />
+          )}
+
+          {story && currentView === "locations" && entityViewProps && (
+            <LocationsPage {...entityViewProps} storySlug={storySlug} />
+          )}
+
+          {story && currentView === "concepts" && entityViewProps && (
+            <ConceptsPage {...entityViewProps} storySlug={storySlug} />
+          )}
+
+          {story && currentView === "glossary" && entityViewProps && (
+            <GlossaryPage {...entityViewProps} storySlug={storySlug} />
           )}
 
           {story && currentView === "manuscript" && (
