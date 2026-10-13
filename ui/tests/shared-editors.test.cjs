@@ -168,8 +168,13 @@ test('structured fields display shared changes and report only the field being e
   const h = harness(), changes = [];
   const props = { initialParts: fields.editableSceneVersionParts(base), resetKey: 0, onFieldChange: (...args) => changes.push(args) };
   const full = h.mount(h.structured, props);
-  full.render({ ...props, initialParts: { ...props.initialParts, notes: 'inline notes' } });
-  const notes = full.find(node => node.type === 'CodeMirrorEditor' && node.props.value === 'inline notes'); assert.ok(notes);
+  const shared = { ...props, initialParts: { ...props.initialParts, notes: 'inline notes' } };
+  full.render(shared);
+  const isNotes = node => node.type === 'CodeMirrorEditor' && node.props.value === 'inline notes';
+  // Beats and Notizen are closed until asked for; the prose is always there.
+  assert.equal(full.find(isNotes), null); assert.ok(full.find(node => node.type === 'CodeMirrorEditor' && node.props.value === 'base prose'));
+  full.find(node => node.props?.label === 'Notizen').props.onToggle(); full.render(shared);
+  const notes = full.find(isNotes); assert.ok(notes);
   notes.props.onChange('typed'); assert.deepEqual(changes, [['notes', 'typed']]);
 });
 

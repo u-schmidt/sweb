@@ -1,15 +1,21 @@
 /** Structured scene fields project the shared body draft. Each input reports only
  * its own field; the parent applies it to the latest draft, so edits from another
  * surface cannot be replaced by stale sibling fields. Local state only controls
- * whether the notes box is expanded. */
+ * which sections are expanded.
+ *
+ * The prose gets the page. Beats and Notizen are reference material while
+ * writing: closed by default as one-line headers, and given real room when
+ * opened instead of the small always-visible boxes they used to have. The
+ * open/closed choice is a preference and carries over between scenes. */
 
-import { useEffect, useRef, useState } from "react";
-import { Plus, Search } from "lucide-react";
+import { useRef, useState } from "react";
+import { ChevronDown, ChevronRight, Search } from "lucide-react";
 import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from "./CodeMirrorEditor";
 import { sceneVersionLineOffsets, type SceneVersionField, type SceneVersionParts, type SceneVersionLineOffsets } from "../lib/sceneVersion";
 
 interface Props {
   initialParts: SceneVersionParts;
+  // Changes when the draft is replaced wholesale; the fields are controlled, so nothing local needs reseeding.
   resetKey: number;
   onFieldChange: (field: SceneVersionField, value: string) => void;
   initialScrollTop?: number;
@@ -25,28 +31,48 @@ interface Props {
 
 const BOX_CLASS = "border border-line rounded-md overflow-hidden";
 
-// Label-Zeile mit Suchen-Icon (öffnet CodeMirrors eingebaute Suche in genau
-// dieser Box) — Strg/⌘+F funktioniert nur, wenn die Box schon fokussiert ist;
-// das Icon macht die Funktion auch ohne diesen Vorwissen auffindbar.
-function FieldLabel({ label, onSearch }: { label: string; onSearch: () => void }) {
-  return (
-    <div className="flex items-center justify-between mb-1.5 px-0.5">
+// Kopfzeile eines Abschnitts. Mit `onToggle` klappt sie den Abschnitt auf und
+// zu; das Suchen-Icon (öffnet CodeMirrors eingebaute Suche in genau dieser
+// Box) gibt es nur, solange die Box sichtbar ist.
+function FieldHeader({ label, meta, open = true, onToggle, onSearch }: {
+  label: string; meta?: string; open?: boolean; onToggle?: () => void; onSearch: () => void;
+}) {
+  const title = (
+    <>
       <h3 className="text-xs text-ink-muted uppercase tracking-wide">{label}</h3>
-      <button
-        onClick={onSearch}
-        title="Suchen (Strg/⌘+F)"
-        aria-label={`${label} durchsuchen`}
-        className="text-ink-faint hover:text-ink-secondary p-0.5 rounded"
-      >
-        <Search size={12} />
-      </button>
+      {meta && <span className="text-[11px] text-ink-faint">{meta}</span>}
+    </>
+  );
+  return (
+    <div className={`flex items-center justify-between px-0.5 ${open ? "mb-1.5" : ""}`}>
+      {onToggle ? (
+        <button onClick={onToggle} aria-expanded={open} className="flex items-center gap-1.5 cursor-pointer text-ink-muted hover:text-ink-secondary">
+          {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+          {title}
+        </button>
+      ) : <div className="flex items-center gap-1.5">{title}</div>}
+      {open && (
+        <button
+          onClick={onSearch}
+          title="Suchen (Strg/⌘+F)"
+          aria-label={`${label} durchsuchen`}
+          className="text-ink-faint hover:text-ink-secondary p-0.5 rounded"
+        >
+          <Search size={12} />
+        </button>
+      )}
     </div>
   );
 }
 
+function usePersistedOpen(key: string): [boolean, () => void] {
+  const storage = typeof window === "undefined" ? undefined : window.localStorage;
+  const [open, setOpen] = useState(() => storage?.getItem(key) === "1");
+  return [open, () => setOpen((prev) => { storage?.setItem(key, prev ? "0" : "1"); return !prev; })];
+}
+
 export default function SceneVersionFields({
   initialParts,
-  resetKey,
   onFieldChange,
   initialScrollTop,
   onScrollChange,
@@ -56,49 +82,40 @@ export default function SceneVersionFields({
   lineOffsets,
 }: Props) {
   const parts = initialParts;
-  const [notesOpen, setNotesOpen] = useState(!!initialParts.notes.trim());
+  const [beatsOpen, toggleBeats] = usePersistedOpen("sweb.editorBeatsOpen");
+  const [notesOpen, toggleNotes] = usePersistedOpen("sweb.editorNotesOpen");
   const beatsRef = useRef<CodeMirrorEditorHandle>(null);
   const proseRef = useRef<CodeMirrorEditorHandle>(null);
   const notesRef = useRef<CodeMirrorEditorHandle>(null);
+  const beatCount = parts.beats.split("\n").filter((line) => /^\s*(?:\d+\.|[-*])\s+\S/.test(line)).length;
 
-  // Reseed NUR wenn resetKey sich ändert (Entitätswechsel/externe Änderung
-  // übernommen) — siehe Komponenten-Kommentar oben.
-  useEffect(() => {
-    setNotesOpen(!!initialParts.notes.trim());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resetKey]);
-  useEffect(() => {
-    if (initialParts.notes.trim()) setNotesOpen(true);
-  }, [!!initialParts.notes.trim()]);
-
-  // Live neu berechnet (nicht nur bei resetKey): Tippen in der Beats-Box
+  // Live neu berechnet: Tippen in der Beats-Box
   // verschiebt die realen Zeilennummern der Ausformulierung-/Notizen-Box.
   const offsets = lineOffsets ?? sceneVersionLineOffsets(parts);
 
   return (
-    <div className="h-full w-full flex flex-col gap-3">
-      {/* Beats — kompakt, oben. */}
+    <div className="h-full w-full flex flex-col gap-3 overflow-y-auto">
       <div className="shrink-0">
-        <FieldLabel label="Beats" onSearch={() => beatsRef.current?.openSearch()} />
-        <div className={`${BOX_CLASS} h-28`}>
-          <CodeMirrorEditor
-            ref={beatsRef}
-            value={parts.beats}
-            onChange={(v) => onFieldChange("beats", v)}
-            placeholder={"1. ..."}
-            className="h-full w-full font-mono text-sm"
-            firstLineOffset={frontmatterLines + offsets.beats}
-          />
-        </div>
+        <FieldHeader label="Beats" meta={beatCount > 0 ? String(beatCount) : "leer"} open={beatsOpen} onToggle={toggleBeats} onSearch={() => beatsRef.current?.openSearch()} />
+        {beatsOpen && (
+          <div className={`${BOX_CLASS} h-[32vh] min-h-40`}>
+            <CodeMirrorEditor
+              ref={beatsRef}
+              value={parts.beats}
+              onChange={(v) => onFieldChange("beats", v)}
+              placeholder={"1. ..."}
+              className="h-full w-full font-mono text-sm"
+              firstLineOffset={frontmatterLines + offsets.beats}
+            />
+          </div>
+        )}
       </div>
 
-      {/* Ausformulierung — der eigentliche Prosa-Text, bekommt den meisten
-          Platz und den Autofokus (nicht Beats) — hier wird tatsächlich
-          geschrieben. Einzige Box mit Scroll-/Cursor-Persistenz (siehe
-          EditorView) — Beats/Notizen sind meist kurz genug, dass das nicht
-          nötig ist. */}
-      <div className="flex-1 min-h-0 flex flex-col">
-        <FieldLabel label="Ausformulierung" onSearch={() => proseRef.current?.openSearch()} />
+      {/* Ausformulierung — der eigentliche Prosa-Text, bekommt den Platz und
+          den Autofokus — hier wird tatsächlich geschrieben. Einzige Box mit
+          Scroll-/Cursor-Persistenz (siehe EditorView). */}
+      <div className="flex-1 min-h-48 flex flex-col">
+        <FieldHeader label="Ausformulierung" onSearch={() => proseRef.current?.openSearch()} />
         <div className={`${BOX_CLASS} flex-1 min-h-0`}>
           <CodeMirrorEditor
             ref={proseRef}
@@ -115,31 +132,19 @@ export default function SceneVersionFields({
         </div>
       </div>
 
-      {/* Notizen — Arbeitsmaterial aus der AI-Zusammenarbeit, kein Prosa-
-          Text. Standardmäßig eingeklappt, wenn (noch) leer — analog zum
-          "Beziehung hinzufügen"-Muster in CharactersPage. */}
+      {/* Notizen — Arbeitsmaterial, kein Prosa-Text. */}
       <div className="shrink-0">
-        {notesOpen ? (
-          <>
-            <FieldLabel label="Notizen" onSearch={() => notesRef.current?.openSearch()} />
-            <div className={`${BOX_CLASS} h-24`}>
-              <CodeMirrorEditor
-                ref={notesRef}
-                value={parts.notes}
-                onChange={(v) => onFieldChange("notes", v)}
-                className="h-full w-full font-mono text-sm"
-                firstLineOffset={frontmatterLines + offsets.notes}
-              />
-            </div>
-          </>
-        ) : (
-          <button
-            onClick={() => setNotesOpen(true)}
-            className="text-xs px-2 py-1 rounded-full border border-dashed border-line-strong text-ink-secondary hover:border-ink-muted hover:text-ink inline-flex items-center gap-1"
-          >
-            <Plus size={11} />
-            Notizen
-          </button>
+        <FieldHeader label="Notizen" meta={parts.notes.trim() ? undefined : "leer"} open={notesOpen} onToggle={toggleNotes} onSearch={() => notesRef.current?.openSearch()} />
+        {notesOpen && (
+          <div className={`${BOX_CLASS} h-[28vh] min-h-32`}>
+            <CodeMirrorEditor
+              ref={notesRef}
+              value={parts.notes}
+              onChange={(v) => onFieldChange("notes", v)}
+              className="h-full w-full font-mono text-sm"
+              firstLineOffset={frontmatterLines + offsets.notes}
+            />
+          </div>
         )}
       </div>
     </div>
