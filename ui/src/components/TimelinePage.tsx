@@ -1341,7 +1341,7 @@ function ScenePreview({
             <p className="text-ink-faint">Keine weiteren Details.</p>
           )}
         </div>
-        {!writingTarget && onWrite && <p className="px-4 pb-3 text-xs text-ink-muted">Zum Schreiben eine eindeutige Version in den Szenendetails wählen oder anlegen.</p>}
+        {!writingTarget && onWrite && <p className="px-4 pb-3 text-xs text-ink-muted">Der Text dieser Szene ist nicht eindeutig zugeordnet — bitte in den Szenendetails prüfen.</p>}
         <div className="flex justify-end gap-2 px-4 py-3 border-t border-line">
           <button
             onClick={onOpen}
@@ -1350,7 +1350,7 @@ function ScenePreview({
             <ExternalLink size={12} />
             Szenendetails
           </button>
-          {writingTarget && onWrite && <button onClick={() => onWrite(writingTarget.entityKey)} title={`Version ${writingTarget.versionLabel} schreiben`} className="text-xs bg-ink text-surface-0 px-3 py-1.5 rounded font-medium inline-flex items-center gap-1.5 hover:opacity-90"><Pencil size={12} /> Schreiben · {writingTarget.versionLabel}</button>}
+          {writingTarget && onWrite && <button onClick={() => onWrite(writingTarget.entityKey)} title="Szene schreiben" className="text-xs bg-ink text-surface-0 px-3 py-1.5 rounded font-medium inline-flex items-center gap-1.5 hover:opacity-90"><Pencil size={12} /> Schreiben</button>}
         </div>
       </div>
     </div>

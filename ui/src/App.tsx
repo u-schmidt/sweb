@@ -761,7 +761,6 @@ function App() {
               activeEntityId={activeEntityId}
               onOpen={switchDeskEntity}
               onReload={() => loadStory(storyPath ?? "")}
-              onNavigateToEntity={goToEntity}
             >
               {activeEntityId ? (
                 <EditorView

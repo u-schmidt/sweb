@@ -13,13 +13,14 @@
  *  what the story is remembered by. "Kapitel" is the reading order, where the
  *  book is assembled. Both lead to the same editor.
  *
- *  A scene opens on its manuscript version (selected, otherwise the first one).
- *  Versions only surface as a switcher when a scene has more than one. Scenes
+ *  A scene simply has its text. On disk that text is still a version file
+ *  (selected, otherwise the first one), but versions are no longer shown or
+ *  managed here; the safety history replaced them. Scenes
  *  are reordered and moved between chapters by dragging them in the outline. */
 
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { invoke } from "../runtime/tauri";
-import { ChevronDown, ChevronRight, Pencil, Plus, SlidersHorizontal, Star } from "lucide-react";
+import { ChevronDown, ChevronRight, Pencil, Plus } from "lucide-react";
 import type { Edge, Entity, TimelineItem } from "../types";
 import { buildManuscript, resolveChapterScenes, type ManuscriptEntry } from "../lib/manuscriptChapter";
 import { planSceneMove, uniqueId } from "../lib/outlineMove";
@@ -37,7 +38,6 @@ interface Props {
   activeEntityId: string | null;
   onOpen: (entityKey: string) => void;
   onReload: () => Promise<void>;
-  onNavigateToEntity: (view: string, id: string) => void;
   children: ReactNode;
 }
 
@@ -75,7 +75,7 @@ export function firstDeskTarget(entities: Entity[]): string | null {
   return null;
 }
 
-export default function WritingDesk({ entities, edges, bodies, storyPath, storySlug, activeEntityId, onOpen, onReload, onNavigateToEntity, children }: Props) {
+export default function WritingDesk({ entities, edges, bodies, storyPath, storySlug, activeEntityId, onOpen, onReload, children }: Props) {
   const outline = useMemo(() => buildOutline(entities, bodies), [entities, bodies]);
   const { scenes, chapters } = outline;
   // Chronological scene order from the backend; `entities` is a dependency so
@@ -117,7 +117,6 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
   const activeSceneId = activeEntityId?.includes("::") ? activeEntityId.split("::")[0] : null;
   const allEntries = useMemo(() => [...chapters.flatMap((c) => c.entries), ...loose], [chapters, loose]);
   const entryFor = (sceneId: string) => allEntries.find((m) => m.scene.id === sceneId);
-  const activeEntry = allEntries.find((m) => m.scene.id === activeSceneId) ?? null;
   const offTimeline = allEntries.filter((m) => !timelineOrder.includes(m.scene.id));
 
   function toggleChapter(id: string) {
@@ -397,40 +396,6 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
       </aside>
 
       <div className="flex-1 min-w-0 h-full flex flex-col">
-        {activeEntry && (
-          <div className="flex items-center gap-1.5 px-4 py-1.5 border-b border-line shrink-0 text-xs">
-            {activeEntry.sceneVersions.length > 1 && (
-              <>
-                <span className="text-ink-muted">Version</span>
-                {activeEntry.sceneVersions.map((v) => {
-                  const key = `${activeEntry.scene.id}::${v.id}`;
-                  const inManuscript = v.id === activeEntry.selectedVersion?.id;
-                  return (
-                    <button
-                      key={v.id}
-                      onClick={() => onOpen(key)}
-                      aria-pressed={key === activeEntityId}
-                      title={inManuscript ? "Diese Version steht im Manuskript" : undefined}
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded ${
-                        key === activeEntityId ? "bg-surface-2 text-ink" : "text-ink-muted hover:text-ink-secondary hover:bg-surface-1"
-                      }`}
-                    >
-                      {inManuscript && <Star size={10} />}
-                      {v.label || v.id}
-                    </button>
-                  );
-                })}
-              </>
-            )}
-            <button
-              onClick={() => onNavigateToEntity("scenes", activeEntry.scene.id)}
-              title="Fokus, Ort, Anwesende, Versionen und Timeline-Zuordnung dieser Szene"
-              className="ml-auto inline-flex items-center gap-1 px-2 py-0.5 rounded text-ink-muted hover:text-ink-secondary hover:bg-surface-1"
-            >
-              <SlidersHorizontal size={11} /> Szenendetails
-            </button>
-          </div>
-        )}
         <div className="flex-1 min-h-0">
           {children ?? (
             <p className="p-6 text-sm text-ink-muted">
