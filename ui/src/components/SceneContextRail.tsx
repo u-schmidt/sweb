@@ -8,6 +8,11 @@
  *  Szene zu verlassen. "Pfad" (siehe CharacterPathTab.tsx) zeigt den
  *  vertikalen Charakter-Pfad für den aktuellen Fokus-Charakter.
  *
+ *  Ganz oben im "Kontext"-Tab steht die Szene selbst (SceneCard): ihre
+ *  Kurzfassung und Fokus/Ort/Event/Anwesende, direkt editierbar — die
+ *  Angaben stehen damit neben dem Text, den sie beschreiben, statt nur auf
+ *  der Szenen-Seite.
+ *
  *  War früher eine eigene, fest in EditorView verdrahtete Panel-Komponente
  *  mit eigenem Resize/Einklappen — das ist jetzt Aufgabe des generischen
  *  SidePanel; dieses Modul liefert nur noch die beiden Tab-Beschreibungen
@@ -33,6 +38,8 @@ import type { Entity, Edge, TimelineItem } from "../types";
 
 import { useEntityDraft } from "../hooks/useEntityDraft";
 import DraftFeedback from "./shared/DraftFeedback";
+import EntityPickerField from "./shared/EntityPickerField";
+import MultiEntityPickerField from "./shared/MultiEntityPickerField";
 
 const AUTOSAVE_DELAY_MS = 800;
 
@@ -124,6 +131,9 @@ export function useSceneContextRailTabs({
   }
 
   const context = sceneId ? getSceneContext(sceneId, entities, edges) : null;
+  const sceneMatches = sceneId ? entities.filter((e) => e.type === "scene" && e.id === sceneId) : [];
+  // Ambiguous or missing identity: show the context read-only rather than edit the wrong file.
+  const scene = sceneMatches.length === 1 ? sceneMatches[0] : null;
   const isEmpty = !context || (!context.focus && !context.location && context.others.length === 0);
   // Default-Subjekt für Tab B: der Fokus-Charakter, sonst der erste
   // Anwesende (nicht jede Szene hat einen Fokus) — überschreibbar per Klick
@@ -139,7 +149,18 @@ export function useSceneContextRailTabs({
         icon: Layers,
         render: () => (
           <div className="flex-1 min-h-0 overflow-auto p-3 space-y-3">
-            {isEmpty && (
+            {scene && (
+              <SceneCard
+                scene={scene}
+                entities={entities}
+                body={bodies[scene.id] ?? ""}
+                revision={revisions[scene.id] ?? null}
+                storyPath={storyPath}
+                onReload={onReload}
+              />
+            )}
+
+            {isEmpty && !scene && (
               <p className="text-xs text-ink-faint">
                 Diese Szene hat noch keine verknüpften Charaktere oder Orte.
               </p>
@@ -229,6 +250,7 @@ export function useSceneContextRailTabs({
   }, [
     sceneId,
     context,
+    scene,
     isEmpty,
     expandedOthers,
     bodies,
@@ -243,6 +265,92 @@ export function useSceneContextRailTabs({
     edges,
     characterColors,
   ]);
+}
+
+// ───────────────────────── SceneCard
+
+interface SceneCardProps {
+  scene: Entity;
+  entities: Entity[];
+  body: string;
+  revision: string | null;
+  storyPath: string;
+  onReload: () => Promise<void>;
+}
+
+// Die Szene selbst: Kurzfassung (der Text der Szenen-Datei, nicht der
+// Version) plus die Verknüpfungen, aus denen die Karten darunter entstehen.
+// Jede Auswahl speichert sofort, wie Status/Rolle in EntityQuickCard. Die
+// Position auf der Timeline ("Nach") bleibt Sache der Timeline-Sicht.
+function SceneCard(props: SceneCardProps) {
+  return <BoundSceneCard key={JSON.stringify([props.storyPath, props.scene.id])} {...props} />;
+}
+
+function BoundSceneCard({ scene, entities, body, revision, storyPath, onReload }: SceneCardProps) {
+  const { draft, snapshot } = useEntityDraft({ storyPath, entityKey: scene.id, entity: scene, body, revision, onReload });
+  const [abstractEditing, setAbstractEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const options = (type: string) => entities.filter((e) => e.type === type).map((e) => ({ id: e.id, title: e.title }));
+  // The file repeats the scene title as its first heading; the card already names the scene.
+  const abstract = snapshot.body.replace(/^\s*# .*(\r?\n)*/, "");
+
+  async function save(patch: Partial<Entity>) {
+    setSaving(true);
+    setError(null);
+    try {
+      if (!await draft.flush()) throw new Error("Textentwurf zuerst speichern oder Konflikt lösen");
+      await invoke("update_entity", { path: storyPath, entity: { ...scene, ...patch } });
+      await onReload();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="border border-line rounded-md p-2.5 space-y-2">
+      <div className="flex items-center gap-1.5">
+        <span className="text-sm font-medium text-ink truncate flex-1">{scene.title}</span>
+        <span className="text-[9px] uppercase tracking-wide text-ink-muted shrink-0">Szene</span>
+      </div>
+
+      <div>
+        <div className="flex items-center justify-between">
+          <span className="text-[10px] text-ink-faint">Kurzfassung</span>
+          <button
+            onClick={() => { if (abstractEditing) void draft.flush(); setAbstractEditing((e) => !e); }}
+            title={abstractEditing ? "Vorschau" : "Kurzfassung bearbeiten"}
+            aria-label={abstractEditing ? "Vorschau" : "Kurzfassung bearbeiten"}
+            className="text-ink-faint hover:text-ink-muted p-0.5"
+          >
+            {abstractEditing ? <Eye size={11} /> : <Pencil size={11} />}
+          </button>
+        </div>
+        {abstractEditing ? (
+          <CodeMirrorEditor compact value={snapshot.body} onChange={(value) => draft.edit(value)} autoFocus className="h-32 w-full text-xs" />
+        ) : (
+          <div className="max-h-40 overflow-auto pt-0.5 text-xs text-ink-secondary leading-relaxed">
+            {abstract.trim() ? renderMarkdown(abstract) : <p className="text-ink-faint">Noch keine Kurzfassung.</p>}
+          </div>
+        )}
+      </div>
+
+      <div className="space-y-1.5 border-t border-line pt-2 [&_.w-24]:w-16 [&_.text-sm]:text-xs">
+        <EntityPickerField label="Fokus" value={scene.focus ?? ""} options={options("character")} editing placeholder="Kein Fokus" onChange={(id) => save({ focus: id || undefined })} />
+        <EntityPickerField label="Ort" value={scene.location ?? ""} options={options("location")} editing placeholder="Kein Ort" onChange={(id) => save({ location: id || undefined })} />
+        {/* Ein bisheriges "Nach" gehört zum alten Event und wird mit gelöscht — dieselbe Regel wie in ScenesView. */}
+        <EntityPickerField label="Event" value={scene.event ?? ""} options={options("event")} editing placeholder="Kein Event" onChange={(id) => { if ((id || undefined) !== (scene.event || undefined)) void save({ event: id || undefined, "timeline-after": undefined }); }} />
+        <MultiEntityPickerField label="Anwesend" value={scene.characters ?? []} options={options("character")} onChange={(ids) => save({ characters: ids })} />
+      </div>
+
+      <DraftFeedback draft={draft} snapshot={snapshot} showSaved={abstractEditing} />
+      {saving && <p className="text-[10px] text-ink-faint">Speichert…</p>}
+      {error && <p className="text-[10px] text-red-400">{error}</p>}
+    </div>
+  );
 }
 
 // ───────────────────────── EntityQuickCard
