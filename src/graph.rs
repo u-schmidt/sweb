@@ -1260,15 +1260,15 @@ mod tests {
         let mut graph = Graph::default();
         graph.entities = vec![
             Entity::Chapter(Chapter {
-                common: Common { id: "chap-2".into(), entity_type: "chapter".into(), title: "Kapitel 2".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
+                common: Common { id: "chap-2".into(), entity_type: "chapter".into(), title: "Kapitel 2".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
                 order: vec![], after: Some("chap-1".into()), images: vec![],
             }),
             Entity::Chapter(Chapter {
-                common: Common { id: "chap-1".into(), entity_type: "chapter".into(), title: "Kapitel 1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
+                common: Common { id: "chap-1".into(), entity_type: "chapter".into(), title: "Kapitel 1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
                 order: vec![], after: None, images: vec![],
             }),
             Entity::Chapter(Chapter {
-                common: Common { id: "chap-3".into(), entity_type: "chapter".into(), title: "Kapitel 3".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
+                common: Common { id: "chap-3".into(), entity_type: "chapter".into(), title: "Kapitel 3".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
                 order: vec![], after: Some("chap-2".into()), images: vec![],
             }),
         ];
@@ -1283,11 +1283,11 @@ mod tests {
         let mut graph = Graph::default();
         graph.entities = vec![
             Entity::Chapter(Chapter {
-                common: Common { id: "chap-b".into(), entity_type: "chapter".into(), title: "Beta".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
+                common: Common { id: "chap-b".into(), entity_type: "chapter".into(), title: "Beta".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
                 order: vec![], after: None, images: vec![],
             }),
             Entity::Chapter(Chapter {
-                common: Common { id: "chap-a".into(), entity_type: "chapter".into(), title: "Alpha".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
+                common: Common { id: "chap-a".into(), entity_type: "chapter".into(), title: "Alpha".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
                 order: vec![], after: None, images: vec![],
             }),
         ];

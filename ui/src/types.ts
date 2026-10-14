@@ -12,6 +12,9 @@ export interface Entity {
   // Fortschritts-Status, auf jeder Entität verfügbar (siehe Common in
   // src/model.rs). Freier String, aber die UI bietet ein festes Vokabular an.
   status?: string;
+  // Freie Schlagwörter (z.B. "Fokus", "Zeit") — siehe Common.tags in
+  // src/model.rs. Fehlt, wenn keine gesetzt sind.
+  tags?: string[];
   // Scene-spezifisch
   focus?: string;
   characters?: string[];

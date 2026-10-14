@@ -148,7 +148,7 @@ fn render_entity(path: &Path, entity: &Entity, body: &str) -> Result<String, Str
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_yaml::Mapping::new(),
         Err(e) => return Err(format!("{}: {e}", path.display())),
     };
-    let common = ["type", "id", "title", "story", "created", "status"];
+    let common = ["type", "id", "title", "story", "created", "status", "tags"];
     let fields: &[&str] = match entity {
         Entity::Scene(_) => &["focus", "characters", "location", "chapter", "timeline-after", "event", "images", "date", "selected-version"],
         Entity::Character(_) => &["role", "kind", "aliases", "images", "relationships"],
@@ -1687,6 +1687,7 @@ mod tests {
                 story: Some("beispielstory".into()),
                 created: "".into(),
                 status: "".into(),
+                tags: Vec::new(),
             },
             focus: Some("tom".into()),
             characters: vec!["tom".into(), "felix".into()],
@@ -1725,6 +1726,7 @@ mod tests {
                 story: Some("beispielstory".into()),
                 created: "".into(),
                 status: "".into(),
+                tags: Vec::new(),
             },
             role: Some("Reisender".into()),
             kind: Some("species".into()),
@@ -1764,6 +1766,7 @@ mod tests {
                 story: Some("beispielstory".into()),
                 created: "".into(),
                 status: "".into(),
+                tags: Vec::new(),
             },
             role: None,
             kind: None,
@@ -1799,6 +1802,7 @@ mod tests {
                 story: Some("beispielstory".into()),
                 created: "".into(),
                 status: "".into(),
+                tags: Vec::new(),
             },
             role: None,
             kind: None,
@@ -1835,6 +1839,7 @@ mod tests {
                 story: Some("beispielstory".into()),
                 created: "".into(),
                 status: "".into(),
+                tags: Vec::new(),
             },
             role: Some("Reisender".into()),
             kind: Some("species".into()),
@@ -1876,6 +1881,7 @@ mod tests {
                 story: Some("beispielstory".into()),
                 created: "".into(),
                 status: "".into(),
+                tags: Vec::new(),
             },
         });
 
@@ -1975,12 +1981,12 @@ mod tests {
 
         create_entity(&dir, "chapter", "kap-1", "beispielstory", "Kapitel 1").unwrap();
         write_entity_to(&dir.join("scene-1.md"), &Entity::Scene(Scene {
-            common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "S1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
+            common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "S1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
             focus: None, characters: vec![], location: None, chapter: None,
             timeline_after: None, event: None, images: vec![], date: String::new(), selected_version: None,
         }), "").unwrap();
         write_entity_to(&dir.join("scene-2.md"), &Entity::Scene(Scene {
-            common: Common { id: "scene-2".into(), entity_type: "scene".into(), title: "S2".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
+            common: Common { id: "scene-2".into(), entity_type: "scene".into(), title: "S2".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
             focus: None, characters: vec![], location: None, chapter: None,
             timeline_after: None, event: None, images: vec![], date: String::new(), selected_version: None,
         }), "").unwrap();
@@ -1988,7 +1994,7 @@ mod tests {
         let updates = vec![
             (
                 Entity::Chapter(crate::model::Chapter {
-                    common: Common { id: "kap-1".into(), entity_type: "chapter".into(), title: "Kapitel 1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
+                    common: Common { id: "kap-1".into(), entity_type: "chapter".into(), title: "Kapitel 1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
                     order: vec!["scene-1".into(), "scene-2".into()],
                     after: None,
                     images: vec![],
@@ -1997,7 +2003,7 @@ mod tests {
             ),
             (
                 Entity::Scene(Scene {
-                    common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "S1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
+                    common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "S1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
                     focus: None, characters: vec![], location: None, chapter: Some("kap-1".into()),
                     timeline_after: None, event: None, images: vec![], date: String::new(), selected_version: None,
                 }),
@@ -2005,7 +2011,7 @@ mod tests {
             ),
             (
                 Entity::Scene(Scene {
-                    common: Common { id: "scene-2".into(), entity_type: "scene".into(), title: "S2".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
+                    common: Common { id: "scene-2".into(), entity_type: "scene".into(), title: "S2".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
                     focus: None, characters: vec![], location: None, chapter: Some("kap-1".into()),
                     timeline_after: None, event: None, images: vec![], date: String::new(), selected_version: None,
                 }),
@@ -2034,7 +2040,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
 
         let scene = Scene {
-            common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "Original".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
+            common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "Original".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
             focus: None, characters: vec![], location: None, chapter: None,
             timeline_after: None, event: None, images: vec![], date: String::new(), selected_version: None,
         };
@@ -2044,7 +2050,7 @@ mod tests {
         let updates = vec![
             (
                 Entity::Scene(Scene {
-                    common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "Geändert".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
+                    common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "Geändert".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
                     focus: None, characters: vec![], location: None, chapter: None,
                     timeline_after: None, event: None, images: vec![], date: String::new(), selected_version: None,
                 }),
@@ -2052,7 +2058,7 @@ mod tests {
             ),
             (
                 Entity::Scene(Scene {
-                    common: Common { id: "gibt-es-nicht".into(), entity_type: "scene".into(), title: "X".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
+                    common: Common { id: "gibt-es-nicht".into(), entity_type: "scene".into(), title: "X".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
                     focus: None, characters: vec![], location: None, chapter: None,
                     timeline_after: None, event: None, images: vec![], date: String::new(), selected_version: None,
                 }),
@@ -2078,7 +2084,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
 
         let make_scene = |id: &str, title: &str| Entity::Scene(Scene {
-            common: Common { id: id.into(), entity_type: "scene".into(), title: title.into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
+            common: Common { id: id.into(), entity_type: "scene".into(), title: title.into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
             focus: None, characters: vec![], location: None, chapter: None,
             timeline_after: None, event: None, images: vec![], date: String::new(), selected_version: None,
         });
@@ -2454,7 +2460,7 @@ mod tests {
         write_entity_to(
             &dir.join("chap-kap-1.md"),
             &Entity::Chapter(crate::model::Chapter {
-                common: Common { id: "kap-1".into(), entity_type: "chapter".into(), title: "Kapitel 1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
+                common: Common { id: "kap-1".into(), entity_type: "chapter".into(), title: "Kapitel 1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
                 order: vec!["scene-1".into(), "scene-2".into()],
                 after: None,
                 images: vec![],
@@ -2480,17 +2486,17 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
 
         write_entity_to(&dir.join("scene-1.md"), &Entity::Scene(Scene {
-            common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "S1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
+            common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "S1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
             focus: None, characters: vec![], location: None, chapter: None,
             timeline_after: None, event: None, images: vec![], date: String::new(), selected_version: None,
         }), "").unwrap();
         write_entity_to(&dir.join("scene-2.md"), &Entity::Scene(Scene {
-            common: Common { id: "scene-2".into(), entity_type: "scene".into(), title: "S2".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
+            common: Common { id: "scene-2".into(), entity_type: "scene".into(), title: "S2".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
             focus: None, characters: vec![], location: None, chapter: None,
             timeline_after: Some("scene-1".into()), event: None, images: vec![], date: String::new(), selected_version: None,
         }), "").unwrap();
         write_entity_to(&dir.join("scene-3.md"), &Entity::Scene(Scene {
-            common: Common { id: "scene-3".into(), entity_type: "scene".into(), title: "S3".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
+            common: Common { id: "scene-3".into(), entity_type: "scene".into(), title: "S3".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
             focus: None, characters: vec![], location: None, chapter: None,
             timeline_after: Some("scene-2".into()), event: None, images: vec![], date: String::new(), selected_version: None,
         }), "").unwrap();
@@ -2512,14 +2518,14 @@ mod tests {
 
         // Eine Scene mit chapter + eine ohne.
         let scene_with = Entity::Scene(Scene {
-            common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "Szene 1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
+            common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "Szene 1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
             focus: None, characters: vec![], location: None,
             chapter: Some("kap-1".into()),
             timeline_after: None, event: None,
             images: vec![], date: String::new(), selected_version: None,
         });
         let scene_plain = Entity::Scene(Scene {
-            common: Common { id: "scene-2".into(), entity_type: "scene".into(), title: "Szene 2".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new() },
+            common: Common { id: "scene-2".into(), entity_type: "scene".into(), title: "Szene 2".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
             focus: None, characters: vec![], location: None,
             chapter: None, timeline_after: None, event: None,
             images: vec![], date: String::new(), selected_version: None,
@@ -3056,11 +3062,11 @@ mod tests {
         let felix_path = create_entity(&dir, "character", "felix", "beispielstory", "Felix").unwrap();
 
         let tom = Entity::Character(crate::model::Character {
-            common: Common { entity_type: "character".into(), id: "tom".into(), title: "Tom".into(), story: None, created: "".into(), status: "".into() },
+            common: Common { entity_type: "character".into(), id: "tom".into(), title: "Tom".into(), story: None, created: "".into(), status: "".into() , tags: Vec::new()},
             role: None, kind: None, aliases: vec![], images: vec![], relationships: vec![],
         });
         let felix = Entity::Character(crate::model::Character {
-            common: Common { entity_type: "character".into(), id: "felix".into(), title: "Felix".into(), story: None, created: "".into(), status: "".into() },
+            common: Common { entity_type: "character".into(), id: "felix".into(), title: "Felix".into(), story: None, created: "".into(), status: "".into() , tags: Vec::new()},
             role: None, kind: None, aliases: vec![], images: vec![], relationships: vec![],
         });
 
@@ -3224,6 +3230,42 @@ mod tests {
         std::fs::write(&a, open).unwrap();
         assert!(write_entity_metadata_to(&a, &entity).is_err());
         assert_eq!(std::fs::read_to_string(&a).unwrap(), open);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn tags_are_read_tolerantly_written_and_removed_with_the_last_one() {
+        let dir = safety_dir("tags"); let path = dir.join("scene.md");
+        let read_tags = |content: &str| {
+            std::fs::write(&path, content).unwrap();
+            let Entity::Scene(scene) = parser::load_one(&path).unwrap().entity else { panic!() };
+            scene.common.tags
+        };
+        // Obsidian-style lists, a single string and an empty value all load.
+        assert_eq!(read_tags("---\ntype: scene\nid: s\ntags: [Fokus, '#Zeit', '']\n---\n"), vec!["Fokus", "Zeit"]);
+        assert_eq!(read_tags("---\ntype: scene\nid: s\ntags: Fokus\n---\n"), vec!["Fokus"]);
+        assert!(read_tags("---\ntype: scene\nid: s\ntags:\n---\n").is_empty());
+
+        // A file without tags gets no tags key from an unrelated save.
+        std::fs::write(&path, "---\ntype: scene\nid: s\ntitle: S\nmood: dark\n---\ntext").unwrap();
+        let mut entity = parser::load_one(&path).unwrap().entity;
+        write_entity_metadata_to(&path, &entity).unwrap();
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("tags"));
+
+        let Entity::Scene(scene) = &mut entity else { panic!() };
+        scene.common.tags = vec!["Fokus".into(), "Zeit".into()];
+        write_entity_metadata_to(&path, &entity).unwrap();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        let yaml: serde_yaml::Value = serde_yaml::from_str(&parser::extract_frontmatter(&saved).unwrap()).unwrap();
+        assert_eq!(yaml["tags"][1].as_str(), Some("Zeit"));
+        assert_eq!(yaml["mood"].as_str(), Some("dark"));
+        assert!(saved.ends_with("---\ntext"));
+
+        // Removing the last tag removes the key instead of leaving `tags: []`.
+        let Entity::Scene(scene) = &mut entity else { panic!() };
+        scene.common.tags.clear();
+        write_entity_metadata_to(&path, &entity).unwrap();
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("tags"));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

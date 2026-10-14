@@ -20,6 +20,26 @@ where
     })
 }
 
+// Tags tolerant lesen: eine Liste, ein einzelner String oder gar nichts. Ältere
+// oder in Obsidian bearbeitete Dateien sollen am Tag-Feld nicht scheitern; ein
+// führendes "#" (Obsidian-Schreibweise im Text) wird entfernt.
+fn de_tags<'de, D>(d: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let scalar = |v: serde_yaml::Value| match v {
+        serde_yaml::Value::String(s) => Some(s),
+        serde_yaml::Value::Number(n) => Some(n.to_string()),
+        serde_yaml::Value::Bool(b) => Some(b.to_string()),
+        _ => None,
+    };
+    let values = match serde_yaml::Value::deserialize(d)? {
+        serde_yaml::Value::Sequence(items) => items.into_iter().filter_map(scalar).collect(),
+        other => scalar(other).into_iter().collect::<Vec<_>>(),
+    };
+    Ok(values.into_iter().map(|t| t.trim().trim_start_matches('#').trim().to_string()).filter(|t| !t.is_empty()).collect())
+}
+
 // Die gemeinsamen Felder, die alle Entitäten teilen.
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct Common {
@@ -43,6 +63,11 @@ pub struct Common {
     // vom Typ als "wie weit ist das schon" markieren lässt.
     #[serde(default)]
     pub status: String,
+    // Freie Schlagwörter (z.B. "Fokus", "Zeit") für Dinge, die noch eine
+    // Behandlung brauchen. Dasselbe `tags:`-Feld, das Obsidian liest; ohne
+    // Tags wird das Feld gar nicht erst geschrieben.
+    #[serde(default, deserialize_with = "de_tags", skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
 }
 
 // Eine Scene-Version: eigene Datei, referenziert ihre Scene über `scene:`.
@@ -289,6 +314,7 @@ mod tests {
                 story: Some("beispielstory".into()),
                 created: "2026-08-05".into(),
                 status: "".into(),
+                tags: Vec::new(),
             },
             focus: Some("tom".into()),
             characters: vec!["tom".into(), "felix".into()],
@@ -327,6 +353,7 @@ mod tests {
                 story: None,
                 created: "2026-08-05".into(),
                 status: "draft".into(),
+                tags: Vec::new(),
             },
             scene: "scene-104".into(),
             label: "Erster Entwurf".into(),

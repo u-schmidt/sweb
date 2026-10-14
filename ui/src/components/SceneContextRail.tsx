@@ -9,7 +9,7 @@
  *  vertikalen Charakter-Pfad für den aktuellen Fokus-Charakter.
  *
  *  Ganz oben im "Kontext"-Tab steht die Szene selbst (SceneCard): ihre
- *  Kurzfassung und Fokus/Ort/Event/Anwesende, direkt editierbar — die
+ *  Kurzfassung, Fokus/Ort/Event/Anwesende und Tags, direkt editierbar — die
  *  Angaben stehen damit neben dem Text, den sie beschreiben, statt nur auf
  *  der Szenen-Seite.
  *
@@ -40,6 +40,8 @@ import { useEntityDraft } from "../hooks/useEntityDraft";
 import DraftFeedback from "./shared/DraftFeedback";
 import EntityPickerField from "./shared/EntityPickerField";
 import MultiEntityPickerField from "./shared/MultiEntityPickerField";
+import TagField from "./shared/TagField";
+import { tagsInUse } from "../lib/tags";
 
 const AUTOSAVE_DELAY_MS = 800;
 
@@ -344,6 +346,10 @@ function BoundSceneCard({ scene, entities, body, revision, storyPath, onReload }
         {/* Ein bisheriges "Nach" gehört zum alten Event und wird mit gelöscht — dieselbe Regel wie in ScenesView. */}
         <EntityPickerField label="Event" value={scene.event ?? ""} options={options("event")} editing placeholder="Kein Event" onChange={(id) => { if ((id || undefined) !== (scene.event || undefined)) void save({ event: id || undefined, "timeline-after": undefined }); }} />
         <MultiEntityPickerField label="Anwesend" value={scene.characters ?? []} options={options("character")} onChange={(ids) => save({ characters: ids })} />
+        <div className="flex items-start gap-2 text-xs">
+          <span className="text-ink-muted w-16 shrink-0 pt-0.5">Tags:</span>
+          <TagField value={scene.tags ?? []} known={tagsInUse(entities)} onChange={(tags) => save({ tags })} />
+        </div>
       </div>
 
       <DraftFeedback draft={draft} snapshot={snapshot} showSaved={abstractEditing} />

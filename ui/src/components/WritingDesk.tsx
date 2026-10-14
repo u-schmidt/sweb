@@ -13,6 +13,9 @@
  *  what the story is remembered by. "Kapitel" is the reading order, where the
  *  book is assembled. Both lead to the same editor.
  *
+ *  Tags (see TagField) show on the rows, and one tag can filter the outline
+ *  down to a worklist in either order.
+ *
  *  A scene simply has its text. On disk that text is still a version file
  *  (selected, otherwise the first one), but versions are no longer shown or
  *  managed here; the safety history replaced them. Scenes
@@ -26,8 +29,8 @@ import { buildManuscript, resolveChapterScenes, type ManuscriptEntry } from "../
 import { planSceneMove, uniqueId } from "../lib/outlineMove";
 import { formatWordCount } from "../lib/sceneVersion";
 import { slugify } from "../lib/slugify";
-import { statusStage } from "../lib/statusMeta";
 import { useCharacterColors } from "../lib/characterColors";
+import { tagsInUse } from "../lib/tags";
 
 interface Props {
   entities: Entity[];
@@ -87,6 +90,10 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
     setModeState(next);
   }
   const characterColors = useCharacterColors(entities, edges);
+  const knownTags = useMemo(() => tagsInUse(entities), [entities]);
+  const [tagFilter, setTagFilter] = useState<string | null>(null);
+  const activeFilter = tagFilter && knownTags.includes(tagFilter) ? tagFilter : null;
+  const shown = (scene: Entity) => !activeFilter || (scene.tags ?? []).includes(activeFilter);
   const characterName = (id: string) => entities.find((e) => e.type === "character" && e.id === id)?.title ?? id;
   useEffect(() => {
     let cancelled = false;
@@ -215,7 +222,7 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
     dropTarget?.chapterId === chapterId && dropTarget.beforeSceneId === beforeSceneId;
 
   function sceneRow(entry: ManuscriptEntry, chapterId: string | null) {
-    const { scene, effectiveVersion, words } = entry;
+    const { scene, words } = entry;
     const active = scene.id === activeSceneId;
     return (
       <div
@@ -235,13 +242,16 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
             active ? "bg-surface-1 text-ink" : "text-ink-muted hover:text-ink-secondary hover:bg-surface-1/50"
           }`}
         >
-          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusStage(effectiveVersion?.status).dotClass}`} title={statusStage(effectiveVersion?.status).label} />
           {scene.focus && (
             <span className={`shrink-0 max-w-16 truncate rounded px-1 text-[9px] font-semibold uppercase tracking-wide ${characterColors.get(scene.focus) ?? "bg-surface-2 text-ink-muted"}`} title={`Fokus: ${characterName(scene.focus)}`}>
               {characterName(scene.focus).split(" ")[0]}
             </span>
           )}
           <span className="truncate flex-1">{scene.title}</span>
+          {(scene.tags ?? []).slice(0, 2).map((tag) => (
+            <span key={tag} className="shrink-0 max-w-16 truncate rounded border border-line-strong px-1 text-[9px] text-ink-muted" title={`Tag: ${tag}`}>{tag}</span>
+          ))}
+          {(scene.tags ?? []).length > 2 && <span className="shrink-0 text-[9px] text-ink-faint" title={(scene.tags ?? []).join(", ")}>+{(scene.tags ?? []).length - 2}</span>}
           {words > 0 && <span className="text-[10px] text-ink-faint tabular-nums shrink-0">{formatWordCount(words)}</span>}
         </button>
       </div>
@@ -283,7 +293,28 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
             </button>
           ))}
         </div>
-        {mode === "chapters" && loose.length > 0 && (
+        {knownTags.length > 0 && (
+          <div className="shrink-0 flex flex-wrap items-center gap-1 px-2 py-1.5 border-b border-line" aria-label="Nach Tag filtern">
+            {knownTags.map((tag) => (
+              <button
+                key={tag}
+                onClick={() => setTagFilter(activeFilter === tag ? null : tag)}
+                aria-pressed={activeFilter === tag}
+                className={`rounded border px-1.5 py-0.5 text-[11px] cursor-pointer ${
+                  activeFilter === tag ? "border-ink-secondary bg-surface-2 text-ink" : "border-line-strong text-ink-muted hover:text-ink-secondary"
+                }`}
+              >
+                {tag}
+              </button>
+            ))}
+            {activeFilter && (
+              <span className="text-[11px] text-ink-faint ml-auto">
+                {scenes.filter(shown).length} von {scenes.length}
+              </span>
+            )}
+          </div>
+        )}
+        {mode === "chapters" && !activeFilter && loose.length > 0 && (
           <button
             onClick={() => looseRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
             className="shrink-0 px-3 py-2 border-b border-line text-left text-xs text-ink-muted hover:text-ink-secondary cursor-pointer"
@@ -296,10 +327,11 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
             {timeline.map((item, index) => {
               if (item.type === "standalone_scene") {
                 const entry = entryFor(item.id);
-                return entry ? <div key={`scene-${item.id}`} className="pb-2">{sceneRow(entry, null)}</div> : null;
+                return entry && shown(entry.scene) ? <div key={`scene-${item.id}`} className="pb-2">{sceneRow(entry, null)}</div> : null;
               }
-              const rows = item.scenes.map((stub) => entryFor(stub.id)).filter((m): m is ManuscriptEntry => !!m);
-              if (item.type === "unassigned_bucket" && rows.length === 0) return null;
+              const rows = item.scenes.map((stub) => entryFor(stub.id)).filter((m): m is ManuscriptEntry => !!m && shown(m.scene));
+              // While filtering, events without a matching scene would only be noise.
+              if ((item.type === "unassigned_bucket" || activeFilter) && rows.length === 0) return null;
               return (
                 <div key={item.type === "event" ? `event-${item.id}` : `bucket-${index}`} className="pb-2">
                   <div className="px-3 pt-1.5 pb-1">
@@ -312,10 +344,10 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
                 </div>
               );
             })}
-            {offTimeline.length > 0 && timeline.length > 0 && (
+            {offTimeline.some((m) => shown(m.scene)) && timeline.length > 0 && (
               <div className="mt-2 pt-2 border-t border-line">
                 <div className="px-3 py-1.5 text-xs font-semibold text-ink-muted">Nicht in der Timeline</div>
-                {offTimeline.map((entry) => sceneRow(entry, null))}
+                {offTimeline.filter((m) => shown(m.scene)).map((entry) => sceneRow(entry, null))}
               </div>
             )}
             {timeline.length === 0 && <p className="px-3 py-2 text-xs text-ink-faint">Noch keine Events oder Szenen.</p>}
@@ -323,8 +355,10 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
         )}
         {mode === "chapters" && (
         <nav aria-label="Gliederung" className="flex-1 min-h-0 overflow-y-auto py-2">
-          {chapters.map(({ chapter, entries }, index) => {
+          {chapters.map(({ chapter, entries: allChapterEntries }, index) => {
             const open = !collapsed.has(chapter.id);
+            const entries = allChapterEntries.filter((m) => shown(m.scene));
+            if (activeFilter && entries.length === 0) return null;
             return (
               <div
                 key={chapter.id}
@@ -381,13 +415,13 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
             </button>
           )}
 
-          {loose.length > 0 && (
+          {loose.some((m) => shown(m.scene)) && (
             <div ref={looseRef} className="mt-3 pt-2 border-t border-line">
               <div className="pl-2 pr-2 py-1.5 text-xs font-semibold text-ink-secondary" title="Diese Szenen stehen in keinem Kapitel, in der Reihenfolge der Timeline. Zieh sie in ein Kapitel, um sie ins Manuskript aufzunehmen.">
                 Ohne Kapitel · {loose.length}
                 <span className="block font-normal text-ink-faint">in Timeline-Reihenfolge</span>
               </div>
-              {loose.map((entry) => sceneRow(entry, null))}
+              {loose.filter((m) => shown(m.scene)).map((entry) => sceneRow(entry, null))}
             </div>
           )}
         </nav>
