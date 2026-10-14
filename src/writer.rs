@@ -909,6 +909,18 @@ pub fn delete_entity(root: &Path, id: &str) -> Result<Vec<PathBuf>, String> {
     let mut cleaned_up = Vec::new();
     match entity_type {
         Some("chapter") => {
+            // Die Kapitel-Kette schließen: ein Nachfolger übernimmt das `after`
+            // des gelöschten Kapitels, statt auf ein fehlendes Kapitel zu zeigen
+            // (sonst stünde er als zweiter Anfang unsortiert neben dem ersten).
+            let predecessor = match &found.entity { Entity::Chapter(c) => c.after.clone(), _ => None };
+            for le in loaded.iter() {
+                let Entity::Chapter(chapter) = &le.entity else { continue };
+                if chapter.common.id == id || chapter.after.as_deref() != Some(id) { continue; }
+                let mut updated = chapter.clone();
+                updated.after = predecessor.clone();
+                write_entity_metadata_to(&le.path, &Entity::Chapter(updated))?;
+                cleaned_up.push(le.path.clone());
+            }
             for le in loaded.iter() {
                 let Entity::Scene(scene) = &le.entity else { continue };
                 let needs_chapter = scene.chapter.as_deref() == Some(id);
@@ -3266,6 +3278,24 @@ mod tests {
         scene.common.tags.clear();
         write_entity_metadata_to(&path, &entity).unwrap();
         assert!(!std::fs::read_to_string(&path).unwrap().contains("tags"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn deleting_a_chapter_closes_the_chapter_chain_and_frees_its_scenes() {
+        let dir = safety_dir("delete-chapter");
+        std::fs::create_dir_all(dir.join("Chapters")).unwrap();
+        std::fs::create_dir_all(dir.join("Scenes")).unwrap();
+        std::fs::write(dir.join("Chapters/one.md"), "---\ntype: chapter\nid: one\ntitle: Eins\norder: []\n---\n").unwrap();
+        std::fs::write(dir.join("Chapters/two.md"), "---\ntype: chapter\nid: two\ntitle: Zwei\nafter: one\norder:\n- s\n---\n").unwrap();
+        std::fs::write(dir.join("Chapters/three.md"), "---\ntype: chapter\nid: three\ntitle: Drei\nafter: two\norder: []\n---\nnotes stay\n").unwrap();
+        std::fs::write(dir.join("Scenes/s.md"), "---\ntype: scene\nid: s\ntitle: S\nchapter: two\n---\nscene text\n").unwrap();
+        delete_entity(&dir, "two").unwrap();
+        assert!(!dir.join("Chapters/two.md").exists());
+        let three = std::fs::read_to_string(dir.join("Chapters/three.md")).unwrap();
+        assert!(three.contains("after: one") && three.ends_with("notes stay\n"));
+        let scene = std::fs::read_to_string(dir.join("Scenes/s.md")).unwrap();
+        assert!(!scene.contains("chapter: two") && scene.contains("scene text"));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -44,3 +44,20 @@ export function uniqueId(base: string, taken: Iterable<string>): string {
   while (used.has(`${base}-${n}`)) n += 1;
   return `${base}-${n}`;
 }
+
+// Plans the batch for dragging a chapter before `beforeChapterId` (or to the
+// end when null). Chapters form an `after` chain, so each chapter whose
+// predecessor changes is rewritten; the first one gets no `after`.
+export function planChapterMove(chapters: Entity[], chapterId: string, beforeChapterId: string | null): { entity: Entity }[] | null {
+  const moving = chapters.find((c) => c.id === chapterId);
+  if (!moving || beforeChapterId === chapterId) return null;
+  const rest = chapters.filter((c) => c.id !== chapterId);
+  const at = beforeChapterId ? rest.findIndex((c) => c.id === beforeChapterId) : rest.length;
+  if (at === -1) return null;
+  const next = [...rest.slice(0, at), moving, ...rest.slice(at)];
+  const updates = next.flatMap((chapter, i) => {
+    const after = i === 0 ? undefined : next[i - 1].id;
+    return (chapter.after || undefined) === after ? [] : [{ entity: { ...chapter, after } }];
+  });
+  return updates.length > 0 ? updates : null;
+}

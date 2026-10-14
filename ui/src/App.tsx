@@ -220,8 +220,8 @@ function App() {
   // Textwechsel innerhalb des Schreibtischs (Gliederung, Versionsumschalter):
   // kein navStack-Eintrag — Szene für Szene durchzugehen soll keine
   // Zurück-Kette aufbauen.
-  function switchDeskEntity(entityId: string) {
-    setOpenEntityIds((prev) => (prev.includes(entityId) ? prev : [...prev, entityId]));
+  function switchDeskEntity(entityId: string | null) {
+    if (entityId) setOpenEntityIds((prev) => (prev.includes(entityId) ? prev : [...prev, entityId]));
     setActiveEntityId(entityId);
   }
 

@@ -8,7 +8,7 @@ const exports_ = {};
 vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/lib/outlineMove.ts'), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 },
 }).outputText, { exports: exports_ });
-const { planSceneMove, uniqueId } = exports_;
+const { planSceneMove, planChapterMove, uniqueId } = exports_;
 const plain = (value) => JSON.parse(JSON.stringify(value));
 const scene = (id, chapter) => ({ type: 'scene', id, title: id, chapter });
 const chapter = (id, order) => ({ chapter: { type: 'chapter', id, title: id, order }, sceneIds: order });
@@ -45,4 +45,23 @@ test('a scene listed only by its chapter field gets a normalized order on move',
 test('new ids avoid every existing id', () => {
   assert.equal(uniqueId('szene', ['other']), 'szene');
   assert.equal(uniqueId('szene', ['szene', 'szene-2']), 'szene-3');
+});
+
+const chain = () => [
+  { type: 'chapter', id: 'a', title: 'A' },
+  { type: 'chapter', id: 'b', title: 'B', after: 'a' },
+  { type: 'chapter', id: 'c', title: 'C', after: 'b' },
+];
+const afters = (updates) => Object.fromEntries(plain(updates).map(u => [u.entity.id, u.entity.after ?? null]));
+
+test('moving a chapter rewrites only the links that change', () => {
+  assert.deepEqual(afters(planChapterMove(chain(), 'c', 'a')), { c: null, a: 'c' });
+  assert.deepEqual(afters(planChapterMove(chain(), 'a', null)), { b: null, a: 'c' });
+  assert.deepEqual(afters(planChapterMove(chain(), 'b', 'a')), { b: null, a: 'b', c: 'a' });
+});
+test('chapter drops that change nothing plan no write', () => {
+  assert.equal(planChapterMove(chain(), 'b', 'c'), null);
+  assert.equal(planChapterMove(chain(), 'c', null), null);
+  assert.equal(planChapterMove(chain(), 'b', 'b'), null);
+  assert.equal(planChapterMove(chain(), 'x', 'a'), null);
 });

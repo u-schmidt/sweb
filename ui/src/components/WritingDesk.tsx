@@ -19,14 +19,18 @@
  *  A scene simply has its text. On disk that text is still a version file
  *  (selected, otherwise the first one), but versions are no longer shown or
  *  managed here; the safety history replaced them. Scenes
- *  are reordered and moved between chapters by dragging them in the outline. */
+ *  are reordered and moved between chapters by dragging them in the outline,
+ *  and chapters by dragging their headings. Renaming is a double-click; a
+ *  scene or chapter can be deleted from its row after a safety checkpoint. */
 
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { invoke } from "../runtime/tauri";
-import { ChevronDown, ChevronRight, Pencil, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
 import type { Edge, Entity, TimelineItem } from "../types";
 import { buildManuscript, resolveChapterScenes, type ManuscriptEntry } from "../lib/manuscriptChapter";
-import { planSceneMove, uniqueId } from "../lib/outlineMove";
+import { planChapterMove, planSceneMove, uniqueId } from "../lib/outlineMove";
+import { editorDraftStore } from "../lib/draftStore";
+import ConfirmDeleteInline from "./shared/ConfirmDeleteInline";
 import { formatWordCount } from "../lib/sceneVersion";
 import { slugify } from "../lib/slugify";
 import { useCharacterColors } from "../lib/characterColors";
@@ -39,12 +43,13 @@ interface Props {
   storyPath: string;
   storySlug: string;
   activeEntityId: string | null;
-  onOpen: (entityKey: string) => void;
+  // null closes the editor (e.g. after deleting the only scene).
+  onOpen: (entityKey: string | null) => void;
   onReload: () => Promise<void>;
   children: ReactNode;
 }
 
-type Adding = { kind: "scene"; chapterId: string } | { kind: "chapter" } | { kind: "rename"; chapterId: string };
+type Adding = { kind: "scene"; chapterId: string } | { kind: "chapter" } | { kind: "rename"; chapterId: string } | { kind: "renameScene"; sceneId: string };
 type OutlineMode = "timeline" | "chapters";
 const MODE_STORAGE_KEY = "sweb.deskOutlineMode";
 type DropTarget = { chapterId: string; beforeSceneId: string | null };
@@ -120,6 +125,10 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
   const [error, setError] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
+  const [chapterDragId, setChapterDragId] = useState<string | null>(null);
+  // Chapter id to insert before, or "end".
+  const [chapterDrop, setChapterDrop] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<{ kind: "scene" | "chapter"; id: string } | null>(null);
 
   const activeSceneId = activeEntityId?.includes("::") ? activeEntityId.split("::")[0] : null;
   const allEntries = useMemo(() => [...chapters.flatMap((c) => c.entries), ...loose], [chapters, loose]);
@@ -163,7 +172,13 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
     if (!adding || !name) return;
     const id = uniqueId(slugify(name) || adding.kind, entities.map((e) => e.id));
     void run(async () => {
-      if (adding.kind === "rename") {
+      if (adding.kind === "renameScene") {
+        const target = scenes.find((s) => s.id === adding.sceneId);
+        if (target && target.title !== name) {
+          await invoke("update_entities_batch", { path: storyPath, updates: [{ entity: { ...target, title: name } }] });
+          await onReload();
+        }
+      } else if (adding.kind === "rename") {
         const target = chapters.find((c) => c.chapter.id === adding.chapterId)?.chapter;
         // Metadata-only write: the chapter's own notes text stays as it is on disk.
         if (target && target.title !== name) {
@@ -195,6 +210,61 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
     });
   }
 
+  // Deleting removes files, so a safety checkpoint comes first; if that fails, nothing is deleted.
+  async function checkpoint(message: string) {
+    try {
+      await invoke("git_checkpoint", { path: storyPath, message });
+    } catch (e) {
+      throw new Error(`Sicherungspunkt fehlgeschlagen, nichts gelöscht: ${e}`);
+    }
+  }
+
+  function deleteScene(scene: Entity) {
+    void run(async () => {
+      // Unsaved text goes to disk first, so neither the checkpoint nor the editor loses it.
+      if (!await editorDraftStore.flushStory(storyPath)) throw new Error("Ungespeicherte Änderungen zuerst speichern; nichts gelöscht.");
+      await checkpoint(`Vor dem Löschen der Szene „${scene.title}“`);
+      if (scene.id === activeSceneId) {
+        const at = allEntries.findIndex((m) => m.scene.id === scene.id);
+        const neighbour = allEntries[at + 1] ?? allEntries[at - 1];
+        onOpen(neighbour ? entryKey(neighbour) : null);
+      }
+      await invoke("delete_scene", { path: storyPath, sceneId: scene.id });
+      setConfirmDelete(null);
+      await onReload();
+    });
+  }
+
+  function deleteChapter(chapter: Entity) {
+    void run(async () => {
+      await checkpoint(`Vor dem Löschen des Kapitels „${chapter.title}“`);
+      // The scenes stay; they move to "Ohne Kapitel", and the next chapter takes this one's place.
+      await invoke("delete_entity", { path: storyPath, id: chapter.id });
+      setConfirmDelete(null);
+      await onReload();
+    });
+  }
+
+  function dropChapter(beforeChapterId: string | null) {
+    const chapterId = chapterDragId;
+    setChapterDragId(null);
+    setChapterDrop(null);
+    if (!chapterId) return;
+    const updates = planChapterMove(chapters.map((c) => c.chapter), chapterId, beforeChapterId);
+    if (!updates) return;
+    void run(async () => {
+      await invoke("update_entities_batch", { path: storyPath, updates });
+      await onReload();
+    });
+  }
+
+  function chapterDragOver(e: DragEvent, target: string) {
+    if (!chapterDragId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (chapterDrop !== target) setChapterDrop(target);
+  }
+
   function dropOn(target: DropTarget) {
     const sceneId = dragId;
     setDragId(null);
@@ -224,6 +294,15 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
   function sceneRow(entry: ManuscriptEntry, chapterId: string | null) {
     const { scene, words } = entry;
     const active = scene.id === activeSceneId;
+    if (adding?.kind === "renameScene" && adding.sceneId === scene.id) return <div key={scene.id}>{titleInput("Szenentitel")}</div>;
+    if (confirmDelete?.kind === "scene" && confirmDelete.id === scene.id) {
+      return (
+        <div key={scene.id} className="pl-5 pr-2 py-1.5 bg-surface-1 space-y-1">
+          <p className="text-xs text-ink-secondary truncate" title={scene.title}>„{scene.title}“ mit ihrem Text löschen?</p>
+          <ConfirmDeleteInline variant="text" prompt="" saving={busy} onConfirm={() => deleteScene(scene)} onCancel={() => setConfirmDelete(null)} />
+        </div>
+      );
+    }
     return (
       <div
         key={scene.id}
@@ -232,10 +311,11 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
         onDragEnd={() => { setDragId(null); setDropTarget(null); }}
         onDragOver={chapterId ? (e) => dragOver(e, { chapterId, beforeSceneId: scene.id }) : undefined}
         onDrop={chapterId ? (e) => { e.preventDefault(); e.stopPropagation(); dropOn({ chapterId, beforeSceneId: scene.id }); } : undefined}
-        className={`group flex items-center border-t-2 ${chapterId && isDrop(chapterId, scene.id) ? "border-ink-secondary" : "border-transparent"} ${dragId === scene.id ? "opacity-40" : ""}`}
+        className={`group relative flex items-center border-t-2 ${chapterId && isDrop(chapterId, scene.id) ? "border-ink-secondary" : "border-transparent"} ${dragId === scene.id ? "opacity-40" : ""}`}
       >
         <button
           onClick={() => openScene(entry)}
+          onDoubleClick={() => { setTitle(scene.title); setAdding({ kind: "renameScene", sceneId: scene.id }); }}
           aria-current={active ? "page" : undefined}
           title={scene.title}
           className={`flex-1 min-w-0 flex items-center gap-2 pl-5 pr-2 py-1.5 text-left text-sm cursor-pointer ${
@@ -254,6 +334,14 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
           {(scene.tags ?? []).length > 2 && <span className="shrink-0 text-[9px] text-ink-faint" title={(scene.tags ?? []).join(", ")}>+{(scene.tags ?? []).length - 2}</span>}
           {words > 0 && <span className="text-[10px] text-ink-faint tabular-nums shrink-0">{formatWordCount(words)}</span>}
         </button>
+        <div className={`absolute right-1 hidden group-hover:flex group-focus-within:flex items-center rounded ${active ? "bg-surface-1" : "bg-surface-0"}`}>
+          <button onClick={() => { setTitle(scene.title); setAdding({ kind: "renameScene", sceneId: scene.id }); }} title={`${scene.title} umbenennen`} aria-label={`${scene.title} umbenennen`} className="p-1 rounded text-ink-faint hover:text-ink-secondary hover:bg-surface-2">
+            <Pencil size={11} />
+          </button>
+          <button onClick={() => setConfirmDelete({ kind: "scene", id: scene.id })} title={`${scene.title} löschen`} aria-label={`${scene.title} löschen`} className="p-1 rounded text-ink-faint hover:text-red-400 hover:bg-surface-2">
+            <Trash2 size={11} />
+          </button>
+        </div>
       </div>
     );
   }
@@ -268,7 +356,7 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
         if (e.key === "Enter") submitAdding();
         if (e.key === "Escape") { setAdding(null); setTitle(""); }
       }}
-      onBlur={() => { if (!title.trim() || adding?.kind === "rename") { setAdding(null); setTitle(""); } }}
+      onBlur={() => { if (!title.trim() || adding?.kind === "rename" || adding?.kind === "renameScene") { setAdding(null); setTitle(""); } }}
       placeholder={placeholder}
       aria-label={placeholder}
       className="mx-3 my-1 w-[calc(100%-1.5rem)] bg-surface-0 border border-line-strong rounded px-2 py-1 text-sm text-ink outline-none focus:border-ink-muted"
@@ -366,8 +454,20 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
                 onDrop={(e) => { e.preventDefault(); dropOn({ chapterId: chapter.id, beforeSceneId: null }); }}
                 className={`pb-2 ${isDrop(chapter.id, null) ? "bg-surface-1/60" : ""}`}
               >
-                {adding?.kind === "rename" && adding.chapterId === chapter.id ? titleInput("Kapiteltitel") : (
-                <div className="group flex items-center pr-2">
+                {adding?.kind === "rename" && adding.chapterId === chapter.id ? titleInput("Kapiteltitel") : confirmDelete?.kind === "chapter" && confirmDelete.id === chapter.id ? (
+                  <div className="px-2 py-1.5 bg-surface-1 space-y-1">
+                    <p className="text-xs text-ink-secondary">Kapitel „{chapter.title}“ löschen? Die Szenen bleiben erhalten und stehen danach ohne Kapitel.</p>
+                    <ConfirmDeleteInline variant="text" prompt="" saving={busy} onConfirm={() => deleteChapter(chapter)} onCancel={() => setConfirmDelete(null)} />
+                  </div>
+                ) : (
+                <div
+                  draggable
+                  onDragStart={(e) => { e.stopPropagation(); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", chapter.id); setChapterDragId(chapter.id); }}
+                  onDragEnd={() => { setChapterDragId(null); setChapterDrop(null); }}
+                  onDragOver={(e) => chapterDragOver(e, chapter.id)}
+                  onDrop={(e) => { if (!chapterDragId) return; e.preventDefault(); e.stopPropagation(); dropChapter(chapter.id); }}
+                  className={`group flex items-center pr-2 border-t-2 ${chapterDrop === chapter.id ? "border-ink-secondary" : "border-transparent"} ${chapterDragId === chapter.id ? "opacity-40" : ""}`}
+                >
                   <button
                     onClick={() => toggleChapter(chapter.id)}
                     onDoubleClick={() => { setTitle(chapter.title); setAdding({ kind: "rename", chapterId: chapter.id }); }}
@@ -386,6 +486,14 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
                     className="shrink-0 p-1 rounded text-ink-faint opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-ink-secondary hover:bg-surface-2"
                   >
                     <Pencil size={11} />
+                  </button>
+                  <button
+                    onClick={() => setConfirmDelete({ kind: "chapter", id: chapter.id })}
+                    title={`${chapter.title} löschen`}
+                    aria-label={`${chapter.title} löschen`}
+                    className="shrink-0 p-1 rounded text-ink-faint opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-red-400 hover:bg-surface-2"
+                  >
+                    <Trash2 size={11} />
                   </button>
                   <button
                     onClick={() => { if (!open) toggleChapter(chapter.id); setTitle(""); setAdding({ kind: "scene", chapterId: chapter.id }); }}
@@ -409,7 +517,9 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
           {adding?.kind === "chapter" ? titleInput("Titel des neuen Kapitels") : (
             <button
               onClick={() => { setTitle(""); setAdding({ kind: "chapter" }); }}
-              className="w-full flex items-center gap-1.5 pl-2 pr-2 py-1.5 text-xs text-ink-muted hover:text-ink-secondary cursor-pointer"
+              onDragOver={(e) => chapterDragOver(e, "end")}
+              onDrop={(e) => { if (!chapterDragId) return; e.preventDefault(); dropChapter(null); }}
+              className={`w-full flex items-center gap-1.5 pl-2 pr-2 py-1.5 text-xs text-ink-muted hover:text-ink-secondary cursor-pointer border-t-2 ${chapterDrop === "end" ? "border-ink-secondary" : "border-transparent"}`}
             >
               <Plus size={12} /> Kapitel
             </button>
