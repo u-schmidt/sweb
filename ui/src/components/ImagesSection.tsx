@@ -52,6 +52,19 @@ const GRID_COLS = 2;
 const COMPACT_GRID_CAP = GRID_ROWS * GRID_COLS;
 const COVER_HEIGHT_PX = GRID_ROWS * THUMB_PX + (GRID_ROWS - 1) * GAP_PX;
 
+// Diagramme vollständig zeigen; Weiß hält dunkle Linien und transparente
+// Flächen auch im dunklen Theme lesbar. Rasterbilder behalten ihren Beschnitt.
+function imageAppearance(img: PoolImage, gallery = false): string {
+  if (img.path.endsWith(".svg")) {
+    // SVGs mit reinem viewBox haben keine feste Pixelgröße. In der Galerie
+    // brauchen sie deshalb eine explizite Fläche innerhalb des Flex-Containers.
+    return gallery
+      ? "w-[85vw] h-[80vh] object-contain bg-white"
+      : "object-contain bg-white";
+  }
+  return gallery ? "object-contain" : "object-cover";
+}
+
 export default function ImagesSection({
   images,
   imagePoolPath,
@@ -221,7 +234,7 @@ export default function ImagesSection({
                   <img
                     src={convertFileSrc(img.thumb_path)}
                     alt={img.filename}
-                    className="h-24 w-full object-cover"
+                    className={`h-24 w-full ${imageAppearance(img)}`}
                   />
                   {selected && (
                     <span className="absolute inset-0 bg-surface-1/40 flex items-center justify-center">
@@ -274,7 +287,7 @@ export default function ImagesSection({
                 src={convertFileSrc(img.path)}
                 alt={img.filename}
                 onClick={() => setGalleryIndex(0)}
-                className="w-full h-full object-cover cursor-pointer"
+                className={`w-full h-full ${imageAppearance(img)} cursor-pointer`}
               />
             ) : (
               <div
@@ -352,7 +365,7 @@ export default function ImagesSection({
                     alt={img.filename}
                     onClick={() => setGalleryIndex(0)}
                     style={coverStyle}
-                    className="w-48 object-cover rounded-lg border border-line group-hover:border-ink-muted transition-colors cursor-pointer"
+                    className={`w-48 ${imageAppearance(img)} rounded-lg border border-line group-hover:border-ink-muted transition-colors cursor-pointer`}
                   />
                 ) : (
                   <div
@@ -409,7 +422,7 @@ export default function ImagesSection({
                         src={convertFileSrc(img.thumb_path)}
                         alt={img.filename}
                         onClick={() => setGalleryIndex(1 + i)}
-                        className="h-16 w-16 object-cover rounded-lg border border-line group-hover:border-ink-muted transition-colors cursor-pointer"
+                        className={`h-16 w-16 ${imageAppearance(img)} rounded-lg border border-line group-hover:border-ink-muted transition-colors cursor-pointer`}
                       />
                     ) : (
                       <div
@@ -497,7 +510,7 @@ export default function ImagesSection({
                     src={convertFileSrc(img.path)}
                     alt={img.filename}
                     onClick={() => setGalleryIndex(0)}
-                    className="w-full max-h-72 object-cover rounded-lg border border-line group-hover:border-ink-muted transition-colors cursor-pointer"
+                    className={`w-full max-h-72 ${imageAppearance(img)} rounded-lg border border-line group-hover:border-ink-muted transition-colors cursor-pointer`}
                   />
                 ) : (
                   <div
@@ -534,7 +547,7 @@ export default function ImagesSection({
                         src={convertFileSrc(img.thumb_path)}
                         alt={img.filename}
                         onClick={() => setGalleryIndex(1 + i)}
-                        className="h-20 w-20 object-cover rounded-lg border border-line group-hover:border-ink-muted transition-colors cursor-pointer"
+                        className={`h-20 w-20 ${imageAppearance(img)} rounded-lg border border-line group-hover:border-ink-muted transition-colors cursor-pointer`}
                       />
                     ) : (
                       <div
@@ -635,7 +648,7 @@ function GalleryLightbox({
           <img
             src={convertFileSrc(img.path)}
             alt={img.filename}
-            className="max-w-[85vw] max-h-[80vh] object-contain rounded-lg"
+            className={`max-w-[85vw] max-h-[80vh] ${imageAppearance(img, true)} rounded-lg`}
           />
         ) : (
           <div className="w-96 h-64 flex items-center justify-center rounded-lg bg-zinc-900 text-zinc-600">

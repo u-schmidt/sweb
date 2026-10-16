@@ -189,6 +189,11 @@ const THUMB_MAX_EDGE: u32 = 256;
 // (z.B. kaputte/unvollständige Bilddatei) auf den Originalpfad zurück — ein
 // fehlgeschlagenes Thumbnail darf nie die Anzeige des echten Bilds verhindern.
 fn ensure_thumbnail(path: &Path, hash: &str, thumb_dir: Option<&Path>) -> String {
+    // SVG bleibt auch in Vorschauen ein Vektorbild. Der Rasterdecoder kann
+    // SVG nicht lesen; die Webview rendert das Original direkt als <img>.
+    if path.extension().and_then(|e| e.to_str()) == Some("svg") {
+        return path.display().to_string();
+    }
     let Some(dir) = thumb_dir else {
         return path.display().to_string();
     };
@@ -290,7 +295,7 @@ fn unix_secs(t: std::io::Result<std::time::SystemTime>) -> Option<u64> {
 pub fn is_image_file(path: &Path) -> bool {
     matches!(
         path.extension().and_then(|e| e.to_str()),
-        Some("png") | Some("jpg") | Some("jpeg") | Some("gif") | Some("webp")
+        Some("png") | Some("jpg") | Some("jpeg") | Some("gif") | Some("webp") | Some("svg")
     )
 }
 
@@ -447,6 +452,42 @@ mod tests {
     fn write_test_png(path: &Path, w: u32, h: u32) {
         let img = image::RgbImage::from_pixel(w, h, image::Rgb([120, 80, 200]));
         img.save(path).unwrap();
+    }
+
+    #[test]
+    fn svg_im_pool_cache_und_story_bleibt_als_vektor_erhalten() {
+        let dir = test_dir("svg");
+        let pool_dir = dir.join("pool");
+        let story_dir = dir.join("story");
+        let thumb_dir = dir.join("thumbs");
+        let cache = dir.join("cache.json");
+        std::fs::create_dir_all(pool_dir.join("unter")).unwrap();
+        let path = pool_dir.join("unter/diagramm.svg");
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 80"><rect x="10" y="10" width="220" height="60" fill="teal"/><text x="20" y="45">Diagramm</text></svg>"#;
+        std::fs::write(&path, svg).unwrap();
+        assert!(is_image_file(&path));
+        let hash = content_hash(&path).unwrap();
+
+        // Erstscan und erneuter Start mit Cache liefern direkt das SVG als
+        // Vorschau, ohne eine JPEG-Datei oder ein Thumbnail-Verzeichnis.
+        for _ in 0..2 {
+            let pool = ImagePool::new_cached(&pool_dir, Some(&cache), Some(&thumb_dir));
+            assert_eq!(pool.index.len(), 1);
+            let img = pool.get(&hash).unwrap();
+            assert_eq!(img.path, path.display().to_string());
+            assert_eq!(img.thumb_path, img.path);
+        }
+        assert!(!thumb_dir.exists());
+
+        copy_to_story(&story_dir, &path, &hash).unwrap();
+        std::fs::remove_dir_all(&pool_dir).unwrap();
+        let images = list_story_images(&story_dir, Some(&thumb_dir));
+        assert_eq!(images.len(), 1);
+        assert_eq!(images[0].hash, hash);
+        assert_eq!(images[0].thumb_path, images[0].path);
+        assert_eq!(std::fs::read_to_string(&images[0].path).unwrap(), svg);
+        assert!(!thumb_dir.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
