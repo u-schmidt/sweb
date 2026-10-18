@@ -6,6 +6,20 @@ export interface OutlineChapter {
   sceneIds: string[];
 }
 
+// Clear both representations of membership, including stale/duplicate order
+// entries. Scene text lives in separate version files and is never written here.
+export function planSceneUnassignment(
+  chapters: OutlineChapter[], scenes: Entity[], sceneId: string,
+): { entity: Entity }[] | null {
+  const scene = scenes.find((s) => s.id === sceneId);
+  if (!scene) return null;
+  const updates: { entity: Entity }[] = chapters
+    .filter(({ sceneIds }) => sceneIds.includes(sceneId))
+    .map(({ chapter, sceneIds }) => ({ entity: { ...chapter, order: sceneIds.filter((id) => id !== sceneId) } }));
+  if (scene.chapter) updates.push({ entity: { ...scene, chapter: undefined } });
+  return updates.length ? updates : null;
+}
+
 // Plans the metadata batch for dragging a scene in the writing outline: before
 // `beforeSceneId` in the target chapter, or to its end when null. Only chapters
 // that lose or gain the scene are written. Returns null when nothing changes.

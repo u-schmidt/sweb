@@ -8,7 +8,7 @@ const exports_ = {};
 vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/lib/outlineMove.ts'), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 },
 }).outputText, { exports: exports_ });
-const { planSceneMove, planChapterMove, uniqueId } = exports_;
+const { planSceneMove, planSceneUnassignment, planChapterMove, uniqueId } = exports_;
 const plain = (value) => JSON.parse(JSON.stringify(value));
 const scene = (id, chapter) => ({ type: 'scene', id, title: id, chapter });
 const chapter = (id, order) => ({ chapter: { type: 'chapter', id, title: id, order }, sceneIds: order });
@@ -41,6 +41,33 @@ test('drops that change nothing, or name unknown targets, plan no write', () => 
 test('a scene listed only by its chapter field gets a normalized order on move', () => {
   const updates = planSceneMove([{ chapter: { type: 'chapter', id: 'one', title: 'one', order: ['a'] }, sceneIds: ['a', 'b'] }], scenes, 'b', 'one', 'a');
   assert.deepEqual(orders(updates), { one: ['b', 'a'] });
+});
+test('unassigning preserves scene metadata and chapter chain while clearing both membership fields', () => {
+  const original = { ...scene('a', 'one'), event: 'arrival', after: 'earlier', 'timeline-after': 'event-1', 'selected-version': 'v2', tags: ['keep'] };
+  const input = [{ ...chapter('one', ['a', 'b']), chapter: { ...chapter('one', ['a', 'b']).chapter, after: 'prologue' } }, chapter('two', ['c'])];
+  const updates = planSceneUnassignment(input, [original], 'a');
+  assert.deepEqual(orders(updates), { one: ['b'] });
+  assert.equal(updates[0].entity.after, 'prologue');
+  assert.deepEqual(plain(updates[1].entity), plain({ ...original, chapter: undefined }));
+  assert.equal(original.chapter, 'one');
+  assert.deepEqual(input[0].sceneIds, ['a', 'b']);
+});
+test('unassignment clears order-only, chapter-only and duplicate membership, even the last scene', () => {
+  const input = [chapter('one', ['a', 'a']), chapter('two', ['c', 'a'])];
+  assert.deepEqual(orders(planSceneUnassignment(input, [scene('a')], 'a')), { one: [], two: ['c'] });
+  const fallback = [{ chapter: chapter('one', []).chapter, sceneIds: ['a', 'b'] }];
+  assert.deepEqual(orders(planSceneUnassignment(fallback, scenes, 'a')), { one: ['b'] });
+  assert.deepEqual(plain(planSceneUnassignment([], [scene('a', 'missing')], 'a')), [{ entity: { type: 'scene', id: 'a', title: 'a' } }]);
+  assert.equal(planSceneUnassignment(chapters(), scenes, 'loose'), null);
+  assert.equal(planSceneUnassignment(chapters(), scenes, 'missing'), null);
+});
+test('undo restores the former position using current metadata and scene order', () => {
+  const removal = planSceneUnassignment(chapters(), scenes, 'a');
+  const currentScenes = scenes.map(s => removal.find(u => u.entity.type === 'scene' && u.entity.id === s.id)?.entity ?? s);
+  currentScenes[0] = { ...currentScenes[0], title: 'Edited title' };
+  const updates = planSceneMove([chapter('one', ['new', 'b']), chapter('two', ['c'])], currentScenes, 'a', 'one', 'b');
+  assert.deepEqual(orders(updates), { one: ['new', 'a', 'b'] });
+  assert.equal(updates.find(u => u.entity.type === 'scene').entity.title, 'Edited title');
 });
 test('new ids avoid every existing id', () => {
   assert.equal(uniqueId('szene', ['other']), 'szene');

@@ -25,7 +25,7 @@
 
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { invoke } from "../runtime/tauri";
-import { ChevronDown, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Pencil, Plus, Trash2, Unlink } from "lucide-react";
 import type { Edge, Entity, TimelineItem } from "../types";
 import { buildManuscript, resolveChapterScenes, type ManuscriptEntry } from "../lib/manuscriptChapter";
 import { planChapterMove, planSceneMove, uniqueId } from "../lib/outlineMove";
@@ -35,6 +35,8 @@ import { formatWordCount } from "../lib/sceneVersion";
 import { slugify } from "../lib/slugify";
 import { useCharacterColors } from "../lib/characterColors";
 import { tagsInUse } from "../lib/tags";
+import { useSceneUnassignment } from "../hooks/useSceneUnassignment";
+import { installDragAutoScroll } from "../lib/dragAutoScroll";
 
 interface Props {
   entities: Entity[];
@@ -118,10 +120,13 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
     return [...outline.loose].sort((a, b) => position(a.scene.id) - position(b.scene.id));
   }, [outline.loose, timelineOrder]);
   const looseRef = useRef<HTMLDivElement>(null);
+  const outlineRef = useRef<HTMLElement>(null);
   const [collapsed, setCollapsedState] = useState(collapsedChapters);
   const [adding, setAdding] = useState<Adding | null>(null);
   const [title, setTitle] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [actionBusy, setBusy] = useState(false);
+  const unassignment = useSceneUnassignment(entities, storyPath, onReload);
+  const busy = actionBusy || unassignment.busy;
   const [error, setError] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
@@ -129,6 +134,12 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
   // Chapter id to insert before, or "end".
   const [chapterDrop, setChapterDrop] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<{ kind: "scene" | "chapter"; id: string } | null>(null);
+
+  const dragging = !!dragId || !!chapterDragId;
+  useEffect(() => {
+    if (mode !== "chapters" || !dragging || !outlineRef.current) return;
+    return installDragAutoScroll(outlineRef.current);
+  }, [mode, dragging, storyPath]);
 
   const activeSceneId = activeEntityId?.includes("::") ? activeEntityId.split("::")[0] : null;
   const allEntries = useMemo(() => [...chapters.flatMap((c) => c.entries), ...loose], [chapters, loose]);
@@ -335,6 +346,11 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
           {words > 0 && <span className="text-[10px] text-ink-faint tabular-nums shrink-0">{formatWordCount(words)}</span>}
         </button>
         <div className={`absolute right-1 hidden group-hover:flex group-focus-within:flex items-center rounded ${active ? "bg-surface-1" : "bg-surface-0"}`}>
+          {chapterId && (
+            <button onClick={() => { if (!busy) void unassignment.removeScene(scene.id, chapterId); }} disabled={busy} title="Aus Kapitel entfernen — Szene und Text bleiben erhalten" aria-label={`${scene.title} aus Kapitel entfernen`} className="p-1 rounded text-ink-faint hover:text-ink-secondary hover:bg-surface-2 disabled:opacity-30">
+              <Unlink size={11} />
+            </button>
+          )}
           <button onClick={() => { setTitle(scene.title); setAdding({ kind: "renameScene", sceneId: scene.id }); }} title={`${scene.title} umbenennen`} aria-label={`${scene.title} umbenennen`} className="p-1 rounded text-ink-faint hover:text-ink-secondary hover:bg-surface-2">
             <Pencil size={11} />
           </button>
@@ -442,7 +458,7 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
           </nav>
         )}
         {mode === "chapters" && (
-        <nav aria-label="Gliederung" className="flex-1 min-h-0 overflow-y-auto py-2">
+        <nav ref={outlineRef} aria-label="Gliederung" className="flex-1 min-h-0 overflow-y-auto py-2">
           {chapters.map(({ chapter, entries: allChapterEntries }, index) => {
             const open = !collapsed.has(chapter.id);
             const entries = allChapterEntries.filter((m) => shown(m.scene));
@@ -536,7 +552,13 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
           )}
         </nav>
         )}
-        {error && <p className="px-3 py-2 text-xs text-red-400 border-t border-line break-words">{error}</p>}
+        {unassignment.pendingUndo && (
+          <div role="status" className="px-3 py-2 text-xs text-ink-secondary border-t border-line break-words">
+            „{unassignment.pendingUndo.title}“ ist jetzt ohne Kapitel. Text bleibt erhalten.
+            <button onClick={() => { if (!busy) void unassignment.undoRemoval(); }} disabled={busy} className="block mt-1 underline underline-offset-2 disabled:opacity-30">Rückgängig</button>
+          </div>
+        )}
+        {(error || unassignment.error) && <p role="alert" className="px-3 py-2 text-xs text-red-400 border-t border-line break-words">{error || unassignment.error}</p>}
       </aside>
 
       <div className="flex-1 min-w-0 h-full flex flex-col">

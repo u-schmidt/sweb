@@ -22,7 +22,7 @@
  *  Lesen fällt oft erst auf, dass eine Szene eigentlich ein eigenes Kapitel
  *  sein sollte, oder dass sie zum Nachbar-Kapitel gehört — dafür bräuchte man
  *  sonst ChaptersPage (Kapitel wechseln, Reihenfolge-Panel, Szene entfernen/
- *  hinzufügen). Die vier Aktionen im Drei-Punkte-Menü jeder Karte
+ *  hinzufügen). Die Aktionen im Drei-Punkte-Menü jeder Karte
  *  (ManuscriptSceneCard.chapterActions) erledigen das direkt hier:
  *  Kapitel-Split nutzt `create_chapter` (repointet die `after`-Kette
  *  automatisch, siehe writer::create_chapter) + EINE `update_entities_batch`
@@ -32,6 +32,8 @@
  *  `chapter.order` direkt — dadurch wird nebenbei jede vorher inkonsistente
  *  `scene.chapter`-ohne-`order`-Eintrag-Szene beim nächsten Schreiben
  *  bereinigt, statt den Fehlerzustand fortzuschreiben.
+ *  "Aus Kapitel entfernen" löst beide Kapitelzuordnungen, lässt die Szene
+ *  samt Text bestehen und bietet Rückgängig an (wie in WritingDesk).
  *
  *  "Inhalt"-Seitenleisten-Tab (siehe docs/ux-workflow-notes.md, TOC-Konzept):
  *  ein eingeklapptes Manuskript IST bereits ein Inhaltsverzeichnis (Kapitel +
@@ -70,6 +72,7 @@ import { manuscriptSelection } from "../lib/manuscriptSelection";
 import { formatWordCount } from "../lib/sceneVersion";
 import { slugify } from "../lib/slugify";
 import { usePublishSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
+import { useSceneUnassignment } from "../hooks/useSceneUnassignment";
 
 interface Props {
   entities: Entity[];
@@ -103,7 +106,9 @@ export default function ManuscriptView({
   expandedScenesRef,
   scrollTopRef,
 }: Props) {
-  const [busy, setBusy] = useState(false);
+  const [actionBusy, setBusy] = useState(false);
+  const unassignment = useSceneUnassignment(entities, storyPath, onReload);
+  const busy = actionBusy || unassignment.busy;
   const [structureError, setStructureError] = useState<string | null>(null);
   // Welches Kapitel gerade "Neue Szene hier" geöffnet hat (null = Modal zu).
   const [createSceneChapterId, setCreateSceneChapterId] = useState<string | null>(null);
@@ -480,6 +485,13 @@ export default function ManuscriptView({
             {totalWords > 0 ? `, ${formatWordCount(totalWords)} Wörter` : ""}
           </p>
           <p className="text-sm text-ink-muted mt-2">Lesen oder direkt weiterschreiben. „Schreiben“ öffnet Beats, Ausformulierung und Notizen der angezeigten Version.</p>
+          {unassignment.pendingUndo && (
+            <div role="status" className="mt-3 text-xs text-ink-secondary">
+              „{unassignment.pendingUndo.title}“ ist jetzt ohne Kapitel. Text bleibt erhalten.
+              <button onClick={() => { if (!busy) void unassignment.undoRemoval(); }} disabled={busy} className="ml-2 underline underline-offset-2 disabled:opacity-30">Rückgängig</button>
+            </div>
+          )}
+          {unassignment.error && <p role="alert" className="mt-2 text-xs text-red-400">{unassignment.error}</p>}
           {(selectionIssues.length > 0 || unassignedScenes.length > 0) && (
             <details className="mt-3 rounded border border-line p-3 text-sm">
               <summary className="cursor-pointer text-amber-400">Manuskript prüfen: {selectionIssues.length} Versionsauswahl offen · {unassignedScenes.length} Szene{unassignedScenes.length === 1 ? "" : "n"} außerhalb der Kapitel</summary>
@@ -549,6 +561,7 @@ export default function ManuscriptView({
                       onOpenEditor={onOpenEditor}
                       readingMode
                       chapterActions={{
+                        removeFromChapter: !busy ? () => { void unassignment.removeScene(s.id, chapter.id); } : null,
                         splitAfter:
                           !busy && index < orderIds.length - 1
                             ? () => splitChapter(chapter, orderIds, index, "after")

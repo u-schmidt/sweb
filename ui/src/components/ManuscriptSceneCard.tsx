@@ -29,19 +29,19 @@
  *  Fällen exakt dieselbe.
  *
  *  `chapterActions` (nur readingMode, siehe docs/ux-workflow-notes.md,
- *  "Struktur-Werkzeuge im Lesefluss"): Drei-Punkte-Menü für die genau vier
+ *  "Struktur-Werkzeuge im Lesefluss"): Drei-Punkte-Menü für die
  *  Struktur-Operationen, die beim Lesen auffallen ("das ist eigentlich zwei
  *  Kapitel", "die Szene gehört ins Nachbar-Kapitel") — nicht Teil der Karte
  *  selbst, sondern von ManuscriptView übergebene Callbacks, damit diese Karte
  *  nichts über Nachbar-Kapitel wissen muss. Ein `null`-Eintrag heißt "hier
  *  nicht anwendbar" (z.B. kein Vorgänger-Kapitel) → der Menüpunkt ist
- *  deaktiviert statt ausgeblendet, damit die vier Optionen immer an
+ *  deaktiviert statt ausgeblendet, damit die Optionen immer an
  *  derselben Stelle im Menü stehen. */
 
 import { useEffect, useState, useRef } from "react";
 import { useEntityDraft } from "../hooks/useEntityDraft";
 import DraftFeedback from "./shared/DraftFeedback";
-import { BookOpen, ChevronDown, ChevronRight, Star, Edit3, Pencil, MoreHorizontal, Scissors, ArrowRight, ArrowLeft } from "lucide-react";
+import { BookOpen, ChevronDown, ChevronRight, Star, Edit3, Pencil, MoreHorizontal, Scissors, ArrowRight, ArrowLeft, Unlink } from "lucide-react";
 import type { Entity } from "../types";
 import CodeMirrorEditor from "./CodeMirrorEditor";
 import { renderMarkdown } from "../lib/markdown";
@@ -97,6 +97,7 @@ function BoundManuscriptSceneCard({
     splitBefore: (() => void) | null;
     moveToNextChapter: (() => void) | null;
     moveToPreviousChapter: (() => void) | null;
+    removeFromChapter: (() => void) | null;
   };
 }) {
   const { draft: sharedDraft, snapshot, editField } = useEntityDraft({ storyPath, entityKey: `${s.id}::${effectiveVersion?.id ?? ""}`, entity: effectiveVersion, body: rawBody, revision, onReload });
@@ -113,7 +114,7 @@ function BoundManuscriptSceneCard({
 
   // Drei-Punkte-Menü (nur readingMode, siehe Datei-Kommentar). Eigenes,
   // schlichtes Menü statt des generischen Dropdown.tsx, weil das eine
-  // Werte-Auswahl ist (ein <select>-Ersatz) und hier vier feste Aktionen mit
+  // Werte-Auswahl ist (ein <select>-Ersatz) und hier feste Aktionen mit
   // eigenen Icons gebraucht werden — dasselbe Klick-außerhalb-schließt-Muster
   // wie dort.
   const [menuOpen, setMenuOpen] = useState(false);
@@ -241,7 +242,7 @@ function BoundManuscriptSceneCard({
             // eingeklappten Szenen mit wechselnd langen Titeln inkonsistent
             // aus). So stehen beide Icons in jeder Zeile am selben rechten Rand.
             // onClick hier stoppt die Propagation fürs ganze Cluster (inkl.
-            // Dropdown-Menü) auf einmal, statt an jedem der vier Menüpunkte
+            // Dropdown-Menü) auf einmal, statt an jedem der Menüpunkte
             // einzeln -- die Zeile selbst togglet jetzt Ein-/Ausklappen.
             <div
               onClick={(e) => e.stopPropagation()}
@@ -296,6 +297,15 @@ function BoundManuscriptSceneCard({
                         className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-ink-secondary hover:bg-surface-2 disabled:opacity-30 disabled:hover:bg-transparent"
                       >
                         <ArrowRight size={12} className="shrink-0" /> Ins nächste Kapitel verschieben
+                      </button>
+                      <div className="my-1 border-t border-line/60" />
+                      <button
+                        onClick={() => runChapterAction(chapterActions.removeFromChapter)}
+                        disabled={!chapterActions.removeFromChapter}
+                        title="Szene und Text bleiben erhalten"
+                        className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-ink-secondary hover:bg-surface-2 disabled:opacity-30 disabled:hover:bg-transparent"
+                      >
+                        <Unlink size={12} className="shrink-0" /> Aus Kapitel entfernen
                       </button>
                     </div>
                   )}
