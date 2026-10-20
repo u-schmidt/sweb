@@ -4,11 +4,16 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const ts = require('typescript');
-const exports_ = {};
-vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/lib/outlineMove.ts'), 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 },
-}).outputText, { exports: exports_ });
-const { planSceneMove, planSceneUnassignment, planChapterMove, uniqueId } = exports_;
+const load = (file, deps = {}) => {
+  const exports = {};
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/lib', file), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 },
+  }).outputText, { exports, require: key => deps[key] });
+  return exports;
+};
+const slugModule = load('slugify.ts');
+const exports_ = load('outlineMove.ts', { './slugify': slugModule });
+const { planSceneMove, planSceneUnassignment, planChapterMove, uniqueId, renamedSceneId } = exports_;
 const plain = (value) => JSON.parse(JSON.stringify(value));
 const scene = (id, chapter) => ({ type: 'scene', id, title: id, chapter });
 const chapter = (id, order) => ({ chapter: { type: 'chapter', id, title: id, order }, sceneIds: order });
@@ -91,4 +96,20 @@ test('chapter drops that change nothing plan no write', () => {
   assert.equal(planChapterMove(chain(), 'c', null), null);
   assert.equal(planChapterMove(chain(), 'b', 'b'), null);
   assert.equal(planChapterMove(chain(), 'x', 'a'), null);
+});
+
+test('a renamed scene id follows the title and keeps the scene- prefix of older scenes', () => {
+  assert.equal(renamedSceneId('scene-zeit-ohne-wind', 'Die Garage', ['scene-zeit-ohne-wind']), 'scene-die-garage');
+  assert.equal(renamedSceneId('morgenrunde', 'Abendrunde', []), 'abendrunde');
+  // Same slug: the id stays, only the title changes.
+  assert.equal(renamedSceneId('scene-hofalltag', 'Hofalltag!', ['scene-hofalltag']), 'scene-hofalltag');
+  // Taken ids get a suffix; the scene's own id never counts as taken.
+  assert.equal(renamedSceneId('scene-a', 'B', ['scene-a', 'scene-b']), 'scene-b-2');
+  assert.equal(renamedSceneId('scene-b-2', 'B', ['scene-b', 'scene-b-2']), 'scene-b-2');
+});
+
+test('slugs spell out umlauts instead of dropping them, also in decomposed input', () => {
+  assert.equal(slugModule.slugify('Die Gruppe wird größer'), 'die-gruppe-wird-groesser');
+  assert.equal(slugModule.slugify('Café Übersee'), 'cafe-uebersee');
+  assert.equal(slugModule.slugify('gro\u0308\u00dfer'), 'groesser');
 });

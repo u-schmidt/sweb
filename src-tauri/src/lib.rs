@@ -1118,6 +1118,19 @@ fn create_scene(
     Ok(p)
 }
 
+// Benennt eine Szene um: Titel, ID, Dateien und alle Frontmatter-Verweise
+// gemeinsam (siehe writer::rename_scene).
+#[tauri::command]
+fn rename_scene(state: State<'_, AppState>, path: String, scene_id: String, new_id: String, title: String) -> Result<(), String> {
+    let root = PathBuf::from(&path);
+    let result = sweb::writer::rename_scene(&root, &scene_id, &new_id, &title);
+    match &result {
+        Ok(touched) => patch_entity_cache(&state, &root, touched),
+        Err(_) => invalidate_entity_cache(&state),
+    }
+    result.map(|_| ())
+}
+
 // Löscht eine Szene inkl. aller ihrer Versionen.
 #[tauri::command]
 fn delete_scene(state: State<'_, AppState>, path: String, scene_id: String) -> Result<(), String> {
@@ -1566,6 +1579,7 @@ pub fn run() {
             delete_entity,
             create_scene,
             delete_scene,
+            rename_scene,
             create_scene_version,
             delete_scene_version,
             list_images,

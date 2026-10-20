@@ -42,7 +42,7 @@ function harness(writeOverride, reloadOverride) {
   const { useSceneUnassignment } = load('hooks/useSceneUnassignment.ts', {
     react,
     '../lib/manuscriptChapter': load('lib/manuscriptChapter.ts', { './sceneVersion': fields }),
-    '../lib/outlineMove': load('lib/outlineMove.ts'),
+    '../lib/outlineMove': load('lib/outlineMove.ts', { './slugify': load('lib/slugify.ts') }),
     '../runtime/tauri': { invoke: async (command, args) => {
       assert.equal(command, 'update_entities_batch');
       writes.push(args);

@@ -1222,6 +1222,138 @@ pub fn delete_scene(root: &Path, scene_id: &str) -> Result<Vec<PathBuf>, String>
     Ok(touched)
 }
 
+// Benennt eine Szene um. Titel, ID und Dateiname ändern sich gemeinsam, damit
+// sie nicht auseinanderlaufen. Die Szene und ihre Versionen werden unter dem
+// neuen Namen in ihrem kanonischen Ordner neu angelegt: der Text bleibt Byte für
+// Byte erhalten, bis auf `id`/`title`/`scene` und eine Titelüberschrift, die
+// noch genau dem alten Titel entspricht. Danach werden alle Frontmatter-Verweise
+// umgeschrieben (`timeline-after` von Szenen und Events, Kapitel-`order`) und
+// zuletzt die alten Dateien entfernt. So bleibt bei einem Fehler unterwegs nie
+// ein Text verloren. Freitext, der die alte ID erwähnt (Notizen, Reviews),
+// bleibt bewusst, wie er ist. Bleibt die ID gleich, ändert sich nur der Titel.
+pub fn rename_scene(root: &Path, scene_id: &str, new_id: &str, new_title: &str) -> Result<Vec<PathBuf>, String> {
+    let new_title = new_title.trim();
+    if new_title.is_empty() { return Err("Der Titel darf nicht leer sein".into()); }
+    validate_id(new_id)?;
+    let loaded = parser::load_entities(root);
+    let scene_entry = unique(&loaded, |candidate| !matches!(candidate, Entity::SceneVersion(_)) && candidate.id() == scene_id)?;
+    let Entity::Scene(scene) = &scene_entry.entity else { return Err("Entität ist keine Szene".into()) };
+    let old_title = scene.common.title.clone();
+    let str_value = |v: &str| serde_yaml::Value::String(v.into());
+
+    let scene_original = read_text(&scene_entry.path)?;
+    let scene_content = with_fields(
+        &scene_original,
+        &[("id", str_value(new_id)), ("title", str_value(new_title))],
+        &format!("# {old_title}"),
+        &format!("# {new_title}"),
+    )?;
+
+    if new_id == scene_id {
+        let update = persistence::BatchWrite { path: scene_entry.path.clone(), original: scene_original, content: scene_content };
+        persistence::write_batch(std::slice::from_ref(&update))?;
+        return Ok(vec![update.path]);
+    }
+    ensure_new_id(root, new_id)?;
+
+    // Neue Dateien vorbereiten: (alter Pfad, alter Inhalt, neuer Pfad, neuer Inhalt).
+    let mut moves = vec![(scene_entry.path.clone(), scene_original, target_dir(root, "scene")?.join(format!("{new_id}.md")), scene_content)];
+    for le in &loaded {
+        let Entity::SceneVersion(version) = &le.entity else { continue };
+        if version.scene != scene_id { continue; }
+        let vid = &version.common.id;
+        let original = read_text(&le.path)?;
+        let content = with_fields(
+            &original,
+            &[("scene", str_value(new_id))],
+            &format!("# Version {vid} — {old_title}"),
+            &format!("# Version {vid} — {new_title}"),
+        )?;
+        moves.push((le.path.clone(), original, target_dir(root, "scene-version")?.join(format!("{new_id}_{vid}.md")), content));
+    }
+    if let Some((_, _, taken, _)) = moves.iter().find(|(_, _, to, _)| to.exists()) {
+        return Err(format!("Datei existiert bereits: {}", taken.display()));
+    }
+
+    // Verweise anderer Dateien auf die alte ID.
+    let mut references = Vec::new();
+    for le in &loaded {
+        let field = match &le.entity {
+            Entity::Scene(s) if s.common.id != scene_id && s.timeline_after.as_deref() == Some(scene_id) => ("timeline-after", str_value(new_id)),
+            Entity::Event(e) if e.timeline_after.as_deref() == Some(scene_id) => ("timeline-after", str_value(new_id)),
+            Entity::Chapter(ch) if ch.order.iter().any(|id| id == scene_id) => {
+                let order: Vec<String> = ch.order.iter().map(|id| if id == scene_id { new_id.to_string() } else { id.clone() }).collect();
+                ("order", serde_yaml::to_value(order).map_err(|e| e.to_string())?)
+            }
+            _ => continue,
+        };
+        let original = read_text(&le.path)?;
+        let content = with_fields(&original, &[field], "", "")?;
+        references.push(persistence::BatchWrite { path: le.path.clone(), original, content });
+    }
+
+    let mut created = Vec::new();
+    let undo_created = |created: &[PathBuf]| for path in created { let _ = std::fs::remove_file(path); };
+    for (_, _, to, content) in &moves {
+        if let Err(e) = persistence::create(to, content) {
+            undo_created(&created);
+            return Err(format!("Fehler beim Schreiben von {}: {e}; nichts umbenannt", to.display()));
+        }
+        created.push(to.clone());
+    }
+    if let Err(e) = persistence::write_batch(&references) {
+        undo_created(&created);
+        return Err(format!("{e}; nichts umbenannt"));
+    }
+    // Erst jetzt die alten Dateien entfernen, und nur, wenn sie seit dem Lesen
+    // unverändert sind; eine geänderte bleibt stehen statt Text zu verlieren.
+    let mut kept = Vec::new();
+    for (from, original, _, _) in &moves {
+        if read_text(from).as_deref() == Ok(original.as_str()) {
+            std::fs::remove_file(from).map_err(|e| format!("Fehler beim Entfernen von {}: {e}", from.display()))?;
+        } else {
+            kept.push(from.display().to_string());
+        }
+    }
+
+    let mut touched: Vec<PathBuf> = created;
+    touched.extend(moves.into_iter().map(|(from, _, _, _)| from));
+    touched.extend(references.into_iter().map(|update| update.path));
+    if !kept.is_empty() {
+        return Err(format!("Umbenannt, aber diese Dateien wurden währenddessen geändert und blieben deshalb zusätzlich stehen: {}", kept.join(", ")));
+    }
+    Ok(touched)
+}
+
+fn read_text(path: &Path) -> Result<String, String> {
+    std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+// Setzt Frontmatter-Felder und ersetzt die erste nichtleere Body-Zeile, wenn
+// sie genau `old_heading` ist (eine von sweb oder dem Agenten erzeugte
+// Titelüberschrift). Alles andere im Body bleibt unverändert.
+fn with_fields(content: &str, fields: &[(&str, serde_yaml::Value)], old_heading: &str, new_heading: &str) -> Result<String, String> {
+    let (mut mapping, body) = frontmatter_parts(content)?;
+    for (key, value) in fields {
+        mapping.insert(serde_yaml::Value::String((*key).into()), value.clone());
+    }
+    let mut new_body = String::with_capacity(body.len());
+    let mut first = old_heading.is_empty();
+    for line in body.split_inclusive('\n') {
+        if !first && !line.trim().is_empty() {
+            first = true;
+            let text = line.trim_end_matches(['\r', '\n']);
+            if text == old_heading {
+                new_body.push_str(new_heading);
+                new_body.push_str(&line[text.len()..]);
+                continue;
+            }
+        }
+        new_body.push_str(line);
+    }
+    render_mapping(&mapping, &new_body)
+}
+
 // Setzt das `selected-version`-Feld im Frontmatter einer Scene-Datei (analog
 // zu set_timeline_after/set_chapter_after oben). Anders als dort ist der
 // "Feld existiert noch nicht"-Fall hier der REGELFALL statt die Ausnahme --
@@ -2442,6 +2574,78 @@ mod tests {
             .any(|le| le.entity.id() == "e1");
         assert!(found, "Event mit Doppelpunkt in Titel/Beschreibung wurde beim Laden nicht gefunden (kaputtes YAML?)");
 
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn rename_story(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("sweb_rename_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // Die Szene liegt absichtlich in der Story-Wurzel (wie "Hofalltag").
+        std::fs::write(dir.join("scene-alt.md"), "---\ntype: scene\nid: scene-alt\ntitle: Alter Titel\nchapter: k1\nmein-feld: bleibt\nselected-version: V1\n---\n\n# Alter Titel\n").unwrap();
+        std::fs::write(dir.join("scene-alt_V1.md"), "---\ntype: scene-version\nid: V1\nscene: scene-alt\n---\n\n# Version V1 — Alter Titel\n\n## Beats\n\n## Ausformulierung\n\nText mit scene-alt im Fließtext.\n").unwrap();
+        std::fs::write(dir.join("scene-danach.md"), "---\ntype: scene\nid: scene-danach\ntitle: Danach\ntimeline-after: scene-alt\n---\n").unwrap();
+        std::fs::write(dir.join("event-x.md"), "---\ntype: event\nid: x\ntitle: X\ntimeline-after: scene-alt\n---\n").unwrap();
+        std::fs::write(dir.join("k1.md"), "---\ntype: chapter\nid: k1\ntitle: K1\norder:\n- scene-davor\n- scene-alt\n---\nKapitelnotiz\n").unwrap();
+        dir
+    }
+
+    #[test]
+    fn rename_scene_aendert_titel_id_dateien_und_verweise() {
+        let dir = rename_story("full");
+        rename_scene(&dir, "scene-alt", "scene-neu", "Neuer Titel").unwrap();
+
+        assert!(!dir.join("scene-alt.md").exists());
+        assert!(!dir.join("scene-alt_V1.md").exists());
+        let scene = std::fs::read_to_string(dir.join("Scenes/scene-neu.md")).unwrap();
+        assert!(scene.contains("id: scene-neu") && scene.contains("title: Neuer Titel"));
+        assert!(scene.contains("mein-feld: bleibt") && scene.contains("chapter: k1") && scene.contains("selected-version: V1"));
+        assert!(scene.ends_with("\n# Neuer Titel\n"));
+        let version = std::fs::read_to_string(dir.join("Versions/scene-neu_V1.md")).unwrap();
+        assert!(version.contains("scene: scene-neu"));
+        assert!(version.contains("# Version V1 — Neuer Titel"));
+        // Freitext bleibt unangetastet.
+        assert!(version.contains("Text mit scene-alt im Fließtext."));
+
+        assert!(std::fs::read_to_string(dir.join("scene-danach.md")).unwrap().contains("timeline-after: scene-neu"));
+        assert!(std::fs::read_to_string(dir.join("event-x.md")).unwrap().contains("timeline-after: scene-neu"));
+        let chapter = std::fs::read_to_string(dir.join("k1.md")).unwrap();
+        assert!(chapter.contains("- scene-davor\n- scene-neu"));
+        assert!(chapter.ends_with("Kapitelnotiz\n"));
+
+        let loaded = parser::load_entities(&dir);
+        assert!(loaded.iter().all(|le| le.entity.id() != "scene-alt"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn rename_scene_mit_gleicher_id_aendert_nur_den_titel() {
+        let dir = rename_story("same");
+        let touched = rename_scene(&dir, "scene-alt", "scene-alt", "Nur Titel").unwrap();
+        assert_eq!(touched, vec![dir.join("scene-alt.md")]);
+        let scene = std::fs::read_to_string(dir.join("scene-alt.md")).unwrap();
+        assert!(scene.contains("title: Nur Titel") && scene.ends_with("# Nur Titel\n"));
+        assert!(std::fs::read_to_string(dir.join("scene-danach.md")).unwrap().contains("timeline-after: scene-alt"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn rename_scene_verweigert_vergebene_id_und_aendert_nichts() {
+        let dir = rename_story("taken");
+        assert!(rename_scene(&dir, "scene-alt", "scene-danach", "Danach").is_err());
+        assert!(rename_scene(&dir, "scene-alt", "scene-neu", "  ").is_err());
+        assert!(dir.join("scene-alt.md").exists() && dir.join("scene-alt_V1.md").exists());
+        assert!(!dir.join("Scenes").exists());
+        assert!(std::fs::read_to_string(dir.join("k1.md")).unwrap().contains("- scene-alt"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn rename_scene_laesst_fremde_ueberschrift_stehen() {
+        let dir = rename_story("heading");
+        std::fs::write(dir.join("scene-alt_V1.md"), "---\ntype: scene-version\nid: V1\nscene: scene-alt\n---\n\n# Version V1 — Ganz anders\n\n## Beats\n\n## Ausformulierung\n").unwrap();
+        rename_scene(&dir, "scene-alt", "scene-neu", "Neuer Titel").unwrap();
+        assert!(std::fs::read_to_string(dir.join("Versions/scene-neu_V1.md")).unwrap().contains("# Version V1 — Ganz anders"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -28,7 +28,7 @@ import { invoke } from "../runtime/tauri";
 import { ChevronDown, ChevronRight, Pencil, Plus, Trash2, Unlink, X } from "lucide-react";
 import type { Edge, Entity, TimelineItem } from "../types";
 import { buildManuscript, resolveChapterScenes, type ManuscriptEntry } from "../lib/manuscriptChapter";
-import { planChapterMove, planSceneMove, uniqueId } from "../lib/outlineMove";
+import { planChapterMove, planSceneMove, renamedSceneId, uniqueId } from "../lib/outlineMove";
 import { editorDraftStore } from "../lib/draftStore";
 import ConfirmDeleteInline from "./shared/ConfirmDeleteInline";
 import { formatWordCount } from "../lib/sceneVersion";
@@ -187,8 +187,24 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
       if (adding.kind === "renameScene") {
         const target = scenes.find((s) => s.id === adding.sceneId);
         if (target && target.title !== name) {
-          await invoke("update_entities_batch", { path: storyPath, updates: [{ entity: { ...target, title: name } }] });
+          // Title, id and filenames change together; references follow (see writer::rename_scene).
+          const newId = renamedSceneId(target.id, name, entities.map((e) => e.id));
+          const reopen = newId !== target.id && activeEntityId?.startsWith(`${target.id}::`)
+            ? `${newId}::${activeEntityId.slice(target.id.length + 2)}` : null;
+          if (newId !== target.id) {
+            if (!await editorDraftStore.flushStory(storyPath)) throw new Error("Ungespeicherte Änderungen zuerst speichern; nichts umbenannt.");
+            await checkpoint(`Vor dem Umbenennen der Szene „${target.title}“`);
+            // The files are replaced, so the editor lets go of them first.
+            if (reopen) onOpen(null);
+          }
+          try {
+            await invoke("rename_scene", { path: storyPath, sceneId: target.id, newId, title: name });
+          } catch (e) {
+            if (reopen) onOpen(activeEntityId);
+            throw e;
+          }
           await onReload();
+          if (reopen) onOpen(reopen);
         }
       } else if (adding.kind === "rename") {
         const target = chapters.find((c) => c.chapter.id === adding.chapterId)?.chapter;
@@ -227,7 +243,7 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
     try {
       await invoke("git_checkpoint", { path: storyPath, message });
     } catch (e) {
-      throw new Error(`Sicherungspunkt fehlgeschlagen, nichts gelöscht: ${e}`);
+      throw new Error(`Sicherungspunkt fehlgeschlagen, nichts geändert: ${e}`);
     }
   }
 

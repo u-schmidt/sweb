@@ -793,6 +793,30 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       return null;
     }
 
+    case "rename_scene": {
+      // Spiegelt writer.rs::rename_scene: Titel, ID und alle Verweise gemeinsam.
+      const { sceneId, newId, title } = args;
+      const scene = entities.find((e) => e.id === sceneId && e.type === "scene");
+      if (!scene) throw `Szene '${sceneId}' nicht gefunden (Mock)`;
+      if (!String(title ?? "").trim()) throw "Der Titel darf nicht leer sein (Mock)";
+      if (newId !== sceneId && entities.some((e) => e.type !== "scene-version" && e.id === newId)) throw `Entitäts-ID '${newId}' existiert bereits (Mock)`;
+      scene.title = title.trim();
+      if (newId === sceneId) return null;
+      for (const e of entities) {
+        if (e.type === "chapter" && Array.isArray(e.order)) e.order = e.order.map((id: string) => (id === sceneId ? newId : id));
+        if ((e.type === "scene" || e.type === "event") && e.timeline_after === sceneId) e.timeline_after = newId;
+        if (e.type === "scene-version" && e.scene === sceneId) {
+          bodies[`${newId}::${e.id}`] = bodies[`${sceneId}::${e.id}`];
+          delete bodies[`${sceneId}::${e.id}`];
+          e.scene = newId;
+        }
+      }
+      bodies[newId] = bodies[sceneId];
+      delete bodies[sceneId];
+      scene.id = newId;
+      return null;
+    }
+
     case "create_scene_version": {
       const { sceneId, versionId, label, status } = args;
       entities.push({ type: "scene-version", id: versionId, title: "", scene: sceneId, label, status });

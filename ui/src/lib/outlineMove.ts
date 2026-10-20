@@ -1,3 +1,4 @@
+import { slugify } from "./slugify";
 import type { Entity } from "../types";
 
 export interface OutlineChapter {
@@ -74,4 +75,13 @@ export function planChapterMove(chapters: Entity[], chapterId: string, beforeCha
     return (chapter.after || undefined) === after ? [] : [{ entity: { ...chapter, after } }];
   });
   return updates.length > 0 ? updates : null;
+}
+
+// A renamed scene's id follows its new title, so title, id and filename do not
+// drift apart. Older scenes keep their "scene-" prefix; an id that would not
+// change stays as it is, and a taken one gets a numbered suffix.
+export function renamedSceneId(sceneId: string, title: string, taken: Iterable<string>): string {
+  const base = (sceneId.startsWith("scene-") ? "scene-" : "") + (slugify(title) || "szene");
+  if (base === sceneId) return sceneId;
+  return uniqueId(base, [...taken].filter((id) => id !== sceneId));
 }
