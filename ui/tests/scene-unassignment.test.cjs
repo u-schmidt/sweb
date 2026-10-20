@@ -76,6 +76,15 @@ test('remove and undo write only metadata and preserve edits made after removal'
   assert.ok(h.writes.every(w => w.updates.every(u => !('body' in u) && u.entity.type !== 'scene-version')));
 });
 
+test('closing the notice drops the undo offer without writing anything', async () => {
+  const h = harness();
+  await h.render().removeScene('a', 'one');
+  h.render().dismiss();
+  assert.equal(h.render().pendingUndo, null);
+  assert.equal(h.scene().chapter, undefined);
+  assert.equal(h.writes.length, 1);
+});
+
 test('failed batch has no success notice and leaves assignment intact', async () => {
   const h = harness(async () => { throw Error('write failed'); });
   await h.render().removeScene('a', 'one');

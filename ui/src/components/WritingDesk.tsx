@@ -25,7 +25,7 @@
 
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { invoke } from "../runtime/tauri";
-import { ChevronDown, ChevronRight, Pencil, Plus, Trash2, Unlink } from "lucide-react";
+import { ChevronDown, ChevronRight, Pencil, Plus, Trash2, Unlink, X } from "lucide-react";
 import type { Edge, Entity, TimelineItem } from "../types";
 import { buildManuscript, resolveChapterScenes, type ManuscriptEntry } from "../lib/manuscriptChapter";
 import { planChapterMove, planSceneMove, uniqueId } from "../lib/outlineMove";
@@ -156,6 +156,7 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
 
   async function run(action: () => Promise<void>) {
     if (busy) return;
+    unassignment.dismiss();
     setBusy(true);
     setError(null);
     try {
@@ -554,6 +555,7 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
         )}
         {unassignment.pendingUndo && (
           <div role="status" className="px-3 py-2 text-xs text-ink-secondary border-t border-line break-words">
+            <button onClick={unassignment.dismiss} title="Hinweis schließen" aria-label="Hinweis schließen" className="float-right ml-2 p-0.5 rounded text-ink-faint hover:text-ink-secondary"><X size={11} /></button>
             „{unassignment.pendingUndo.title}“ ist jetzt ohne Kapitel. Text bleibt erhalten.
             <button onClick={() => { if (!busy) void unassignment.undoRemoval(); }} disabled={busy} className="block mt-1 underline underline-offset-2 disabled:opacity-30">Rückgängig</button>
           </div>

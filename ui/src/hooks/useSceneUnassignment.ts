@@ -59,5 +59,8 @@ export function useSceneUnassignment(entities: Entity[], storyPath: string, onRe
     });
   }
 
-  return { removeScene, undoRemoval, pendingUndo, busy, error };
+  // The undo offer ends when closed or when the view does something else.
+  function dismiss() { setUndo(null); }
+
+  return { removeScene, undoRemoval, dismiss, pendingUndo, busy, error };
 }

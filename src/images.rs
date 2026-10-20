@@ -191,7 +191,7 @@ const THUMB_MAX_EDGE: u32 = 256;
 fn ensure_thumbnail(path: &Path, hash: &str, thumb_dir: Option<&Path>) -> String {
     // SVG bleibt auch in Vorschauen ein Vektorbild. Der Rasterdecoder kann
     // SVG nicht lesen; die Webview rendert das Original direkt als <img>.
-    if path.extension().and_then(|e| e.to_str()) == Some("svg") {
+    if extension_lower(path).as_deref() == Some("svg") {
         return path.display().to_string();
     }
     let Some(dir) = thumb_dir else {
@@ -294,9 +294,15 @@ fn unix_secs(t: std::io::Result<std::time::SystemTime>) -> Option<u64> {
 // Prüft anhand der Endung, ob es eine Bilddatei ist.
 pub fn is_image_file(path: &Path) -> bool {
     matches!(
-        path.extension().and_then(|e| e.to_str()),
+        extension_lower(path).as_deref(),
         Some("png") | Some("jpg") | Some("jpeg") | Some("gif") | Some("webp") | Some("svg")
     )
+}
+
+// Endungen ohne Rücksicht auf Groß-/Kleinschreibung: Kameras und
+// Grafik-Exporte liefern oft "BILD.JPG" oder "Diagramm.SVG".
+fn extension_lower(path: &Path) -> Option<String> {
+    path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase())
 }
 
 // Berechnet den Content-Hash (SHA-256) einer Datei und kürzt ihn auf 12
@@ -452,6 +458,16 @@ mod tests {
     fn write_test_png(path: &Path, w: u32, h: u32) {
         let img = image::RgbImage::from_pixel(w, h, image::Rgb([120, 80, 200]));
         img.save(path).unwrap();
+    }
+
+    #[test]
+    fn endungen_in_grossbuchstaben_sind_bilder() {
+        assert!(is_image_file(Path::new("Foto.JPG")));
+        assert!(is_image_file(Path::new("Diagramm.SVG")));
+        assert!(is_image_file(Path::new("x.Png")));
+        assert!(!is_image_file(Path::new("notiz.MD")));
+        // Auch ein groß geschriebenes SVG bleibt Vektor statt Thumbnail.
+        assert_eq!(ensure_thumbnail(Path::new("/x/Diagramm.SVG"), "h", None), "/x/Diagramm.SVG");
     }
 
     #[test]

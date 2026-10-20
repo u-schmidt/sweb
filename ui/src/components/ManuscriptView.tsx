@@ -63,7 +63,7 @@
 
 import { useEffect, useMemo, useRef, useState, type MutableRefObject, type UIEvent } from "react";
 import { invoke } from "../runtime/tauri";
-import { List, Plus } from "lucide-react";
+import { List, Plus, X } from "lucide-react";
 import type { Entity } from "../types";
 import ManuscriptSceneCard from "./ManuscriptSceneCard";
 import { CreateSceneModal } from "./ScenesView";
@@ -155,6 +155,7 @@ export default function ManuscriptView({
     toOrderIds: string[],
     position: "start" | "end"
   ) {
+    unassignment.dismiss();
     setBusy(true);
     setStructureError(null);
     try {
@@ -205,6 +206,7 @@ export default function ManuscriptView({
     }
     const newTitle = `${chapter.title} (Teil ${part})`;
 
+    unassignment.dismiss();
     setBusy(true);
     setStructureError(null);
     try {
@@ -250,6 +252,7 @@ export default function ManuscriptView({
   async function createSceneInChapter(chapterId: string, sceneId: string, title: string, after: string, event: string) {
     const entry = chapterManuscripts.find((c) => c.chapter.id === chapterId);
     if (!entry) return;
+    unassignment.dismiss();
     setBusy(true);
     setStructureError(null);
     try {
@@ -487,6 +490,7 @@ export default function ManuscriptView({
           <p className="text-sm text-ink-muted mt-2">Lesen oder direkt weiterschreiben. „Schreiben“ öffnet Beats, Ausformulierung und Notizen der angezeigten Version.</p>
           {unassignment.pendingUndo && (
             <div role="status" className="mt-3 text-xs text-ink-secondary">
+              <button onClick={unassignment.dismiss} title="Hinweis schließen" aria-label="Hinweis schließen" className="float-right ml-2 p-0.5 rounded text-ink-faint hover:text-ink-secondary"><X size={11} /></button>
               „{unassignment.pendingUndo.title}“ ist jetzt ohne Kapitel. Text bleibt erhalten.
               <button onClick={() => { if (!busy) void unassignment.undoRemoval(); }} disabled={busy} className="ml-2 underline underline-offset-2 disabled:opacity-30">Rückgängig</button>
             </div>

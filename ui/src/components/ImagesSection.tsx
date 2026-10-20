@@ -55,7 +55,7 @@ const COVER_HEIGHT_PX = GRID_ROWS * THUMB_PX + (GRID_ROWS - 1) * GAP_PX;
 // Diagramme vollständig zeigen; Weiß hält dunkle Linien und transparente
 // Flächen auch im dunklen Theme lesbar. Rasterbilder behalten ihren Beschnitt.
 function imageAppearance(img: PoolImage, gallery = false): string {
-  if (img.path.endsWith(".svg")) {
+  if (img.path.toLowerCase().endsWith(".svg")) {
     // SVGs mit reinem viewBox haben keine feste Pixelgröße. In der Galerie
     // brauchen sie deshalb eine explizite Fläche innerhalb des Flex-Containers.
     return gallery
