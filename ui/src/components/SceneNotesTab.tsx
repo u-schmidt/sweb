@@ -12,11 +12,20 @@ import { useEffect, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import type { EditorDraft } from "../lib/draftStore";
 import { editableSceneVersionLineOffsets, editableSceneVersionParts, replaceSceneVersionField } from "../lib/sceneVersion";
-import CodeMirrorEditor, { type CodeMirrorEditorHandle } from "./CodeMirrorEditor";
+import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from "./CodeMirrorEditor";
+
+// Die Seitenleiste zeigt nur den aktiven Tab; beim Tab-Wechsel wird dieser
+// hier also abgebaut. Scroll-Position und Cursor je Szene überleben das hier,
+// für die Dauer der Sitzung (am Entwurf hängend, der eine Szene identifiziert).
+const viewState = new WeakMap<EditorDraft, { scrollTop?: number; selection?: Selection }>();
 
 export default function SceneNotesTab({ draft, frontmatterLines }: { draft: EditorDraft; frontmatterLines: number }) {
   const [body, setBody] = useState(() => draft.snapshot().body);
   const editorRef = useRef<CodeMirrorEditorHandle>(null);
+  const [remembered] = useState(() => {
+    if (!viewState.has(draft)) viewState.set(draft, {});
+    return viewState.get(draft)!;
+  });
 
   useEffect(() => {
     const update = () => setBody(draft.snapshot().body);
@@ -53,6 +62,10 @@ export default function SceneNotesTab({ draft, frontmatterLines }: { draft: Edit
           placeholder="Notizen …"
           className="h-full w-full font-mono text-sm"
           firstLineOffset={frontmatterLines + (offsets?.notes ?? 0)}
+          initialScrollTop={remembered.scrollTop}
+          onScrollChange={(top) => { remembered.scrollTop = top; }}
+          initialSelection={remembered.selection}
+          onSelectionChange={(selection) => { remembered.selection = selection; }}
         />
       </div>
     </div>
