@@ -48,15 +48,16 @@ interface Props {
   // Alle anderen Stellen nutzen weiterhin eine feste/vererbte Höhe (className
   // mit h-full o.ä.) und bleiben unverändert.
   autoHeight?: boolean;
-  // Scroll-Position beim Mount wiederherstellen bzw. bei jeder Änderung nach
-  // außen melden — z.B. damit EditorView sie über einen Unmount hinweg retten
-  // kann (Sidebar-Sprung weg vom Editor und zurück).
-  initialScrollTop?: number;
-  onScrollChange?: (top: number) => void;
-  // Cursor/Auswahl analog zur Scroll-Position — anders als scrollTop ein
-  // reiner Dokument-Offset, den CodeMirror synchron beim Erzeugen des
-  // EditorState übernimmt (kein Lauf-Zeit-/Layout-Wettlauf wie beim Scroll,
-  // siehe Kommentar unten).
+  // Lese-Position über Mounts hinweg erhalten (z.B. Tab-Wechsel in der
+  // Seitenleiste, Sidebar-Sprung weg vom Editor und zurück). Gemerkt wird die
+  // Textstelle am oberen Rand, nicht die Pixelhöhe: umbrochene Absätze
+  // außerhalb des Bildes kennt CodeMirror nach dem Neuaufbau nur geschätzt,
+  // eine Pixelhöhe landete dann einige Zeilen daneben.
+  initialScrollAnchor?: number;
+  onScrollAnchorChange?: (pos: number) => void;
+  // Cursor/Auswahl: ein Dokument-Offset, den CodeMirror synchron beim
+  // Erzeugen des EditorState übernimmt (anders als die Lese-Position, die
+  // erst nach dem ersten Layout gesetzt werden kann, siehe unten).
   initialSelection?: Selection;
   onSelectionChange?: (selection: Selection) => void;
   // Verschiebt die angezeigten Zeilennummern um diesen Betrag (Default 0) —
@@ -76,8 +77,8 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
   className,
   compact = false,
   autoHeight = false,
-  initialScrollTop,
-  onScrollChange,
+  initialScrollAnchor,
+  onScrollAnchorChange,
   initialSelection,
   onSelectionChange,
   firstLineOffset = 0,
@@ -101,8 +102,8 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
   // Callbacks aufrufen.
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
-  const onScrollChangeRef = useRef(onScrollChange);
-  onScrollChangeRef.current = onScrollChange;
+  const onScrollAnchorChangeRef = useRef(onScrollAnchorChange);
+  onScrollAnchorChangeRef.current = onScrollAnchorChange;
   const onSelectionChangeRef = useRef(onSelectionChange);
   onSelectionChangeRef.current = onSelectionChange;
 
@@ -154,7 +155,7 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
         }),
         EditorView.domEventHandlers({
           scroll: (_event, view) => {
-            onScrollChangeRef.current?.(view.scrollDOM.scrollTop);
+            onScrollAnchorChangeRef.current?.(topAnchor(view));
           },
         }),
         EditorView.theme({
@@ -254,20 +255,16 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
     const view = new EditorView({ state, parent: containerRef.current });
     viewRef.current = view;
     if (autoFocus) view.focus();
-    // scrollTop erst NACH einem vollen Layout-/Measure-Durchlauf setzen: bei
-    // langen, zeilenumbrechenden Dokumenten kennt CodeMirror direkt nach dem
-    // Erzeugen die tatsächliche Gesamthöhe noch nicht (Zeilenhöhen werden
-    // erst beim ersten Measure-Pass ermittelt) — eine synchrone Zuweisung
-    // hier würde von diesem noch laufenden Layout überschrieben und auf
-    // einer scheinbar zufälligen Position landen. Ein doppeltes rAF wartet
-    // zuverlässig, bis der Browser mindestens einen Layout-Zyklus
-    // abgeschlossen hat.
-    if (initialScrollTop != null) {
+    // Erst nach einem vollen Layout-Durchlauf (doppeltes rAF), dann die
+    // gemerkte Textstelle an den oberen Rand holen. scrollIntoView misst die
+    // Zeilen dabei selbst aus, statt sich auf geschätzte Höhen zu verlassen.
+    if (initialScrollAnchor) {
       const targetView = view;
+      const pos = Math.min(initialScrollAnchor, view.state.doc.length);
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           if (viewRef.current === targetView) {
-            targetView.scrollDOM.scrollTop = initialScrollTop;
+            targetView.dispatch({ effects: EditorView.scrollIntoView(pos, { y: "start", yMargin: 0 }) });
           }
         });
       });
@@ -312,3 +309,11 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
 });
 
 export default CodeMirrorEditor;
+
+// Textstelle am oberen Rand des sichtbaren Bereichs (Anfang der dort
+// angeschnittenen Bildschirmzeile).
+function topAnchor(view: EditorView): number {
+  const scroller = view.scrollDOM.getBoundingClientRect();
+  const content = view.contentDOM.getBoundingClientRect();
+  return view.posAtCoords({ x: content.left + 1, y: Math.max(scroller.top, content.top) + 1 }, false);
+}

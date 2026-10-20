@@ -18,8 +18,8 @@ interface Props {
   // Changes when the draft is replaced wholesale; the fields are controlled, so nothing local needs reseeding.
   resetKey: number;
   onFieldChange: (field: SceneVersionField, value: string) => void;
-  initialScrollTop?: number;
-  onScrollChange?: (top: number) => void;
+  initialScrollAnchor?: number;
+  onScrollAnchorChange?: (pos: number) => void;
   initialSelection?: Selection;
   onSelectionChange?: (selection: Selection) => void;
   // Anzahl der Frontmatter-Zeilen vor diesem Body in der echten Datei — s.
@@ -79,8 +79,8 @@ function usePersistedOpen(key: string): [boolean, () => void] {
 export default function SceneVersionFields({
   initialParts,
   onFieldChange,
-  initialScrollTop,
-  onScrollChange,
+  initialScrollAnchor,
+  onScrollAnchorChange,
   initialSelection,
   onSelectionChange,
   frontmatterLines = 0,
@@ -139,8 +139,8 @@ export default function SceneVersionFields({
             onChange={(v) => onFieldChange("prose", v)}
             autoFocus
             className="h-full w-full font-mono"
-            initialScrollTop={initialScrollTop}
-            onScrollChange={onScrollChange}
+            initialScrollAnchor={initialScrollAnchor}
+            onScrollAnchorChange={onScrollAnchorChange}
             initialSelection={initialSelection}
             onSelectionChange={onSelectionChange}
             firstLineOffset={frontmatterLines + offsets.prose}

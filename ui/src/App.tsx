@@ -775,9 +775,9 @@ function App() {
                   onContentSaved={patchSavedBody}
                   registerBeforeNavigate={registerBeforeNavigate}
                   onNavigateToEntity={goToEntity}
-                  initialScrollTop={editorScrollRef.current[activeEditorKey]}
-                  onScrollChange={(top) => {
-                    editorScrollRef.current[activeEditorKey] = top;
+                  initialScrollAnchor={editorScrollRef.current[activeEditorKey]}
+                  onScrollAnchorChange={(pos) => {
+                    editorScrollRef.current[activeEditorKey] = pos;
                   }}
                   initialSelection={editorSelectionRef.current[activeEditorKey]}
                   onSelectionChange={(selection) => {

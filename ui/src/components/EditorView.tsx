@@ -60,8 +60,8 @@ interface Props {
   // Scroll- und Cursor-Position im Editor-Inhalt (nur Bearbeiten-Modus) über
   // Mounts hinweg erhalten — z.B. für den Sidebar-Sprung "Zurück zum Editor"
   // nach dem Wegnavigieren, siehe App.tsx.
-  initialScrollTop?: number;
-  onScrollChange?: (top: number) => void;
+  initialScrollAnchor?: number;
+  onScrollAnchorChange?: (pos: number) => void;
   initialSelection?: Selection;
   onSelectionChange?: (selection: Selection) => void;
 }
@@ -85,8 +85,8 @@ function BoundEditorView({
   onContentSaved,
   registerBeforeNavigate,
   onNavigateToEntity,
-  initialScrollTop,
-  onScrollChange,
+  initialScrollAnchor,
+  onScrollAnchorChange,
   initialSelection,
   onSelectionChange,
 }: Props) {
@@ -321,8 +321,8 @@ function BoundEditorView({
                     const next = replaceSceneVersionField(draft.snapshot().body, field, value);
                     if (next !== null) draft.edit(next);
                   }}
-                  initialScrollTop={initialScrollTop}
-                  onScrollChange={onScrollChange}
+                  initialScrollAnchor={initialScrollAnchor}
+                  onScrollAnchorChange={onScrollAnchorChange}
                   initialSelection={initialSelection}
                   onSelectionChange={onSelectionChange}
                   frontmatterLines={entityFrontmatterLines}
@@ -337,8 +337,8 @@ function BoundEditorView({
                   autoFocus
                   className="h-full w-full font-mono"
                   placeholder="## Physical Appearance&#10;...&#10;&#10;## History&#10;..."
-                  initialScrollTop={initialScrollTop}
-                  onScrollChange={onScrollChange}
+                  initialScrollAnchor={initialScrollAnchor}
+                  onScrollAnchorChange={onScrollAnchorChange}
                   initialSelection={initialSelection}
                   onSelectionChange={onSelectionChange}
                   firstLineOffset={entityFrontmatterLines}
