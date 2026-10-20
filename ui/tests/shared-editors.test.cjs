@@ -57,7 +57,7 @@ function harness(writeOverride) {
     './shared/DraftFeedback': { default: 'DraftFeedback' }, './DraftFeedback': { default: 'DraftFeedback' },
     './CodeMirrorEditor': { default: 'CodeMirrorEditor' }, '../CodeMirrorEditor': { default: 'CodeMirrorEditor' },
     '../lib/statusMeta': { statusStage: () => ({ key: '' }) }, '../hooks/useEscapeKey': { useEscapeKey: () => {} },
-    'lucide-react': Object.fromEntries(['AlertCircle','Check','Loader2','Eye','Pencil','X','Search','BookOpen','ChevronDown','ChevronRight','Star','Edit3','MoreHorizontal','Scissors','ArrowRight','ArrowLeft','Plus', 'NotebookPen', 'RotateCcw'].map(name => [name, name])) };
+    'lucide-react': Object.fromEntries(['AlertCircle','Check','Loader2','Eye','Pencil','X','Search','BookOpen','ChevronDown','ChevronRight','Star','Edit3','MoreHorizontal','Scissors','ArrowRight','ArrowLeft','Plus', 'StickyNote', 'RotateCcw'].map(name => [name, name])) };
   const prose = load('components/ManuscriptSceneCard.tsx', common).default;
   const notes = load('components/shared/InlineNotesCard.tsx', common).default;
   const modal = load('components/MarkdownEditor.tsx', common).default;

@@ -20,7 +20,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "../runtime/tauri";
-import { AlertCircle, Check, Eye, Loader2, NotebookPen, Pencil, RefreshCw, Search } from "lucide-react";
+import { AlertCircle, Check, Eye, Loader2, StickyNote, Pencil, RefreshCw, Search } from "lucide-react";
 import { renderMarkdown } from "../lib/markdown";
 import { editorDraftStore, type DraftStatus } from "../lib/draftStore";
 import { editorDraftKey } from "../lib/editorDraft";
@@ -178,7 +178,7 @@ function BoundEditorView({
   // Notizen leben neben der Prosa in der Seitenleiste, nicht mehr darunter.
   const hasSceneFields = sceneVersionParts !== null;
   const panelTabs = useMemo<SidePanelTab[]>(() => hasSceneFields
-    ? [...railTabs, { id: "notes", label: "Notizen", icon: NotebookPen, render: () => <SceneNotesTab draft={draft} frontmatterLines={entityFrontmatterLines} /> }]
+    ? [...railTabs, { id: "notes", label: "Notizen", icon: StickyNote, render: () => <SceneNotesTab draft={draft} frontmatterLines={entityFrontmatterLines} /> }]
     : railTabs,
   [hasSceneFields, railTabs, draft, entityFrontmatterLines]);
   usePublishSidePanelTabs("editor-scene-context", panelTabs);

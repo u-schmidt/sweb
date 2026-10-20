@@ -18,7 +18,7 @@
  *  Pfad), jetzt als zwei beigesteuerte Tabs statt einer eigenen, fest
  *  verdrahteten Editor-Komponente. */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { X, Bot } from "lucide-react";
 import { useSidePanelTabRequest, useSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
 import ChatPanel from "./ChatPanel";
@@ -75,6 +75,24 @@ export default function SidePanel({ onClose, onOpen, open, viewId, chatContextSu
     if (!open) onOpen();
   }, [tabRequest, viewId, open, onOpen]);
 
+  // Passen nicht alle Beschriftungen in die Breite, zeigen die Tabs nur ihr
+  // Icon (Name als Tooltip); der aktive behält seinen Namen. So bleiben alle
+  // Tabs und das × sichtbar, ohne Überlauf-Menü. Gemessen wird an einer
+  // unsichtbaren Kopie der Leiste mit allen Beschriftungen.
+  const rowRef = useRef<HTMLDivElement>(null);
+  const measureRef = useRef<HTMLDivElement>(null);
+  const [compactTabs, setCompactTabs] = useState(false);
+  const labelKey = tabs.map((t) => t.label).join("|");
+  useLayoutEffect(() => {
+    const row = rowRef.current, measure = measureRef.current;
+    if (!row || !measure) return;
+    const check = () => setCompactTabs(measure.scrollWidth > row.clientWidth);
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [labelKey, open]);
+
   function persistWidth(next: number) {
     setWidth(next);
     window.localStorage.setItem(WIDTH_STORAGE_KEY, String(next));
@@ -127,15 +145,23 @@ export default function SidePanel({ onClose, onOpen, open, viewId, chatContextSu
 
       <div className="px-2 py-2 border-b border-line flex items-center gap-1 shrink-0">
         {tabs.length > 1 ? (
-          tabs.map((tab) => (
-            <TabButton
-              key={tab.id}
-              icon={tab.icon ? <tab.icon size={12} /> : null}
-              label={tab.label}
-              active={tab.id === activeTab.id}
-              onClick={() => setTabsByView(prev => ({ ...prev, [viewId]: tab.id }))}
-            />
-          ))
+          <div ref={rowRef} className="relative flex-1 min-w-0 flex items-center gap-1 overflow-hidden">
+            {tabs.map((tab) => (
+              <TabButton
+                key={tab.id}
+                icon={tab.icon ? <tab.icon size={12} /> : null}
+                label={tab.label}
+                active={tab.id === activeTab.id}
+                showLabel={!compactTabs || tab.id === activeTab.id || !tab.icon}
+                onClick={() => setTabsByView(prev => ({ ...prev, [viewId]: tab.id }))}
+              />
+            ))}
+            <div ref={measureRef} aria-hidden="true" className="absolute left-0 top-0 w-max flex items-center gap-1 invisible pointer-events-none">
+              {tabs.map((tab) => (
+                <TabButton key={tab.id} icon={tab.icon ? <tab.icon size={12} /> : null} label={tab.label} active={false} showLabel onClick={() => {}} />
+              ))}
+            </div>
+          </div>
         ) : (
           (() => {
             const SoleIcon = tabs[0].icon;
@@ -147,7 +173,7 @@ export default function SidePanel({ onClose, onOpen, open, viewId, chatContextSu
             );
           })()
         )}
-        <div className="flex-1" />
+        {tabs.length <= 1 && <div className="flex-1" />}
         <button
           onClick={onClose}
           title="Seitenleiste schließen"
@@ -163,17 +189,19 @@ export default function SidePanel({ onClose, onOpen, open, viewId, chatContextSu
   );
 }
 
-function TabButton({ icon, label, active, onClick }: { icon: React.ReactNode; label: string; active: boolean; onClick: () => void }) {
+function TabButton({ icon, label, active, showLabel, onClick }: { icon: React.ReactNode; label: string; active: boolean; showLabel: boolean; onClick: () => void }) {
   return (
     <button
       onClick={onClick}
       aria-pressed={active}
-      className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium transition-colors ${
+      title={label}
+      aria-label={label}
+      className={`shrink-0 flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium whitespace-nowrap transition-colors ${
         active ? "bg-surface-2 text-ink" : "text-ink-muted hover:text-ink-secondary hover:bg-surface-1"
       }`}
     >
       {icon}
-      {label}
+      {showLabel && label}
     </button>
   );
 }
