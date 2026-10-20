@@ -29,6 +29,8 @@ interface Props {
   lineOffsets?: SceneVersionLineOffsets;
   // Kopiert den Text als alte Fassung in die Notizen und zeigt sie daneben.
   onRewrite?: () => void;
+  // Teilen an einer Trennlinie der Ausformulierung (siehe EditorView).
+  onSplitMarker?: (index: number, wordsAfter: number) => void;
 }
 
 const BOX_CLASS = "border border-line rounded-md overflow-hidden";
@@ -86,6 +88,7 @@ export default function SceneVersionFields({
   frontmatterLines = 0,
   lineOffsets,
   onRewrite,
+  onSplitMarker,
 }: Props) {
   const parts = initialParts;
   const [beatsOpen, toggleBeats] = usePersistedOpen("sweb.editorBeatsOpen");
@@ -144,6 +147,7 @@ export default function SceneVersionFields({
             initialSelection={initialSelection}
             onSelectionChange={onSelectionChange}
             firstLineOffset={frontmatterLines + offsets.prose}
+            onSplitMarker={onSplitMarker}
           />
         </div>
       </div>

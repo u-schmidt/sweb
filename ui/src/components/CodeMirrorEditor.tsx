@@ -14,8 +14,10 @@
  */
 
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
-import { Compartment, EditorState } from "@codemirror/state";
-import { EditorView, keymap, lineNumbers, placeholder as placeholderExt, scrollPastEnd } from "@codemirror/view";
+import { Compartment, EditorState, RangeSetBuilder } from "@codemirror/state";
+import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, lineNumbers, placeholder as placeholderExt, scrollPastEnd, type DecorationSet, type ViewUpdate } from "@codemirror/view";
+import { splitMarkers } from "../lib/sceneSplit";
+import { formatWordCount } from "../lib/sceneVersion";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
 
@@ -67,6 +69,9 @@ interface Props {
   // bei 1 zu beginnen (der Agent liest die rohe Datei, nicht diesen
   // extrahierten Ausschnitt).
   firstLineOffset?: number;
+  // Nur für die Ausformulierung: an jeder Trennlinie (`---`) ein Knopf, der
+  // die Szene dort teilen lässt (siehe lib/sceneSplit). Beim Mount festgelegt.
+  onSplitMarker?: (index: number, wordsAfter: number) => void;
 }
 
 const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function CodeMirrorEditor({
@@ -82,6 +87,7 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
   initialSelection,
   onSelectionChange,
   firstLineOffset = 0,
+  onSplitMarker,
 }, ref) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -106,6 +112,8 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
   onScrollAnchorChangeRef.current = onScrollAnchorChange;
   const onSelectionChangeRef = useRef(onSelectionChange);
   onSelectionChangeRef.current = onSelectionChange;
+  const onSplitMarkerRef = useRef(onSplitMarker);
+  onSplitMarkerRef.current = onSplitMarker;
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -143,6 +151,7 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
         // Ende hinaus man scrollen könnte) und würde dort nur unten
         // zusätzlichen Leerraum in Höhe des aktuellen Inhalts anhängen.
         ...(autoHeight ? [] : [scrollPastEnd()]),
+        ...(onSplitMarker ? [splitMarkerButtons((index, words) => onSplitMarkerRef.current?.(index, words))] : []),
         ...(placeholder ? [placeholderExt(placeholder)] : []),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
@@ -316,4 +325,38 @@ function topAnchor(view: EditorView): number {
   const scroller = view.scrollDOM.getBoundingClientRect();
   const content = view.contentDOM.getBoundingClientRect();
   return view.posAtCoords({ x: content.left + 1, y: Math.max(scroller.top, content.top) + 1 }, false);
+}
+
+// Knopf am Ende jeder Trennlinie. Zeigt die Länge des folgenden Abschnitts,
+// damit man vor dem Teilen sieht, wie groß das neue Stück würde.
+class SplitMarkerWidget extends WidgetType {
+  constructor(readonly index: number, readonly words: number, readonly onSplit: (index: number, words: number) => void) { super(); }
+  eq(other: SplitMarkerWidget) { return other.index === this.index && other.words === this.words; }
+  toDOM() {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "ml-3 px-1.5 rounded text-[11px] font-sans text-ink-faint hover:text-ink-secondary hover:bg-surface-1";
+    button.textContent = `✂ Hier teilen · ${formatWordCount(this.words)} Wörter`;
+    button.title = "Der Text ab dieser Linie wird eine eigene Szene direkt danach. Die Wortzahl gilt für den Abschnitt bis zur nächsten Linie.";
+    button.addEventListener("mousedown", (e) => e.preventDefault());
+    button.addEventListener("click", (e) => { e.preventDefault(); this.onSplit(this.index, this.words); });
+    return button;
+  }
+  ignoreEvent() { return true; }
+}
+
+function splitMarkerButtons(onSplit: (index: number, words: number) => void) {
+  const build = (view: EditorView): DecorationSet => {
+    const builder = new RangeSetBuilder<Decoration>();
+    for (const marker of splitMarkers(view.state.doc.toString())) {
+      const line = view.state.doc.line(marker.line + 1);
+      builder.add(line.to, line.to, Decoration.widget({ widget: new SplitMarkerWidget(marker.index, marker.wordsAfter, onSplit), side: 1 }));
+    }
+    return builder.finish();
+  };
+  return ViewPlugin.fromClass(class {
+    decorations: DecorationSet;
+    constructor(view: EditorView) { this.decorations = build(view); }
+    update(update: ViewUpdate) { if (update.docChanged) this.decorations = build(update.view); }
+  }, { decorations: (plugin) => plugin.decorations });
 }

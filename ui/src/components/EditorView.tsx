@@ -20,7 +20,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "../runtime/tauri";
-import { AlertCircle, Check, Eye, Loader2, StickyNote, Pencil, RefreshCw, Search } from "lucide-react";
+import { AlertCircle, Check, Eye, Loader2, StickyNote, Pencil, RefreshCw, Scissors, Search } from "lucide-react";
 import { renderMarkdown } from "../lib/markdown";
 import { editorDraftStore, type DraftStatus } from "../lib/draftStore";
 import { editorDraftKey } from "../lib/editorDraft";
@@ -30,6 +30,8 @@ import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from ".
 import SceneVersionFields from "./SceneVersionFields";
 import { useSceneContextRailTabs } from "./SceneContextRail";
 import SceneNotesTab from "./SceneNotesTab";
+import { splitSceneId } from "../lib/outlineMove";
+import { formatWordCount } from "../lib/sceneVersion";
 import { requestSidePanelTab, usePublishSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
 import type { Entity, Edge } from "../types";
 
@@ -102,6 +104,8 @@ function BoundEditorView({
   const [mode, setMode] = useState<"edit" | "preview">("edit");
   const [refreshing, setRefreshing] = useState(false);
   const plainEditorRef = useRef<CodeMirrorEditorHandle>(null);
+  // Offenes "Szene teilen" an einer Trennlinie (siehe startSplit/confirmSplit).
+  const [split, setSplit] = useState<{ marker: number; words: number; title: string; focus: string; busy: boolean; error: string | null } | null>(null);
 
   useEffect(() => {
     const update = () => setSnapshot(draft.snapshot());
@@ -199,6 +203,34 @@ function BoundEditorView({
     requestSidePanelTab("notes");
   }
 
+  const parentScene = entity?.type === "scene-version" ? entities.find((e) => e.type === "scene" && e.id === entity.scene) : undefined;
+  const characters = entities.filter((e) => e.type === "character");
+
+  function startSplit(marker: number, words: number) {
+    setSplit({ marker, words, title: "", focus: parentScene?.focus ?? "", busy: false, error: null });
+  }
+
+  // Teilen ersetzt Dateien: erst den Text sichern, dann einen Sicherungspunkt;
+  // scheitert eins davon, wird nichts geteilt.
+  async function confirmSplit() {
+    if (!split || !entity || !parentScene || !split.title.trim() || split.busy) return;
+    setSplit({ ...split, busy: true, error: null });
+    try {
+      if (!await draft.flush()) throw new Error("Text konnte nicht gespeichert werden; nichts geteilt.");
+      try {
+        await invoke("git_checkpoint", { path: storyPath, message: `Vor dem Teilen der Szene „${parentScene.title}“` });
+      } catch (e) {
+        throw new Error(`Sicherungspunkt fehlgeschlagen, nichts geteilt: ${e}`);
+      }
+      const newId = splitSceneId(parentScene.id, split.title, entities.map((e) => e.id));
+      await invoke("split_scene", { path: storyPath, sceneId: parentScene.id, versionId: entity.id, marker: split.marker, newId, title: split.title.trim(), focus: split.focus });
+      setSplit(null);
+      await onReload();
+    } catch (e) {
+      setSplit((current) => current && { ...current, busy: false, error: String(e instanceof Error ? e.message : e) });
+    }
+  }
+
   if (!entity) {
     return (
       <div className="flex-1 min-h-0 p-6 text-ink-muted text-sm">
@@ -265,6 +297,41 @@ function BoundEditorView({
         </button>
       </div>
 
+      {split && (
+        <form
+          onSubmit={(e) => { e.preventDefault(); void confirmSplit(); }}
+          className="flex flex-wrap items-center gap-2 border-b border-line bg-surface-1 px-4 py-2 text-xs shrink-0"
+        >
+          <Scissors size={12} className="text-ink-muted shrink-0" />
+          <span className="text-ink-secondary">Ab dieser Linie wird eine neue Szene direkt danach ({formatWordCount(split.words)} Wörter bis zur nächsten Linie). Notizen bleiben hier.</span>
+          <input
+            autoFocus
+            value={split.title}
+            onChange={(e) => setSplit({ ...split, title: e.target.value })}
+            onKeyDown={(e) => { if (e.key === "Escape") setSplit(null); }}
+            placeholder="Titel der neuen Szene"
+            aria-label="Titel der neuen Szene"
+            className="min-w-48 flex-1 rounded border border-line bg-surface-0 px-2 py-1 text-ink"
+          />
+          <label className="flex items-center gap-1 text-ink-muted">
+            Fokus
+            <select
+              value={split.focus}
+              onChange={(e) => setSplit({ ...split, focus: e.target.value })}
+              className="rounded border border-line bg-surface-0 px-1 py-1 text-ink"
+            >
+              <option value="">wie bisher</option>
+              {characters.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+            </select>
+          </label>
+          <button type="submit" disabled={!split.title.trim() || split.busy} className="rounded border border-line-strong px-2 py-1 text-ink disabled:opacity-40">
+            {split.busy ? "Teilt…" : "Teilen"}
+          </button>
+          <button type="button" onClick={() => setSplit(null)} disabled={split.busy} className="text-ink-muted hover:text-ink-secondary">Abbrechen</button>
+          {split.error && <p role="alert" className="basis-full text-red-400">{split.error}</p>}
+        </form>
+      )}
+
       {/* Extern geänderte Version (z.B. vom Agenten) trotz eigener
           ungespeicherter Änderungen — siehe Effect oben. Nur hier, wenn ein
           echter Konflikt vorliegt; der konfliktfreie Fall übernimmt sich
@@ -327,6 +394,7 @@ function BoundEditorView({
                   onSelectionChange={onSelectionChange}
                   frontmatterLines={entityFrontmatterLines}
                   onRewrite={startRewrite}
+                  onSplitMarker={parentScene ? startSplit : undefined}
                   lineOffsets={editableSceneVersionLineOffsets(body) ?? undefined}
                 />
               ) : (

@@ -1325,6 +1325,133 @@ pub fn rename_scene(root: &Path, scene_id: &str, new_id: &str, new_title: &str) 
     Ok(touched)
 }
 
+// Eine Trennlinie in der Ausformulierung (`---`, auch länger, Leerzeichen
+// drumherum egal) markiert eine mögliche Szenengrenze.
+pub fn is_split_marker(line: &str) -> bool {
+    let t = line.trim();
+    t.len() >= 3 && t.chars().all(|c| c == '-')
+}
+
+// Teilt eine Szene an der `marker`-ten Trennlinie (0-basiert) ihrer
+// Ausformulierung. Der Text nach der Linie bis zur nächsten `## `-Überschrift
+// (z.B. "## Notizen" oder "## Rejected Part") wird zu einer neuen Szene direkt
+// danach: auf der Timeline (der bisherige Nachfolger hängt dann an ihr) und im
+// Kapitel. Die neue Szene erbt die Eigenschaften (Tags, Fokus, Anwesende, Ort,
+// Event, Kapitel) und die Beats; Notizen und alles ab der nächsten
+// Überschrift bleiben nur bei der ursprünglichen Szene. Die Trennlinie selbst
+// fällt weg. Neue Dateien entstehen zuerst; die Änderungen an bestehenden
+// Dateien laufen danach als eine Charge, sonst werden die neuen wieder entfernt.
+pub fn split_scene(
+    root: &Path,
+    scene_id: &str,
+    version_id: &str,
+    marker: usize,
+    new_id: &str,
+    new_title: &str,
+    new_focus: &str,
+) -> Result<Vec<PathBuf>, String> {
+    let new_title = new_title.trim();
+    if new_title.is_empty() { return Err("Die neue Szene braucht einen Titel".into()); }
+    ensure_new_id(root, new_id)?;
+    let loaded = parser::load_entities(root);
+    let scene_entry = unique(&loaded, |candidate| !matches!(candidate, Entity::SceneVersion(_)) && candidate.id() == scene_id)?;
+    if !matches!(scene_entry.entity, Entity::Scene(_)) { return Err("Entität ist keine Szene".into()); }
+    let version_entry = unique(&loaded, |candidate| matches!(candidate, Entity::SceneVersion(v) if v.scene == scene_id && v.common.id == version_id))?;
+
+    // Die Versionsdatei an der Trennlinie zerlegen.
+    let version_original = read_text(&version_entry.path)?;
+    let body_start = parser::body_offset(&version_original).ok_or("Versionsdatei ohne abgeschlossenes Frontmatter")?;
+    let mut offset = body_start;
+    let mut beats_start = None;
+    let mut prose_start = None;
+    let mut prose_end = version_original.len();
+    let mut markers = Vec::new();
+    for line in version_original[body_start..].split_inclusive('\n') {
+        let text = line.trim_end_matches(['\r', '\n']);
+        if prose_start.is_none() {
+            if text == "## Beats" { beats_start = Some(offset + line.len()); }
+            if text == "## Ausformulierung" { prose_start = Some(offset + line.len()); }
+        } else if text.starts_with("## ") {
+            prose_end = offset;
+            break;
+        } else if is_split_marker(text) {
+            markers.push((offset, offset + line.len()));
+        }
+        offset += line.len();
+    }
+    let prose_start = prose_start.ok_or("Keine Ausformulierung in dieser Version")?;
+    let (cut, after_marker) = *markers.get(marker).ok_or("Diese Trennlinie gibt es nicht (mehr)")?;
+    let moved = version_original[after_marker..prose_end].trim();
+    if moved.is_empty() { return Err("Nach dieser Trennlinie steht kein Text".into()); }
+    if version_original[prose_start..cut].trim().is_empty() { return Err("Vor dieser Trennlinie steht kein Text".into()); }
+    let rest = &version_original[prose_end..];
+    let kept = format!("{}\n{}{}", version_original[..cut].trim_end(), if rest.is_empty() { "" } else { "\n" }, rest);
+    let beats = beats_start.filter(|start| *start <= prose_start)
+        .map(|start| {
+            let end = version_original[..prose_start].rfind("## Ausformulierung").unwrap_or(prose_start);
+            version_original[start..end].trim().to_string()
+        })
+        .unwrap_or_default();
+
+    // Neue Szene: Eigenschaften der alten, eigene Identität, direkt danach.
+    let str_value = |v: &str| serde_yaml::Value::String(v.into());
+    let scene_original = read_text(&scene_entry.path)?;
+    let (mut scene_fm, _) = frontmatter_parts(&scene_original)?;
+    scene_fm.insert(str_value("id"), str_value(new_id));
+    scene_fm.insert(str_value("title"), str_value(new_title));
+    scene_fm.insert(str_value("timeline-after"), str_value(scene_id));
+    scene_fm.insert(str_value("selected-version"), str_value(version_id));
+    // Ein festes Datum gehört zur ursprünglichen Szene; die neue hängt an ihr.
+    scene_fm.remove(str_value("date"));
+    if !new_focus.is_empty() { scene_fm.insert(str_value("focus"), str_value(new_focus)); }
+    let new_scene = render_mapping(&scene_fm, &format!("\n# {new_title}\n"))?;
+
+    let (mut version_fm, _) = frontmatter_parts(&version_original)?;
+    version_fm.insert(str_value("scene"), str_value(new_id));
+    let new_version = render_mapping(&version_fm, &format!("\n# Version {version_id}\n\n## Beats\n\n{beats}\n\n## Ausformulierung\n\n{moved}\n"))?;
+
+    let scene_path = target_dir(root, "scene")?.join(format!("{new_id}.md"));
+    let version_path = target_dir(root, "scene-version")?.join(format!("{new_id}_{version_id}.md"));
+    if let Some(taken) = [&scene_path, &version_path].into_iter().find(|p| p.exists()) {
+        return Err(format!("Datei existiert bereits: {}", taken.display()));
+    }
+
+    // Bestehende Dateien: gekürzte Version, umgehängter Nachfolger, Kapitel.
+    let mut updates = vec![persistence::BatchWrite { path: version_entry.path.clone(), original: version_original.clone(), content: kept }];
+    for le in &loaded {
+        let field = match &le.entity {
+            Entity::Scene(s) if s.common.id != scene_id && s.timeline_after.as_deref() == Some(scene_id) => ("timeline-after", str_value(new_id)),
+            Entity::Event(e) if e.timeline_after.as_deref() == Some(scene_id) => ("timeline-after", str_value(new_id)),
+            Entity::Chapter(ch) if ch.order.iter().any(|id| id == scene_id) => {
+                let mut order = Vec::with_capacity(ch.order.len() + 1);
+                for id in &ch.order {
+                    order.push(id.clone());
+                    if id == scene_id { order.push(new_id.to_string()); }
+                }
+                ("order", serde_yaml::to_value(order).map_err(|e| e.to_string())?)
+            }
+            _ => continue,
+        };
+        let original = read_text(&le.path)?;
+        let content = with_fields(&original, &[field], "", "")?;
+        updates.push(persistence::BatchWrite { path: le.path.clone(), original, content });
+    }
+
+    persistence::create(&scene_path, new_scene).map_err(|e| format!("Fehler beim Schreiben von {}: {e}; nichts geteilt", scene_path.display()))?;
+    if let Err(e) = persistence::create(&version_path, new_version) {
+        let _ = std::fs::remove_file(&scene_path);
+        return Err(format!("Fehler beim Schreiben von {}: {e}; nichts geteilt", version_path.display()));
+    }
+    if let Err(e) = persistence::write_batch(&updates) {
+        let _ = std::fs::remove_file(&scene_path);
+        let _ = std::fs::remove_file(&version_path);
+        return Err(format!("{e}; nichts geteilt"));
+    }
+    let mut touched = vec![scene_path, version_path];
+    touched.extend(updates.into_iter().map(|update| update.path));
+    Ok(touched)
+}
+
 fn read_text(path: &Path) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
 }
@@ -2646,6 +2773,67 @@ mod tests {
         std::fs::write(dir.join("scene-alt_V1.md"), "---\ntype: scene-version\nid: V1\nscene: scene-alt\n---\n\n# Version V1 — Ganz anders\n\n## Beats\n\n## Ausformulierung\n").unwrap();
         rename_scene(&dir, "scene-alt", "scene-neu", "Neuer Titel").unwrap();
         assert!(std::fs::read_to_string(dir.join("Versions/scene-neu_V1.md")).unwrap().contains("# Version V1 — Ganz anders"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn split_story(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("sweb_split_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("scene-gross.md"), "---\ntype: scene\nid: scene-gross\ntitle: Groß\nfocus: mia\ncharacters:\n- mia\n- ben\ntags:\n- Focus Issue\nchapter: k1\nevent: ev\ndate: '2024-05-04'\nselected-version: V1\n---\n\n# Groß\n").unwrap();
+        std::fs::write(dir.join("scene-gross_V1.md"), "---\ntype: scene-version\nid: V1\nscene: scene-gross\nlabel: Erste\n---\n\n# Version V1 — Groß\n\n## Beats\n\n1. Ankunft\n2. Garage\n\n## Ausformulierung\n\nTeil eins.\n\n--- \n\nTeil zwei.\n\n---\n\nTeil drei.\n\n## Rejected Part\n\nWeg damit.\n\n---\n\nAuch weg.\n\n## Notizen\n\nNur hier.\n").unwrap();
+        std::fs::write(dir.join("scene-danach.md"), "---\ntype: scene\nid: scene-danach\ntitle: Danach\ntimeline-after: scene-gross\n---\n").unwrap();
+        std::fs::write(dir.join("k1.md"), "---\ntype: chapter\nid: k1\ntitle: K1\norder:\n- scene-gross\n- scene-danach\n---\n").unwrap();
+        dir
+    }
+
+    #[test]
+    fn split_scene_teilt_an_der_trennlinie_und_haengt_die_neue_szene_danach_ein() {
+        let dir = split_story("full");
+        split_scene(&dir, "scene-gross", "V1", 0, "scene-garage", "Die Garage", "ben").unwrap();
+
+        let original = std::fs::read_to_string(dir.join("scene-gross_V1.md")).unwrap();
+        assert!(original.contains("Teil eins.\n\n## Rejected Part\n\nWeg damit.\n\n---\n\nAuch weg.\n\n## Notizen\n\nNur hier.\n"), "{original}");
+        assert!(!original.contains("Teil zwei."));
+
+        let version = std::fs::read_to_string(dir.join("Versions/scene-garage_V1.md")).unwrap();
+        assert!(version.contains("scene: scene-garage") && version.contains("label: Erste"));
+        assert!(version.contains("## Beats\n\n1. Ankunft\n2. Garage\n\n## Ausformulierung\n\nTeil zwei.\n\n---\n\nTeil drei.\n"), "{version}");
+        assert!(!version.contains("Weg damit") && !version.contains("Nur hier") && !version.contains("Notizen"));
+
+        let scene = std::fs::read_to_string(dir.join("Scenes/scene-garage.md")).unwrap();
+        assert!(scene.contains("id: scene-garage") && scene.contains("title: Die Garage") && scene.contains("focus: ben"));
+        assert!(scene.contains("- Focus Issue") && scene.contains("- mia") && scene.contains("chapter: k1") && scene.contains("event: ev"));
+        assert!(scene.contains("timeline-after: scene-gross") && scene.contains("selected-version: V1"));
+        assert!(!scene.contains("date:"));
+
+        assert!(std::fs::read_to_string(dir.join("scene-danach.md")).unwrap().contains("timeline-after: scene-garage"));
+        assert!(std::fs::read_to_string(dir.join("k1.md")).unwrap().contains("- scene-gross\n- scene-garage\n- scene-danach"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn split_scene_an_der_zweiten_trennlinie_ignoriert_linien_nach_einer_ueberschrift() {
+        let dir = split_story("second");
+        split_scene(&dir, "scene-gross", "V1", 1, "scene-drei", "Drei", "").unwrap();
+        let original = std::fs::read_to_string(dir.join("scene-gross_V1.md")).unwrap();
+        assert!(original.contains("Teil eins.\n\n--- \n\nTeil zwei.\n\n## Rejected Part"));
+        let scene = std::fs::read_to_string(dir.join("Scenes/scene-drei.md")).unwrap();
+        assert!(scene.contains("focus: mia"));
+        // Die Linie im "Rejected Part" ist keine Szenengrenze.
+        assert!(split_scene(&dir, "scene-gross", "V1", 1, "scene-vier", "Vier", "").is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn split_scene_verweigert_leere_teile_und_vergebene_ids_ohne_etwas_zu_aendern() {
+        let dir = split_story("refuse");
+        std::fs::write(dir.join("scene-gross_V1.md"), "---\ntype: scene-version\nid: V1\nscene: scene-gross\n---\n\n## Beats\n\n## Ausformulierung\n\n---\n\nNur danach.\n").unwrap();
+        let before = std::fs::read_to_string(dir.join("scene-gross_V1.md")).unwrap();
+        assert!(split_scene(&dir, "scene-gross", "V1", 0, "scene-x", "X", "").is_err());
+        assert!(split_scene(&dir, "scene-gross", "V1", 0, "scene-danach", "X", "").is_err());
+        assert_eq!(std::fs::read_to_string(dir.join("scene-gross_V1.md")).unwrap(), before);
+        assert!(!dir.join("Scenes").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

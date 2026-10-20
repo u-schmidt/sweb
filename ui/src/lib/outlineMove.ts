@@ -81,7 +81,16 @@ export function planChapterMove(chapters: Entity[], chapterId: string, beforeCha
 // drift apart. Older scenes keep their "scene-" prefix; an id that would not
 // change stays as it is, and a taken one gets a numbered suffix.
 export function renamedSceneId(sceneId: string, title: string, taken: Iterable<string>): string {
-  const base = (sceneId.startsWith("scene-") ? "scene-" : "") + (slugify(title) || "szene");
+  const base = sceneIdBase(sceneId, title);
   if (base === sceneId) return sceneId;
   return uniqueId(base, [...taken].filter((id) => id !== sceneId));
+}
+
+// Id for a new scene split off `sceneId`: same naming as a rename.
+export function splitSceneId(sceneId: string, title: string, taken: Iterable<string>): string {
+  return uniqueId(sceneIdBase(sceneId, title), taken);
+}
+
+function sceneIdBase(sceneId: string, title: string): string {
+  return (sceneId.startsWith("scene-") ? "scene-" : "") + (slugify(title) || "szene");
 }

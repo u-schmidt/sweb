@@ -817,6 +817,37 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       return null;
     }
 
+    case "split_scene": {
+      // Vereinfachte Fassung von writer.rs::split_scene für die Browser-Vorschau.
+      const { sceneId, versionId, marker, newId, title, focus } = args;
+      const scene = entities.find((e) => e.id === sceneId && e.type === "scene");
+      const key = `${sceneId}::${versionId}`;
+      const body: string = bodies[key] ?? "";
+      if (!scene || !String(title ?? "").trim()) throw "Szene oder Titel fehlt (Mock)";
+      if (entities.some((e) => e.type !== "scene-version" && e.id === newId)) throw `Entitäts-ID '${newId}' existiert bereits (Mock)`;
+      const lines = body.split("\n");
+      const proseAt = lines.findIndex((l) => l.trim() === "## Ausformulierung");
+      let end = lines.length;
+      const markers: number[] = [];
+      for (let i = proseAt + 1; i < lines.length; i++) {
+        if (lines[i].startsWith("## ")) { end = i; break; }
+        if (/^-{3,}$/.test(lines[i].trim())) markers.push(i);
+      }
+      const cut = markers[marker];
+      if (proseAt < 0 || cut === undefined) throw "Diese Trennlinie gibt es nicht (Mock)";
+      const moved = lines.slice(cut + 1, end).join("\n").trim();
+      bodies[key] = [...lines.slice(0, cut), ...lines.slice(end)].join("\n");
+      for (const e of entities) {
+        if ((e.type === "scene" || e.type === "event") && e.timeline_after === sceneId) e.timeline_after = newId;
+        if (e.type === "chapter" && Array.isArray(e.order) && e.order.includes(sceneId)) e.order = e.order.flatMap((id: string) => (id === sceneId ? [id, newId] : [id]));
+      }
+      entities.push({ ...scene, id: newId, title: title.trim(), focus: focus || scene.focus, timeline_after: sceneId, date: "", selected_version: versionId });
+      entities.push({ type: "scene-version", id: versionId, title: "", scene: newId, label: "", status: "draft" });
+      bodies[newId] = `\n# ${title.trim()}\n`;
+      bodies[`${newId}::${versionId}`] = `\n# Version ${versionId}\n\n## Beats\n\n## Ausformulierung\n\n${moved}\n`;
+      return null;
+    }
+
     case "create_scene_version": {
       const { sceneId, versionId, label, status } = args;
       entities.push({ type: "scene-version", id: versionId, title: "", scene: sceneId, label, status });
