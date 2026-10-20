@@ -18,9 +18,9 @@
  *  Pfad), jetzt als zwei beigesteuerte Tabs statt einer eigenen, fest
  *  verdrahteten Editor-Komponente. */
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { X, Bot } from "lucide-react";
-import { useSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
+import { useSidePanelTabRequest, useSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
 import ChatPanel from "./ChatPanel";
 
 const DEFAULT_WIDTH = 320;
@@ -35,6 +35,8 @@ function loadStoredWidth(): number {
 
 interface Props {
   onClose: () => void;
+  // Öffnet die Leiste, wenn eine Sicht einen Tab anfordert (requestSidePanelTab).
+  onOpen: () => void;
   open: boolean;
   viewId: string;
   chatContextSummary: string[];
@@ -42,7 +44,7 @@ interface Props {
   chatStoryPath: string;
 }
 
-export default function SidePanel({ onClose, open, viewId, chatContextSummary, chatContext, chatStoryPath }: Props) {
+export default function SidePanel({ onClose, onOpen, open, viewId, chatContextSummary, chatContext, chatStoryPath }: Props) {
   const publishedTabs = useSidePanelTabs();
   const [width, setWidth] = useState<number>(loadStoredWidth);
   const [resizing, setResizing] = useState(false);
@@ -61,6 +63,17 @@ export default function SidePanel({ onClose, open, viewId, chatContextSummary, c
   };
   const tabs = [...publishedTabs, chatTab];
   const activeTab = tabs.find((t) => t.id === tabsByView[viewId]) ?? tabs[0];
+
+  // Nur Bitten, die nach dem Mount kommen; eine ältere aus einer anderen
+  // Sicht soll beim Wiederöffnen nicht erneut den Tab umschalten.
+  const tabRequest = useSidePanelTabRequest();
+  const handledRequest = useRef(tabRequest?.seq ?? 0);
+  useEffect(() => {
+    if (!tabRequest || tabRequest.seq === handledRequest.current) return;
+    handledRequest.current = tabRequest.seq;
+    setTabsByView(prev => ({ ...prev, [viewId]: tabRequest.tabId }));
+    if (!open) onOpen();
+  }, [tabRequest, viewId, open, onOpen]);
 
   function persistWidth(next: number) {
     setWidth(next);

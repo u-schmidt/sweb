@@ -78,3 +78,29 @@ export function usePublishSidePanelTabs(ownerId: string, tabs: SidePanelTab[]) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ownerId, tabs]);
 }
+
+// Eine Sicht kann die Seitenleiste bitten, einen ihrer Tabs zu zeigen (und
+// dafür aufzugehen) — z.B. "Neu schreiben", das die alte Fassung in die
+// Notizen legt und sie daneben zeigt. Ein Zähler statt nur der Id, damit
+// dieselbe Bitte zweimal hintereinander auch zweimal wirkt.
+export interface SidePanelTabRequest {
+  tabId: string;
+  seq: number;
+}
+
+const requestListeners = new Set<Listener>();
+let tabRequest: SidePanelTabRequest | null = null;
+
+export function requestSidePanelTab(tabId: string) {
+  tabRequest = { tabId, seq: (tabRequest?.seq ?? 0) + 1 };
+  requestListeners.forEach((l) => l());
+}
+
+function subscribeRequests(listener: Listener) {
+  requestListeners.add(listener);
+  return () => requestListeners.delete(listener);
+}
+
+export function useSidePanelTabRequest(): SidePanelTabRequest | null {
+  return useSyncExternalStore(subscribeRequests, () => tabRequest);
+}

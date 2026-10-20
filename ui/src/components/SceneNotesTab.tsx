@@ -1,0 +1,60 @@
+/** Notizen einer Szene als Tab der Seitenleiste, neben der Prosa statt
+ *  darunter. Notizen dienen beim Schreiben als Ablage und Zwischenablage
+ *  (herausgenommene Passagen, alte Fassungen) — dafür muss man sie
+ *  gleichzeitig mit dem Text sehen können.
+ *
+ *  Liest und schreibt denselben Entwurf wie der Editor (EditorDraft), nur
+ *  den Notizen-Abschnitt; der Rest des Bodys bleibt unverändert. Abonniert
+ *  den Entwurf selbst, damit der Tab-Eintrag stabil bleiben kann und nicht
+ *  bei jedem Tastendruck neu veröffentlicht wird. */
+
+import { useEffect, useRef, useState } from "react";
+import { Search } from "lucide-react";
+import type { EditorDraft } from "../lib/draftStore";
+import { editableSceneVersionLineOffsets, editableSceneVersionParts, replaceSceneVersionField } from "../lib/sceneVersion";
+import CodeMirrorEditor, { type CodeMirrorEditorHandle } from "./CodeMirrorEditor";
+
+export default function SceneNotesTab({ draft, frontmatterLines }: { draft: EditorDraft; frontmatterLines: number }) {
+  const [body, setBody] = useState(() => draft.snapshot().body);
+  const editorRef = useRef<CodeMirrorEditorHandle>(null);
+
+  useEffect(() => {
+    const update = () => setBody(draft.snapshot().body);
+    const unsubscribe = draft.subscribe(update);
+    update();
+    return unsubscribe;
+  }, [draft]);
+
+  const parts = editableSceneVersionParts(body);
+  if (!parts) return <p className="p-4 text-xs text-ink-muted">Keine Notizen für diesen Text.</p>;
+  const offsets = editableSceneVersionLineOffsets(body);
+
+  return (
+    <div className="flex-1 min-h-0 flex flex-col p-3 gap-1.5">
+      <div className="flex items-center justify-between px-0.5">
+        <span className="text-[11px] text-ink-faint">Ablage für herausgenommene Passagen und alte Fassungen</span>
+        <button
+          onClick={() => editorRef.current?.openSearch()}
+          title="Suchen (Strg/⌘+F)"
+          aria-label="Notizen durchsuchen"
+          className="text-ink-faint hover:text-ink-secondary p-0.5 rounded"
+        >
+          <Search size={12} />
+        </button>
+      </div>
+      <div className="flex-1 min-h-0 border border-line rounded-md overflow-hidden">
+        <CodeMirrorEditor
+          ref={editorRef}
+          value={parts.notes}
+          onChange={(value) => {
+            const next = replaceSceneVersionField(draft.snapshot().body, "notes", value);
+            if (next !== null) draft.edit(next);
+          }}
+          placeholder="Notizen …"
+          className="h-full w-full font-mono text-sm"
+          firstLineOffset={frontmatterLines + (offsets?.notes ?? 0)}
+        />
+      </div>
+    </div>
+  );
+}

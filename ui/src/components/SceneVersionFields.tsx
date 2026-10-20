@@ -3,13 +3,13 @@
  * surface cannot be replaced by stale sibling fields. Local state only controls
  * which sections are expanded.
  *
- * The prose gets the page. Beats and Notizen are reference material while
- * writing: closed by default as one-line headers, and given real room when
- * opened instead of the small always-visible boxes they used to have. The
- * open/closed choice is a preference and carries over between scenes. */
+ * The prose gets the page. Beats are reference material while writing:
+ * closed by default as a one-line header, and given real room when opened.
+ * The open/closed choice is a preference and carries over between scenes.
+ * Notizen live beside the prose as a side panel tab (SceneNotesTab). */
 
 import { useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Search } from "lucide-react";
+import { ChevronDown, ChevronRight, RotateCcw, Search } from "lucide-react";
 import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from "./CodeMirrorEditor";
 import { sceneVersionLineOffsets, type SceneVersionField, type SceneVersionParts, type SceneVersionLineOffsets } from "../lib/sceneVersion";
 
@@ -27,6 +27,8 @@ interface Props {
   // Beats/Ausformulierung/Notizen-Offsets addiert.
   frontmatterLines?: number;
   lineOffsets?: SceneVersionLineOffsets;
+  // Kopiert den Text als alte Fassung in die Notizen und zeigt sie daneben.
+  onRewrite?: () => void;
 }
 
 const BOX_CLASS = "border border-line rounded-md overflow-hidden";
@@ -34,8 +36,8 @@ const BOX_CLASS = "border border-line rounded-md overflow-hidden";
 // Kopfzeile eines Abschnitts. Mit `onToggle` klappt sie den Abschnitt auf und
 // zu; das Suchen-Icon (öffnet CodeMirrors eingebaute Suche in genau dieser
 // Box) gibt es nur, solange die Box sichtbar ist.
-function FieldHeader({ label, meta, open = true, onToggle, onSearch }: {
-  label: string; meta?: string; open?: boolean; onToggle?: () => void; onSearch: () => void;
+function FieldHeader({ label, meta, open = true, onToggle, onSearch, actions }: {
+  label: string; meta?: string; open?: boolean; onToggle?: () => void; onSearch: () => void; actions?: React.ReactNode;
 }) {
   const title = (
     <>
@@ -52,6 +54,8 @@ function FieldHeader({ label, meta, open = true, onToggle, onSearch }: {
         </button>
       ) : <div className="flex items-center gap-1.5">{title}</div>}
       {open && (
+        <div className="flex items-center gap-2">
+        {actions}
         <button
           onClick={onSearch}
           title="Suchen (Strg/⌘+F)"
@@ -60,6 +64,7 @@ function FieldHeader({ label, meta, open = true, onToggle, onSearch }: {
         >
           <Search size={12} />
         </button>
+        </div>
       )}
     </div>
   );
@@ -80,13 +85,12 @@ export default function SceneVersionFields({
   onSelectionChange,
   frontmatterLines = 0,
   lineOffsets,
+  onRewrite,
 }: Props) {
   const parts = initialParts;
   const [beatsOpen, toggleBeats] = usePersistedOpen("sweb.editorBeatsOpen");
-  const [notesOpen, toggleNotes] = usePersistedOpen("sweb.editorNotesOpen");
   const beatsRef = useRef<CodeMirrorEditorHandle>(null);
   const proseRef = useRef<CodeMirrorEditorHandle>(null);
-  const notesRef = useRef<CodeMirrorEditorHandle>(null);
   const beatCount = parts.beats.split("\n").filter((line) => /^\s*(?:\d+\.|[-*])\s+\S/.test(line)).length;
 
   // Live neu berechnet: Tippen in der Beats-Box
@@ -115,7 +119,19 @@ export default function SceneVersionFields({
           den Autofokus — hier wird tatsächlich geschrieben. Einzige Box mit
           Scroll-/Cursor-Persistenz (siehe EditorView). */}
       <div className="flex-1 min-h-48 flex flex-col">
-        <FieldHeader label="Ausformulierung" onSearch={() => proseRef.current?.openSearch()} />
+        <FieldHeader
+          label="Ausformulierung"
+          onSearch={() => proseRef.current?.openSearch()}
+          actions={onRewrite && parts.prose.trim() ? (
+            <button
+              onClick={onRewrite}
+              title="Legt eine Kopie des jetzigen Texts als alte Fassung in die Notizen und zeigt sie daneben. Der Text hier bleibt zum Umschreiben stehen."
+              className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] text-ink-faint hover:text-ink-secondary"
+            >
+              <RotateCcw size={11} /> Neu schreiben
+            </button>
+          ) : undefined}
+        />
         <div className={`${BOX_CLASS} flex-1 min-h-0`}>
           <CodeMirrorEditor
             ref={proseRef}
@@ -132,21 +148,6 @@ export default function SceneVersionFields({
         </div>
       </div>
 
-      {/* Notizen — Arbeitsmaterial, kein Prosa-Text. */}
-      <div className="shrink-0">
-        <FieldHeader label="Notizen" meta={parts.notes.trim() ? undefined : "leer"} open={notesOpen} onToggle={toggleNotes} onSearch={() => notesRef.current?.openSearch()} />
-        {notesOpen && (
-          <div className={`${BOX_CLASS} h-[28vh] min-h-32`}>
-            <CodeMirrorEditor
-              ref={notesRef}
-              value={parts.notes}
-              onChange={(v) => onFieldChange("notes", v)}
-              className="h-full w-full font-mono text-sm"
-              firstLineOffset={frontmatterLines + offsets.notes}
-            />
-          </div>
-        )}
-      </div>
     </div>
   );
 }

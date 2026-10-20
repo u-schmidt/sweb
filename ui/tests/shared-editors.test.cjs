@@ -25,7 +25,7 @@ const settle = async () => { for (let n = 0; n < 16; n++) await Promise.resolve(
 
 function harness(writeOverride) {
   let active, index, effects;
-  const timers = new Map(), writes = [], recovery = new Map(); let nextTimer = 0, revision = 0;
+  const timers = new Map(), writes = [], recovery = new Map(), tabRequests = []; let nextTimer = 0, revision = 0;
   const store = new EditorDraftStore({
     storage: { getItem: key => recovery.get(key) ?? null, setItem: (key, value) => recovery.set(key, value), removeItem: key => recovery.delete(key) },
     schedule(fn) { const id = ++nextTimer; timers.set(id, fn); return id; }, cancel(id) { timers.delete(id); },
@@ -53,11 +53,11 @@ function harness(writeOverride) {
     '../lib/sceneVersion': fields, '../../lib/sceneVersion': fields, '../lib/editorDraft': identity,
     '../lib/markdown': { renderMarkdown: value => value }, '../../lib/markdown': { renderMarkdown: value => value },
     '../lib/editorEntity': load('lib/editorEntity.ts'), './SceneContextRail': { useSceneContextRailTabs: () => [] },
-    '../lib/sidePanel': { usePublishSidePanelTabs: () => {} }, './SceneVersionFields': { default: 'SceneVersionFields' },
+    '../lib/sidePanel': { usePublishSidePanelTabs: () => {}, requestSidePanelTab: id => tabRequests.push(id) }, './SceneNotesTab': { default: 'SceneNotesTab' }, './SceneVersionFields': { default: 'SceneVersionFields' },
     './shared/DraftFeedback': { default: 'DraftFeedback' }, './DraftFeedback': { default: 'DraftFeedback' },
     './CodeMirrorEditor': { default: 'CodeMirrorEditor' }, '../CodeMirrorEditor': { default: 'CodeMirrorEditor' },
     '../lib/statusMeta': { statusStage: () => ({ key: '' }) }, '../hooks/useEscapeKey': { useEscapeKey: () => {} },
-    'lucide-react': Object.fromEntries(['AlertCircle','Check','Loader2','Eye','Pencil','X','Search','BookOpen','ChevronDown','ChevronRight','Star','Edit3','MoreHorizontal','Scissors','ArrowRight','ArrowLeft','Plus'].map(name => [name, name])) };
+    'lucide-react': Object.fromEntries(['AlertCircle','Check','Loader2','Eye','Pencil','X','Search','BookOpen','ChevronDown','ChevronRight','Star','Edit3','MoreHorizontal','Scissors','ArrowRight','ArrowLeft','Plus', 'NotebookPen', 'RotateCcw'].map(name => [name, name])) };
   const prose = load('components/ManuscriptSceneCard.tsx', common).default;
   const notes = load('components/shared/InlineNotesCard.tsx', common).default;
   const modal = load('components/MarkdownEditor.tsx', common).default;
@@ -96,7 +96,7 @@ function harness(writeOverride) {
   const proseProps = (overrides = {}) => ({ index: 0, scene: { type: 'scene', id: 'scene', title: 'Scene' }, sceneVersions: [version], selectedVersion: version, effectiveVersion: version,
     isCollapsed: false, onToggleCollapsed: () => {}, focusName: null, rawBody: base, revision: 'r0', storyPath: '/story', onReload: async () => {}, ...overrides });
   const notesProps = (overrides = {}) => ({ entity: version, entityKey: 'scene::v1', body: base, revision: 'r0', storyPath: '/story', onReload: async () => {}, sceneVersion: true, ...overrides });
-  return { store, writes, recovery, mount, prose, notes, modal, structured, fullEditor, proseProps, notesProps,
+  return { store, writes, recovery, tabRequests, mount, prose, notes, modal, structured, fullEditor, proseProps, notesProps,
     async tick() { const pending = [...timers.values()]; timers.clear(); await Promise.all(pending.map(fn => fn())); await settle(); } };
 }
 
@@ -168,14 +168,15 @@ test('structured fields display shared changes and report only the field being e
   const h = harness(), changes = [];
   const props = { initialParts: fields.editableSceneVersionParts(base), resetKey: 0, onFieldChange: (...args) => changes.push(args) };
   const full = h.mount(h.structured, props);
-  const shared = { ...props, initialParts: { ...props.initialParts, notes: 'inline notes' } };
+  const shared = { ...props, initialParts: { ...props.initialParts, beats: '1. shared beat' } };
   full.render(shared);
-  const isNotes = node => node.type === 'CodeMirrorEditor' && node.props.value === 'inline notes';
-  // Beats and Notizen are closed until asked for; the prose is always there.
-  assert.equal(full.find(isNotes), null); assert.ok(full.find(node => node.type === 'CodeMirrorEditor' && node.props.value === 'base prose'));
-  full.find(node => node.props?.label === 'Notizen').props.onToggle(); full.render(shared);
-  const notes = full.find(isNotes); assert.ok(notes);
-  notes.props.onChange('typed'); assert.deepEqual(changes, [['notes', 'typed']]);
+  const isBeats = node => node.type === 'CodeMirrorEditor' && node.props.value === '1. shared beat';
+  // Beats are closed until asked for; the prose is always there; Notizen live in the side panel.
+  assert.equal(full.find(isBeats), null); assert.ok(full.find(node => node.type === 'CodeMirrorEditor' && node.props.value === 'base prose'));
+  assert.equal(full.find(node => node.props?.label === 'Notizen'), null);
+  full.find(node => node.props?.label === 'Beats').props.onToggle(); full.render(shared);
+  const beats = full.find(isBeats); assert.ok(beats);
+  beats.props.onChange('typed'); assert.deepEqual(changes, [['beats', 'typed']]);
 });
 
 test('app-wide save is story scoped and leaves unconfigured recovery drafts untouched', async () => {
@@ -199,6 +200,18 @@ test('full editor field events compose against the latest inline notes draft, ev
   assert.equal(fields.editableSceneVersionParts(body).prose, 'prose from full editor');
   full.render(); assert.equal(full.find(node => node.type === 'SceneVersionFields').props.initialParts.notes, 'notes from side panel');
   await h.tick(); assert.equal(h.writes.length, 1);
+});
+
+test('rewrite keeps the prose, puts an unchanged copy on top of the notes and shows the notes tab', () => {
+  const h = harness();
+  const props = { entities: [version], edges: [], bodies: { 'scene::v1': base }, revisions: { 'scene::v1': 'r0' }, frontmatterLines: {}, storyPath: '/story', entityId: 'scene::v1', onReload: async () => {}, onContentSaved: () => {} };
+  const full = h.mount(h.fullEditor, props);
+  full.find(node => node.type === 'SceneVersionFields').props.onRewrite();
+  const parts = fields.editableSceneVersionParts(h.store.open('/story', 'scene::v1', base, 'r0').snapshot().body);
+  assert.equal(parts.prose, 'base prose');
+  assert.match(parts.notes, /^### Alte Fassung \(.+\)\n\nbase prose\n\nbase notes$/);
+  assert.equal(parts.beats, '1. keep  ');
+  assert.deepEqual(h.tabRequests, ['notes']);
 });
 
 test('partial edits retain actual field line offsets for legacy separator layouts', () => {

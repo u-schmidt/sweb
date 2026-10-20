@@ -20,7 +20,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "../runtime/tauri";
-import { AlertCircle, Check, Eye, Loader2, Pencil, RefreshCw, Search } from "lucide-react";
+import { AlertCircle, Check, Eye, Loader2, NotebookPen, Pencil, RefreshCw, Search } from "lucide-react";
 import { renderMarkdown } from "../lib/markdown";
 import { editorDraftStore, type DraftStatus } from "../lib/draftStore";
 import { editorDraftKey } from "../lib/editorDraft";
@@ -29,7 +29,8 @@ import { editableSceneVersionParts, editableSceneVersionLineOffsets, replaceScen
 import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from "./CodeMirrorEditor";
 import SceneVersionFields from "./SceneVersionFields";
 import { useSceneContextRailTabs } from "./SceneContextRail";
-import { usePublishSidePanelTabs } from "../lib/sidePanel";
+import SceneNotesTab from "./SceneNotesTab";
+import { requestSidePanelTab, usePublishSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
 import type { Entity, Edge } from "../types";
 
 interface Props {
@@ -174,7 +175,29 @@ function BoundEditorView({
     onReload,
     onNavigateToEntity,
   });
-  usePublishSidePanelTabs("editor-scene-context", railTabs);
+  // Notizen leben neben der Prosa in der Seitenleiste, nicht mehr darunter.
+  const hasSceneFields = sceneVersionParts !== null;
+  const panelTabs = useMemo<SidePanelTab[]>(() => hasSceneFields
+    ? [...railTabs, { id: "notes", label: "Notizen", icon: NotebookPen, render: () => <SceneNotesTab draft={draft} frontmatterLines={entityFrontmatterLines} /> }]
+    : railTabs,
+  [hasSceneFields, railTabs, draft, entityFrontmatterLines]);
+  usePublishSidePanelTabs("editor-scene-context", panelTabs);
+
+  // "Neu schreiben": der bisherige Text bleibt in der Ausformulierung zum
+  // Umschreiben und Kürzen stehen; eine unveränderte Kopie kommt oben in die
+  // Notizen und wird daneben gezeigt. Nichts geht verloren.
+  function startRewrite() {
+    const current = draft.snapshot().body;
+    const parts = editableSceneVersionParts(current);
+    if (!parts || !parts.prose.trim()) return;
+    const date = new Date().toLocaleDateString("de-DE");
+    const oldVersion = `### Alte Fassung (${date})\n\n${parts.prose.trim()}`;
+    const notes = parts.notes.trim() ? `${oldVersion}\n\n${parts.notes}` : oldVersion;
+    const next = replaceSceneVersionField(current, "notes", notes);
+    if (next === null) return;
+    draft.edit(next);
+    requestSidePanelTab("notes");
+  }
 
   if (!entity) {
     return (
@@ -303,6 +326,7 @@ function BoundEditorView({
                   initialSelection={initialSelection}
                   onSelectionChange={onSelectionChange}
                   frontmatterLines={entityFrontmatterLines}
+                  onRewrite={startRewrite}
                   lineOffsets={editableSceneVersionLineOffsets(body) ?? undefined}
                 />
               ) : (

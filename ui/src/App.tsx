@@ -803,6 +803,7 @@ function App() {
             docs/ux-workflow-notes.md Problem C #8. */}
         <SidePanel
           onClose={toggleSidePanelOpen}
+          onOpen={toggleSidePanelOpen}
           open={sidePanelOpen}
           viewId={currentView}
           chatContextSummary={chatContextSummary}
