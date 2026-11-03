@@ -11,14 +11,13 @@ only examples it can publish; these name this app's story content.
 
 ## Running
 
-Build the test build with its WebDriver server (`../build-wdio-test.sh`),
-then from groundwork-th:
+`groundwork.config.json` names the test build and how to build it. From
+this repository, with groundwork-th beside it:
 
 ```bash
-GROUNDWORK_APP_BINARY=../sweb/src-tauri/target/release/sweb-tauri \
-GROUNDWORK_TESTS_DIR=../sweb/ui-tests \
-GROUNDWORK_TESTCASE=../sweb/ui-tests/testcases/sweb-fluchtversuch-modal.json \
-npm run test:run
+../groundwork-th/bin/groundwork.mjs build sweb --tests ui-tests
+../groundwork-th/bin/groundwork.mjs run --tests ui-tests sweb-fluchtversuch-modal
+../groundwork-th/bin/groundwork.mjs run --tests ui-tests --suite sweb-beispielstory-smoke
 ```
 
 The two `-mismatch` cases are negative controls and should fail.

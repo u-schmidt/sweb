@@ -1,0 +1,9 @@
+{
+  "model": "deepseek-v4.1-flash:cloud",
+  "apps": {
+    "sweb": {
+      "binary": "../src-tauri/target/release/sweb-tauri",
+      "build": "cd .. && ./build-wdio-test.sh"
+    }
+  }
+}
