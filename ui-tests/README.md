@@ -1,25 +1,26 @@
 # Sweb UI tests
 
-Test cases for groundwork-th: steps in plain language, which a model turns
+A groundwork-th test project: tests in plain language, which a model turns
 into actions on the running app. Moved here from groundwork-th, which keeps
 only examples it can publish; these name this app's story content.
 
-- `testcases/` — one file per case; `"expectedResult": "fail"` marks a
+- `groundwork.config.json` — the project: the test build and how to build it.
+- `testcases/` — one test per file; `"expectedResult": "fail"` marks a
   negative control, a claim that is false on purpose.
-- `stepgroups/` — steps several cases share, referenced as `@name`.
-- `suites/` — named lists of cases, for groundwork-th's dashboard.
+- `stepgroups/` — steps several tests share, used as `@name`.
+- `suites/` — named selections of tests.
 
 ## Running
 
-`groundwork.config.json` names the test build and how to build it; the
-model is your own setting (`groundwork init`). From this repository, with
-groundwork-th beside it:
+The model is your own setting (`groundwork init`). From this folder, with
+groundwork-th beside the repository:
 
 ```bash
-../groundwork-th/bin/groundwork.mjs build sweb --tests ui-tests
-../groundwork-th/bin/groundwork.mjs run --tests ui-tests sweb-fluchtversuch-modal
-../groundwork-th/bin/groundwork.mjs run --tests ui-tests --suite sweb-beispielstory-smoke
+../../groundwork-th/bin/groundwork.mjs dashboard   # opens this project
+../../groundwork-th/bin/groundwork.mjs build
+../../groundwork-th/bin/groundwork.mjs run sweb-fluchtversuch-modal
+../../groundwork-th/bin/groundwork.mjs run --suite sweb-beispielstory-smoke
 ```
 
-The two `-mismatch` cases are negative controls and should fail.
-Traces stay in groundwork-th's ignored `traces/`.
+The two `-mismatch` tests are negative controls and should fail. The run
+history is kept outside this repository, in groundwork's data folder.

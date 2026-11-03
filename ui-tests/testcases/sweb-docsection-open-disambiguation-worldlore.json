@@ -1,6 +1,5 @@
 {
   "name": "sweb-docsection-open-disambiguation-worldlore",
-  "app": "sweb",
   "steps": [
     "Click the \"Öffnen\" button next to the World-Lore section to open its document editor.",
     "Assert that the editor's title mentions World-Lore."

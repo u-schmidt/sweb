@@ -1,8 +1,7 @@
 {
-  "apps": {
-    "sweb": {
-      "binary": "../src-tauri/target/release/sweb-tauri",
-      "build": "cd .. && ./build-wdio-test.sh"
-    }
+  "name": "Sweb",
+  "app": {
+    "binary": "../src-tauri/target/release/sweb-tauri",
+    "build": "cd .. && ./build-wdio-test.sh"
   }
 }
