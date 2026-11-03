@@ -11,8 +11,9 @@ only examples it can publish; these name this app's story content.
 
 ## Running
 
-`groundwork.config.json` names the test build and how to build it. From
-this repository, with groundwork-th beside it:
+`groundwork.config.json` names the test build and how to build it; the
+model is your own setting (`groundwork init`). From this repository, with
+groundwork-th beside it:
 
 ```bash
 ../groundwork-th/bin/groundwork.mjs build sweb --tests ui-tests
