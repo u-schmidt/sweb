@@ -1,0 +1,7 @@
+{
+  "name": "sweb-goto-locations",
+  "app": "sweb",
+  "steps": [
+    "Navigate to the Orte page using the sidebar."
+  ]
+}

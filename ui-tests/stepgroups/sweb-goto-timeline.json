@@ -1,0 +1,7 @@
+{
+  "name": "sweb-goto-timeline",
+  "app": "sweb",
+  "steps": [
+    "Find the nav-bar item called \"Timeline\" and click it to navigate."
+  ]
+}
