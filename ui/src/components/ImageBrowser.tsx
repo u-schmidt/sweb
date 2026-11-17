@@ -1,0 +1,281 @@
+/** ImageBrowser — Raster links, große Vorschau rechts. Gemeinsam genutzt von
+ *  der Bilder-Seite (ImagesPage) und dem Bild-Picker an einer Entität
+ *  (ImagesSection): ein Klick wählt ein Bild nur aus und zeigt es groß, ohne
+ *  es anzuhängen — so lassen sich ähnliche Bilder vor dem Anhängen
+ *  unterscheiden. Die Vorschau zeigt außerdem, wo das Bild schon verwendet
+ *  wird.
+ *
+ *  Tastatur (Fokus im Raster): Pfeiltasten wählen, Enter/Leertaste öffnet die
+ *  Vollbildansicht. */
+
+import { useEffect, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
+import { Home, Image as ImageIcon, Maximize2, Star } from "lucide-react";
+import { convertFileSrc } from "../runtime/tauri";
+import { ENTITY_TYPE_META } from "../lib/entityMeta";
+import type { ImageUse } from "../lib/imageUsage";
+import type { PoolImage } from "../types";
+
+// Diagramme vollständig zeigen; Weiß hält dunkle Linien und transparente
+// Flächen auch im dunklen Theme lesbar. Rasterbilder behalten ihren Beschnitt.
+export function imageAppearance(img: PoolImage, gallery = false): string {
+  if (img.path.toLowerCase().endsWith(".svg")) {
+    // SVGs mit reinem viewBox haben keine feste Pixelgröße. In der Galerie
+    // brauchen sie deshalb eine explizite Fläche innerhalb des Flex-Containers.
+    return gallery ? "w-[85vw] h-[80vh] object-contain bg-white" : "object-contain bg-white";
+  }
+  return gallery ? "object-contain" : "object-cover";
+}
+
+const DATE_FORMAT = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeStyle: "short" });
+
+interface Props {
+  images: PoolImage[];
+  usage: Map<string, ImageUse[]>;
+  selectedHash: string | null;
+  onSelect: (hash: string) => void;
+  onOpenLarge: (hash: string) => void;
+  // Fehlt im Picker: dort führen die Einträge nirgendwohin (der Dialog
+  // würde sonst mitten im Anhängen verlassen).
+  onNavigateToUse?: (use: ImageUse) => void;
+  // Zusätzliche Knöpfe unter der Vorschau, z.B. "Anhängen" im Picker.
+  actions?: (img: PoolImage) => ReactNode;
+  // Markierung auf einer Kachel, z.B. "Angehängt" im Picker.
+  isMarked?: (img: PoolImage) => boolean;
+  markLabel?: string;
+  emptyText: ReactNode;
+  autoFocus?: boolean;
+}
+
+export default function ImageBrowser({
+  images,
+  usage,
+  selectedHash,
+  onSelect,
+  onOpenLarge,
+  onNavigateToUse,
+  actions,
+  isMarked,
+  markLabel,
+  emptyText,
+  autoFocus = false,
+}: Props) {
+  const gridRef = useRef<HTMLDivElement>(null);
+  const selectedIndex = images.findIndex((img) => img.hash === selectedHash);
+  const selected = selectedIndex >= 0 ? images[selectedIndex] : null;
+
+  useEffect(() => {
+    if (autoFocus) gridRef.current?.focus({ preventScroll: true });
+  }, [autoFocus]);
+
+  // Ausgewählte Kachel sichtbar halten (Tastaturnavigation, Rückkehr aus
+  // der Vollbildansicht).
+  useEffect(() => {
+    if (!selectedHash) return;
+    const tile = gridRef.current?.querySelector<HTMLElement>(`[data-hash="${selectedHash}"]`);
+    tile?.scrollIntoView({ block: "nearest" });
+  }, [selectedHash]);
+
+  function columns(): number {
+    const grid = gridRef.current;
+    if (!grid) return 1;
+    return Math.max(1, getComputedStyle(grid).gridTemplateColumns.split(" ").filter(Boolean).length);
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    if (images.length === 0) return;
+    const step: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: columns(), ArrowUp: -columns() };
+    if (e.key in step) {
+      e.preventDefault();
+      const from = selectedIndex < 0 ? 0 : selectedIndex + step[e.key];
+      const next = Math.min(images.length - 1, Math.max(0, from));
+      onSelect(images[next].hash);
+    } else if ((e.key === "Enter" || e.key === " ") && selected) {
+      e.preventDefault();
+      onOpenLarge(selected.hash);
+    }
+  }
+
+  return (
+    <div className="flex h-full min-h-0">
+      <div className="flex-1 min-w-0 min-h-0 overflow-auto p-3">
+        {images.length === 0 ? (
+          <div className="p-3 text-sm text-ink-muted">{emptyText}</div>
+        ) : (
+          <div
+            ref={gridRef}
+            tabIndex={0}
+            onKeyDown={onKeyDown}
+            className="grid gap-2 outline-none"
+            style={{ gridTemplateColumns: "repeat(auto-fill, minmax(104px, 1fr))" }}
+          >
+            {images.map((img) => {
+              const isSelected = img.hash === selectedHash;
+              const uses = usage.get(img.hash)?.length ?? 0;
+              const marked = isMarked?.(img) ?? false;
+              return (
+                <button
+                  key={img.hash}
+                  data-hash={img.hash}
+                  type="button"
+                  tabIndex={-1}
+                  onClick={() => {
+                    onSelect(img.hash);
+                    gridRef.current?.focus({ preventScroll: true });
+                  }}
+                  onDoubleClick={() => onOpenLarge(img.hash)}
+                  title={img.filename}
+                  className={`relative aspect-square rounded-md overflow-hidden border-2 transition-colors ${
+                    isSelected ? "border-ink" : marked ? "border-ink-muted" : "border-transparent hover:border-line-strong"
+                  }`}
+                >
+                  <img
+                    src={convertFileSrc(img.thumb_path)}
+                    alt={img.filename}
+                    loading="lazy"
+                    decoding="async"
+                    className={`h-full w-full ${imageAppearance(img)}`}
+                  />
+                  {marked && markLabel && (
+                    <span className="absolute top-1 left-1 text-[10px] uppercase bg-zinc-100 text-zinc-900 px-1.5 py-0.5 rounded font-medium">
+                      {markLabel}
+                    </span>
+                  )}
+                  {uses > 0 && (
+                    <span
+                      className="absolute bottom-1 right-1 min-w-5 h-5 px-1 rounded-full bg-black/65 text-white text-[10px] font-medium inline-flex items-center justify-center"
+                      title={`${uses}× verwendet`}
+                    >
+                      {uses}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <aside className="w-[min(46%,560px)] shrink-0 border-l border-line flex flex-col min-h-0">
+        {selected ? (
+          <Preview
+            img={selected}
+            uses={usage.get(selected.hash) ?? []}
+            onOpenLarge={() => onOpenLarge(selected.hash)}
+            onNavigateToUse={onNavigateToUse}
+            actions={actions?.(selected)}
+            // Nach einem Knopf (Anhängen, Entfernen …) zurück ins Raster —
+            // sonst löst die nächste Enter-Taste denselben Knopf noch einmal aus.
+            onActionDone={() => gridRef.current?.focus({ preventScroll: true })}
+          />
+        ) : (
+          <div className="flex-1 flex flex-col items-center justify-center gap-2 text-ink-faint text-sm p-6 text-center">
+            <ImageIcon size={28} />
+            Bild auswählen, um es groß zu sehen.
+          </div>
+        )}
+      </aside>
+    </div>
+  );
+}
+
+function Preview({
+  img,
+  uses,
+  onOpenLarge,
+  onNavigateToUse,
+  actions,
+  onActionDone,
+}: {
+  img: PoolImage;
+  uses: ImageUse[];
+  onOpenLarge: () => void;
+  onNavigateToUse?: (use: ImageUse) => void;
+  actions?: ReactNode;
+  onActionDone: () => void;
+}) {
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  useEffect(() => setSize(null), [img.hash]);
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={onOpenLarge}
+        title="Im Vollbild öffnen"
+        className="group relative flex-1 min-h-0 flex items-center justify-center bg-surface-1 p-3 cursor-zoom-in"
+      >
+        <img
+          key={img.hash}
+          src={convertFileSrc(img.path)}
+          alt={img.filename}
+          onLoad={(e) => setSize({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+          className={`max-w-full max-h-full object-contain rounded ${img.path.toLowerCase().endsWith(".svg") ? "bg-white w-full h-full" : ""}`}
+        />
+        <span className="absolute top-2 right-2 rounded bg-black/50 text-white p-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+          <Maximize2 size={14} />
+        </span>
+      </button>
+
+      <div className="shrink-0 border-t border-line p-4 space-y-3 max-h-[45%] overflow-auto">
+        <div>
+          <div className="text-sm text-ink truncate" title={img.filename}>
+            {img.filename}
+          </div>
+          <div className="text-xs text-ink-muted">
+            {DATE_FORMAT.format(new Date(img.created_at * 1000))}
+            {size ? ` · ${size.w} × ${size.h}` : ""}
+          </div>
+        </div>
+
+        {actions && (
+          <div className="flex flex-wrap gap-2" onClick={onActionDone}>
+            {actions}
+          </div>
+        )}
+
+        <div>
+          <div className="text-[11px] uppercase tracking-wide text-ink-faint mb-1.5">Verwendet bei</div>
+          {uses.length === 0 ? (
+            <div className="text-sm text-ink-muted">Noch nirgends.</div>
+          ) : (
+            <ul className="space-y-0.5">
+              {uses.map((use) => (
+                <li key={`${use.type}:${use.entityId}`}>
+                  <UseRow use={use} onNavigate={onNavigateToUse} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function UseRow({ use, onNavigate }: { use: ImageUse; onNavigate?: (use: ImageUse) => void }) {
+  const meta = ENTITY_TYPE_META[use.type];
+  const Icon = meta?.icon ?? Home;
+  const typeLabel = meta?.singular ?? (use.type === "story" ? "Story" : use.type);
+  const content = (
+    <>
+      <Icon size={13} className={`shrink-0 ${meta?.color ?? "text-ink-secondary"}`} />
+      <span className="truncate text-ink">{use.title}</span>
+      <span className="shrink-0 text-xs text-ink-faint">{typeLabel}</span>
+      {use.cover && (
+        <span className="shrink-0 inline-flex items-center gap-0.5 text-[10px] uppercase text-amber-500" title="Erstes Bild = Cover">
+          <Star size={10} /> Cover
+        </span>
+      )}
+    </>
+  );
+  if (!onNavigate) return <div className="flex items-center gap-2 text-sm py-1 px-1.5">{content}</div>;
+  return (
+    <button
+      type="button"
+      onClick={() => onNavigate(use)}
+      className="w-full flex items-center gap-2 text-sm text-left py-1 px-1.5 rounded hover:bg-surface-1"
+    >
+      {content}
+    </button>
+  );
+}

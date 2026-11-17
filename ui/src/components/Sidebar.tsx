@@ -4,7 +4,7 @@
  *  er tut). */
 
 import { useState } from "react";
-import { Home, BookOpen, Map, MapPin, Users, Lightbulb, Globe, Layers, Network, NotebookText, Settings, Pencil, FileText, X, Search, ChevronDown, ChevronRight, LucideIcon } from "lucide-react";
+import { Home, BookOpen, Map, MapPin, Users, Lightbulb, Globe, Images, Layers, Network, NotebookText, Settings, Pencil, FileText, X, Search, ChevronDown, ChevronRight, LucideIcon } from "lucide-react";
 import { isMacTauriWindow } from "../runtime/tauri";
 import CommitButton from "./CommitButton";
 
@@ -32,6 +32,7 @@ const REFERENCE_ITEMS: NavItem[] = [
   { icon: MapPin, label: "Orte", view: "locations" },
   { icon: Lightbulb, label: "Konzepte", view: "concepts" },
   { icon: Globe, label: "Glossar", view: "glossary" },
+  { icon: Images, label: "Bilder", view: "images" },
 ];
 const LEGACY_ITEMS: NavItem[] = [
   { icon: NotebookText, label: "Manuskript", view: "manuscript" },

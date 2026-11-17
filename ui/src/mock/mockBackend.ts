@@ -23,11 +23,11 @@ function freshEntities(): AnyEntity[] {
       "world-lore": ["Die Erde wird seit Jahrzehnten von einer Vereinigung infiltriert."],
       guidelines: ["Zeige, erzähle nicht.", "Tom bleibt bis Akt 3 ahnungslos."],
       glossary: [],
-      images: [],
+      images: ["f6a7b8c9d0e1"],
     },
-    { type: "character", id: "tom", title: "Tom", role: "Protagonist, Reisender", kind: "human", aliases: ["J."], images: [] },
+    { type: "character", id: "tom", title: "Tom", role: "Protagonist, Reisender", kind: "human", aliases: ["J."], images: ["a1b2c3d4e5f6", "c3d4e5f6a7b8"] },
     { type: "character", id: "felix", title: "Felix", role: "Ladenbesitzer, moralischer Anker", kind: "human", aliases: [], images: [] },
-    { type: "location", id: "hafenbar", title: "Hafenbar", parent: undefined, images: [] },
+    { type: "location", id: "hafenbar", title: "Hafenbar", parent: undefined, images: ["c3d4e5f6a7b8"] },
     { type: "location", id: "lager", title: "Bibliothek", parent: "hafenbar", images: [] },
     { type: "chapter", id: "kap-1", title: "Kapitel 1 — Anfang", order: ["scene-104"], images: [] },
     // Zweites Kapitel — testet Kapitel-Wechsel INNERHALB von ChaptersPage
@@ -136,7 +136,7 @@ function mockRevision(entity: AnyEntity): string {
 const frontmatterLines: Record<string, number> = freshFrontmatterLines();
 let settings: Record<string, any> = {
   last_story_path: "/mock/story",
-  image_pool_path: null,
+  image_pool_path: "/mock/pool",
   default_story_folder: null,
   auto_copy_images: false,
   theme: "dark",
@@ -186,6 +186,26 @@ function mockCheckpoint() {
   });
   return { id, short_id: id, timestamp: Math.floor(Date.now() / 1000) };
 }
+
+// Ein kleiner Mock-Pool: farbige SVG-Platzhalter als data:-URIs (der Mock
+// hat keinen Asset-Server, convertFileSrc gibt den Pfad unverändert zurück).
+// Zwei Paare sehen sich absichtlich ähnlich — genau der Fall, für den die
+// große Vorschau vor dem Anhängen da ist.
+const MOCK_POOL_IMAGES = [
+  ["a1b2c3d4e5f6", "tom-portrait.png", "#b45309", "Tom"],
+  ["a1b2c3d4e5f7", "tom-portrait-2.png", "#b45319", "Tom 2"],
+  ["b2c3d4e5f6a7", "felix.png", "#1d4ed8", "Felix"],
+  ["c3d4e5f6a7b8", "hafenbar.png", "#be123c", "Hafenbar"],
+  ["d4e5f6a7b8c9", "lager.png", "#9f1239", "Lager"],
+  ["e5f6a7b8c9d0", "marktfest.png", "#047857", "Marktfest"],
+  ["f6a7b8c9d0e1", "cover.png", "#4c1d95", "Cover"],
+  ["0a1b2c3d4e5f", "skizze-1.png", "#3f3f46", "Skizze 1"],
+  ["1a2b3c4d5e6f", "skizze-2.png", "#52525b", "Skizze 2"],
+].map(([hash, filename, color, label], i) => {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="768" height="1024" viewBox="0 0 768 1024"><rect width="768" height="1024" fill="${color}"/><text x="384" y="540" font-family="sans-serif" font-size="72" fill="white" text-anchor="middle">${label}</text></svg>`;
+  const path = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+  return { hash, filename, path: path, thumb_path: path, created_at: 1_760_000_000 + i * 3600 };
+});
 
 // Hashes, die per "copy_image_to_story" story-lokal "kopiert" wurden (Mock
 // simuliert nur die Verknüpfung, kein echtes Dateisystem).
@@ -953,7 +973,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       ];
 
     case "list_images":
-      return [];
+      return MOCK_POOL_IMAGES.map((img) => ({ ...img }));
     case "resolve_image":
       return null;
     case "copy_image_to_story":

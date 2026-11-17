@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke, listen, isMacTauriWindow } from "./runtime/tauri";
 import { applyTheme } from "./lib/theme";
 import { editorDraftStore } from "./lib/draftStore";
@@ -18,6 +18,9 @@ import ManuscriptView from "./components/ManuscriptView";
 import ConceptsPage from "./components/ConceptsPage";
 import GlossaryPage from "./components/GlossaryPage";
 import SettingsPage from "./components/SettingsPage";
+import ImagesPage from "./components/ImagesPage";
+import { ImageUsageContext } from "./hooks/useImageUsage";
+import { buildImageUsage } from "./lib/imageUsage";
 import GraphView from "./components/graph/GraphView";
 import EditorView from "./components/EditorView";
 import WritingDesk, { firstDeskTarget } from "./components/WritingDesk";
@@ -58,6 +61,7 @@ const VIEW_LABELS: Record<string, string> = {
   characters: "Charaktere",
   concepts: "Konzepte",
   glossary: "Glossar",
+  images: "Bilder",
   settings: "Einstellungen",
   editor: "Schreiben",
 };
@@ -478,6 +482,10 @@ function App() {
   // Gemeinsame Props für alle Master-Detail-Views (Szenen, Charaktere, Orte,
   // Kapitel, Konzepte). Vermeidet duplizierte Prop-Zeilen.
   const storyEntity = story?.entities.find((e) => e.type === "story");
+  // Rückwärts-Index Bild -> Einträge, für die Bilder-Seite und den Picker
+  // (siehe hooks/useImageUsage.ts).
+  const storyEntities = story?.entities;
+  const imageUsage = useMemo(() => buildImageUsage(storyEntities ?? []), [storyEntities]);
   const storySlug = storyEntity?.slug ?? "";
   const entityViewProps = story
     ? {
@@ -670,6 +678,7 @@ function App() {
           storyRefreshKey={story}
         />
 
+        <ImageUsageContext.Provider value={imageUsage}>
         <div className="flex-1 min-w-0 min-h-0 overflow-auto">
           {error && <p className="text-red-400 text-sm p-6">Fehler: {error}</p>}
 
@@ -790,14 +799,26 @@ function App() {
             </WritingDesk>
           )}
 
+          {story && currentView === "images" && (
+            <ImagesPage
+              imagePoolPath={imagePoolPath}
+              storyPath={storyPath ?? ""}
+              onPickImagePool={pickImagePool}
+              onImagePoolLoading={setLoading}
+              onNavigate={navigateToView}
+              onNavigateToEntity={goToEntity}
+            />
+          )}
+
           {currentView === "settings" && <SettingsPage />}
 
-          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "graph" && currentView !== "scenes" && currentView !== "manuscript" && currentView !== "characters" && currentView !== "locations" && currentView !== "chapters" && currentView !== "concepts" && currentView !== "glossary" && currentView !== "settings" && currentView !== "editor" && (
+          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "graph" && currentView !== "scenes" && currentView !== "manuscript" && currentView !== "characters" && currentView !== "locations" && currentView !== "chapters" && currentView !== "concepts" && currentView !== "glossary" && currentView !== "images" && currentView !== "settings" && currentView !== "editor" && (
             <div className="p-6 text-ink-muted">
               Sicht "{currentView}" kommt noch.
             </div>
           )}
         </div>
+        </ImageUsageContext.Provider>
 
         {/* Globale Seitenleiste (siehe SidePanel.tsx) — eine Spalte, zeigt
             immer nur einen Tab (Chat oder einen von der aktiven Sicht

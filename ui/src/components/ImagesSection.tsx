@@ -15,11 +15,14 @@
  *  später verschoben/entfernt wird.
  */
 
-import { useEffect, useMemo, useState } from "react";
-import { invoke, convertFileSrc, listen } from "../runtime/tauri";
+import { useEffect, useRef, useState } from "react";
+import { invoke, convertFileSrc } from "../runtime/tauri";
 import { Image as ImageIcon, Plus, X, FolderOpen, Star, ChevronLeft, ChevronRight } from "lucide-react";
 import type { PoolImage } from "../types";
 import { useEscapeKey } from "../hooks/useEscapeKey";
+import { useImagePool } from "../hooks/useImagePool";
+import { useImageUsage } from "../hooks/useImageUsage";
+import ImageBrowser, { imageAppearance } from "./ImageBrowser";
 
 interface Props {
   images: string[];
@@ -52,19 +55,6 @@ const GRID_COLS = 2;
 const COMPACT_GRID_CAP = GRID_ROWS * GRID_COLS;
 const COVER_HEIGHT_PX = GRID_ROWS * THUMB_PX + (GRID_ROWS - 1) * GAP_PX;
 
-// Diagramme vollständig zeigen; Weiß hält dunkle Linien und transparente
-// Flächen auch im dunklen Theme lesbar. Rasterbilder behalten ihren Beschnitt.
-function imageAppearance(img: PoolImage, gallery = false): string {
-  if (img.path.toLowerCase().endsWith(".svg")) {
-    // SVGs mit reinem viewBox haben keine feste Pixelgröße. In der Galerie
-    // brauchen sie deshalb eine explizite Fläche innerhalb des Flex-Containers.
-    return gallery
-      ? "w-[85vw] h-[80vh] object-contain bg-white"
-      : "object-contain bg-white";
-  }
-  return gallery ? "object-contain" : "object-cover";
-}
-
 export default function ImagesSection({
   images,
   imagePoolPath,
@@ -75,87 +65,22 @@ export default function ImagesSection({
   compact = false,
   hero = false,
 }: Props) {
-  const [pool, setPool] = useState<PoolImage[]>([]);
-  const [storyImages, setStoryImages] = useState<PoolImage[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { all, loaded, error, resolve, reloadStoryImages } = useImagePool(imagePoolPath, storyPath, onLoading);
+  const usage = useImageUsage();
   const [pickerOpen, setPickerOpen] = useState(false);
+  // Im Picker ausgewähltes Bild (nur Vorschau, noch nicht angehängt).
+  const [pickerHash, setPickerHash] = useState<string | null>(null);
+  // Vollbild aus dem Picker heraus: Index in `all`.
+  const [pickerLargeIndex, setPickerLargeIndex] = useState<number | null>(null);
   // Index innerhalb `images` (nicht Pool-Index!) — die Galerie zeigt nur die
   // dieser Entität zugeordneten Bilder, nicht den ganzen Pool.
   const [galleryIndex, setGalleryIndex] = useState<number | null>(null);
 
-  useEscapeKey(() => setPickerOpen(false));
-
-  async function loadPool() {
-    if (!imagePoolPath) {
-      setPool([]);
-      setLoaded(true);
-      return;
-    }
-    setLoaded(false);
-    setError(null);
-    onLoading("Lade Bild-Index…");
-    try {
-      const items = await invoke<PoolImage[]>("list_images", { poolPath: imagePoolPath });
-      setPool(items);
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setLoaded(true);
-      onLoading(null);
-    }
-  }
-  useEffect(() => {
-    loadPool();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [imagePoolPath, onLoading]);
-
-  // Der Backend-Watcher beobachtet den Pool-Ordner live und feuert dieses
-  // Event bei jeder Bild-Änderung (siehe watcher_loop in src-tauri/src/lib.rs)
-  // — Pendant zu "story-changed" in App.tsx, nur eben pro ImagesSection-
-  // Instanz statt zentral, weil der Pool-Index hier lokal gehalten wird.
-  useEffect(() => {
-    const unlisten = listen("image-pool-changed", () => {
-      loadPool();
-    });
-    return () => {
-      unlisten.then((fn) => fn());
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [imagePoolPath]);
-
-  // Story-lokale Kopien laden (siehe Datei-Kommentar oben). Unabhängig davon,
-  // ob "automatisch kopieren" gerade an ist — vorhandene Kopien (z.B. aus
-  // einer früheren Session) sollen immer bevorzugt aufgelöst werden.
-  async function loadStoryImages() {
-    if (!storyPath) {
-      setStoryImages([]);
-      return;
-    }
-    try {
-      const items = await invoke<PoolImage[]>("list_story_images", { storyPath });
-      setStoryImages(items);
-    } catch {
-      // Story-lokale Kopien sind ein Komfort-Feature — ein Fehler hier soll
-      // die Pool-Auflösung nicht blockieren.
-    }
-  }
-  useEffect(() => {
-    loadStoryImages();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [storyPath]);
-
-  // Neueste zuerst — Dateinamen im Pool sind oft Hashes, also keine sinnvolle
-  // Sortierung von sich aus.
-  const sortedPool = useMemo(
-    () => [...pool].sort((a, b) => b.created_at - a.created_at),
-    [pool]
-  );
-
-  // Story-lokale Kopie hat Vorrang vor dem Pool-Original (siehe Datei-Kommentar).
-  function resolve(hash: string): PoolImage | undefined {
-    return storyImages.find((p) => p.hash === hash) ?? pool.find((p) => p.hash === hash);
-  }
+  // Escape schließt zuerst das Vollbild (das hat einen eigenen Handler),
+  // erst danach den Picker.
+  useEscapeKey(() => {
+    if (pickerLargeIndex === null) setPickerOpen(false);
+  });
 
   async function toggle(hash: string) {
     if (images.includes(hash)) {
@@ -173,7 +98,7 @@ export default function ImagesSection({
       const settings = await invoke<{ auto_copy_images?: boolean }>("load_settings");
       if (settings.auto_copy_images) {
         await invoke("copy_image_to_story", { storyPath, poolPath: imagePoolPath, hash });
-        await loadStoryImages();
+        await reloadStoryImages();
       }
     } catch {
       // Kopieren ist ein Komfort-Feature — ein Fehler dabei soll das
@@ -190,75 +115,89 @@ export default function ImagesSection({
   const coverHash = images[0] ?? null;
   const restHashes = images.slice(1);
 
+  const actionClass = "text-xs border border-line hover:border-line-strong text-ink rounded px-2.5 py-1 inline-flex items-center gap-1.5";
+  // Fragment statt Verschachtelung: das Vollbild liegt NEBEN dem Picker-
+  // Hintergrund, sonst würde ein Klick auf seinen Hintergrund bis zum
+  // Picker-Hintergrund durchblubbern und auch den Picker schließen.
   const pickerModal = pickerOpen && (
+    <>
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70"
       onClick={() => setPickerOpen(false)}
     >
       <div
-        className="w-[40rem] max-w-[90vw] border border-line-strong bg-surface-1 rounded-lg shadow-xl p-5"
+        className="w-[min(1100px,92vw)] h-[85vh] border border-line-strong bg-surface-0 rounded-lg shadow-xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between mb-4">
+        <div className="shrink-0 flex items-center justify-between px-4 h-11 border-b border-line">
           <h3 className="text-sm font-semibold text-ink">Bild aus Pool wählen</h3>
-          <button
-            onClick={() => setPickerOpen(false)}
-            className="text-ink-muted hover:text-ink"
-          >
-            <X size={16} />
-          </button>
-        </div>
-
-        {!loaded ? (
-          <p className="text-sm text-ink-muted">Lade Pool…</p>
-        ) : pool.length === 0 ? (
-          <p className="text-sm text-ink-muted">
-            Keine Bilder im Pool. Lege Bilder in den gewählten Ordner und öffne das Modal neu.
-          </p>
-        ) : (
-          <div className="grid grid-cols-4 gap-3 max-h-[60vh] overflow-auto">
-            {sortedPool.map((img) => {
-              const selected = images.includes(img.hash);
-              return (
-                <button
-                  key={img.hash}
-                  type="button"
-                  onClick={() => toggle(img.hash)}
-                  className={`relative rounded-lg overflow-hidden border-2 transition-colors ${
-                    selected
-                      ? "border-ink"
-                      : "border-line hover:border-ink-muted"
-                  }`}
-                  title={img.filename}
-                >
-                  <img
-                    src={convertFileSrc(img.thumb_path)}
-                    alt={img.filename}
-                    className={`h-24 w-full ${imageAppearance(img)}`}
-                  />
-                  {selected && (
-                    <span className="absolute inset-0 bg-surface-1/40 flex items-center justify-center">
-                      <span className="text-[10px] uppercase bg-zinc-100 text-zinc-900 px-1.5 py-0.5 rounded font-medium">
-                        Ausgewählt
-                      </span>
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setPickerOpen(false)}
+              className="text-xs text-ink-secondary hover:text-ink px-3 py-1.5 rounded"
+            >
+              Fertig
+            </button>
+            <button onClick={() => setPickerOpen(false)} className="text-ink-muted hover:text-ink" title="Schließen">
+              <X size={16} />
+            </button>
           </div>
-        )}
-
-        <div className="flex items-center justify-end gap-2 mt-4">
-          <button
-            onClick={() => setPickerOpen(false)}
-            className="text-xs text-ink-secondary hover:text-ink px-3 py-1.5 rounded"
-          >
-            Fertig
-          </button>
+        </div>
+        <div className="flex-1 min-h-0">
+          <ImageBrowser
+            images={all}
+            usage={usage}
+            selectedHash={pickerHash}
+            onSelect={setPickerHash}
+            onOpenLarge={(hash) => {
+              const index = all.findIndex((img) => img.hash === hash);
+              if (index >= 0) setPickerLargeIndex(index);
+            }}
+            isMarked={(img) => images.includes(img.hash)}
+            markLabel="Angehängt"
+            emptyText={
+              !loaded
+                ? "Lade Pool…"
+                : error
+                  ? `Pool konnte nicht geladen werden: ${error}`
+                  : "Keine Bilder im Pool. Lege Bilder in den gewählten Ordner und öffne das Fenster neu."
+            }
+            actions={(img) =>
+              images.includes(img.hash) ? (
+                <>
+                  <button onClick={() => toggle(img.hash)} className={actionClass}>
+                    <X size={12} /> Entfernen
+                  </button>
+                  {images[0] !== img.hash && (
+                    <button onClick={() => makeCover(img.hash)} className={actionClass}>
+                      <Star size={12} /> Als Cover festlegen
+                    </button>
+                  )}
+                </>
+              ) : (
+                <button
+                  onClick={() => toggle(img.hash)}
+                  className="text-xs bg-ink text-surface-0 hover:opacity-90 rounded px-2.5 py-1 inline-flex items-center gap-1.5 font-medium"
+                >
+                  <Plus size={12} /> Anhängen
+                </button>
+              )
+            }
+            autoFocus
+          />
         </div>
       </div>
     </div>
+      {pickerLargeIndex !== null && (
+        <GalleryLightbox
+          images={all.map((img) => img.hash)}
+          resolve={resolve}
+          initialIndex={pickerLargeIndex}
+          onIndexChange={(index) => setPickerHash(all[index]?.hash ?? null)}
+          onClose={() => setPickerLargeIndex(null)}
+        />
+      )}
+    </>
   );
 
   const galleryLightbox = galleryIndex !== null && (
@@ -585,24 +524,42 @@ export default function ImagesSection({
   );
 }
 
-// GalleryLightbox — großer Viewer NUR für die dieser Entität zugeordneten
-// Bilder (nicht den ganzen Pool). Anderer Zweck als der Pool-Picker: der
-// Picker verwaltet, welche Bilder verknüpft sind; die Lightbox zeigt einfach
-// nur diese Bilder groß, mit Pfeiltasten/Klick durchblätterbar.
-function GalleryLightbox({
+// GalleryLightbox — Vollbild-Viewer für eine Liste von Bildern, mit
+// Pfeiltasten/Klick durchblätterbar. An einer Entität: nur deren Bilder (mit
+// "Als Cover festlegen"). Auf der Bilder-Seite und im Picker: die gerade
+// gezeigte Liste; `onIndexChange` hält dort die Auswahl im Raster mit.
+//
+// Nimmt beim Öffnen den Tastaturfokus und gibt ihn beim Schließen zurück —
+// sonst würde das Raster dahinter (ImageBrowser) dieselben Pfeiltasten
+// ebenfalls auswerten.
+export function GalleryLightbox({
   images,
   resolve,
   initialIndex,
   onClose,
   onMakeCover,
+  onIndexChange,
 }: {
   images: string[];
   resolve: (hash: string) => PoolImage | undefined;
   initialIndex: number;
   onClose: () => void;
-  onMakeCover: (hash: string) => void;
+  onMakeCover?: (hash: string) => void;
+  onIndexChange?: (index: number) => void;
 }) {
   const [index, setIndex] = useState(initialIndex);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    rootRef.current?.focus({ preventScroll: true });
+    return () => previous?.focus({ preventScroll: true });
+  }, []);
+
+  useEffect(() => {
+    onIndexChange?.(index);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [index]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -619,7 +576,9 @@ function GalleryLightbox({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/90"
+      ref={rootRef}
+      tabIndex={-1}
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/90 outline-none"
       onClick={onClose}
     >
       <button
@@ -662,7 +621,7 @@ function GalleryLightbox({
         {img ? ` · ${img.filename}` : ""}
       </div>
 
-      {hash && index !== 0 && (
+      {hash && index !== 0 && onMakeCover && (
         <button
           onClick={(e) => {
             e.stopPropagation();
