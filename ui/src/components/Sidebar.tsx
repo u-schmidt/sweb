@@ -6,6 +6,7 @@
 import { useState } from "react";
 import { Home, BookOpen, Map, MapPin, Users, Lightbulb, Globe, Layers, Network, NotebookText, Settings, Pencil, FileText, X, Search, ChevronDown, ChevronRight, LucideIcon } from "lucide-react";
 import { isMacTauriWindow } from "../runtime/tauri";
+import CommitButton from "./CommitButton";
 
 const SEARCH_SHORTCUT_HINT = isMacTauriWindow() ? "⌘K" : "Strg+K";
 
@@ -60,9 +61,12 @@ interface Props {
   onSelectEntity: (id: string) => void;
   onCloseEntity: (id: string) => void;
   onOpenSearch: () => void;
+  storyPath: string | null;
+  // Wechselt bei jedem Neuladen der Story (für den Sichern-Status).
+  storyRefreshKey: unknown;
 }
 
-export default function Sidebar({ currentView, onNavigate, openEntities, onSelectEntity, onCloseEntity, onOpenSearch }: Props) {
+export default function Sidebar({ currentView, onNavigate, openEntities, onSelectEntity, onCloseEntity, onOpenSearch, storyPath, storyRefreshKey }: Props) {
   const [legacyOpen, setLegacyOpen] = useState(() => window.localStorage.getItem(LEGACY_STORAGE_KEY) === "1");
   const legacyActive = LEGACY_ITEMS.some((item) => item.view === currentView);
   const isActive = (view: string) =>
@@ -155,6 +159,7 @@ export default function Sidebar({ currentView, onNavigate, openEntities, onSelec
           Weitere Ansichten
         </button>
         {(legacyOpen || legacyActive) && LEGACY_ITEMS.map(renderItem)}
+        <CommitButton storyPath={storyPath} refreshKey={storyRefreshKey} />
         {BOTTOM_ITEMS.map(renderItem)}
       </div>
     </aside>

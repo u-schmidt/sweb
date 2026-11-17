@@ -320,18 +320,36 @@ impl Graph {
                 _ => {}
             }
         }
+        // Wie in full_timeline: ein Vorgänger, der eine Szene INNERHALB eines
+        // Events ist, zählt auf der Achse als "nach diesem Event" — wirksam,
+        // und für die Gabelungs-Erkennung derselbe Platz wie das Event selbst.
+        let owning_event: HashMap<String, String> = self
+            .entities
+            .iter()
+            .filter_map(|e| match e {
+                Entity::Scene(s) => s
+                    .event
+                    .as_ref()
+                    .filter(|ev| top_ids.contains(*ev))
+                    .map(|ev| (s.common.id.clone(), ev.clone())),
+                _ => None,
+            })
+            .collect();
+        let resolve = |pred: &Option<String>| {
+            pred.as_ref().map(|p| owning_event.get(p).cloned().unwrap_or_else(|| p.clone()))
+        };
         let mut top_nodes: Vec<(String, String, Option<String>)> = Vec::new();
         for e in &self.entities {
             match e {
                 Entity::Event(ev) => top_nodes.push((
                     ev.common.id.clone(),
                     ev.common.title.clone(),
-                    ev.timeline_after.clone(),
+                    resolve(&ev.timeline_after),
                 )),
                 Entity::Scene(s) if s.event.is_none() => top_nodes.push((
                     s.common.id.clone(),
                     s.common.title.clone(),
-                    s.timeline_after.clone(),
+                    resolve(&s.timeline_after),
                 )),
                 _ => {}
             }
@@ -496,16 +514,34 @@ impl Graph {
         let mut indegree: HashMap<&str, usize> =
             all_node_ids.iter().map(|&n| (n, 0)).collect();
         let mut adj: HashMap<&str, Vec<&str>> = HashMap::new();
+        // Eine Szene, die zu einem Event gehört, ist selbst kein Achsen-Knoten.
+        // Zeigt ein Knoten per `timeline-after` auf so eine Szene ("nach
+        // Lenas Reise"), heißt das auf der Achse: nach deren Event. Ohne
+        // diese Auflösung fiel die Kante bisher stillschweigend weg und der
+        // Knoten landete irgendwo, wo die Sortierung ihn zufällig hinlegte.
+        let owning_event: HashMap<&str, &str> = self
+            .entities
+            .iter()
+            .filter_map(|e| match e {
+                Entity::Scene(s) => s
+                    .event
+                    .as_deref()
+                    .filter(|ev| event_id_set.contains(ev))
+                    .map(|ev| (s.common.id.as_str(), ev)),
+                _ => None,
+            })
+            .collect();
         for e in &self.edges {
             if e.kind == EdgeKind::TimelineAfter && indegree.contains_key(e.from.as_str()) {
+                let to = owning_event.get(e.to.as_str()).copied().unwrap_or(e.to.as_str());
                 // Selbstreferenzen und Kanten auf nicht-existente Knoten ignorieren.
-                if e.from == e.to || !indegree.contains_key(e.to.as_str()) {
+                if e.from == to || !indegree.contains_key(to) {
                     continue;
                 }
                 if let Some(d) = indegree.get_mut(e.from.as_str()) {
                     *d += 1;
                 }
-                adj.entry(e.to.as_str()).or_default().push(e.from.as_str());
+                adj.entry(to).or_default().push(e.from.as_str());
             }
         }
 
@@ -1161,6 +1197,30 @@ mod tests {
     // #1: Szenen unter einem Event nach ihrer eigenen timeline-after-Kette
     // sortieren, nicht alphabetisch. "S2 nach S1" muss S1 vor S2 ergeben,
     // auch wenn S2 alphabetisch vor S1 kommt.
+    // Eine standalone-Szene, deren timeline-after auf eine Szene INNERHALB
+    // eines Events zeigt, steht auf der Achse direkt nach diesem Event —
+    // nicht irgendwo, wo die Sortierung sie ohne Kante hinlegt.
+    #[test]
+    fn full_timeline_loest_kante_auf_event_szene_zum_event_auf() {
+        let a = "type: event\nid: a\ntitle: A\ndate: 2024-01-01\n";
+        let b = "type: event\nid: b\ntitle: B\ndate: 2024-01-02\ntimeline-after: a\n";
+        let c = "type: event\nid: c\ntitle: C\ndate: 2024-01-03\ntimeline-after: b\n";
+        let in_a = "type: scene\nid: s-in-a\ntitle: In A\nevent: a\n";
+        let x = "type: scene\nid: x\ntitle: X\ntimeline-after: s-in-a\n";
+        let g = graph_from(&[a, b, c, in_a, x]);
+        let ids: Vec<String> = g
+            .full_timeline()
+            .into_iter()
+            .map(|it| match it {
+                TimelineItem::Event { id, .. } | TimelineItem::StandaloneScene { id, .. } => id,
+                TimelineItem::UnassignedBucket { .. } => "__unassigned".into(),
+            })
+            .collect();
+        let pos = |id: &str| ids.iter().position(|i| i == id).unwrap();
+        assert!(pos("a") < pos("x"), "x muss nach a kommen: {ids:?}");
+        assert_eq!(pos("x"), pos("a") + 1, "x direkt nach a: {ids:?}");
+    }
+
     #[test]
     fn full_timeline_sortiert_szenen_nach_eigener_kette() {
         let ev = "type: event\nid: beispielstory\ntitle: Beispielstory\n";
@@ -1356,6 +1416,22 @@ mod tests {
         assert_eq!(issues[0].kind, TimelineIssueKind::IneffectivePredecessor);
         assert_eq!(issues[0].node_id, "scene-b");
         assert_eq!(issues[0].predecessor_id, "scene-a");
+    }
+
+    #[test]
+    fn validate_timeline_wertet_kante_auf_event_szene_als_nach_dem_event() {
+        // x hängt an einer Szene in ev-1 -> wirksam (kein Ineffective) ...
+        let base = [
+            "type: event\nid: ev-1\ntitle: Event 1\n",
+            "type: scene\nid: s-in-1\ntitle: In 1\nevent: ev-1\n",
+            "type: scene\nid: x\ntitle: X\ntimeline-after: s-in-1\n",
+        ];
+        assert!(graph_from(&base).validate_timeline().is_empty());
+        // ... und konkurriert mit einem Knoten direkt nach ev-1 (Gabelung).
+        let mut with_fork = base.to_vec();
+        with_fork.push("type: event\nid: ev-2\ntitle: Event 2\ntimeline-after: ev-1\n");
+        let issues = graph_from(&with_fork).validate_timeline();
+        assert!(issues.iter().any(|i| i.kind == TimelineIssueKind::Fork), "{issues:?}");
     }
 
     #[test]

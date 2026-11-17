@@ -1489,6 +1489,43 @@ fn git_checkpoint(
     }
 }
 
+// Manueller Commit aus der Seitenleiste ("Sichern"). Anders als
+// git_checkpoint eine bewusste Nutzeraktion: Fehler statt stillem No-op, wenn
+// die Versionierung aus ist, und KEIN Rückfall auf HEAD — Ok(None) heißt
+// "es gab nichts zu sichern", damit die UI das ehrlich anzeigen kann.
+#[tauri::command]
+fn git_commit_manual(
+    path: String,
+    message: String,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<sweb::versioning::CommitSummary>, String> {
+    let _guard = state.git_lock.lock().unwrap();
+    if !load_settings(app)?.git_versioning_enabled {
+        return Err("Git-Versionierung ist deaktiviert (Einstellungen).".to_string());
+    }
+    let root = PathBuf::from(&path);
+    sweb::versioning::ensure_repo(&root)?;
+    sweb::versioning::commit_snapshot(&root, &message)
+}
+
+// Gibt es Änderungen seit dem letzten Commit? None = Versionierung aus (die
+// UI blendet die Anzeige dann aus).
+#[tauri::command]
+fn git_has_changes(
+    path: String,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<bool>, String> {
+    let _guard = state.git_lock.lock().unwrap();
+    if !load_settings(app)?.git_versioning_enabled {
+        return Ok(None);
+    }
+    let root = PathBuf::from(&path);
+    sweb::versioning::ensure_repo(&root)?;
+    sweb::versioning::has_uncommitted_changes(&root).map(Some)
+}
+
 // Setzt den Story-Ordner auf einen früheren Checkpoint zurück (siehe
 // sweb::versioning::restore_snapshot) — vom "Wiederherstellen"-Button neben
 // einer Chat-Nachricht ausgelöst. Anders als git_init_story/git_checkpoint
@@ -1612,6 +1649,8 @@ pub fn run() {
             stop_chat,
             git_init_story,
             git_checkpoint,
+            git_commit_manual,
+            git_has_changes,
             git_restore,
             git_diff_turn
         ])

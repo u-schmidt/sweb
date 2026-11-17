@@ -172,6 +172,10 @@ const checkpoints = new Map<
   { entities: AnyEntity[]; bodies: Record<string, string>; modifiedAt: Record<string, string> }
 >();
 
+// Mock-Stand für "ungesicherte Änderungen": jedes Schreiben macht schmutzig,
+// nur der manuelle Commit räumt auf (reicht für die Sichern-Anzeige).
+let mockDirty = true;
+
 function mockCheckpoint() {
   checkpointCounter += 1;
   const id = `mock-checkpoint-${checkpointCounter}`;
@@ -451,8 +455,14 @@ function fullTimeline(): any[] {
   }
   const indegree: Record<string, number> = Object.fromEntries(nodeIds.map((id) => [id, 0]));
   const adj: Record<string, string[]> = {};
+  // Wie graph.rs: eine Kante auf eine Event-eigene Szene zählt als "nach
+  // deren Event" (die Szene selbst ist kein Achsen-Knoten).
+  const owningEvent = new Map(
+    allScenes.filter((s) => s.event && eventIdSet.has(s.event)).map((s) => [s.id, s.event as string])
+  );
   for (const id of nodeIds) {
-    const to = nodeAfter(id);
+    const rawTo = nodeAfter(id);
+    const to = rawTo ? owningEvent.get(rawTo) ?? rawTo : rawTo;
     if (!to || to === id || !nodeSet.has(to)) continue;
     indegree[id] += 1;
     (adj[to] ??= []).push(id);
@@ -572,6 +582,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
   // Winzige künstliche Latenz, damit Ladezustände (Spinner) sichtbar bleiben.
   await new Promise((r) => setTimeout(r, 80));
 
+  if (/^(update|create|delete|rename|split)_/.test(cmd)) mockDirty = true;
   switch (cmd) {
     case "load_settings":
       return { ...settings };
@@ -622,6 +633,13 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       return null;
     case "git_checkpoint":
       return mockCheckpoint();
+    case "git_has_changes":
+      return mockDirty;
+    case "git_commit_manual": {
+      if (!mockDirty) return null;
+      mockDirty = false;
+      return mockCheckpoint();
+    }
     case "git_restore": {
       const snapshot = checkpoints.get(args.commitId);
       if (!snapshot) throw `Unbekannte Checkpoint-ID (Mock): ${args.commitId}`;

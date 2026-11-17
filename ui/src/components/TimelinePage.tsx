@@ -397,6 +397,49 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
     }
   }
 
+  // Alle Achsen-Knoten (Events + standalone-Szenen) in Timeline-Reihenfolge,
+  // ungefiltert — Grundlage für "Einordnen nach…" einer unzugeordneten Szene.
+  const axisOrder = items.filter(
+    (i): i is Extract<TimelineItem, { type: "event" | "standalone_scene" }> =>
+      i.type === "event" || i.type === "standalone_scene"
+  );
+
+  // Ordnet eine unzugeordnete Szene als eigenen Knoten direkt nach `nodeId`
+  // auf der Achse ein. Hängt der bisherige Nachfolger-Knoten an `nodeId`
+  // (direkt oder über eine Szene innerhalb des Events, z. B. "nach Lenas
+  // Reise" = nach Event "Auftakt"), übernimmt die neue Szene genau diesen
+  // Anker und der Nachfolger zeigt danach auf sie — beides in einer Batch,
+  // damit nie zwei Knoten um denselben Platz konkurrieren.
+  async function placeSceneAfter(sceneId: string, nodeId: string) {
+    const scene = entityById.get(sceneId);
+    if (!scene || scene.type !== "scene") return;
+    const idx = axisOrder.findIndex((n) => n.id === nodeId);
+    const next = idx >= 0 ? axisOrder[idx + 1] : undefined;
+    const nextEntity = next ? entityById.get(next.id) : undefined;
+    const nextAfter = nextEntity?.["timeline-after"] ?? "";
+    const resolve = (id: string) => {
+      const e = entityById.get(id);
+      return e?.type === "scene" && e.event ? e.event : id;
+    };
+    const nextHangsOnNode = !!nextEntity && !!nextAfter && resolve(nextAfter) === nodeId;
+    const updates: { entity: Entity }[] = [
+      { entity: { ...scene, event: undefined, "timeline-after": nextHangsOnNode ? nextAfter : nodeId } },
+    ];
+    if (nextHangsOnNode && nextEntity) {
+      updates.push({ entity: { ...nextEntity, "timeline-after": sceneId } });
+    }
+    setError(null);
+    try {
+      await invoke("update_entities_batch", { path: storyPath, updates });
+      load();
+      await onReload();
+      setSelectedId(sceneId);
+      setPendingScrollId(sceneId);
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
   // Legt eine neue Szene an, die direkt einem Event zugeordnet wird (event:).
   // Wird vom "Szene anlegen"-Button auf einer Event-Card aufgerufen.
   async function createScene(sceneId: string, title: string, after: string, event: string) {
@@ -832,8 +875,27 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
                         colorClass: "text-ink-secondary",
                       }))}
                       onChange={(id) => assignSceneToEvent(scene.id, id)}
-                      placeholder="Zuweisen…"
+                      placeholder="Zu Event…"
+                      showEmptyOption={false}
                       className="w-32"
+                    />
+                    <Dropdown
+                      value=""
+                      options={axisOrder.map((opt) => ({
+                        value: opt.id,
+                        label: opt.title || opt.id,
+                        icon:
+                          opt.type === "event" ? (
+                            <div className="w-2 h-2 rounded-full bg-amber-500" />
+                          ) : (
+                            <div className="w-2 h-2 rounded-full bg-sky-500" />
+                          ),
+                        colorClass: "text-ink-secondary",
+                      }))}
+                      onChange={(id) => placeSceneAfter(scene.id, id)}
+                      placeholder="Einordnen nach…"
+                      showEmptyOption={false}
+                      className="w-40"
                     />
                   </div>
                 ))}

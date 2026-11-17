@@ -26,6 +26,9 @@ interface Props {
 
 export default function Dropdown({ value, options, onChange, placeholder = "Auswählen…", className = "", showEmptyOption = true }: Props) {
   const [open, setOpen] = useState(false);
+  // Nach oben aufklappen, wenn unter dem Trigger kein Platz ist (z. B. die
+  // unzugeordneten Szenen ganz unten in der Timeline).
+  const [dropUp, setDropUp] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const selected = options.find((o) => o.value === value);
@@ -52,7 +55,14 @@ export default function Dropdown({ value, options, onChange, placeholder = "Ausw
       {/* Trigger */}
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          if (!open && containerRef.current) {
+            const rect = containerRef.current.getBoundingClientRect();
+            const below = window.innerHeight - rect.bottom;
+            setDropUp(below < 270 && rect.top > below);
+          }
+          setOpen((o) => !o);
+        }}
         className={`w-full flex items-center justify-between gap-2 bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-left outline-none transition-colors ${
           open ? "border-line-strong" : "hover:border-ink-muted"
         } ${selected ? "text-ink" : "text-ink-muted"}`}
@@ -72,7 +82,7 @@ export default function Dropdown({ value, options, onChange, placeholder = "Ausw
 
       {/* Panel */}
       {open && (
-        <div className="absolute left-0 right-0 top-full mt-1 z-50 max-h-64 overflow-auto border border-line-strong bg-surface-1 rounded-md shadow-xl">
+        <div className={`absolute left-0 right-0 ${dropUp ? "bottom-full mb-1" : "top-full mt-1"} z-50 max-h-64 overflow-auto border border-line-strong bg-surface-1 rounded-md shadow-xl`}>
           {/* "kein Wert" Option (nur wenn gewünscht) */}
           {showEmptyOption && (
             <button

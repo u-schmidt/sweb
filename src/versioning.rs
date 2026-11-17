@@ -75,18 +75,7 @@ pub fn ensure_repo(root: &Path) -> Result<(), String> {
 // gab.
 pub fn commit_snapshot(root: &Path, message: &str) -> Result<Option<CommitSummary>, String> {
     let repo = gix::open(root).map_err(|e| format!("Git-Repo konnte nicht geöffnet werden: {e}"))?;
-
-    let empty_tree_id = gix::ObjectId::empty_tree(repo.object_hash());
-    let mut editor = repo
-        .edit_tree(empty_tree_id)
-        .map_err(|e| format!("Tree-Editor konnte nicht erstellt werden: {e}"))?;
-
-    write_dir_into_tree(&repo, &mut editor, root, root)?;
-
-    let tree_id = editor
-        .write()
-        .map_err(|e| format!("Tree konnte nicht geschrieben werden: {e}"))?
-        .detach();
+    let tree_id = worktree_tree(&repo, root)?;
 
     // Der Tree-Editor (siehe oben) schreibt direkt Objekte, ohne über den
     // Git-Index zu gehen — bewusst, um gix' unreifere Index/Status-Schicht zu
@@ -133,6 +122,38 @@ pub fn commit_snapshot(root: &Path, message: &str) -> Result<Option<CommitSummar
         short_id: commit_id.to_hex_with_len(10).to_string(),
         timestamp: now_ts(),
     }))
+}
+
+// Baut den aktuellen Stand von `root` als Tree-Objekt (Blobs/Trees landen in
+// der Objekt-DB, HEAD und Index bleiben unberührt) und gibt dessen ID zurück.
+fn worktree_tree(repo: &gix::Repository, root: &Path) -> Result<gix::ObjectId, String> {
+    let empty_tree_id = gix::ObjectId::empty_tree(repo.object_hash());
+    let mut editor = repo
+        .edit_tree(empty_tree_id)
+        .map_err(|e| format!("Tree-Editor konnte nicht erstellt werden: {e}"))?;
+    write_dir_into_tree(repo, &mut editor, root, root)?;
+    Ok(editor
+        .write()
+        .map_err(|e| format!("Tree konnte nicht geschrieben werden: {e}"))?
+        .detach())
+}
+
+// Gibt es Änderungen seit dem letzten Commit? Gleicher Content-Hash-Vergleich
+// wie in commit_snapshot, aber ohne zu committen oder den Index anzufassen —
+// für die "ungesicherte Änderungen"-Anzeige neben dem manuellen Commit.
+pub fn has_uncommitted_changes(root: &Path) -> Result<bool, String> {
+    let repo = gix::open(root).map_err(|e| format!("Git-Repo konnte nicht geöffnet werden: {e}"))?;
+    let tree_id = worktree_tree(&repo, root)?;
+    let Ok(head_id) = repo.head_id() else {
+        return Ok(true);
+    };
+    let head_tree_id = repo
+        .find_commit(head_id.detach())
+        .map_err(|e| format!("HEAD-Commit konnte nicht gelesen werden: {e}"))?
+        .tree_id()
+        .map_err(|e| format!("HEAD-Tree konnte nicht gelesen werden: {e}"))?
+        .detach();
+    Ok(head_tree_id != tree_id)
 }
 
 // Liefert eine CommitSummary für den aktuellen HEAD-Commit (None nur bei
@@ -381,6 +402,18 @@ mod tests {
         assert_eq!(summary.id, expected);
 
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn has_uncommitted_changes_erkennt_aenderung_und_commit() {
+        let dir = temp_dir("has-changes");
+        std::fs::write(dir.join("a.md"), "eins").unwrap();
+        ensure_repo(&dir).unwrap();
+        assert!(!has_uncommitted_changes(&dir).unwrap());
+        std::fs::write(dir.join("a.md"), "zwei").unwrap();
+        assert!(has_uncommitted_changes(&dir).unwrap());
+        commit_snapshot(&dir, "Manuell").unwrap();
+        assert!(!has_uncommitted_changes(&dir).unwrap());
     }
 
     #[test]
