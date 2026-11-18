@@ -81,3 +81,7 @@ cd .. && cargo tauri dev
 ## Datenmodell
 
 Siehe [`docs/agent-skills/sweb-story-authoring/SKILL.md`](docs/agent-skills/sweb-story-authoring/SKILL.md) (Story-Dateibaum, Entitäten, Frontmatter).
+
+## Lizenz
+
+Sweb steht unter der [MIT-Lizenz](LICENSE).

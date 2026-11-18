@@ -11,6 +11,8 @@ src-tauri/gen/
 
 # OS
 .DS_Store
+Thumbs.db
+Desktop.ini
 
 # Claude Code — lokale, geräteabhängige Einstellungen (Berechtigungen etc.)
 .claude/settings.local.json
@@ -18,3 +20,28 @@ src-tauri/gen/
 # Echte Settings-Datei (enthält ggf. den API-Key) — NIE einchecken.
 # Nur die settings.example.json (ohne Key) gehört ins Repo.
 settings.json
+
+# Lokale Umgebungsvariablen und Zugangsdaten
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Logs
+*.log
+npm-debug.log*
+
+# Temporäre Dateien, Editor-Backups und Merge-Reste
+*.tmp
+*.temp
+*.bak
+*.orig
+*.rej
+*~
+*.swp
+*.swo

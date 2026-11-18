@@ -1,6 +1,7 @@
 [package]
 name = "sweb-tauri"
 version = "0.1.0"
+license = "MIT"
 description = "Sweb Desktop-App (Tauri-Hülle um die Sweb-Backend-Logik)"
 edition = "2021"
 
