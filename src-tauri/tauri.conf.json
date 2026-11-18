@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "io.github.u-schmidt.sweb",
   "build": {
-    "beforeDevCommand": "npm run dev --prefix ../ui",
+    "beforeDevCommand": "npm --prefix $([ -d ui ] && echo ui || echo .) run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm run build --prefix ../ui",
+    "beforeBuildCommand": "npm --prefix $([ -d ui ] && echo ui || echo .) run build",
     "frontendDist": "../ui/dist"
   },
   "app": {
