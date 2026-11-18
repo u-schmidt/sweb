@@ -900,7 +900,7 @@ function NewStoryModal({
           onChange={(e) => setTitle(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && submit()}
           autoFocus
-          placeholder="z.B. Beispielstory"
+          placeholder="z.B. Meine Geschichte"
           className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:border-ink-muted outline-none"
         />
         <div className="flex items-center justify-end gap-2 mt-5">
