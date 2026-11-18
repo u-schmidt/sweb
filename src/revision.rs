@@ -68,8 +68,8 @@ fn read_target(path: &Path, entity: &Entity) -> Result<String, BodySaveError> {
 }
 
 /// A text save never reserializes metadata or repoints structural chains.
-/// A final byte comparison is performed after staging under Sweb's write lock.
-/// Other processes do not share that lock; portable filesystems provide no compare-and-rename CAS.
+/// A final byte comparison runs under Sweb's write lock, immediately before the in-place write.
+/// Other processes do not share that lock, and plain filesystems offer no compare-and-write.
 pub fn save_body(
     root: &Path,
     entity: &Entity,

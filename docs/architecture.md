@@ -1,0 +1,200 @@
+# Architecture
+
+How Sweb works today. The reasoning behind the larger choices is in [decisions.md](decisions.md). The on-disk story format is specified in [the authoring skill](agent-skills/sweb-story-authoring/SKILL.md).
+
+## Overview
+
+Sweb is a desktop workbench that organizes a story as a typed graph over plain Markdown files. The files are the source of truth. Everything in memory can be rebuilt from them.
+
+```text
+React UI (ui/)
+  │  invoke / listen, through ui/src/runtime/tauri.ts
+  ├─ Tauri shell (src-tauri/)          desktop app: IPC commands, app state, watchers, chat
+  └─ Mock backend (ui/src/mock/)       plain browser tab: in-memory fixtures, same commands
+       │
+Backend library (src/)                 parser, graph, writer, persistence, versioning
+       │
+Story folder                           Markdown files, images/, private .git
+```
+
+`ui/src/runtime/tauri.ts` decides at runtime whether the real backend or the mock answers, so the whole UI can be used in a browser without the desktop shell.
+
+## Code map
+
+| Area | Location | Responsibility |
+|---|---|---|
+| Model | `src/model.rs` | Entity structs and the `Entity` enum |
+| Parser | `src/parser.rs` | Frontmatter and body parsing, recursive story loading |
+| Graph | `src/graph.rs` | Typed edges, timeline ordering, timeline validation |
+| Cache | `src/cache.rs` | Last parsed state of one story folder |
+| Writer | `src/writer.rs` | Entity creation, metadata saves, renames, splits, chain repointing |
+| Revisions | `src/revision.rs` | File revisions and guarded text saves |
+| Persistence | `src/persistence.rs` | All low-level file writes and the write lock |
+| Watcher | `src/watcher.rs` | Debounced file events |
+| Versioning | `src/versioning.rs` | Private per-story Git checkpoints |
+| Diff | `src/diff.rs` | Entity-level diff between two checkpoints |
+| Images | `src/images.rs` | Image pool index, content hashes, thumbnails |
+| IPC | `src-tauri/src/lib.rs` | Commands, settings, chat transport, watcher wiring |
+| App shell | `ui/src/App.tsx` | Story loading, navigation stack, view switching |
+| Drafts | `ui/src/lib/draftStore.ts`, `ui/src/hooks/useEntityDraft.ts` | Unsaved text, autosave, recovery, conflicts |
+
+## Story data
+
+A story is a folder. Sweb scans it recursively and classifies each Markdown file by the `type:` in its frontmatter, so folder names do not affect reading. New entities are created in canonical subfolders.
+
+Entity types are story, scene, scene version, character, location, chapter, event, concept and document. World lore, guidelines and the glossary are documents with a role on the story.
+
+### Identity
+
+- Ordinary entities share one global ID namespace across all types.
+- Scene versions are identified by `(scene, id)`, so `v1` can exist once per scene.
+- Ordinary lookups exclude scene versions. A version needs its exact compound key.
+- Saves and deletes reject ambiguous targets and mismatched entity types.
+- New IDs cannot contain path separators or control characters, and cannot be `.` or `..`.
+- Existing duplicate IDs are reported, never renamed automatically.
+
+### Graph and timeline
+
+`build_graph` turns entity references into typed edges: focus, presence, location, chapter membership, timeline order, event membership, version ownership, location nesting, chapter order and character relationships.
+
+Events are the primary points in time. `full_timeline` sorts them topologically by their predecessor chain and places each event's scenes inside it. A scene without an event can join the chain as a standalone node through its own predecessor. All other scenes are collected in an unassigned group.
+
+`validate_timeline` reports problems without changing any file:
+
+| Issue | Meaning |
+|---|---|
+| `Fork` | Several nodes claim the same predecessor |
+| `DanglingPredecessor` | The predecessor ID no longer exists |
+| `IneffectivePredecessor` | The predecessor exists but does not count in this ordering context |
+
+## Loading and live updates
+
+1. Opening a story parses the folder into `EntityCache`.
+2. A recursive watcher collects Markdown changes. It delivers a burst after 300 ms of silence, and after at most one second under continuous activity.
+3. The Tauri callback patches all changed paths while holding the cache lock, then emits one `story-changed` event.
+4. Directory changes, overflow flags, uncertain notifications and watcher errors request a full rescan.
+5. The UI reloads the story. Each load is bound to the selected story and a request generation, so a late response cannot replace newer data or another story.
+
+Paths reported by the operating system are normalized to the spelling of the selected root, which prevents duplicate cache entries through symlinked paths.
+
+## Saving
+
+Every save goes through `persistence.rs`, and one process-wide lock serializes those writes. Restoring a checkpoint is the exception: it writes the files directly from the Git objects and then discards the cache.
+
+### Save paths
+
+| Save | Command | Changes | Protection |
+|---|---|---|---|
+| Text | `update_entity_body` | Body only, frontmatter stays byte for byte | Mandatory expected revision |
+| Metadata | `update_entity` without body | Frontmatter only, body stays byte for byte | File must not change between read and write |
+| Metadata batch | `update_entities_batch` | Frontmatter of several files | Every file is checked before and during the batch |
+| Creation | `create_*` commands | New files | Exclusive creation, never overwrites |
+
+`update_entity` also accepts a body, which is used only to initialize an entity promoted from the glossary.
+
+Metadata saves merge schema-owned fields into the existing YAML mapping, so unknown custom keys survive. YAML comments and formatting may be normalized. Files without a closing `---` are refused.
+
+### File writes
+
+Sweb writes into the existing file. It overwrites from the start and trims the file afterwards, so the file is never empty in between. Attributes, creation date, permissions, hard links and symlinks survive, and no temporary files appear in the story folder.
+
+If a write fails, for example on a full disk, the original content is restored from memory and the error is reported.
+
+### Revisions
+
+A revision is the SHA-256 hash of the exact file bytes, including frontmatter and line endings. Timestamps are for display only.
+
+A text save resolves the exact entity, compares its expected revision, then compares the file bytes once more under the write lock. A mismatch returns a conflict with the current body and revision. Deleted, unparseable, ambiguous or reidentified targets fail without modifying anything.
+
+### Batches
+
+Each batch entry carries the bytes its replacement was prepared from. Nothing is written unless every file still has those bytes. Each file is compared again immediately before its own write. If a later step fails, files already written are rolled back, except a file that changed again in the meantime, which is kept and reported.
+
+## Editor drafts
+
+All text surfaces use the same draft system: the full editor, inline manuscript prose, scene and chapter notes, context-card descriptions, the Markdown modals and the glossary.
+
+### Draft identity
+
+One `EditorDraft` exists per `(story path, entity key)`. A scene-version key contains both scene and version. Every surface showing the same file shares one whole-file draft. Structured scene fields such as prose and notes are projections of that draft, and an edit replaces only its own field in the latest text.
+
+### Lifecycle
+
+```text
+saved ──edit──▶ pending ──800 ms or flush──▶ saving ──ok──▶ saved
+                                               │
+                                               ├─ write failed ──▶ error
+                                               └─ file changed ──▶ conflict
+```
+
+- Each draft runs one write at a time. Text typed during a write is saved afterwards, and intermediate edits are coalesced.
+- Leaving an editor flushes its draft. A failed save keeps the text and the error for retry.
+- Command/Ctrl+S saves all open drafts of the selected story.
+- The app header lists retained drafts and opens them.
+
+### Conflicts
+
+A draft enters `conflict` when the backend rejects its revision or the watcher observes different content. Automatic writes stop until the user decides:
+
+- **Adopt external** replaces the draft with the file's content.
+- **Keep local** saves the draft against the current revision.
+
+Another external change before that retry produces a new conflict. The choice applies to the whole file, even when the surface edits only one section.
+
+### Recovery
+
+Unsaved drafts are copied to `localStorage` with their base text, base revision and last error. Opening a story restores those copies. A copy whose base no longer matches the file comes back as a conflict and is never written automatically.
+
+## Safety net
+
+With Git versioning enabled, which is the default, each story has a private local repository managed through `gix`. There is no remote and no network access. Commits use a fixed `Sweb` signature, never the user's identity. An existing repository is reused.
+
+Checkpoints are created around chat turns, before risky structural actions such as splitting a scene, and through the manual commit button.
+
+Restoring first commits the current state, then applies the chosen checkpoint and commits the result, so a restore never discards history. It is refused while a chat turn is running.
+
+## Chat agent
+
+The chat panel talks to an external agent server, Hermes, through `/api/sessions/{id}/chat/stream`. The server keeps the conversation history, so Sweb sends only the new message and its context.
+
+- `agent_path_mappings` translates host paths into the agent's container paths.
+- `stop_chat` is a soft stop: the UI resets at once, but the server may finish its current step.
+- The configured `model` is sent, but the current streaming endpoint does not read it.
+
+## Images
+
+Images live in an external pool folder chosen in the settings. Entities store shortened SHA-256 content hashes, so links survive renaming or moving a file inside the pool. Sweb keeps a thumbnail cache and watches the pool for changes. Images can also be copied into the story folder.
+
+## UI shell
+
+### Navigation
+
+The sidebar leads to Story, Schreiben, Timeline, Charaktere, Orte, Konzepte, Glossar and Bilder. Manuskript, Kapitel, Szenen and Graph are grouped under "Weitere Ansichten". One navigation stack provides "back" across all views.
+
+`WritingDesk` is the main writing screen, with a chapter and scene outline beside the editor. The outline can follow timeline order or chapter order.
+
+### Side panel
+
+The side panel shows one tab at a time: tabs published by the active view, plus Chat. It remembers the selected tab per view. The unsent chat message survives switching views and closing the panel, but is not written to disk.
+
+The layout keeps 192 px for navigation and at least 480 px for the main content. Below a window width of 932 px, the panel floats over the content instead of squeezing it.
+
+## Known limits
+
+- **No atomic replacement.** A crash or power loss during a write can leave that one file with mixed content, and can leave a batch partly applied. Git checkpoints are the recovery path.
+- **External programs do not share Sweb's lock.** The moment between the last comparison and the write cannot be closed on a plain filesystem.
+- **Structural operations are not transactional.** Creating, deleting or promoting entities can involve several separate steps.
+- **Recovery depends on `localStorage`.** Copies belong to one app installation and are not a file backup. Copies for deleted or renamed entities have no separate recovery screen.
+- **Not tested:** Windows, network shares, cloud-synced folders and real power loss.
+
+## Testing
+
+```bash
+cargo test
+```
+
+```bash
+npm --prefix ui test
+```
+
+Rust tests cover the backend with temporary fixtures. UI tests run production hooks, stores and editor components with controlled timers and mocked IPC. They do not drive the native desktop window.

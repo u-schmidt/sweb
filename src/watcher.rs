@@ -167,21 +167,14 @@ fn directory_change(event: &Event) -> bool {
         EventKind::Create(CreateKind::Folder) | EventKind::Remove(RemoveKind::Folder) => true,
         EventKind::Create(CreateKind::Any) | EventKind::Remove(RemoveKind::Any) => {
             // Unknown file/directory type: a rescan also catches removed directories named *.md.
-            event.paths.iter().any(|path| !internal_temporary(path))
+            !event.paths.is_empty()
         }
         EventKind::Modify(ModifyKind::Name(_) | ModifyKind::Any) => {
             event.paths.iter().any(|path| path.is_dir())
-                || (!event.paths.iter().any(|path| is_markdown_file(path))
-                    && event.paths.iter().any(|path| !internal_temporary(path)))
+                || (!event.paths.is_empty() && !event.paths.iter().any(|path| is_markdown_file(path)))
         }
         _ => false,
     }
-}
-
-fn internal_temporary(path: &Path) -> bool {
-    path.file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name.starts_with(".sweb-write-") || name.starts_with(".sweb-recovery-"))
 }
 
 fn is_markdown_file(path: &Path) -> bool {
@@ -331,7 +324,7 @@ mod tests {
         let event = Event::new(EventKind::Modify(notify::event::ModifyKind::Name(
             notify::event::RenameMode::Both,
         )))
-        .add_path(PathBuf::from(".sweb-write-1"))
+        .add_path(PathBuf::from(".scene.md.tmp"))
         .add_path(PathBuf::from("scene.md"));
         assert!(!directory_change(&event));
         assert_eq!(

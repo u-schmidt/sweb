@@ -1552,7 +1552,7 @@ fn git_restore(
     let root = PathBuf::from(&path);
     sweb::versioning::ensure_repo(&root)?;
     let result = sweb::versioning::restore_snapshot(&root, &commit_id);
-    // Der Restore ersetzt Dateien direkt über git checkout, an writer:: vorbei
+    // Der Restore schreibt Dateien direkt aus den Git-Objekten, an writer:: vorbei
     // -- der Entity-Cache muss trotzdem verworfen werden, sonst zeigt der
     // nächste Read weiterhin den Vor-Restore-Stand.
     invalidate_entity_cache(&state);

@@ -73,6 +73,11 @@ cd .. && cargo tauri dev
       automatische Checkpoint-Commits vor/nach jedem Chat-Turn, mit In-App-Wiederherstellung (Button neben
       der jeweiligen Chat-Nachricht, siehe `git_restore`) — Diff-Ansicht siehe `src/diff.rs`
 
+## Dokumentation
+
+- [`docs/architecture.md`](docs/architecture.md): Wie Sweb heute aufgebaut ist
+- [`docs/decisions.md`](docs/decisions.md): Warum es so gebaut ist
+
 ## Datenmodell
 
 Siehe [`docs/agent-skills/sweb-story-authoring/SKILL.md`](docs/agent-skills/sweb-story-authoring/SKILL.md) (Story-Dateibaum, Entitäten, Frontmatter).

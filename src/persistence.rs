@@ -1,7 +1,7 @@
 //! In-place writes. A save keeps the file itself, so its attributes, creation date, links and
 //! identity for sync clients survive, and it needs nothing beyond plain file I/O: no rename over
-//! the target and no hard links. This works on exFAT/FAT, network shares and synced folders.
-//! No temporary or recovery files are created in the story folder.
+//! the target and no hard links. This was verified on APFS, exFAT and FAT32; network shares and
+//! synced folders are untested. No temporary or recovery files are created in the story folder.
 //!
 //! The cost: a crash or power loss in the middle of a write can leave that one file with mixed
 //! old and new content. A write that fails (for example on a full disk) restores the original.

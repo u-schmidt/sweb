@@ -1,15 +1,15 @@
 use std::path::Path;
 
 // ============ Versioning ============
-// Unsichtbares Sicherheitsnetz: jede Story bekommt ein lokales Git-Repo, das
-// vor/nach jedem Chat-Turn einen Checkpoint bekommt (siehe git_checkpoint in
-// src-tauri/src/lib.rs). Kein Merge, kein Remote, kein Netzwerk — nur Init,
-// Objekte schreiben und committen. Bewusst NICHT git2/libgit2: gix ist reines
-// Rust ohne C-Compiler-Abhängigkeit beim Bauen, und genau dieser schmale
-// Funktionsumfang (Init + Objekt-DB-Schreiben) ist gix' stabilster, am besten
-// erprobter Bereich — Checkout/Index/Status (gix' unreifere Ecken) werden
-// bewusst nie angefasst, weil Wiederherstellung in dieser Version extern über
-// die normale git-CLI/einen GUI-Client passiert, nicht in der App.
+// Unsichtbares Sicherheitsnetz: jede Story bekommt ein lokales Git-Repo mit
+// Checkpoints vor/nach jedem Chat-Turn, vor riskanten Struktur-Aktionen und
+// auf Knopfdruck (siehe git_checkpoint und git_commit_manual in
+// src-tauri/src/lib.rs). Kein Merge, kein Remote, kein Netzwerk. Bewusst NICHT
+// git2/libgit2: gix ist reines Rust ohne C-Compiler-Abhängigkeit beim Bauen.
+// Genutzt wird nur gix' stabilster Bereich (Init, Objekte schreiben, Commits,
+// Tree-Diffs). Seine unreiferen Checkout- und Status-Schichten bleiben bewusst
+// außen vor: die Wiederherstellung in der App schreibt die Dateien selbst
+// (siehe restore_snapshot), und der Index wird nur aus dem Tree neu aufgebaut.
 //
 // Commits laufen NIE unter der echten Identität des Nutzers: jeder Checkpoint
 // wird explizit mit einer festen "Sweb"-Signatur erzeugt (siehe
@@ -83,7 +83,7 @@ pub fn commit_snapshot(root: &Path, message: &str) -> Result<Option<CommitSummar
     // externe Tools (git status/add/commit) hielten fälschlich ALLE Dateien
     // für "gelöscht, zum Commit vorgemerkt" — reine Index-Inkonsistenz, keine
     // echten Datenverluste, aber genau die Art Verwirrung, die diese Funktion
-    // eigentlich vermeiden soll (Wiederherstellung passiert extern per CLI).
+    // vermeiden soll (das Repo bleibt auch mit normalen Git-Tools nutzbar).
     // Läuft UNBEDINGT, auch im No-op-Fall unten — sonst bliebe der Index nach
     // einem Checkpoint ohne inhaltliche Änderung trotzdem veraltet, falls er
     // es vorher schon war (z.B. nach einem Repo, das mit einer älteren
@@ -182,8 +182,8 @@ pub fn head_summary(root: &Path) -> Result<Option<CommitSummary>, String> {
 // Story-Ordner, nicht nur einzelne Dateien). Zwei Sicherheitsmaßnahmen:
 // 1. Bevor irgendetwas überschrieben wird, wird der AKTUELLE Stand selbst
 //    als Checkpoint festgehalten -- das fängt auch nie eingecheckte manuelle
-//    Änderungen ab (siehe Modul-Kommentar: git_checkpoint läuft bisher nur um
-//    Chat-Turns herum), damit eine Wiederherstellung nie etwas unwiderruflich
+//    Änderungen ab (Checkpoints entstehen nur zu bestimmten Anlässen, siehe
+//    Modul-Kommentar), damit eine Wiederherstellung nie etwas unwiderruflich
 //    verwirft.
 // 2. Das Ergebnis wird selbst wieder über commit_snapshot committet (statt
 //    Index/HEAD hier separat anzufassen) -- damit gilt die Index-Sync-Fixup
