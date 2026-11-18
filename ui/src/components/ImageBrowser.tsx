@@ -9,7 +9,7 @@
  *  Vollbildansicht. */
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
-import { Home, Image as ImageIcon, Maximize2, Star } from "lucide-react";
+import { Home, Image as ImageIcon, Maximize2, Star, X } from "lucide-react";
 import { convertFileSrc } from "../runtime/tauri";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
 import type { ImageUse } from "../lib/imageUsage";
@@ -37,8 +37,22 @@ interface Props {
   // Fehlt im Picker: dort führen die Einträge nirgendwohin (der Dialog
   // würde sonst mitten im Anhängen verlassen).
   onNavigateToUse?: (use: ImageUse) => void;
-  // Zusätzliche Knöpfe unter der Vorschau, z.B. "Anhängen" im Picker.
+  // Zusätzliche Knöpfe unter der Vorschau, z.B. "Anhängen" im Picker. Nach
+  // einem Klick geht der Fokus zurück ins Raster.
   actions?: (img: PoolImage) => ReactNode;
+  // Weiterer Bereich unter den Knöpfen, der den Fokus selbst verwaltet (z.B.
+  // die Zuordnen-Suche mit eigenem Eingabefeld). `focusGrid` gibt den Fokus
+  // ans Raster zurück, wenn der Bereich fertig ist.
+  previewExtra?: (img: PoolImage, focusGrid: () => void) => ReactNode;
+  // Feste Aufteilung der Vorschau, solange `previewExtra` viel Platz braucht
+  // (Zuordnen-Suche): Bild oben in fester Höhe, darunter füllt der Bereich den
+  // Rest, "Verwendet bei" bekommt eine feste Höhe. So hängt keine Größe vom
+  // Inhalt ab, und beim Tippen in die Suche verschiebt sich nichts.
+  previewExpanded?: boolean;
+  // Aktionen je Zeile in "Verwendet bei" (Bilder-Seite). Fehlen sie, ist die
+  // Liste nur zum Lesen (Picker).
+  onDetachUse?: (img: PoolImage, use: ImageUse) => void;
+  onMakeCoverUse?: (img: PoolImage, use: ImageUse) => void;
   // Markierung auf einer Kachel, z.B. "Angehängt" im Picker.
   isMarked?: (img: PoolImage) => boolean;
   markLabel?: string;
@@ -58,6 +72,10 @@ export default function ImageBrowser({
   onOpenLarge,
   onNavigateToUse,
   actions,
+  previewExtra,
+  previewExpanded = false,
+  onDetachUse,
+  onMakeCoverUse,
   isMarked,
   markLabel,
   emptyText,
@@ -184,6 +202,10 @@ export default function ImageBrowser({
             onOpenLarge={() => onOpenLarge(selected.hash)}
             onNavigateToUse={onNavigateToUse}
             actions={actions?.(selected)}
+            extra={previewExtra?.(selected, () => gridRef.current?.focus({ preventScroll: true }))}
+            expanded={previewExpanded}
+            onDetachUse={onDetachUse ? (use) => onDetachUse(selected, use) : undefined}
+            onMakeCoverUse={onMakeCoverUse ? (use) => onMakeCoverUse(selected, use) : undefined}
             // Nach einem Knopf (Anhängen, Entfernen …) zurück ins Raster —
             // sonst löst die nächste Enter-Taste denselben Knopf noch einmal aus.
             onActionDone={() => gridRef.current?.focus({ preventScroll: true })}
@@ -206,13 +228,21 @@ function Preview({
   onNavigateToUse,
   actions,
   onActionDone,
+  extra,
+  onDetachUse,
+  onMakeCoverUse,
+  expanded,
 }: {
+  expanded: boolean;
   img: PoolImage;
   uses: ImageUse[];
   onOpenLarge: () => void;
   onNavigateToUse?: (use: ImageUse) => void;
   actions?: ReactNode;
   onActionDone: () => void;
+  extra?: ReactNode;
+  onDetachUse?: (use: ImageUse) => void;
+  onMakeCoverUse?: (use: ImageUse) => void;
 }) {
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   useEffect(() => setSize(null), [img.hash]);
@@ -223,7 +253,7 @@ function Preview({
         type="button"
         onClick={onOpenLarge}
         title="Im Vollbild öffnen"
-        className="group relative flex-1 min-h-0 flex items-center justify-center bg-surface-1 p-3 cursor-zoom-in"
+        className={`group relative ${expanded ? "h-[32%] shrink-0" : "flex-1 min-h-0"} flex items-center justify-center bg-surface-1 p-3 cursor-zoom-in`}
       >
         <img
           key={img.hash}
@@ -237,8 +267,12 @@ function Preview({
         </span>
       </button>
 
-      <div className="shrink-0 border-t border-line p-4 space-y-3 max-h-[45%] overflow-auto">
-        <div>
+      <div
+        className={`border-t border-line p-4 ${
+          expanded ? "flex-1 min-h-0 flex flex-col gap-3" : "shrink-0 space-y-3 max-h-[45%] overflow-auto"
+        }`}
+      >
+        <div className="shrink-0">
           <div className="text-sm text-ink truncate" title={img.filename}>
             {img.filename}
           </div>
@@ -249,12 +283,14 @@ function Preview({
         </div>
 
         {actions && (
-          <div className="flex flex-wrap gap-2" onClick={onActionDone}>
+          <div className="shrink-0 flex flex-wrap gap-2" onClick={onActionDone}>
             {actions}
           </div>
         )}
 
-        <div>
+        {expanded ? <div className="flex-1 min-h-0 flex flex-col">{extra}</div> : extra}
+
+        <div className={expanded ? "shrink-0 h-28 overflow-auto" : ""}>
           <div className="text-[11px] uppercase tracking-wide text-ink-faint mb-1.5">Verwendet bei</div>
           {uses.length === 0 ? (
             <div className="text-sm text-ink-muted">Noch nirgends.</div>
@@ -262,7 +298,7 @@ function Preview({
             <ul className="space-y-0.5">
               {uses.map((use) => (
                 <li key={`${use.type}:${use.entityId}`}>
-                  <UseRow use={use} onNavigate={onNavigateToUse} />
+                  <UseRow use={use} onNavigate={onNavigateToUse} onDetach={onDetachUse} onMakeCover={onMakeCoverUse} />
                 </li>
               ))}
             </ul>
@@ -273,7 +309,17 @@ function Preview({
   );
 }
 
-function UseRow({ use, onNavigate }: { use: ImageUse; onNavigate?: (use: ImageUse) => void }) {
+function UseRow({
+  use,
+  onNavigate,
+  onDetach,
+  onMakeCover,
+}: {
+  use: ImageUse;
+  onNavigate?: (use: ImageUse) => void;
+  onDetach?: (use: ImageUse) => void;
+  onMakeCover?: (use: ImageUse) => void;
+}) {
   const meta = ENTITY_TYPE_META[use.type];
   const Icon = meta?.icon ?? Home;
   const typeLabel = meta?.singular ?? (use.type === "story" ? "Story" : use.type);
@@ -289,14 +335,31 @@ function UseRow({ use, onNavigate }: { use: ImageUse; onNavigate?: (use: ImageUs
       )}
     </>
   );
-  if (!onNavigate) return <div className="flex items-center gap-2 text-sm py-1 px-1.5">{content}</div>;
+  const iconButton = "shrink-0 p-1 rounded text-ink-faint hover:text-ink hover:bg-surface-2 opacity-0 group-hover:opacity-100 focus:opacity-100";
   return (
-    <button
-      type="button"
-      onClick={() => onNavigate(use)}
-      className="w-full flex items-center gap-2 text-sm text-left py-1 px-1.5 rounded hover:bg-surface-1"
-    >
-      {content}
-    </button>
+    <div className="group flex items-center gap-1 rounded hover:bg-surface-1">
+      {onNavigate ? (
+        <button
+          type="button"
+          onClick={() => onNavigate(use)}
+          title="Zum Eintrag springen"
+          className="flex-1 min-w-0 flex items-center gap-2 text-sm text-left py-1 px-1.5"
+        >
+          {content}
+        </button>
+      ) : (
+        <div className="flex-1 min-w-0 flex items-center gap-2 text-sm py-1 px-1.5">{content}</div>
+      )}
+      {onMakeCover && !use.cover && (
+        <button type="button" onClick={() => onMakeCover(use)} title="Als Cover dieses Eintrags festlegen" className={iconButton}>
+          <Star size={13} />
+        </button>
+      )}
+      {onDetach && (
+        <button type="button" onClick={() => onDetach(use)} title="Vom Eintrag lösen" className={`${iconButton} hover:text-red-400`}>
+          <X size={13} />
+        </button>
+      )}
+    </div>
   );
 }

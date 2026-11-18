@@ -12,7 +12,12 @@
  *  zum Neuladen der App), je Story getrennt. */
 
 import { useEffect, useMemo, useState } from "react";
-import { FolderOpen, Home, Search, X } from "lucide-react";
+import { FolderOpen, Home, Plus, Search, X } from "lucide-react";
+import AssignSearch, { linkKey } from "./AssignSearch";
+import { invoke } from "../runtime/tauri";
+import { attachImage, detachImage, makeCoverImage } from "../lib/imageAssign";
+import { copyImageToStoryIfEnabled } from "../lib/imageCopy";
+import type { Entity, PoolImage } from "../types";
 import ImageBrowser from "./ImageBrowser";
 import { GalleryLightbox } from "./ImagesSection";
 import { useImagePool } from "../hooks/useImagePool";
@@ -79,10 +84,12 @@ interface Props {
   onImagePoolLoading: (msg: string | null) => void;
   onNavigate: (view: string) => void;
   onNavigateToEntity: (view: string, id: string) => void;
+  entities: Entity[];
+  onReload: () => Promise<void>;
 }
 
-export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, onImagePoolLoading, onNavigate, onNavigateToEntity }: Props) {
-  const { all, loaded, error } = useImagePool(imagePoolPath, storyPath, onImagePoolLoading);
+export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, onImagePoolLoading, onNavigate, onNavigateToEntity, entities, onReload }: Props) {
+  const { all, loaded, error, reloadStoryImages } = useImagePool(imagePoolPath, storyPath, onImagePoolLoading);
   const usage = useImageUsage();
   const [scope, setScope] = useState<ImageScope>(() => readStored(SCOPE_KEY, ["story", "unused", "pool"], "story"));
   const [sort, setSort] = useState<ImageSort>(() => readStored(SORT_KEY, ["newest", "oldest", "name", "uses"], "newest"));
@@ -94,6 +101,18 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
     Object.assign(memoryFor(storyPath), { types, query, selectedHash });
   }, [storyPath, types, query, selectedHash]);
   const [largeIndex, setLargeIndex] = useState<number | null>(null);
+  const [assignOpen, setAssignOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  // Ein Bild, das man gerade zuordnet oder löst, bleibt sichtbar, auch wenn es
+  // dadurch aus dem Filter fällt (z.B. unter "Nicht verwendet") — sonst wäre
+  // es nach dem ersten Zuordnen sofort weg. Gilt, bis ein anderes Bild
+  // ausgewählt wird.
+  const [keptHash, setKeptHash] = useState<string | null>(null);
+  useEffect(() => {
+    setAssignOpen(false);
+    setKeptHash((kept) => (kept === selectedHash ? kept : null));
+  }, [selectedHash]);
 
   const scopeCounts = useMemo(() => {
     const used = all.filter((img) => usage.has(img.hash)).length;
@@ -109,10 +128,14 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
   const activeTypes = scope === "unused" ? [] : types.filter((type) => typeCounts.has(type));
 
   const shown = useMemo(
-    () => sortImages(filterImages(all, usage, { scope, types: activeTypes, query }), usage, sort),
+    () => {
+      const filtered = filterImages(all, usage, { scope, types: activeTypes, query });
+      const kept = keptHash && !filtered.some((img) => img.hash === keptHash) ? all.find((img) => img.hash === keptHash) : undefined;
+      return sortImages(kept ? [...filtered, kept] : filtered, usage, sort);
+    },
     // activeTypes ist pro Render neu; der Schlüssel hält das Memo stabil.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [all, usage, scope, activeTypes.join(","), query, sort],
+    [all, usage, scope, activeTypes.join(","), query, sort, keptHash],
   );
 
   // Verknüpfte Hashes, zu denen weder im Pool noch im Story-Ordner eine Datei liegt.
@@ -142,6 +165,41 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
     }
     const view = ENTITY_TYPE_META[use.type]?.view;
     if (view) onNavigateToEntity(view, use.entityId);
+  }
+
+  // Schreibt die Bildliste eines Eintrags (wie useEntityCrud.saveImages) und
+  // lädt die Story neu; der Rückwärts-Index und damit "Verwendet bei" folgen.
+  async function saveEntityImages(img: PoolImage, entity: Entity, next: string[]) {
+    setKeptHash(img.hash);
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await invoke("update_entity", { path: storyPath, entity: { ...entity, images: next } });
+      await onReload();
+    } catch (e) {
+      setSaveError(String(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function assign(img: PoolImage, entity: Entity) {
+    await saveEntityImages(img, entity, attachImage(entity.images ?? [], img.hash));
+    if (await copyImageToStoryIfEnabled(storyPath, imagePoolPath, img.hash)) await reloadStoryImages();
+  }
+
+  function entityOf(use: ImageUse): Entity | undefined {
+    return entities.find((e) => e.type === use.type && e.id === use.entityId);
+  }
+
+  function detach(img: PoolImage, use: ImageUse) {
+    const entity = entityOf(use);
+    if (entity) void saveEntityImages(img, entity, detachImage(entity.images ?? [], img.hash));
+  }
+
+  function makeCover(img: PoolImage, use: ImageUse) {
+    const entity = entityOf(use);
+    if (entity) void saveEntityImages(img, entity, makeCoverImage(entity.images ?? [], img.hash));
   }
 
   function openLarge(hash: string) {
@@ -247,6 +305,7 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
             </span>
           )}
           {error && <span className="text-xs text-red-400 truncate">{error}</span>}
+          {saveError && <span className="text-xs text-red-400 truncate" title={saveError}>Speichern fehlgeschlagen: {saveError}</span>}
         </div>
 
         {/* Zweite Zeile ist immer da (auch ohne Typ-Schalter), damit die
@@ -289,6 +348,40 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
           onSelect={setSelectedHash}
           onOpenLarge={openLarge}
           onNavigateToUse={navigateToUse}
+          onDetachUse={saving ? undefined : detach}
+          onMakeCoverUse={saving ? undefined : makeCover}
+          previewExpanded={assignOpen}
+          previewExtra={(img, focusGrid) => {
+            const closeAssign = () => {
+              setAssignOpen(false);
+              focusGrid();
+            };
+            return (
+              <div className={assignOpen ? "flex-1 min-h-0 flex flex-col gap-2" : ""}>
+                {/* Umschalter: öffnet die Suche und schließt sie wieder. */}
+                <button
+                  type="button"
+                  onClick={() => (assignOpen ? closeAssign() : setAssignOpen(true))}
+                  aria-expanded={assignOpen}
+                  className={`self-start shrink-0 text-xs border rounded px-2.5 py-1 inline-flex items-center gap-1.5 ${
+                    assignOpen ? "border-line-strong bg-surface-1 text-ink" : "border-line hover:border-line-strong text-ink"
+                  }`}
+                >
+                  {assignOpen ? <X size={12} /> : <Plus size={12} />}
+                  {assignOpen ? "Zuordnen beenden" : "Zuordnen zu …"}
+                </button>
+                {assignOpen && (
+                  <AssignSearch
+                    entities={entities}
+                    linked={new Set((usage.get(img.hash) ?? []).map((use) => linkKey(use.type, use.entityId)))}
+                    busy={saving}
+                    onAssign={(entity) => void assign(img, entity)}
+                    onClose={closeAssign}
+                  />
+                )}
+              </div>
+            );
+          }}
           emptyText={emptyText}
           autoFocus
           initialScrollTop={memory.scrollTop}

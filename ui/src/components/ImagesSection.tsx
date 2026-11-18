@@ -16,11 +16,12 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { invoke, convertFileSrc } from "../runtime/tauri";
+import { convertFileSrc } from "../runtime/tauri";
 import { Image as ImageIcon, Plus, X, FolderOpen, Star, ChevronLeft, ChevronRight } from "lucide-react";
 import type { PoolImage } from "../types";
 import { useEscapeKey } from "../hooks/useEscapeKey";
 import { useImagePool } from "../hooks/useImagePool";
+import { copyImageToStoryIfEnabled } from "../lib/imageCopy";
 import { useImageUsage } from "../hooks/useImageUsage";
 import ImageBrowser, { imageAppearance } from "./ImageBrowser";
 
@@ -88,22 +89,7 @@ export default function ImagesSection({
       return;
     }
     onChange([...images, hash]);
-
-    // "Bilder beim Import automatisch in den Story-Ordner kopieren": frisch
-    // aus den Settings gelesen (nicht als Prop durchgereicht), damit eine
-    // gerade erst im Settings-Screen geänderte Einstellung sofort greift,
-    // ohne dass die App neu gestartet werden muss.
-    if (!storyPath || !imagePoolPath) return;
-    try {
-      const settings = await invoke<{ auto_copy_images?: boolean }>("load_settings");
-      if (settings.auto_copy_images) {
-        await invoke("copy_image_to_story", { storyPath, poolPath: imagePoolPath, hash });
-        await reloadStoryImages();
-      }
-    } catch {
-      // Kopieren ist ein Komfort-Feature — ein Fehler dabei soll das
-      // Anhängen des Bilds (oben bereits passiert) nicht rückgängig machen.
-    }
+    if (await copyImageToStoryIfEnabled(storyPath, imagePoolPath, hash)) await reloadStoryImages();
   }
 
   function makeCover(hash: string) {

@@ -807,6 +807,8 @@ function App() {
               onImagePoolLoading={setLoading}
               onNavigate={navigateToView}
               onNavigateToEntity={goToEntity}
+              entities={story.entities}
+              onReload={() => loadStory(storyPath ?? "")}
             />
           )}
 
