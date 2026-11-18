@@ -1,87 +1,105 @@
 # Sweb — Story-Web
 
-Beziehungs-/Graph-Workbench über Markdown für Story-Organisation. Rust/Tauri-Lernprojekt.
+Sweb is a desktop app for writing and organizing stories. Work on scenes and chapters, keep track of characters and places, and explore how they connect through a timeline and relationship graph.
 
-## Verzeichnisstruktur (Tauri-Standard)
+Your story lives in a folder of Markdown files with YAML metadata. You can read and edit those files outside Sweb; changes are picked up while the app is running.
 
-```
-sweb/
-├── Cargo.toml          # Rust-Backend (Root-Ebene — Tauri erwartet das hier)
-├── src/                # Rust-Code (Backend-Logik: Parser, Graph, Watcher, ...)
-│   ├── lib.rs          #   Exportiert die Logik als Bibliothek (für Tauri)
-│   ├── main.rs         #   CLI-Einstiegspunkt (cargo run)
-│   ├── model.rs        #   Alle Structs + Entity-Enum
-│   ├── parser.rs       #   Markdown-Frontmatter-Parser
-│   ├── writer.rs       #   Schreibt Entities zurück auf Disk (Frontmatter + Body)
-│   ├── graph.rs        #   Typisierter Graph + Abfragen
-│   ├── diff.rs         #   Entity-Diff zwischen zwei Git-Checkpoints (fürs Chat-Wiederherstellen)
-│   ├── images.rs       #   Bild-Pool (content-hash-benannt) + Thumbnails
-│   ├── versioning.rs   #   Unsichtbares Git-Sicherheitsnetz (Checkpoint-Commits, siehe unten)
-│   └── watcher.rs      #   Datei-Watcher (live auf Änderungen)
-├── src-tauri/          # Tauri-Hülle (Fenster + IPC zur UI)
-│   ├── Cargo.toml      #   Tauri-Abhängigkeiten + Pfad-Dependency auf ../ (sweb)
-│   ├── tauri.conf.json #   Tauri-Konfiguration (Fenster, Frontend-Pfad)
-│   ├── build.rs        #   Tauri-Build-Skript
-│   ├── icons/          #   App-Icons
-│   └── src/
-│       ├── lib.rs      #   App-Setup + IPC-Commands
-│       └── main.rs     #   Tauri-Einstiegspunkt
-├── ui/                 # Frontend (React/Vite/TypeScript)
-│   ├── package.json
-│   ├── vite.config.ts
-│   └── src/
-│       ├── main.tsx
-│       ├── App.tsx          #   Navigation (Stack), lädt Story, ruft Rust-Commands über IPC auf
-│       ├── mock/             #   Mock-Backend für Browser-Dev ohne Tauri-Shell
-│       └── components/       #   Eine Seite/View pro Entitätstyp + Chat, Graph, Timeline, Editor
-└── README.md
+## Writing with Sweb
+
+- **Write scenes and arrange chapters** in a workspace with an outline, prose editor, notes, and story context.
+- **Plan the timeline** independently of the order in which scenes appear in the manuscript.
+- **Keep reference material close:** characters, places, concepts, and a glossary can be linked to scenes.
+- **Browse and assign images** from a shared image pool, and see where each image is used.
+- **Save local checkpoints** and restore earlier states through the built-in Git history.
+- **Work with an optional chat agent** that can read and edit your story through a separately configured Hermes server.
+
+The interface currently uses German labels. The instructions below include those labels where needed.
+
+## Build and run
+
+The following instructions target macOS. Builds on other platforms have not been verified for this guide.
+
+For detailed installation, configuration, and troubleshooting, see the [Setup guide](docs/setup.md).
+
+### Prerequisites
+
+Install:
+
+- A current stable [Rust toolchain](https://www.rust-lang.org/tools/install), including Cargo.
+- [Node.js](https://nodejs.org/) and npm; use a current LTS release.
+- Xcode Command Line Tools for the native desktop build. See the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/#macos) for details.
+
+If the Command Line Tools are not installed, run:
+
+```sh
+xcode-select --install
 ```
 
-## Warum diese Struktur?
+### Start the desktop app
 
-- **Cargo.toml auf Root-Ebene**: Das Rust-Backend ist ein eigenes Cargo-Projekt. `src-tauri/` importiert es per **Pfad-Dependency** (`sweb = { path = "../" }`).
-- **`src/lib.rs`**: Damit Tauri die Backend-Logik nutzen kann, muss sie als **Bibliothek** exportiert werden. `main.rs` (CLI) und `src-tauri` nutzen dieselbe Logik über `sweb::`.
-- **`src-tauri/` = Tauri-Klebstoff**: Nur Fenster + IPC. Die eigentliche Logik bleibt in `src/`.
-- **`ui/` = Frontend**: React/Vite/TypeScript, getrennt vom Rust. Tauri findet es über `frontendDist`/`devUrl`.
+Open a terminal in the repository root and run:
 
-## Bauen & Testen
-
-```bash
-# Backend-Logik testen (ohne GUI)
-cargo test
-
-# CLI (Parser + Graph + Watcher im Terminal)
-cargo run -- /pfad/zum/story-ordner
-
-# Desktop-App (braucht ein Display — auf dem Mac)
-cd ui && npm install
-cd .. && cargo tauri dev
+```sh
+npm ci --prefix ui
+./ui/node_modules/.bin/tauri dev
 ```
 
-## Aktueller Stand
+The Tauri CLI is installed with the frontend dependencies, so no global CLI installation is needed. It starts the frontend development server and compiles and opens the desktop app. The first build downloads Rust dependencies and can take a while.
 
-- [x] Parser: liest Markdown-Frontmatter, parst in `Entity`-Enum (9 Entitäten)
-- [x] Writer: schreibt Entities zurück auf Disk (Frontmatter + Body, kanonische Unterordner)
-- [x] Graph: typisierter Graph + Abfragen (Szenen, Chapters, Timeline, benannte Beziehungen)
-- [x] Bild-Pool: content-hash-benannte Bilder + Thumbnails
-- [x] Datei-Watcher: live auf .md-Änderungen reagierend
-- [x] Tests: `cargo test` (Parser, Writer, Graph, Images, Versioning — wächst laufend, siehe Testlauf statt einer hier gepflegten Zahl)
-- [x] Desktop-UI (Tauri + React): Sichten für alle Entitäten, Graph-View, Timeline, Markdown-Editor
-- [x] Vereinheitlichter Navigations-Stack (ein "Zurück" über alle Sichten hinweg, nicht nur im Editor)
-- [x] Chat-Panel: Anbindung an einen entfernten Coding-Agenten ("Hermes") zum Bearbeiten der Story per Chat
-- [x] Git-Sicherheitsnetz: unsichtbares, eingebettetes Git-Repo pro Story (via `gix`, kein System-Git nötig),
-      automatische Checkpoint-Commits vor/nach jedem Chat-Turn, mit In-App-Wiederherstellung (Button neben
-      der jeweiligen Chat-Nachricht, siehe `git_restore`) — Diff-Ansicht siehe `src/diff.rs`
+### Build an application bundle
 
-## Dokumentation
+From the repository root, after installing the frontend dependencies:
 
-- [`docs/architecture.md`](docs/architecture.md): Wie Sweb heute aufgebaut ist
-- [`docs/decisions.md`](docs/decisions.md): Warum es so gebaut ist
+```sh
+./ui/node_modules/.bin/tauri build
+```
 
-## Datenmodell
+The command builds the frontend and the native app. Bundles are written to `src-tauri/target/release/bundle/`.
 
-Siehe [`docs/agent-skills/sweb-story-authoring/SKILL.md`](docs/agent-skills/sweb-story-authoring/SKILL.md) (Story-Dateibaum, Entitäten, Frontmatter).
+## First steps
 
-## Lizenz
+For a short walkthrough of writing and organizing a story, see the [User guide](docs/user-guide.md).
 
-Sweb steht unter der [MIT-Lizenz](LICENSE).
+1. Click **Neu** in the top bar, enter a title in the **Neue Story** dialog, and select a dedicated folder for the story. To work on an existing Sweb story, click **Öffnen** and select its folder.
+2. Open **Schreiben** to create and arrange chapters and scenes and start writing.
+3. Add characters, places, and reference material through **Charaktere**, **Orte**, **Konzepte**, and **Glossar**. Use **Timeline** to organize the sequence of events.
+4. Open **Einstellungen** to choose an image pool, set a default story folder, or adjust the appearance. Click **Speichern** to save settings.
+
+Story files stay in the folder you chose. App settings, including credentials, are stored separately in the app's user configuration directory. [settings.example.json](settings.example.json) shows the available settings; it is a reference file and is not loaded automatically.
+
+### Optional: chat agent
+
+Writing and organizing a story does not require an agent server. To use the chat panel, you need a separately running Hermes server compatible with Sweb's chat integration and access to the story files from that server.
+
+In **Einstellungen → Hermes-Chat**, enter the server's base URL and API key. The default URL is `http://127.0.0.1:8643`. If the agent runs in a container, configure host-to-container path mappings and mount the story folder so the agent can access it. Path mappings translate paths; the folder must also be shared with the container.
+
+The Hermes server is not included in this repository. The integration expects Hermes session and streaming endpoints; an OpenAI-compatible API alone is not sufficient.
+
+## Development
+
+Run backend and frontend tests from the repository root:
+
+```sh
+cargo test --locked
+npm --prefix ui test
+```
+
+To explore the interface in a browser:
+
+```sh
+npm --prefix ui run dev
+```
+
+Open `http://localhost:1420`. Browser mode uses in-memory example data; it does not read or save your story files. Use the desktop app to work with real stories.
+
+## Documentation
+
+- [Setup](docs/setup.md): prerequisites, building and running, configuration, optional agent setup, and troubleshooting.
+- [User guide](docs/user-guide.md): writing scenes, organizing chapters and the timeline, linking reference material, and saving your work.
+- [Architecture](docs/architecture.md): application structure, story storage, editing, versioning, and known limitations.
+- [Decisions](docs/decisions.md): the reasoning behind the main design choices.
+- [Story authoring skill](docs/agent-skills/sweb-story-authoring/SKILL.md): instructions for AI agents working with Sweb story files, including editing conventions and workflow rules.
+
+## License
+
+Sweb is licensed under the [MIT License](LICENSE).
