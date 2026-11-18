@@ -10,7 +10,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { sceneWritingTarget } from "../lib/writingTarget";
-import { invoke } from "../runtime/tauri";
+import { invoke, convertFileSrc } from "../runtime/tauri";
+import { useImagePool } from "../hooks/useImagePool";
+import { coverOf, eventImage } from "../lib/storyImages";
 import {
   BookOpen,
   BookPlus,
@@ -27,6 +29,7 @@ import {
   Star,
   MapPin,
   Users,
+  Image as ImageIcon,
 } from "lucide-react";
 import type { Entity, Edge, TimelineItem, TimelineIssue } from "../types";
 import EventModal from "./EventModal";
@@ -116,9 +119,22 @@ interface Props {
   // auch `load()` hier auf. Der App-weite Refresh-Button zählt deshalb
   // `reloadSignal` hoch, worauf der load-Effect unten erneut feuert.
   reloadSignal?: number;
+  // Bild-Pool für Porträts, Ortsbilder und Event-Bilder (siehe "Bilder"-Schalter).
+  imagePoolPath?: string;
+  onImagePoolLoading?: (msg: string | null) => void;
 }
 
-export default function TimelinePage({ storyPath, storySlug, entities, edges, onReload, onNavigateToEntity, onOpenEditor, onFocusChange, initialSelectedId, focusRequestId, onConsumeFocusRequest, reloadSignal }: Props) {
+// "Bilder"-Schalter der Timeline: an (Standard) zeigt Porträts der Fokusfigur,
+// Ortsbilder an den Szenen und Event-Bilder; aus = reine Farbansicht wie früher.
+const SHOW_IMAGES_KEY = "sweb.timelineImages";
+
+// Ein Bild in der Timeline: aufgelöste Thumbnail-URL + ob es geerbt ist.
+interface Thumb {
+  srcs: string[];
+  inherited: boolean;
+}
+
+export default function TimelinePage({ storyPath, storySlug, entities, edges, onReload, onNavigateToEntity, onOpenEditor, onFocusChange, initialSelectedId, focusRequestId, onConsumeFocusRequest, reloadSignal, imagePoolPath, onImagePoolLoading }: Props) {
   const [items, setItems] = useState<TimelineItem[]>([]);
   const [issues, setIssues] = useState<TimelineIssue[]>([]);
   const [issuesOpen, setIssuesOpen] = useState(false);
@@ -158,6 +174,43 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
   }, [entities]);
 
   const characterColors = useCharacterColors(entities, edges);
+
+  const [showImages, setShowImages] = useState(() => {
+    try {
+      return window.localStorage.getItem(SHOW_IMAGES_KEY) !== "0";
+    } catch {
+      return true;
+    }
+  });
+  function toggleImages() {
+    setShowImages((prev) => {
+      try {
+        window.localStorage.setItem(SHOW_IMAGES_KEY, prev ? "0" : "1");
+      } catch {
+        // Nur Komfort: ohne Speicher gilt beim nächsten Öffnen wieder "an".
+      }
+      return !prev;
+    });
+  }
+  // Ohne Bilder wird der Pool gar nicht erst geladen (leerer Pfad).
+  const { resolve: resolveImage } = useImagePool(showImages ? imagePoolPath ?? "" : "", showImages ? storyPath : "", onImagePoolLoading);
+  const thumbSrc = useCallback(
+    (hash: string | null) => {
+      const img = hash ? resolveImage(hash) : undefined;
+      return img ? convertFileSrc(img.thumb_path) : null;
+    },
+    [resolveImage],
+  );
+  const toThumb = useCallback(
+    (image: { hashes: string[]; inherited: boolean } | null): Thumb | null => {
+      if (!showImages || !image) return null;
+      const srcs = image.hashes.map(thumbSrc).filter((src): src is string => src !== null);
+      return srcs.length > 0 ? { srcs, inherited: image.inherited } : null;
+    },
+    [showImages, thumbSrc],
+  );
+  const portraitOf = (characterId: string | undefined) =>
+    showImages && characterId ? thumbSrc(coverOf(entityById.get(characterId))) : null;
 
   // `full_timeline` liefert eine eigene, abgeleitete Struktur (Events als
   // primäre Zeit-Knoten, Szenen darunter gruppiert) — die gibt es so nicht in
@@ -484,6 +537,19 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
         <h1 className="text-xl font-bold tracking-tight">Timeline</h1>
         <div className="flex-1" />
         <button
+          onClick={toggleImages}
+          aria-pressed={showImages}
+          title={showImages ? "Bilder ausblenden (nur Farben)" : "Porträts, Orts- und Event-Bilder zeigen"}
+          className={`text-xs border px-2 py-1 rounded inline-flex items-center gap-1 ${
+            showImages
+              ? "border-ink-muted bg-surface-1 text-ink"
+              : "border-line-strong text-ink-secondary hover:border-ink-muted hover:text-ink"
+          }`}
+        >
+          <ImageIcon size={12} />
+          Bilder
+        </button>
+        <button
           onClick={() => setModal({ kind: "new" })}
           className="text-xs border border-line-strong hover:border-ink-muted px-2 py-1 rounded inline-flex items-center gap-1 text-ink-secondary hover:text-ink"
         >
@@ -609,6 +675,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
                         title={item.title || item.id}
                         focusName={focusName}
                         focusColorClass={scene?.focus ? characterColors.get(scene.focus) ?? "" : ""}
+                        portrait={portraitOf(scene?.focus)}
                         statusKey={stage.key}
                         statusLabel={stage.label}
                         statusBadgeClass={stage.badgeClass}
@@ -703,6 +770,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
                             title={scene.title || scene.id}
                             focusName={focusName}
                             focusColorClass={fullScene?.focus ? characterColors.get(fullScene.focus) ?? "" : ""}
+                            portrait={portraitOf(fullScene?.focus)}
                             statusKey={stage.key}
                             statusLabel={stage.label}
                             statusBadgeClass={stage.badgeClass}
@@ -771,12 +839,14 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
                         onFocusChange?.(item.id);
                         setEventPreview(item);
                       }}
-                      className={`text-left inline-flex flex-col border rounded-md px-3 py-2 transition-colors group relative cursor-pointer ${
+                      className={`text-left inline-flex items-center gap-3 border rounded-md px-3 py-2 transition-colors group relative cursor-pointer ${
                         isSelected
                           ? "border-amber-500/60 bg-surface-1"
                           : "border-line bg-surface-0 hover:border-ink-muted"
                       }`}
                     >
+                      <EventThumb thumb={toThumb(eventImage(entityById.get(item.id), item.scenes.map((sc) => sc.id), entityById))} />
+                      <span className="flex flex-col min-w-0">
                       <span className="text-[10px] uppercase tracking-wide text-ink-muted">
                         Event
                       </span>
@@ -800,6 +870,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
                           Keine Szenen
                         </span>
                       )}
+                      </span>
                       <span className="absolute top-2 right-2 flex items-center gap-1 text-ink-faint opacity-0 group-hover:opacity-100">
                         <button
                           onClick={(e) => {
@@ -1211,10 +1282,31 @@ function FilterDropdown({
 // Status-Dot. Klick öffnet die leichte Szenen-Vorschau. Der POV-Chip macht
 // sofort sichtbar, welche Perspektive die Szene hat — das ist der Haupt-
 // unterschied zum alten SceneChip, der nur Titel + Context zeigte.
+// Vorschaubild auf der Event-Karte. Eigenes Bild: ein Bild. Geerbt (Bilder der
+// Szenen bzw. ihrer Orte): kleine Collage in voller Farbe — dass sie nicht das
+// Event selbst zeigt, verrät die gestrichelte Kante, nicht ein Abdunkeln.
+function EventThumb({ thumb }: { thumb: Thumb | null }) {
+  if (!thumb) return null;
+  if (!thumb.inherited) {
+    return <img src={thumb.srcs[0]} alt="" loading="lazy" className="shrink-0 w-16 h-11 rounded object-cover" />;
+  }
+  return (
+    <span
+      title="Noch kein eigenes Bild — Orte der Szenen"
+      className="shrink-0 w-16 h-11 rounded overflow-hidden flex gap-px outline outline-1 outline-dashed outline-offset-2 outline-line-strong"
+    >
+      {thumb.srcs.map((src) => (
+        <img key={src} src={src} alt="" loading="lazy" className="flex-1 min-w-0 h-full object-cover" />
+      ))}
+    </span>
+  );
+}
+
 function SceneRow({
   title,
   focusName,
   focusColorClass,
+  portrait,
   statusKey,
   statusLabel,
   statusBadgeClass,
@@ -1224,6 +1316,9 @@ function SceneRow({
   title: string;
   focusName: string | null;
   focusColorClass: string;
+  // Porträt der Fokusfigur (Thumbnail-URL) — vor dem Farb-Chip, mit einem
+  // Rand in der Figurenfarbe, damit das Farbmuster der Timeline erhalten bleibt.
+  portrait?: string | null;
   statusKey: string;
   statusLabel: string;
   statusBadgeClass: string;
@@ -1242,9 +1337,17 @@ function SceneRow({
     >
       {/* POV-Chip: Fokus-Charakter als kompakter farbiger Chip */}
       {focusName ? (
-        <span className={`shrink-0 text-[9px] font-medium uppercase tracking-wide rounded px-1.5 py-0.5 ${focusColorClass}`}>
-          {focusName}
-        </span>
+        <>
+          {portrait && (
+            // Der getönte Hintergrund der Figurenfarbe bildet den Rand ums Porträt.
+            <span className={`shrink-0 rounded-full p-0.5 ${focusColorClass}`}>
+              <img src={portrait} alt="" loading="lazy" className="block w-8 h-8 rounded-full object-cover" />
+            </span>
+          )}
+          <span className={`shrink-0 text-[9px] font-medium uppercase tracking-wide rounded px-1.5 py-0.5 ${focusColorClass}`}>
+            {focusName}
+          </span>
+        </>
       ) : (
         <span className="shrink-0 text-[9px] text-ink-faint uppercase tracking-wide">
           —
