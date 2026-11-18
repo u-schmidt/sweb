@@ -8,7 +8,7 @@
  *  Tastatur (Fokus im Raster): Pfeiltasten wählen, Enter/Leertaste öffnet die
  *  Vollbildansicht. */
 
-import { useEffect, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
 import { Home, Image as ImageIcon, Maximize2, Star } from "lucide-react";
 import { convertFileSrc } from "../runtime/tauri";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
@@ -44,6 +44,10 @@ interface Props {
   markLabel?: string;
   emptyText: ReactNode;
   autoFocus?: boolean;
+  // Scrollposition des Rasters über einen Seitenwechsel hinweg (Bilder-Seite):
+  // wird einmal wiederhergestellt, sobald Bilder da sind.
+  initialScrollTop?: number;
+  onScrollChange?: (top: number) => void;
 }
 
 export default function ImageBrowser({
@@ -58,14 +62,27 @@ export default function ImageBrowser({
   markLabel,
   emptyText,
   autoFocus = false,
+  initialScrollTop,
+  onScrollChange,
 }: Props) {
   const gridRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const scrollRestored = useRef(false);
+  const hasImages = images.length > 0;
   const selectedIndex = images.findIndex((img) => img.hash === selectedHash);
   const selected = selectedIndex >= 0 ? images[selectedIndex] : null;
 
+  // Fokus erst setzen, wenn das Raster existiert — beim Öffnen lädt der
+  // Pool oft noch, dann gibt es zunächst nur den Ladehinweis.
   useEffect(() => {
-    if (autoFocus) gridRef.current?.focus({ preventScroll: true });
-  }, [autoFocus]);
+    if (autoFocus && hasImages) gridRef.current?.focus({ preventScroll: true });
+  }, [autoFocus, hasImages]);
+
+  useLayoutEffect(() => {
+    if (scrollRestored.current || !hasImages) return;
+    scrollRestored.current = true;
+    if (initialScrollTop && scrollRef.current) scrollRef.current.scrollTop = initialScrollTop;
+  }, [hasImages, initialScrollTop]);
 
   // Ausgewählte Kachel sichtbar halten (Tastaturnavigation, Rückkehr aus
   // der Vollbildansicht).
@@ -97,7 +114,11 @@ export default function ImageBrowser({
 
   return (
     <div className="flex h-full min-h-0">
-      <div className="flex-1 min-w-0 min-h-0 overflow-auto p-3">
+      <div
+        ref={scrollRef}
+        onScroll={onScrollChange ? (e) => onScrollChange(e.currentTarget.scrollTop) : undefined}
+        className="flex-1 min-w-0 min-h-0 overflow-auto p-3"
+      >
         {images.length === 0 ? (
           <div className="p-3 text-sm text-ink-muted">{emptyText}</div>
         ) : (

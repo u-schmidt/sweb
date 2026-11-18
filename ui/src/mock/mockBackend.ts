@@ -36,7 +36,7 @@ function freshEntities(): AnyEntity[] {
     // collapsedScenes-Set komplett statt nur die aktuelle Kapitel-Auswahl zu
     // verändern, was das jeweils andere Kapitel unsichtbar zurücksetzte).
     { type: "chapter", id: "kap-2", title: "Kapitel 2 — Streit", order: ["scene-106"], after: "kap-1", images: [] },
-    { type: "event", id: "raid", title: "Marktfest", description: "Der Stadtrat durchsucht das Viertel.", date: "2024-05-01", timeline_after: undefined, images: [] },
+    { type: "event", id: "raid", title: "Marktfest", description: "Der Stadtrat durchsucht das Viertel.", date: "2024-05-01", timeline_after: undefined, images: ["e5f6a7b8c9d0"] },
     { type: "event", id: "stadtrat-treffen", title: "Treffen", description: "Tom wird vom Stadtrat kontaktiert.", date: "2024-05-04", timeline_after: "raid", images: [] },
     {
       type: "scene", id: "scene-104", title: "Treffen in der Hafenbar",

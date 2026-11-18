@@ -3,28 +3,74 @@
  *  durchsehen: Raster, große Vorschau, und an jedem Bild, wo es in der Story
  *  verwendet wird (mit Sprung zum Eintrag).
  *
- *  Umfang: "In der Story" (nur Bilder, die irgendwo hängen) oder "Ganzer
- *  Pool". Die Wahl wird pro Rechner gemerkt. */
+ *  Filter (siehe lib/imageFilter.ts):
+ *  - Umfang: in der Story verwendet / noch nicht verwendet / ganzer Pool
+ *  - Art des Eintrags (Charaktere, Orte …), an dem ein Bild hängt
+ *  - Suche nach Dateiname oder Eintragstitel ("Ben" = alle Bilder bei Ben)
+ *  Umfang und Sortierung werden pro Rechner gemerkt. Suche, Typ-Auswahl,
+ *  ausgewähltes Bild und Scrollposition überleben einen Seitenwechsel (bis
+ *  zum Neuladen der App), je Story getrennt. */
 
-import { useMemo, useState } from "react";
-import { FolderOpen } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { FolderOpen, Home, Search, X } from "lucide-react";
 import ImageBrowser from "./ImageBrowser";
 import { GalleryLightbox } from "./ImagesSection";
 import { useImagePool } from "../hooks/useImagePool";
 import { useImageUsage } from "../hooks/useImageUsage";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
 import type { ImageUse } from "../lib/imageUsage";
+import { countByType, filterImages, sortImages, type ImageScope, type ImageSort } from "../lib/imageFilter";
 
-type Scope = "story" | "pool";
 const SCOPE_KEY = "sweb.imagesPageScope";
+const SORT_KEY = "sweb.imagesPageSort";
 
-function readScope(): Scope {
+const SORT_LABELS: Record<ImageSort, string> = {
+  newest: "Neueste zuerst",
+  oldest: "Älteste zuerst",
+  name: "Dateiname",
+  uses: "Am häufigsten verwendet",
+};
+
+// Reihenfolge der Typ-Schalter.
+const TYPE_ORDER = ["character", "location", "event", "scene", "concept", "chapter", "story"];
+
+function readStored<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
   try {
-    return window.localStorage.getItem(SCOPE_KEY) === "pool" ? "pool" : "story";
+    const value = window.localStorage.getItem(key) as T | null;
+    return value && allowed.includes(value) ? value : fallback;
   } catch {
-    return "story";
+    return fallback;
   }
 }
+
+function store(key: string, value: string) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Nur Komfort: ohne Speicher gelten beim nächsten Öffnen die Standardwerte.
+  }
+}
+
+// Was beim Verlassen der Seite erhalten bleiben soll. Modul-Ebene statt
+// localStorage: soll einen Seitenwechsel überleben, nicht einen Neustart.
+interface PageMemory {
+  types: string[];
+  query: string;
+  selectedHash: string | null;
+  scrollTop: number;
+}
+const pageMemory = new Map<string, PageMemory>();
+
+function memoryFor(storyPath: string): PageMemory {
+  let memory = pageMemory.get(storyPath);
+  if (!memory) {
+    memory = { types: [], query: "", selectedHash: null, scrollTop: 0 };
+    pageMemory.set(storyPath, memory);
+  }
+  return memory;
+}
+
+const NUMBER = new Intl.NumberFormat("de-DE");
 
 interface Props {
   imagePoolPath: string;
@@ -38,26 +84,56 @@ interface Props {
 export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, onImagePoolLoading, onNavigate, onNavigateToEntity }: Props) {
   const { all, loaded, error } = useImagePool(imagePoolPath, storyPath, onImagePoolLoading);
   const usage = useImageUsage();
-  const [scope, setScope] = useState<Scope>(readScope);
-  const [selectedHash, setSelectedHash] = useState<string | null>(null);
+  const [scope, setScope] = useState<ImageScope>(() => readStored(SCOPE_KEY, ["story", "unused", "pool"], "story"));
+  const [sort, setSort] = useState<ImageSort>(() => readStored(SORT_KEY, ["newest", "oldest", "name", "uses"], "newest"));
+  const memory = memoryFor(storyPath);
+  const [types, setTypes] = useState<string[]>(memory.types);
+  const [query, setQuery] = useState(memory.query);
+  const [selectedHash, setSelectedHash] = useState<string | null>(memory.selectedHash);
+  useEffect(() => {
+    Object.assign(memoryFor(storyPath), { types, query, selectedHash });
+  }, [storyPath, types, query, selectedHash]);
   const [largeIndex, setLargeIndex] = useState<number | null>(null);
 
-  function changeScope(next: Scope) {
-    setScope(next);
-    try {
-      window.localStorage.setItem(SCOPE_KEY, next);
-    } catch {
-      // Nur Komfort: ohne Speicher gilt beim nächsten Öffnen wieder "In der Story".
-    }
-  }
+  const scopeCounts = useMemo(() => {
+    const used = all.filter((img) => usage.has(img.hash)).length;
+    return { story: used, unused: all.length - used, pool: all.length };
+  }, [all, usage]);
 
-  const usedImages = useMemo(() => all.filter((img) => usage.has(img.hash)), [all, usage]);
-  const shown = scope === "story" ? usedImages : all;
+  // Typ-Zahlen über den Umfang gerechnet, nicht über die Typ-Auswahl selbst —
+  // sonst schrumpfen die Zahlen der anderen Schalter beim Anklicken.
+  const inScope = useMemo(() => filterImages(all, usage, { scope, types: [], query: "" }), [all, usage, scope]);
+  const typeCounts = useMemo(() => countByType(inScope, usage), [inScope, usage]);
+  const availableTypes = TYPE_ORDER.filter((type) => typeCounts.has(type));
+  // Bei "Nicht verwendet" hängt nichts an Einträgen — Typen ergeben dort keinen Sinn.
+  const activeTypes = scope === "unused" ? [] : types.filter((type) => typeCounts.has(type));
+
+  const shown = useMemo(
+    () => sortImages(filterImages(all, usage, { scope, types: activeTypes, query }), usage, sort),
+    // activeTypes ist pro Render neu; der Schlüssel hält das Memo stabil.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [all, usage, scope, activeTypes.join(","), query, sort],
+  );
+
   // Verknüpfte Hashes, zu denen weder im Pool noch im Story-Ordner eine Datei liegt.
   const missing = useMemo(() => {
     const known = new Set(all.map((img) => img.hash));
     return [...usage.keys()].filter((hash) => !known.has(hash)).length;
   }, [all, usage]);
+
+  function changeScope(next: ImageScope) {
+    setScope(next);
+    store(SCOPE_KEY, next);
+  }
+
+  function changeSort(next: ImageSort) {
+    setSort(next);
+    store(SORT_KEY, next);
+  }
+
+  function toggleType(type: string) {
+    setTypes((prev) => (prev.includes(type) ? prev.filter((t) => t !== type) : [...prev, type]));
+  }
 
   function navigateToUse(use: ImageUse) {
     if (use.type === "story") {
@@ -87,38 +163,122 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
     );
   }
 
+  const filtered = query.trim() !== "" || activeTypes.length > 0;
   const emptyText = !loaded
     ? "Lade Bilder…"
-    : scope === "story"
-      ? "In dieser Story hängt noch kein Bild. Unter „Ganzer Pool“ siehst du alle Bilder."
-      : "Keine Bilder im Pool.";
+    : filtered
+      ? "Kein Bild passt zu diesem Filter."
+      : scope === "story"
+        ? "In dieser Story hängt noch kein Bild. Unter „Ganzer Pool“ siehst du alle Bilder."
+        : scope === "unused"
+          ? "Alle Bilder im Pool hängen schon irgendwo."
+          : "Keine Bilder im Pool.";
+
+  const chipClass = (active: boolean) =>
+    `inline-flex items-center gap-1.5 text-xs rounded-full border px-2.5 py-0.5 ${
+      active ? "border-ink text-ink bg-surface-1" : "border-line text-ink-muted hover:text-ink hover:border-line-strong"
+    }`;
 
   return (
     <div className="h-full flex flex-col min-h-0">
-      <div className="shrink-0 flex items-center gap-3 px-4 h-11 border-b border-line">
-        <h1 className="text-sm font-semibold text-ink">Bilder</h1>
-        <div className="inline-flex rounded-md border border-line p-0.5 text-xs">
-          {(
-            [
-              ["story", `In der Story · ${usedImages.length}`],
-              ["pool", `Ganzer Pool · ${all.length}`],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              onClick={() => changeScope(value)}
-              className={`px-2.5 py-1 rounded ${scope === value ? "bg-surface-1 text-ink" : "text-ink-muted hover:text-ink"}`}
-            >
-              {label}
-            </button>
-          ))}
+      <div className="shrink-0 border-b border-line px-4 py-2 space-y-2">
+        <div className="flex items-center gap-3 flex-wrap">
+          <h1 className="text-sm font-semibold text-ink">Bilder</h1>
+          <div className="inline-flex rounded-md border border-line p-0.5 text-xs">
+            {(
+              [
+                ["story", "In der Story"],
+                ["unused", "Nicht verwendet"],
+                ["pool", "Ganzer Pool"],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                onClick={() => changeScope(value)}
+                className={`px-2.5 py-1 rounded ${scope === value ? "bg-surface-1 text-ink" : "text-ink-muted hover:text-ink"}`}
+              >
+                {label} · {scopeCounts[value]}
+              </button>
+            ))}
+          </div>
+
+          <label className="relative flex-1 min-w-40 max-w-xs">
+            <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-ink-faint pointer-events-none" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && query) {
+                  e.preventDefault();
+                  setQuery("");
+                }
+              }}
+              placeholder="Name oder Eintrag, z. B. Ben"
+              aria-label="Bilder durchsuchen"
+              className="w-full text-xs bg-surface-1 border border-line rounded pl-7 pr-7 py-1.5 text-ink placeholder:text-ink-faint outline-none focus:border-line-strong"
+            />
+            {query && (
+              <button
+                onClick={() => setQuery("")}
+                title="Suche leeren"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 text-ink-faint hover:text-ink"
+              >
+                <X size={13} />
+              </button>
+            )}
+          </label>
+
+          <select
+            value={sort}
+            onChange={(e) => changeSort(e.target.value as ImageSort)}
+            aria-label="Sortierung"
+            className="text-xs bg-surface-1 border border-line rounded px-2 py-1.5 text-ink outline-none focus:border-line-strong"
+          >
+            {(Object.keys(SORT_LABELS) as ImageSort[]).map((value) => (
+              <option key={value} value={value}>
+                {SORT_LABELS[value]}
+              </option>
+            ))}
+          </select>
+
+          {loaded && missing > 0 && (
+            <span className="text-xs text-amber-500" title="Diese Bilder sind an Einträgen verknüpft, aber weder im Pool noch im Story-Ordner zu finden.">
+              {missing} verknüpfte{missing === 1 ? "s Bild fehlt" : " Bilder fehlen"}
+            </span>
+          )}
+          {error && <span className="text-xs text-red-400 truncate">{error}</span>}
         </div>
-        {loaded && missing > 0 && (
-          <span className="text-xs text-amber-500" title="Diese Bilder sind an Einträgen verknüpft, aber weder im Pool noch im Story-Ordner zu finden.">
-            {missing} verknüpfte{missing === 1 ? "s Bild fehlt" : " Bilder fehlen"}
+
+        {/* Zweite Zeile ist immer da (auch ohne Typ-Schalter), damit die
+            Trefferzahl rechts einen festen Platz hat und beim Filtern nichts
+            springt. */}
+        <div className="flex items-center gap-1.5 flex-wrap min-h-6">
+          {scope !== "unused" && availableTypes.length > 0 && (
+            <>
+            <button onClick={() => setTypes([])} className={chipClass(activeTypes.length === 0)}>
+              Alle
+            </button>
+            {availableTypes.map((type) => {
+              const meta = ENTITY_TYPE_META[type];
+              const Icon = meta?.icon ?? Home;
+              return (
+                <button key={type} onClick={() => toggleType(type)} className={chipClass(activeTypes.includes(type))}>
+                  <Icon size={12} className={meta?.color ?? "text-ink-secondary"} />
+                  {meta?.label ?? "Story"}
+                  <span className="text-ink-faint">{typeCounts.get(type)}</span>
+                </button>
+              );
+            })}
+            </>
+          )}
+          <span className="ml-auto text-xs text-ink-muted tabular-nums">
+            {!loaded
+              ? "…"
+              : filtered
+                ? `${NUMBER.format(shown.length)} von ${NUMBER.format(scopeCounts[scope])} Bildern`
+                : `${NUMBER.format(shown.length)} ${shown.length === 1 ? "Bild" : "Bilder"}`}
           </span>
-        )}
-        {error && <span className="text-xs text-red-400 truncate">{error}</span>}
+        </div>
       </div>
 
       <div className="flex-1 min-h-0">
@@ -131,6 +291,10 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
           onNavigateToUse={navigateToUse}
           emptyText={emptyText}
           autoFocus
+          initialScrollTop={memory.scrollTop}
+          onScrollChange={(top) => {
+            memoryFor(storyPath).scrollTop = top;
+          }}
         />
       </div>
 
