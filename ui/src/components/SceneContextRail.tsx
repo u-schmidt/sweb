@@ -21,7 +21,7 @@
  *
  *  Datenquelle: `story.edges` (siehe getSceneContext/graph.rs) statt
  *  händisch gelesener Scene-Felder — funktioniert dadurch typ-generisch statt
- *  Scene-spezifisch, siehe docs/ux-workflow-notes.md (Problem 1). */
+ *  Scene-spezifisch, siehe docs/devlog.md (Problem 1). */
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ExternalLink, Eye, Layers, Pencil, Route } from "lucide-react";
@@ -73,7 +73,7 @@ export function useSceneContextRailTabs({
   // Anwesenden die Seitenleiste sofort auf).
   const [expandedOthers, setExpandedOthers] = useState<Set<string>>(new Set());
 
-  // Tab B (siehe docs/ux-workflow-notes.md Problem 4): derselbe Rail, aber
+  // Tab B (siehe docs/devlog.md Problem 4): derselbe Rail, aber
   // statt der Bezugs-Karten ein vertikaler Pfad für EINEN Charakter. Subjekt
   // ist standardmäßig der Fokus-Charakter der offenen Szene (null = "nimm den
   // aktuellen Fokus"); ein Klick auf einen Begleiter-Chip im Pfad selbst
@@ -386,7 +386,7 @@ interface CardProps {
 //    kein permanentes Formularfeld.
 //  - Beschreibung: IMMER voll sichtbar (kein eingeklappter Ausschnitt mehr,
 //    der nur einen zusätzlichen schwer lesbaren Rohtext-Zwischenzustand
-//    hinzufügte, siehe docs/ux-workflow-notes.md). Standardmäßig als
+//    hinzufügte, siehe docs/devlog.md). Standardmäßig als
 //    gerendertes Markdown (Überschriften/Listen/Bold — Charakternotizen sind
 //    oft strukturiert, z.B. "Alter: 28, Wohnort: USA, ..."), ein Stift-Icon
 //    schaltet auf den rohen CodeMirrorEditor im `compact`-Modus um (keine

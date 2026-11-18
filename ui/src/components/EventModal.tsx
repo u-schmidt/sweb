@@ -166,7 +166,7 @@ export default function EventModal({ storyPath, storySlug, items, scenes, editin
 
   // Präfix in der Id selbst, nicht nur im Dateinamen -- sonst könnten ein
   // Event und z.B. ein Kapitel mit gleichem Titel dieselbe Id bekommen (siehe
-  // docs/ux-workflow-notes.md, "Timeline-Dualismus"-Fund — genau das ließ ein
+  // docs/devlog.md, "Timeline-Dualismus"-Fund — genau das ließ ein
   // frisch angelegtes Event stillschweigend aus der Timeline verschwinden).
   const fullId = id.trim();
   const finalId = fullId.startsWith("event-") ? fullId : fullId ? `event-${fullId}` : "";
@@ -176,7 +176,7 @@ export default function EventModal({ storyPath, storySlug, items, scenes, editin
 
   // Die Timeline-Einträge als Dropdown-Optionen (mit Icon + Farbe): Events
   // UND standalone Szenen -- beides sind gültige Vorgänger-Knoten in
-  // full_timeline()'s Kahn-Sortierung (siehe docs/ux-workflow-notes.md,
+  // full_timeline()'s Kahn-Sortierung (siehe docs/devlog.md,
   // "Timeline-Dualismus"). Szenen, die bereits zu einem ANDEREN Event
   // gehören, sind absichtlich NICHT dabei -- die sind kein eigener Knoten,
   // ein "Nach" darauf würde die Kante still verwerfen.

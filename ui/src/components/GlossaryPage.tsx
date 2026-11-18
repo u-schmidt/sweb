@@ -2,7 +2,7 @@
  *  role: glossary). Anders als World-Lore/Guidelines (einmal geschrieben,
  *  selten angefasst) ist das Glossar ein "lebendes" Dokument — ständig neue
  *  Mini-Charaktere/Konzepte, die eine eigene Entität nicht lohnen (siehe
- *  docs/ux-workflow-notes.md). Diese Sicht liest/schreibt weiterhin
+ *  docs/devlog.md). Diese Sicht liest/schreibt weiterhin
  *  ausschließlich denselben Markdown-Body (keine neue Datenstruktur, kein
  *  neuer Tauri-Command) — sie parst nur die vorhandene `## Kategorie`-
  *  Gliederung (lib/glossary.ts), um Suche, Schnell-hinzufügen UND jetzt auch

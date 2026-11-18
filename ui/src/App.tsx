@@ -152,7 +152,7 @@ function App() {
   // nur einen Tab (Chat oder einen von der aktiven Sicht beigesteuerten,
   // siehe lib/sidePanel.ts). Frühere Versionen stapelten Rail und Chat
   // gleichzeitig sichtbar übereinander bzw. hatten mehrere verschachtelte
-  // Ein-/Ausklapp-Ebenen (siehe docs/ux-workflow-notes.md, Problem C #8) —
+  // Ein-/Ausklapp-Ebenen (siehe docs/devlog.md, Problem C #8) —
   // auf kleinen Bildschirmen war dafür zu wenig Platz, und die vielen
   // Zustände waren verwirrend. Jetzt genau EIN Sichtbarkeits-Boolean für
   // das ganze Panel; welcher Tab gezeigt wird, entscheidet SidePanel selbst.
@@ -335,7 +335,7 @@ function App() {
   // Scroll-Position (je Kapitel) und eingeklappte Manuskript-Szenen fürs
   // Kapitel-Manuskript — dieselbe Ref-statt-State-Begründung wie oben: beide
   // überleben so den Unmount/Remount von ChaptersPage beim Sicht-Wechsel
-  // (siehe docs/ux-workflow-notes.md, Problem C #9/#10), ohne ein Re-Render
+  // (siehe docs/devlog.md, Problem C #9/#10), ohne ein Re-Render
   // pro Scroll-Event zu erzwingen.
   const chaptersScrollRef = useRef<Record<string, number>>({});
   const chaptersCollapsedRef = useRef<Set<string>>(new Set());
@@ -825,7 +825,7 @@ function App() {
         {/* Globale Seitenleiste (siehe SidePanel.tsx) — eine Spalte, zeigt
             immer nur einen Tab (Chat oder einen von der aktiven Sicht
             beigesteuerten, siehe lib/sidePanel.ts), siehe
-            docs/ux-workflow-notes.md Problem C #8. */}
+            docs/devlog.md Problem C #8. */}
         <SidePanel
           onClose={toggleSidePanelOpen}
           onOpen={toggleSidePanelOpen}

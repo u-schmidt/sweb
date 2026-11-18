@@ -101,7 +101,7 @@ function formatDayLabel(unixSeconds: string): string {
 
 // Wortzahl einer Entität für die "Zuletzt bearbeitet"-Liste — nur eine
 // Momentaufnahme des aktuellen Stands, kein Verlauf (dafür gibt es keine
-// historischen Daten, siehe docs/ux-workflow-notes.md). scene-version liegt
+// historischen Daten, siehe docs/devlog.md). scene-version liegt
 // unter dem zusammengesetzten Body-Key `${scene}::${id}` und zählt nur die
 // Ausformulierung (Beats/Notizen sind kein Fließtext); alles andere zählt
 // seinen Body direkt.
@@ -133,7 +133,7 @@ export default function StoryPage({
   // (effektive Version pro Szene = ausgewählte, sonst erste vorhandene), nur
   // über ALLE Szenen der Story statt eines einzelnen Kapitels — reine
   // Momentaufnahme des aktuellen Stands, keine Verlaufsdaten (siehe
-  // docs/ux-workflow-notes.md, Statistics-Scoping).
+  // docs/devlog.md, Statistics-Scoping).
   const allScenes = entities.filter((e) => e.type === "scene");
   const allVersions = entities.filter((e) => e.type === "scene-version");
   const manuscript = buildManuscript(allScenes, allVersions, bodies);
@@ -304,7 +304,7 @@ export default function StoryPage({
       {/* Manuskript-Fortschritt: Gesamtwortzahl + Status-Verteilung der Szenen
           (nach effektiver Version). Reine Momentaufnahme, kein Verlauf über
           Zeit — dafür gibt es keine gespeicherten Daten (siehe
-          docs/ux-workflow-notes.md, Statistics-Scoping). */}
+          docs/devlog.md, Statistics-Scoping). */}
       {manuscript.length > 0 && (
         <section className="mt-6">
           <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide mb-3">
@@ -352,7 +352,7 @@ export default function StoryPage({
           Datum), damit ein größeres Fenster (20 statt 5 Einträge) noch
           überschaubar bleibt statt zu einer undifferenzierten langen Liste zu
           werden. Reine Momentaufnahme des aktuellen mtime-Stands, kein
-          Aktivitäts-Verlauf (siehe docs/ux-workflow-notes.md). */}
+          Aktivitäts-Verlauf (siehe docs/devlog.md). */}
       <section className="mt-6">
         <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide mb-3">
           Zuletzt bearbeitet

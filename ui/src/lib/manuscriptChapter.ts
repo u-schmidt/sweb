@@ -2,7 +2,7 @@
  *  eine Manuskript-Ansicht pro Szene braucht (effektive Version, Ausformu-
  *  lierung, Wortzahl). Ursprünglich inline in ChaptersPage — hierher
  *  ausgelagert, damit ManuscriptView (das ganze Buch als durchgehender
- *  Lesefluss, siehe docs/ux-workflow-notes.md) dieselbe Herleitung nutzt statt
+ *  Lesefluss, siehe docs/devlog.md) dieselbe Herleitung nutzt statt
  *  sie ein zweites Mal zu schreiben und beide Stellen driften zu lassen. */
 
 import type { Entity } from "../types";

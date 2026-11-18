@@ -967,7 +967,7 @@ fn full_timeline(state: State<'_, AppState>, path: String) -> Result<Vec<Timelin
 
 // Prüft die relative "timeline-after"-Verkettung auf die beiden stillen
 // Fehlerquellen, die full_timeline() heute unkommentiert wegsortiert (siehe
-// Graph::validate_timeline, docs/ux-workflow-notes.md Problem A). Rein
+// Graph::validate_timeline, docs/devlog.md Problem A). Rein
 // lesend/diagnostisch — kein Datei-/Modell-Schreibzugriff.
 #[tauri::command]
 fn timeline_issues(state: State<'_, AppState>, path: String) -> Result<Vec<TimelineIssue>, String> {

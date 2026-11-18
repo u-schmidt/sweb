@@ -31,8 +31,8 @@ function freshEntities(): AnyEntity[] {
     { type: "location", id: "lager", title: "Bibliothek", parent: "hafenbar", images: [] },
     { type: "chapter", id: "kap-1", title: "Kapitel 1 — Anfang", order: ["scene-104"], images: [] },
     // Zweites Kapitel — testet Kapitel-Wechsel INNERHALB von ChaptersPage
-    // (kein Unmount, siehe collapseAll/expandAll-Fix in docs/ux-workflow-
-    // notes.md: die frühere Implementierung ersetzte das kapitelübergreifende
+    // (kein Unmount, siehe collapseAll/expandAll-Fix in docs/devlog.md:
+    // die frühere Implementierung ersetzte das kapitelübergreifende
     // collapsedScenes-Set komplett statt nur die aktuelle Kapitel-Auswahl zu
     // verändern, was das jeweils andere Kapitel unsichtbar zurücksetzte).
     { type: "chapter", id: "kap-2", title: "Kapitel 2 — Streit", order: ["scene-106"], after: "kap-1", images: [] },
@@ -47,7 +47,7 @@ function freshEntities(): AnyEntity[] {
     { type: "scene-version", id: "v1", title: "", scene: "scene-104", label: "Erster Entwurf", status: "draft" },
     // Unzugeordnete Szene (kein `chapter`) — testet den "Szene hinzufügen"-
     // Picker in ChaptersPage (Fokus/Status als Untertitel, chronologisch
-    // sortiert über `timeline-after`), siehe docs/ux-workflow-notes.md.
+    // sortiert über `timeline-after`), siehe docs/devlog.md.
     {
       type: "scene", id: "scene-105", title: "Felix' Hinweis",
       focus: "felix", characters: ["felix"], location: "lager",
@@ -585,7 +585,7 @@ function chaptersSortedIds(list: AnyEntity[]): string[] {
 // Frontend stimmt. Ohne das würde z.B. ein per create_chapter mitten in die
 // Kette eingehängtes Kapitel an seiner Einfüge-Position im Array landen statt
 // an seiner tatsächlichen Lese-Reihenfolge-Position (siehe ManuscriptView/
-// ChaptersPage-Split, docs/ux-workflow-notes.md).
+// ChaptersPage-Split, docs/devlog.md).
 function sortEntitiesByChapterChain(list: AnyEntity[]): AnyEntity[] {
   const order = chaptersSortedIds(list);
   const pos = new Map(order.map((id, i) => [id, i]));

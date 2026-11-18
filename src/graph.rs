@@ -283,7 +283,7 @@ impl Graph {
     }
 
     // Validiert die relative "timeline-after"-Verkettung, die full_timeline()
-    // unten aufbaut (siehe docs/ux-workflow-notes.md, Problem A). Zwei stille
+    // unten aufbaut (siehe docs/devlog.md, Problem A). Zwei stille
     // Fehlerquellen, beide gegen echten, erlebten Schaden bestätigt
     // (Hand-Umsortieren hat die Reihenfolge einmal so beschädigt, dass eine
     // Git-History-Wiederherstellung nötig war):

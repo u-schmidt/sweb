@@ -7,7 +7,7 @@
  *  Entitäten unterschiedlichen Typs (z.B. ein Charakter und ein Konzept mit
  *  gleichem Titel) dieselbe Id bekommen, was Lookups anderswo in der App
  *  (z.B. full_timeline für Events) stillschweigend die falsche Entität
- *  treffen lässt. Siehe docs/ux-workflow-notes.md. */
+ *  treffen lässt. Siehe docs/devlog.md. */
 
 import { useState } from "react";
 import { invoke } from "../runtime/tauri";

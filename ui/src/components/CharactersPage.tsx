@@ -456,7 +456,7 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
                 volle Breite und eine eigene, klar umrandete Karte. Szenen und
                 Beziehungen laufen als Tabs im globalen SidePanel statt hier
                 im Hauptbereich (siehe railTabs oben und
-                docs/ux-workflow-notes.md, Problem 1). */}
+                docs/devlog.md, Problem 1). */}
             <div className="mt-6">
               <div className="flex items-center gap-2 mb-2">
                 <h2 className="text-sm font-semibold text-ink-secondary">Beschreibung</h2>

@@ -1,19 +1,84 @@
-# UX/workflow discussion — handoff notes (2026-09-07)
+# Devlog
 
-Captures a design conversation about how the app's *presentation layer* should
-evolve, separate from the data model (which both sides agreed is solid: modular,
-simple, `Common` + flat per-type structs, see [`src/model.rs`](../src/model.rs)).
-Nothing here has been built yet — this is a scoping/decision record so the
-insights survive across sessions.
+A running journal of how Sweb evolved through daily use: what felt wrong, what was investigated, what was decided and what happened afterwards. Dead ends and reverted ideas are kept on purpose.
 
-## Actual usage today
+Entries are kept as written at the time, so older ones can describe code that has changed since. For the current system, see [architecture.md](architecture.md). For the lasting design choices, see [decisions.md](decisions.md).
+
+Names and titles from the story used for testing are replaced with placeholders.
+
+## Overview
+
+The Foundation Review contains Problems A to C, which code comments refer to by name.
+
+| Status | Meaning |
+|---|---|
+| Context | Background for later entries |
+| Shipped | Built and still part of the app, possibly changed later |
+| Fixed | A bug that was resolved |
+| Partly shipped | Some parts built, others parked or dropped |
+| Superseded | Replaced by a later entry |
+| Reverted | Built and then rolled back |
+| Removed | Code that was deleted |
+| Open | Still unresolved |
+
+| Date | Entry | Status |
+|---|---|---|
+| 2026-09-07 | [Actual usage today](#actual-usage-today-2026-09-07) | Context |
+| 2026-09-07 | [The core diagnosis](#the-core-diagnosis-2026-09-07) | Context |
+| 2026-09-07 | [Problem 1 — assets diverge from the writing](#problem-1--assets-diverge-from-the-writing-2026-09-07) | Shipped |
+| 2026-09-07 | [Problem 2 — the scene editor is too raw](#problem-2--the-scene-editor-is-too-raw-2026-09-07) | Shipped |
+| 2026-09-07 | [Problem 3 — storylines don't work, and a better idea emerged](#problem-3--storylines-dont-work-and-a-better-idea-emerged-2026-09-07) | Superseded |
+| 2026-09-10 | [Problem 4 — character path is built but doesn't fit daily workflow](#problem-4--character-path-is-built-but-doesnt-fit-daily-workflow-2026-09-10) | Shipped |
+| 2026-09-10 | [Suggested next step](#suggested-next-step-2026-09-10) | Superseded |
+| 2026-09-10/11 | [Foundation Review](#foundation-review-2026-09-1011) | Partly shipped |
+| 2026-09-11 | [Known rough edge — stale cached graph after external edits](#known-rough-edge--stale-cached-graph-after-external-edits-2026-09-11) | Fixed |
+| 2026-09-11 | [Known watch-item — one-time freeze + wrong scene count in the real app](#known-watch-item--one-time-freeze--wrong-scene-count-in-the-real-app-2026-09-11) | Open |
+| 2026-09-11 | [Known dead code — the modal-based MarkdownEditor path](#known-dead-code--the-modal-based-markdowneditor-path-2026-09-11) | Removed |
+| 2026-09-12 | [Back-button consistency pass — done](#back-button-consistency-pass--done-2026-09-12) | Shipped |
+| 2026-09-12 | [Chapter-page "doesn't feel 100%" — brain-dump session](#chapter-page-doesnt-feel-100--brain-dump-session-2026-09-12) | Partly shipped |
+| 2026-09-12 | [Diff-view granularity — item #7 from the brain-dump, part A done](#diff-view-granularity--item-7-from-the-brain-dump-part-a-done-2026-09-12) | Partly shipped |
+| 2026-09-12 | [ManuscriptView — v1 shipped](#manuscriptview--v1-shipped-2026-09-12) | Shipped |
+| 2026-09-12 | [Item #5 from the brain-dump — focus-character avatar in scene cards](#item-5-from-the-brain-dump--focus-character-avatar-in-scene-cards-2026-09-12) | Reverted |
+| 2026-09-13 | [Manuskript-Seite nützlicher machen](#manuskript-seite-nützlicher-machen-2026-09-13) | Shipped |
+| 2026-09-13 | [Struktur-Werkzeuge im Lesefluss](#struktur-werkzeuge-im-lesefluss-2026-09-13) | Shipped |
+| 2026-09-13 | [TOC-Konzept, Teil 1: Struktur-Werkzeuge (siehe oben) + Navigation](#toc-konzept-teil-1-struktur-werkzeuge-siehe-oben--navigation-2026-09-13) | Shipped |
+| 2026-09-13 | [Manuskript-Ansicht als Struktur-Werkzeug, Teil 2: Szenen anlegen](#manuskript-ansicht-als-struktur-werkzeug-teil-2-szenen-anlegen-2026-09-13) | Shipped |
+| 2026-09-13 | [Timeline-Dualismus: Event + Szenen-Kette zusammen — geprüft, geparkt](#timeline-dualismus-event--szenen-kette-zusammen--geprüft-geparkt-2026-09-13) | Superseded |
+| 2026-09-13 | [Id collision across entity types: found via the workaround above](#id-collision-across-entity-types-found-via-the-workaround-above-2026-09-13) | Fixed |
+| 2026-09-13 | [Chapter titles clickable in ManuscriptView](#chapter-titles-clickable-in-manuscriptview-2026-09-13) | Shipped |
+| 2026-09-13 | [Multiple open editor entities instead of one](#multiple-open-editor-entities-instead-of-one-2026-09-13) | Shipped |
+| 2026-09-13 | [Statistics idea, scoped](#statistics-idea-scoped-2026-09-13) | Partly shipped |
+| 2026-09-13 | [Richer "Zuletzt bearbeitet" feed](#richer-zuletzt-bearbeitet-feed-2026-09-13) | Shipped |
+| 2026-09-13 | [Manuscript snapshot stats on the Story page](#manuscript-snapshot-stats-on-the-story-page-2026-09-13) | Shipped |
+| 2026-09-13 | [Thousands separator for word counts](#thousands-separator-for-word-counts-2026-09-13) | Shipped |
+| 2026-09-13 | [Sidebar unification (Chat + Context-Rail) revisited, still parked](#sidebar-unification-chat--context-rail-revisited-still-parked-2026-09-13) | Superseded |
+| 2026-09-14 | [Glossar: a third reference-document role for minor entities](#glossar-a-third-reference-document-role-for-minor-entities-2026-09-14) | Shipped |
+| 2026-09-14 | [Glossar gets its own nav view](#glossar-gets-its-own-nav-view-2026-09-14) | Shipped |
+| 2026-09-14 | [Glossar entries become editable/deletable](#glossar-entries-become-editabledeletable-2026-09-14) | Shipped |
+| 2026-09-15 | [Timeline-Dualismus: both parked restrictions lifted](#timeline-dualismus-both-parked-restrictions-lifted-2026-09-15) | Shipped |
+| 2026-09-15 | [Timeline-Dualismus: cross-type auto-repoint fix + real-story fork](#timeline-dualismus-cross-type-auto-repoint-fix--real-story-fork-2026-09-15) | Fixed |
+| 2026-09-15 | [Timeline-Dualismus: the "relocation vs. insertion" fix](#timeline-dualismus-the-relocation-vs-insertion-fix-2026-09-15) | Fixed |
+| 2026-09-15 | [Timeline-Dualismus: the actual rendering bug, found last](#timeline-dualismus-the-actual-rendering-bug-found-last-2026-09-15) | Fixed |
+| 2026-09-15 | [New entity doesn't auto-select after creation](#new-entity-doesnt-auto-select-after-creation-2026-09-15) | Fixed |
+| 2026-09-15 | [New scene auto-gets a first version](#new-scene-auto-gets-a-first-version-2026-09-15) | Shipped |
+| 2026-09-15 | [Manuscript view: first scene always re-expands](#manuscript-view-first-scene-always-re-expands-2026-09-15) | Fixed |
+| 2026-09-15 | [Manuscript scene header: whole row toggles, not just the chevron](#manuscript-scene-header-whole-row-toggles-not-just-the-chevron-2026-09-15) | Shipped |
+| 2026-09-15 | [Same clickable-header fix, extended to ChaptersPage's card](#same-clickable-header-fix-extended-to-chapterspages-card-2026-09-15) | Shipped |
+| 2026-09-15 | [Glossary entry promotion, v1](#glossary-entry-promotion-v1-2026-09-15) | Shipped |
+| 2026-09-15 | [Sidebar unification (Chat + Context-Rail) shipped](#sidebar-unification-chat--context-rail-shipped-2026-09-15) | Superseded |
+| 2026-09-15 | [Sidebar unification: dropped the stacked layout for a single tabbed column](#sidebar-unification-dropped-the-stacked-layout-for-a-single-tabbed-column-2026-09-15) | Shipped |
+| 2026-09-15 | [Glossary overview tile](#glossary-overview-tile-2026-09-15) | Shipped |
+
+---
+
+## Actual usage today (2026-09-07)
 
 Only 3 views get regular use: **Timeline** (navigate scenes), **scene editor**
 (write/edit content), **Chat panel** (discuss ideas). Everything else —
 Characters/Locations/Concepts/Storylines/Chapters pages, and GraphView — exists,
 works, but sits mostly unused.
 
-## The core diagnosis
+## The core diagnosis (2026-09-07)
 
 The app is **entity-complete but story-incomplete**: referential integrity
 between entities is modeled correctly (see edges in
@@ -35,7 +100,7 @@ compared to the purpose-built Timeline/Scenes/Chat views (1000+ lines each vs.
 
 ---
 
-## Problem 1 — assets diverge from the writing
+## Problem 1 — assets diverge from the writing (2026-09-07)
 
 **Symptom:** characters/locations/concepts are only "in memory" while writing a
 scene; they drift because updating them means leaving the scene (a nav-bar
@@ -206,7 +271,7 @@ the primary state, so tying the two together is simpler, not a shortcut.
 
 ---
 
-## Problem 2 — the scene editor is too raw
+## Problem 2 — the scene editor is too raw (2026-09-07)
 
 **Symptom:** Beats, finished prose, and Notizen (working notes from
 AI-collaboration) all live in one file and are shown as one undifferentiated
@@ -292,7 +357,7 @@ across navigation. Minor, noted so it's not a surprise regression later.
 
 ---
 
-## Problem 3 — storylines don't work, and a better idea emerged
+## Problem 3 — storylines don't work, and a better idea emerged (2026-09-07)
 
 **Diagnosis of the current `Storyline` entity:** structurally just two flat
 reference lists (`scenes: []`, `characters: []` —
@@ -409,13 +474,13 @@ existing nav-stack.
 
 ---
 
-## Problem 4 — character path is built but doesn't fit daily workflow (added 2026-09-10)
+## Problem 4 — character path is built but doesn't fit daily workflow (2026-09-10)
 
 **Symptom:** Problem 3 shipped `CharacterPathView` as a full-page destination
 — a horizontal "subway line" of stop-cards, reachable via "Pfad anzeigen" on
 `CharactersPage` or the Route-icon shortcut in `SceneContextRail`. In
 practice it doesn't get opened. That lines up with
-[Actual usage today](#actual-usage-today) above: only Timeline, the scene
+[Actual usage today](#actual-usage-today-2026-09-07) above: only Timeline, the scene
 editor, and Chat see daily use — this view is a fourth destination that
 requires leaving the one view (the editor) where the time actually goes.
 
@@ -515,7 +580,9 @@ existed.
 
 ---
 
-## Suggested next step (superseded — see Foundation Review below)
+## Suggested next step (2026-09-10)
+
+Superseded by the Foundation Review below.
 
 Problems 1–4 are built (see their Status lines above). The next actual
 priorities are set by the Foundation Review session below, not by this line —
@@ -523,7 +590,9 @@ it's kept here for history.
 
 ---
 
-## Foundation Review — 2026-09-10/11 (long session, no code changed)
+## Foundation Review (2026-09-10/11)
+
+A long review session. No code changed during the session itself.
 
 **Why this exists.** After Problem 4 shipped, a growing feeling set in that
 the app had "come over a peak" — every individual change was well-executed
@@ -2047,7 +2116,8 @@ the entity with no error at all.
 **Fixed** with a shared `yaml_scalar()` helper (`serde_yaml::to_string` on
 the value, trimmed) used everywhere a free-text field gets interpolated
 into hand-built frontmatter — quotes only the values that actually need
-it, byte-identical output for everything already working (e.g. "Kapitel 1 — Anfang" stays unquoted, confirmed by the existing test suite passing
+it, byte-identical output for everything already working (e.g. "Kapitel 1
+— Anfang" stays unquoted, confirmed by the existing test suite passing
 unchanged). Added regression tests for scene/chapter/event titles (and an
 event description) containing colons — checking not just that the write
 succeeds, but that `load_entities` finds the entity again afterward, since
@@ -2247,7 +2317,7 @@ clean throughout.
 ## Statistics idea, scoped (2026-09-13)
 
 User recalled two previously-parked ideas from memory: the statistics/
-activity view (#6 in the Chapters-page list, ~line 1343) and the Chat +
+activity view (#6 in the Chapters-page list) and the Chat +
 Context-Rail unification (Problem C #8). Chose to wait on the rail
 unification (still no strong signal from real usage of the now-populated
 rail — same "not yet" as 2026-09-11), and scope the statistics idea.

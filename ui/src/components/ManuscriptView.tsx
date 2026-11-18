@@ -1,6 +1,6 @@
 /** ManuscriptView — das ganze Buch als EIN durchgehender Lesefluss (alle
  *  Kapitel, in Lese-Reihenfolge), statt Kapitel für Kapitel wie ChaptersPage.
- *  Additiv (siehe docs/ux-workflow-notes.md, "Chapter-page brain-dump
+ *  Additiv (siehe docs/devlog.md, "Chapter-page brain-dump
  *  session") — ChaptersPage bleibt unverändert für Struktur-Arbeit
  *  (Reihenfolge/Notizen/Metadaten); diese Sicht ist bewusst NUR Lesen +
  *  Ausformulierung inline editieren (ManuscriptSceneCard, geteilt mit
@@ -18,7 +18,7 @@
  *  zuletzt gelesenen Szene", damit das DOM unabhängig von der Buchlänge klein
  *  bleibt, statt beim Öffnen das ganze Buch voll zu rendern.
  *
- *  Struktur-Werkzeuge im Lesefluss (siehe docs/ux-workflow-notes.md): beim
+ *  Struktur-Werkzeuge im Lesefluss (siehe docs/devlog.md): beim
  *  Lesen fällt oft erst auf, dass eine Szene eigentlich ein eigenes Kapitel
  *  sein sollte, oder dass sie zum Nachbar-Kapitel gehört — dafür bräuchte man
  *  sonst ChaptersPage (Kapitel wechseln, Reihenfolge-Panel, Szene entfernen/
@@ -35,7 +35,7 @@
  *  "Aus Kapitel entfernen" löst beide Kapitelzuordnungen, lässt die Szene
  *  samt Text bestehen und bietet Rückgängig an (wie in WritingDesk).
  *
- *  "Inhalt"-Seitenleisten-Tab (siehe docs/ux-workflow-notes.md, TOC-Konzept):
+ *  "Inhalt"-Seitenleisten-Tab (siehe docs/devlog.md, TOC-Konzept):
  *  ein eingeklapptes Manuskript IST bereits ein Inhaltsverzeichnis (Kapitel +
  *  Szenentitel) — kein zweiter Baum mit eigener Datenhaltung nötig, nur
  *  dieselben `chapterManuscripts`-Daten in der Seitenleiste gespiegelt, mit

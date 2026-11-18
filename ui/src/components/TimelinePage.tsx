@@ -218,7 +218,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
   //
   // `timeline_issues` läuft bewusst als zweiter, unabhängiger Aufruf statt in
   // full_timeline eingebettet zu werden (siehe Graph::validate_timeline,
-  // docs/ux-workflow-notes.md Problem A) — full_timeline hat drei weitere
+  // docs/devlog.md Problem A) — full_timeline hat drei weitere
   // Aufrufer (SceneContextRail, CharactersPage, CharacterPathTab), die keine
   // Rückgabeform-Änderung brauchen, um diese Warnung zu bekommen. Ein
   // fehlgeschlagener Issues-Aufruf blockiert die Timeline selbst nicht — sie
@@ -382,7 +382,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
   // würde die beiden Container-Arrays einfach hintereinanderhängen und jede
   // standalone-Szene strukturell ans Ende ALLER Events zwingen, egal wo sie
   // in der echten, bereits korrekt berechneten Kette liegt (siehe
-  // docs/ux-workflow-notes.md, Timeline-Dualismus -- das war die tatsächliche
+  // docs/devlog.md, Timeline-Dualismus -- das war die tatsächliche
   // Ursache von "Szenen landen immer hinter allen Events", nicht die
   // Fork-/Auto-Repoint-Bugs, die parallel dazu gefixt wurden).
   const visibleNodes: AxisNode[] = [];
@@ -1080,7 +1080,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
 
 // Zeigt an, wo full_timeline() heute schweigend eine Entscheidung trifft, die
 // eigentlich dem Nutzer gehört (siehe Graph::validate_timeline,
-// docs/ux-workflow-notes.md Problem A). Zwei Schweregrade: Fork/Dangling sind
+// docs/devlog.md Problem A). Zwei Schweregrade: Fork/Dangling sind
 // aktiv gefährlich (können die angezeigte Reihenfolge tatsächlich verfälschen)
 // und treiben Titel + Aufklapp-Standard; Ineffective ist harmlose, aber
 // irreführende Altlast (das Feld sieht wirksam aus, ist es aber nicht) und

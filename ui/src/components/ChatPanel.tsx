@@ -88,7 +88,7 @@ export default function ChatPanel({
   onInputChange: setInput,
 }: {
   // Rendert als EIN Tab-Inhalt im gemeinsamen SidePanel (siehe dessen
-  // Kommentar, docs/ux-workflow-notes.md Problem C #8) — kein eigenes
+  // Kommentar, docs/devlog.md Problem C #8) — kein eigenes
   // Aside/eigene Breite/eigenes Sichtbarkeits-Prop mehr hier; Sichtbarkeit
   // ist einfach "ist der Chat-Tab gerade ausgewählt", von SidePanel über
   // die pro Sicht gemerkte Tab-Auswahl entschieden. Der Composer lebt im

@@ -52,7 +52,7 @@ interface Props {
   // Sicht-Wechsel überleben (siehe editorScrollRef-Muster in App.tsx) — lösen
   // Problem C #9 (Collapse-Zustand geht beim Sicht-Wechsel verloren) und #10
   // (Scroll-Position im Manuskript nicht gemerkt), siehe
-  // docs/ux-workflow-notes.md.
+  // docs/devlog.md.
   scrollPositionsRef?: MutableRefObject<Record<string, number>>;
   collapsedScenesRef?: MutableRefObject<Set<string>>;
 }
@@ -166,7 +166,7 @@ export default function ChaptersPage({ entities, bodies, revisions, storyPath, s
   const unassignedScenes = allScenes.filter((s) => !s.chapter);
 
   // Chronologische Sortierung + Fokus/Status als Zeilen-Untertitel für die
-  // "Szene hinzufügen"-Auswahl (siehe docs/ux-workflow-notes.md, Scene-
+  // "Szene hinzufügen"-Auswahl (siehe docs/devlog.md, Scene-
   // Picker-Verbesserung): der Titel allein sagt oft nicht, welche Szene das
   // ist — "wer/wann" hilft mehr als Suche nach einem Namen, den man gerade
   // nicht weiß. Reihenfolge kommt aus `full_timeline` (dieselbe Quelle wie
@@ -300,7 +300,7 @@ export default function ChaptersPage({ entities, bodies, revisions, storyPath, s
   // lib/sidePanel.ts, gleiches Muster wie CharactersPage) — die Hauptfläche
   // bleibt dadurch ein reiner, durchgängiger Lesefluss statt Manuskript +
   // Verwaltungs-Chrome in derselben Spalte zu mischen (siehe
-  // docs/ux-workflow-notes.md, "manuscript-first chapter view").
+  // docs/devlog.md, "manuscript-first chapter view").
   const sidePanelTabs: SidePanelTab[] = selected
     ? [
         {
@@ -601,7 +601,7 @@ function CreateChapterModal({
 
   // Präfix in der Id selbst, nicht nur im Dateinamen -- sonst könnten ein
   // Kapitel und z.B. ein Event mit gleichem Titel dieselbe Id bekommen (siehe
-  // docs/ux-workflow-notes.md, "Timeline-Dualismus"-Fund).
+  // docs/devlog.md, "Timeline-Dualismus"-Fund).
   const fullId = id.trim();
   const finalId = fullId.startsWith("chapter-") ? fullId : fullId ? `chapter-${fullId}` : "";
   const duplicate = chapters.some((c) => c.id === finalId);

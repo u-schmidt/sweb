@@ -141,7 +141,7 @@ export default function ScenesView({
   // arbeite an Szene X, will die davor bearbeiten" braucht keinen Suchbegriff,
   // sondern eine reine Positionsangabe. Chronologie kommt aus `full_timeline`
   // (dieselbe Quelle wie Timeline/Pfad-Tab, keine zweite Sortierlogik, siehe
-  // docs/ux-workflow-notes.md) statt aus der rohen `entities`-Reihenfolge, die
+  // docs/devlog.md) statt aus der rohen `entities`-Reihenfolge, die
   // keine verlässliche Ordnung hat. `entities` steht bewusst in der
   // Abhängigkeitsliste, obwohl der Effekt selbst nichts daraus liest — sonst
   // bliebe `timeline` nach einem Reload stehen (derselbe Fehler wie eben erst
@@ -242,7 +242,7 @@ export default function ScenesView({
   // Notizen (Arbeitsmaterial aus der AI-Zusammenarbeit, keine Beats, fließt
   // nicht in die Kapitel-Ausformulierung ein) wandert in den globalen
   // SidePanel — analog zu ChaptersPage' Notizen-Tab, siehe
-  // docs/ux-workflow-notes.md. Dort auch direkt editierbar (Pencil/Eye-
+  // docs/devlog.md. Dort auch direkt editierbar (Pencil/Eye-
   // Umschalter, dasselbe Muster wie EntityQuickCard in SceneContextRail),
   // statt wie bisher nur lesend am Ende der Hauptspalte.
   const sidePanelTabs: SidePanelTab[] = selected
@@ -638,7 +638,7 @@ export default function ScenesView({
             {/* Versions-Umschalter — nur sichtbar, wenn es überhaupt eine Wahl
                 gibt (2+ Versionen) oder noch keine existiert (Erstanlage).
                 Der weit überwiegende Regelfall "genau eine Version" (~90% der
-                echten Szenen, siehe docs/ux-workflow-notes.md) braucht diesen
+                echten Szenen, siehe docs/devlog.md) braucht diesen
                 Auswahl-Zwischenschritt nicht — Version + Text erscheinen dann
                 direkt unten, siehe Versions-Body. */}
             {sceneVersions.length !== 1 && (
@@ -979,7 +979,7 @@ function SceneRelationFields({
   const present = draft.characters ?? entity.characters ?? [];
 
   // "Nach" ist gescoped, damit keine Kante entstehen kann, die die Timeline
-  // still ignoriert (siehe docs/ux-workflow-notes.md, "Timeline-Dualismus"):
+  // still ignoriert (siehe docs/devlog.md, "Timeline-Dualismus"):
   // - MIT Event: nur Geschwister-Szenen desselben Events (Reihenfolge
   //   innerhalb des Events; full_timeline() sortiert diese Gruppe eigenständig
   //   nach ihrer eigenen timeline-after-Kette).

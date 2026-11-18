@@ -299,7 +299,7 @@ fn event_body(title: &str) -> String {
 // den bisherigen Event-Nachfolger nicht verdrängen -- beide beanspruchten
 // danach denselben Vorgänger, und full_timeline() musste den Fork per
 // Tie-Break auflösen, statt dass der Nutzer je eine bewusste Entscheidung
-// dazu getroffen hätte (siehe docs/ux-workflow-notes.md, Timeline-Dualismus).
+// dazu getroffen hätte (siehe docs/devlog.md, Timeline-Dualismus).
 fn find_timeline_successor(loaded: &[parser::LoadedEntity], after_id: &str) -> Option<(PathBuf, String)> {
     loaded
         .iter()
@@ -442,7 +442,7 @@ fn would_create_cycle(loaded: &[parser::LoadedEntity], from_id: &str, after_id: 
 // eindeutig bleibt. Frühere Versionen hängten das Präfix hier zusätzlich an
 // den Dateinamen (aber nicht an die Id) -- das ließ z.B. ein Kapitel und ein
 // Event mit gleich benanntem Titel dieselbe Id teilen, siehe
-// docs/ux-workflow-notes.md.
+// docs/devlog.md.
 // Wenn `after` leer ist, wird das Event ans Ende der bestehenden Kette gehängt.
 // Wenn `after` gesetzt ist, wird der bisherige Nachfolger von `after` automatisch
 // auf das neue Event umgehängt (Auto-Repoint, verkettete Liste).
@@ -564,7 +564,7 @@ pub fn update_event(
     // NICHT umhängen -- der gehört nicht zu dieser Einfügung und bliebe
     // sonst fälschlich an der alten Stelle zurück (das ist der Bug, den ein
     // Reparaturversuch dieser Art auf der echten Story ausgelöst hat, siehe
-    // docs/ux-workflow-notes.md, Timeline-Dualismus). Nur bei einer echten
+    // docs/devlog.md, Timeline-Dualismus). Nur bei einer echten
     // Verschiebung (neuer Vorgänger hat nichts mit meiner alten Position zu
     // tun) soll der alte Nachfolger die Lücke schließen.
     let is_insertion = repositioned
@@ -664,7 +664,7 @@ pub fn delete_event(root: &Path, id: &str) -> Result<Vec<PathBuf>, String> {
 // Frühere Versionen bekamen hier zusätzlich einen `prefix`-Parameter, der nur
 // in den Dateinamen einfloss, nicht in die Id -- das ließ z.B. ein Kapitel
 // und einen Charakter mit gleich benanntem Titel dieselbe Id teilen, siehe
-// docs/ux-workflow-notes.md. `type_` ist der YAML-`type`-Wert (bestimmt
+// docs/devlog.md. `type_` ist der YAML-`type`-Wert (bestimmt
 // zugleich den Zielordner).
 pub fn create_entity(
     root: &Path,
@@ -1834,7 +1834,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    // Reproduziert den Bug aus dem Live-Report (docs/ux-workflow-notes.md,
+    // Reproduziert den Bug aus dem Live-Report (docs/devlog.md,
     // Timeline-Dualismus): ein Fork wird aufgelöst, indem event-b sich hinter
     // die Szene einreiht, die bereits denselben Vorgänger (event-a)
     // beanspruchte. event-b "verlässt" seine Stelle dabei nicht wirklich --
@@ -3047,7 +3047,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    // Reproduziert den Fork aus der Praxis (docs/ux-workflow-notes.md,
+    // Reproduziert den Fork aus der Praxis (docs/devlog.md,
     // Timeline-Dualismus): Kette event-a -> event-b. Eine neue, eventlose
     // Szene wird "nach event-a" eingefügt -- vor dem Fix fand
     // find_scene_successor keinen Event-Nachfolger, event-b behielt sein

@@ -1,5 +1,5 @@
 /** CharacterPathTab — vertikaler Charakter-Pfad als SidePanel-Tab (siehe
- *  docs/ux-workflow-notes.md, Problem 4). Ursprünglich Tab B des
+ *  docs/devlog.md, Problem 4). Ursprünglich Tab B des
  *  scene-gebundenen SceneContextRail ("wo war die Person davor, wo geht's
  *  danach hin?", ohne den Editor zu verlassen); inzwischen zweiter Tenant:
  *  CharactersPage nutzt denselben Tab, um den Pfad des gerade gewählten
@@ -14,7 +14,7 @@
  *  Ehemals gab es daneben noch CharacterPathView (horizontale "U-Bahn-
  *  Linie", eigene Seite) — inzwischen entfernt: mit zwei Tenants, die diesen
  *  Tab jederzeit erreichbar machen, trug die separate Seite ihr Gewicht
- *  nicht mehr (siehe docs/ux-workflow-notes.md). */
+ *  nicht mehr (siehe docs/devlog.md). */
 
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Crosshair, MapPin } from "lucide-react";
@@ -159,7 +159,7 @@ export function CharacterPathTab({
 }
 
 // Eine Station im vertikalen Pfad. Zwei getrennte Kanäle (siehe
-// docs/ux-workflow-notes.md Problem 4) statt einer gemeinsamen Farbe: der
+// docs/devlog.md Problem 4) statt einer gemeinsamen Farbe: der
 // Punkt ist nach Szenen-STATUS gefärbt (gray/amber/blue/emerald, dieselbe
 // Palette wie überall sonst, siehe statusMeta.tsx), "das ist die Szene, an
 // der ich gerade schreibe" ist ein Ring um den Punkt plus Kartenhighlight —

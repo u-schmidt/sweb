@@ -4,7 +4,7 @@
  *  Fließtext (Ausformulierung, Notizen, ...) geändert hat, ohne dass man
  *  dafür Git selbst bemühen müsste.
  *
- *  Wort- statt zeilenbasiert (siehe docs/ux-workflow-notes.md): echte Prosa
+ *  Wort- statt zeilenbasiert (siehe docs/devlog.md): echte Prosa
  *  hier nutzt kaum manuelle Zeilenumbrüche, ein Absatz ist also fast immer
  *  EINE lange Zeile. Ein zeilenbasierter Diff (wie bei Code) zeigt dann bei
  *  jeder noch so kleinen Änderung den kompletten Absatz als "alt entfernt,
