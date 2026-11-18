@@ -158,7 +158,7 @@ struct Settings {
     chat_session_warning_threshold: Option<usize>,
     // Pfad-Mappings host → container für den Agenten-Kontext. Der Hermes-Agent
     // läuft in einem Docker-Container und sieht nur dessen Mounts; Mac-Pfade
-    // (z.B. /Users/me/Documents/Obsidian) sind dort nicht direkt sichtbar.
+    // (z.B. /Users/name/Documents/Obsidian) sind dort nicht direkt sichtbar.
     // Sweb rechnet den Story-Pfad über diese Liste in den Container-Pfad um,
     // bevor er ihn dem Agenten mitgibt. Leer = keine Umrechnung (Agent läuft
     // nativ / kein Mount nötig).
@@ -238,7 +238,7 @@ fn save_settings(app: tauri::AppHandle, settings: Settings) -> Result<(), String
 
 // Rechnet einen Mac-Pfad über die konfigurierten agent_path_mappings in den
 // Container-Pfad um, den der Hermes-Agent sieht. Der Agent läuft in einem
-// Docker-Container und kann mit /Users/me/...-Pfaden nichts anfangen — er
+// Docker-Container und kann mit /Users/name/...-Pfaden nichts anfangen — er
 // braucht den /workspace/...-Pfad. Ohne Mappings (leer) wird der Pfad
 // unverändert zurückgegeben (Agent läuft nativ / kein Mount nötig).
 #[tauri::command]

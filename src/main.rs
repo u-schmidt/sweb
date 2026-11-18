@@ -9,9 +9,9 @@ use std::path::PathBuf;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let root = match args.get(1) {
-        Some(p) => PathBuf::from(p),
-        None => PathBuf::from("/path/to/story"),
+    let Some(root) = args.get(1).map(PathBuf::from) else {
+        eprintln!("Aufruf: cargo run -- /pfad/zum/story-ordner");
+        std::process::exit(2);
     };
 
     // Beim Start einmal laden und anzeigen.

@@ -75,4 +75,4 @@ cd .. && cargo tauri dev
 
 ## Datenmodell
 
-Siehe Obsidian: `/path/to/stories/` (Entities.md, Frontmatter.md, _beispiel/).
+Siehe [`docs/agent-skills/sweb-story-authoring/SKILL.md`](docs/agent-skills/sweb-story-authoring/SKILL.md) (Story-Dateibaum, Entitäten, Frontmatter).

@@ -299,7 +299,7 @@ export default function SettingsPage() {
                         arr[i] = { ...arr[i], host: e.target.value };
                         setDraft((d) => ({ ...d, agent_path_mappings: arr }));
                       }}
-                      placeholder="/Users/me/Documents/Obsidian"
+                      placeholder="/Users/name/Documents/Obsidian"
                       className="flex-1 bg-surface-1 border border-line-strong rounded px-2 py-1.5 text-xs text-ink focus:outline-none focus:border-ink-muted"
                     />
                     <span className="text-ink-faint text-xs">→</span>

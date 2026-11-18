@@ -193,7 +193,7 @@ pub fn parse_entity(frontmatter: &str) -> Result<Entity, String> {
 
 // ============ Tests ============
 // Inline-Unit-Tests. Die Frontmatter-Strings bilden die echte Struktur der
-// `_beispiel/`-Dateien nach (siehe /workspace/obsidian/example-story/),
+// `_beispiel/`-Dateien nach,
 // sind aber als String-Literale eingebettet — so laufen die Tests unabhängig
 // von Dateipfaden (Mac + Docker) und testen trotzdem die echte Struktur.
 

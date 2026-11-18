@@ -15,9 +15,9 @@ Die Sweb-App läuft als Tauri-Desktop-App auf dem Mac des Users. Der Hermes-Agen
 
 | Was | Mac-Pfad | Im Container (hier) |
 |---|---|---|
-| Code-Repo | `/Users/me/Documents/Programming/sweb` | `/workspace/programming/sweb` |
-| Story-Arbeitskopie | eine Story im Obsidian-Vault | gemäß den `agent_path_mappings` in den Sweb-Settings (z.B. `/workspace/obsidian/stories/<story>/`) |
-| Obsidian-Vault | `/path/to/vault` | `/workspace/obsidian/` |
+| Code-Repo | `/Users/name/Documents/Programming/sweb` | `/workspace/programming/sweb` |
+| Story-Arbeitskopie | eine Story im Obsidian-Vault | gemäß den `agent_path_mappings` in den Sweb-Settings (z.B. `/workspace/obsidian/Stories/<story>/`) |
+| Obsidian-Vault | `/Users/name/Documents/Obsidian/<vault>` | `/workspace/obsidian/` |
 | Image-Pool (extern) | vom User in den Settings gewählt | reiner Datei-Pfad — kein Mount nötig, Sweb läuft nativ auf dem Mac, NICHT im Container |
 
 **Wie du an den Story-Pfad kommst:** Der Sweb-Chat schickt den Story-Pfad im System-Prompt mit (`Story-Pfad: <Pfad>`), bereits in die Container-Sicht umgerechnet — du musst NICHT selbst mappen. Daneben stehen `Ansicht: <View>`, `Story: <Titel>` und ggf. `Offene Datei:`/`Fokussierte Entität:`. Nimm diese Zeile als Quelle der Wahrheit für `storyPath`.
