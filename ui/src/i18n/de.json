@@ -541,6 +541,7 @@
     "noConnections": "Keine Verbindungen."
   },
   "chat": {
+    "retryLoading": "Verlauf erneut laden",
     "retrySaving": "Verlauf erneut speichern",
     "sessions": "Sessions",
     "new": "Neue Unterhaltung",

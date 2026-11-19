@@ -159,6 +159,7 @@ export default function ChatPanel({
   const [saveErrors, setSaveErrors] = useState(() => new Map<string, HistoryFailure>());
   const saveError = storyPath && !historyLoading ? saveErrors.values().next().value : undefined;
   const [retryingHistory, setRetryingHistory] = useState(false);
+  const [reloadingHistory, setReloadingHistory] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const switcherRef = useRef<HTMLDivElement>(null);
@@ -248,6 +249,7 @@ export default function ChatPanel({
     setHistoryLoad({ path: "", error: null });
     setSaveErrors(new Map());
     setRetryingHistory(false);
+    setReloadingHistory(false);
     if (!storyPath) return;
 
     async function loadHistory() {
@@ -622,6 +624,38 @@ export default function ChatPanel({
       next.delete(sessionId);
       return next;
     });
+  }
+
+  // Lädt den Verlauf nach einem Lesefehler erneut. Unterhaltungen, die in der
+  // Zwischenzeit lokal entstanden sind, bleiben stehen (sie sind neuer als
+  // alles auf der Platte) und werden danach nachgespeichert.
+  async function retryLoadingHistory() {
+    const path = storyPathRef.current;
+    if (!path || reloadingHistory) return;
+    setReloadingHistory(true);
+    try {
+      await historyWrites.get(path);
+      const store = await invoke<ChatStore>("list_chat_sessions", { storyPath: path });
+      if (storyPathRef.current !== path) return;
+      const local = sessionsRef.current;
+      const localIds = new Set(local.map((session) => session.id));
+      const loaded = (store.sessions ?? []).map(withoutLegacyTitle);
+      const loadedIds = new Set(loaded.map((session) => session.id));
+      sessionsRef.current = [...loaded.filter((session) => !localIds.has(session.id)), ...local];
+      setSessions(sessionsRef.current);
+      if (!activeSessionIdRef.current) {
+        activeSessionIdRef.current = store.active_session_id ?? "";
+        setActiveSessionId(activeSessionIdRef.current);
+      }
+      setHistoryLoad({ path, error: null });
+      for (const session of local) {
+        if (!loadedIds.has(session.id)) persistSession(session);
+      }
+    } catch (error) {
+      if (storyPathRef.current === path) setHistoryLoad({ path, error: historyFailure(error) });
+    } finally {
+      if (storyPathRef.current === path) setReloadingHistory(false);
+    }
   }
 
   async function retrySavingHistory() {
@@ -1044,7 +1078,19 @@ export default function ChatPanel({
       <div className="px-4 py-3 border-t border-line shrink-0">
         {(readError || saveError) && (
           <div role="alert" className="mb-2 space-y-1 text-xs text-red-400 break-words">
-            {readError && <p>{typeof readError === "string" ? readError : commandErrorMessage(readError, t)}</p>}
+            {readError && (
+              <>
+                <p>{typeof readError === "string" ? readError : commandErrorMessage(readError, t)}</p>
+                <button
+                  type="button"
+                  onClick={retryLoadingHistory}
+                  disabled={reloadingHistory}
+                  className="text-ink-secondary underline underline-offset-2 disabled:opacity-50"
+                >
+                  {t("chat.retryLoading")}
+                </button>
+              </>
+            )}
             {saveError && (
               <>
                 <p>{typeof saveError === "string" ? saveError : commandErrorMessage(saveError, t)}</p>

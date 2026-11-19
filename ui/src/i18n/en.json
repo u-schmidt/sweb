@@ -541,6 +541,7 @@
     "noConnections": "No connections."
   },
   "chat": {
+    "retryLoading": "Retry loading history",
     "retrySaving": "Retry saving history",
     "sessions": "Conversations",
     "new": "New conversation",
