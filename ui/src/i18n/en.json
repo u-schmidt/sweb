@@ -540,6 +540,7 @@
     "noConnections": "No connections."
   },
   "chat": {
+    "retrySaving": "Retry saving history",
     "sessions": "Conversations",
     "new": "New conversation",
     "search": "Search conversations…",

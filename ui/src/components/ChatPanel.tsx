@@ -56,6 +56,24 @@ interface ChatStore {
   sessions: ChatSession[];
 }
 
+type HistoryFailure = string | CommandFailure;
+
+function historyFailure(error: unknown): HistoryFailure {
+  return error instanceof CommandError ? error.failure : String(error);
+}
+
+// Eine frisch geöffnete Chat-Ansicht wartet auch auf Schreibvorgänge der
+// vorherigen Ansicht, bevor sie den Verlauf derselben Story erneut lädt.
+const historyWrites = new Map<string, Promise<void>>();
+function queueHistoryWrite(path: string, write: () => Promise<void>) {
+  const pending = Promise.resolve(historyWrites.get(path)).then(write);
+  historyWrites.set(path, pending);
+  const forget = () => {
+    if (historyWrites.get(path) === pending) historyWrites.delete(path);
+  };
+  void pending.then(forget, forget);
+}
+
 let nextRun = 0;
 
 function freshSessionId(): string {
@@ -135,6 +153,12 @@ export default function ChatPanel({
   // ── Sessions ──
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string>("");
+  const [historyLoad, setHistoryLoad] = useState<{ path: string; error: HistoryFailure | null }>({ path: "", error: null });
+  const historyLoading = !!storyPath && historyLoad.path !== storyPath;
+  const readError = storyPath && !historyLoading ? historyLoad.error : null;
+  const [saveErrors, setSaveErrors] = useState(() => new Map<string, HistoryFailure>());
+  const saveError = storyPath && !historyLoading ? saveErrors.values().next().value : undefined;
+  const [retryingHistory, setRetryingHistory] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const switcherRef = useRef<HTMLDivElement>(null);
@@ -154,26 +178,20 @@ export default function ChatPanel({
   // eine veraltete activeSessionId aus seinem Erst-Render-Closure sehen —
   // die Ref hält immer den aktuellen Wert.
   const activeSessionIdRef = useRef(activeSessionId);
-  useEffect(() => {
-    activeSessionIdRef.current = activeSessionId;
-  }, [activeSessionId]);
   // Dieselbe Story-über-Zeit-Problematik gilt für storyPath: die Chat-Done-
   // Listener-Closure entsteht einmalig beim Mount (siehe SSE-Effect unten) —
   // öffnet der Nutzer den Chat, BEVOR eine Story geladen ist, und lädt dann
   // eine, würde persistSession() sonst für immer den leeren storyPath vom
   // Mount-Zeitpunkt sehen und Antworten stillschweigend nicht speichern.
   const storyPathRef = useRef(storyPath);
+  const runIdRef = useRef<string | null>(null);
   useEffect(() => {
+    if (storyPathRef.current !== storyPath && runIdRef.current) cancel();
     storyPathRef.current = storyPath;
   }, [storyPath]);
   // applyMessages() braucht den JEWEILS AKTUELLEN sessions-Stand synchron
   // (nicht erst nach dem nächsten Render) — siehe applyMessages weiter unten.
   const sessionsRef = useRef<ChatSession[]>(sessions);
-  useEffect(() => {
-    sessionsRef.current = sessions;
-  }, [sessions]);
-
-  const runIdRef = useRef<string | null>(null);
   // Generation der SSE-Listener-Registrierung (siehe der Effect weiter unten,
   // der sie hochzählt) — schützt vor doppelt verarbeiteten Events, wenn der
   // Effect mehrfach läuft (React StrictMode im Dev-Modus), bevor die vorige
@@ -222,20 +240,33 @@ export default function ChatPanel({
   // Sessions laden, sobald (oder wann immer) eine Story-Story bekannt ist.
   // Ohne storyPath bleibt die Session rein lokal (kein Roundtrip möglich).
   useEffect(() => {
-    if (!storyPath) {
-      setSessions([]);
-      setActiveSessionId("");
-      return;
+    let cancelled = false;
+    sessionsRef.current = [];
+    setSessions([]);
+    activeSessionIdRef.current = "";
+    setActiveSessionId("");
+    setHistoryLoad({ path: "", error: null });
+    setSaveErrors(new Map());
+    setRetryingHistory(false);
+    if (!storyPath) return;
+
+    async function loadHistory() {
+      try {
+        await historyWrites.get(storyPath);
+        if (cancelled) return;
+        const store = await invoke<ChatStore>("list_chat_sessions", { storyPath });
+        if (cancelled) return;
+        sessionsRef.current = (store.sessions ?? []).map(withoutLegacyTitle);
+        setSessions(sessionsRef.current);
+        activeSessionIdRef.current = store.active_session_id ?? "";
+        setActiveSessionId(activeSessionIdRef.current);
+        setHistoryLoad({ path: storyPath, error: null });
+      } catch (error) {
+        if (!cancelled) setHistoryLoad({ path: storyPath, error: historyFailure(error) });
+      }
     }
-    invoke<ChatStore>("list_chat_sessions", { storyPath })
-      .then((store) => {
-        setSessions((store.sessions ?? []).map(withoutLegacyTitle));
-        setActiveSessionId(store.active_session_id ?? "");
-      })
-      .catch(() => {
-        setSessions([]);
-        setActiveSessionId("");
-      });
+    void loadHistory();
+    return () => { cancelled = true; };
   }, [storyPath]);
 
   // Popover schließen bei Klick außerhalb (wie MultiEntityPickerField/FilterDropdown).
@@ -478,13 +509,13 @@ export default function ChatPanel({
     const current = prev.find((s) => s.id === id);
     let result: ChatSession;
     let nextSessions: ChatSession[];
+    const now = Math.floor(Date.now() / 1000);
     if (current) {
       const nextMessages = updater(current.messages);
-      result = { ...current, messages: nextMessages, title: current.title || deriveTitle(nextMessages) };
+      result = { ...current, messages: nextMessages, title: current.title || deriveTitle(nextMessages), updated_at: now };
       nextSessions = prev.map((s) => (s.id === id ? result : s));
     } else {
       const nextMessages = updater([]);
-      const now = Math.floor(Date.now() / 1000);
       result = { id, title: deriveTitle(nextMessages), created_at: now, updated_at: now, messages: nextMessages };
       nextSessions = [...prev, result];
     }
@@ -516,7 +547,7 @@ export default function ChatPanel({
     const current = prev.find((s) => s.id === sessionId);
     if (!current || !current.messages[index]) return;
     const nextMessages = current.messages.map((m, i) => (i === index ? { ...m, ...patch } : m));
-    const result: ChatSession = { ...current, messages: nextMessages };
+    const result: ChatSession = { ...current, messages: nextMessages, updated_at: Math.floor(Date.now() / 1000) };
     const nextSessions = prev.map((s) => (s.id === sessionId ? result : s));
     sessionsRef.current = nextSessions;
     setSessions(nextSessions);
@@ -566,13 +597,42 @@ export default function ChatPanel({
   function persistSession(session: ChatSession) {
     const path = storyPathRef.current;
     if (!path) return;
-    invoke<ChatStore>("save_chat_session", { storyPath: path, session })
-      .then((store) => {
-        sessionsRef.current = store.sessions ?? [];
-        setSessions(sessionsRef.current);
-        setActiveSessionId(store.active_session_id ?? session.id);
-      })
-      .catch((e) => console.warn("Session konnte nicht gespeichert werden:", e));
+
+    // Ältere Nachrichtenstände dürfen neuere weder auf der Platte noch in
+    // der Anzeige ersetzen. Die lokale Session bleibt bei Schreibfehlern da.
+    queueHistoryWrite(path, async () => {
+      if (storyPathRef.current === path && !sessionsRef.current.some((s) => s.id === session.id)) return;
+      try {
+        await invoke("save_chat_session", { storyPath: path, session });
+        if (storyPathRef.current === path && sessionsRef.current.includes(session)) {
+          clearSaveError(session.id);
+        }
+      } catch (error) {
+        if (storyPathRef.current === path) {
+          setSaveErrors((previous) => new Map(previous).set(session.id, historyFailure(error)));
+        }
+      }
+    });
+  }
+
+  function clearSaveError(sessionId: string) {
+    setSaveErrors((previous) => {
+      if (!previous.has(sessionId)) return previous;
+      const next = new Map(previous);
+      next.delete(sessionId);
+      return next;
+    });
+  }
+
+  async function retrySavingHistory() {
+    if (retryingHistory) return;
+    const path = storyPathRef.current;
+    setRetryingHistory(true);
+    for (const session of sessionsRef.current) {
+      if (saveErrors.has(session.id)) persistSession(session);
+    }
+    await historyWrites.get(path);
+    if (storyPathRef.current === path) setRetryingHistory(false);
   }
 
   function cancel() {
@@ -598,7 +658,7 @@ export default function ChatPanel({
 
   async function send(textOverride?: string) {
     const text = (textOverride ?? input).trim();
-    if (!text || busy) return;
+    if (!text || busy || historyLoading) return;
 
     setInput("");
     setError(null);
@@ -710,15 +770,25 @@ export default function ChatPanel({
       if (activeSessionId === id) switchSession("");
       return;
     }
-    invoke<ChatStore>("delete_chat_session", { storyPath, sessionId: id })
-      .then((store) => {
-        sessionsRef.current = store.sessions ?? [];
+    queueHistoryWrite(storyPath, async () => {
+      try {
+        const store = await invoke<ChatStore>("delete_chat_session", { storyPath, sessionId: id });
+        if (storyPathRef.current !== storyPath) return;
+        // Das Backend kennt nur gespeicherte Unterhaltungen. Andere lokale
+        // Unterhaltungen bleiben auch nach dem Löschen einer Session sichtbar.
+        sessionsRef.current = sessionsRef.current.filter((session) => session.id !== id);
         setSessions(sessionsRef.current);
-        const nextActive = store.active_session_id ?? "";
-        activeSessionIdRef.current = nextActive;
-        setActiveSessionId(nextActive);
-      })
-      .catch((e) => setError({ detail: String(e) }));
+        clearSaveError(id);
+        if (activeSessionIdRef.current === id) {
+          const next = sessionsRef.current.find((session) => session.id === store.active_session_id)
+            ?? [...sessionsRef.current].sort((a, b) => b.updated_at - a.updated_at)[0];
+          activeSessionIdRef.current = next?.id ?? "";
+          setActiveSessionId(activeSessionIdRef.current);
+        }
+      } catch (error) {
+        if (storyPathRef.current === storyPath) setError({ detail: String(error) });
+      }
+    });
   }
 
   const systemPrompt = context
@@ -771,7 +841,7 @@ export default function ChatPanel({
               )}
               <div className="max-h-64 overflow-auto py-1">
                 {sortedSessions.length === 0 ? (
-                  <p className="px-3 py-2 text-xs text-ink-faint">{t("chat.empty")}</p>
+                  !historyLoading && !readError && <p className="px-3 py-2 text-xs text-ink-faint">{t("chat.empty")}</p>
                 ) : matchingSessions.length === 0 ? (
                   <p className="px-3 py-2 text-xs text-ink-faint">{t("search.empty")}</p>
                 ) : (
@@ -851,7 +921,7 @@ export default function ChatPanel({
             {t("chat.longSession", { count: messages.length })} <button onClick={startNewSession} className="underline underline-offset-2 hover:text-amber-200">{t("chat.restart")}</button>
           </div>
         )}
-        {messages.length === 0 && !busy && (
+        {messages.length === 0 && !busy && !historyLoading && !readError && (
           <p className="text-xs text-ink-faint">
             {t("chat.emptyChat")}
           </p>
@@ -972,6 +1042,24 @@ export default function ChatPanel({
           (Modellname + Senden/Stop-Button) statt getrennter Border pro
           Element — Textfeld selbst trägt keine eigene Border mehr. */}
       <div className="px-4 py-3 border-t border-line shrink-0">
+        {(readError || saveError) && (
+          <div role="alert" className="mb-2 space-y-1 text-xs text-red-400 break-words">
+            {readError && <p>{typeof readError === "string" ? readError : commandErrorMessage(readError, t)}</p>}
+            {saveError && (
+              <>
+                <p>{typeof saveError === "string" ? saveError : commandErrorMessage(saveError, t)}</p>
+                <button
+                  type="button"
+                  onClick={retrySavingHistory}
+                  disabled={retryingHistory}
+                  className="text-ink-secondary underline underline-offset-2 disabled:opacity-50"
+                >
+                  {t("chat.retrySaving")}
+                </button>
+              </>
+            )}
+          </div>
+        )}
         <div className="border border-line-strong rounded-lg bg-surface-1 focus-within:border-ink-muted">
           <textarea
             value={input}
@@ -999,7 +1087,7 @@ export default function ChatPanel({
                 busy. */}
             <button
               onClick={() => (busy ? cancel() : send())}
-              disabled={!busy && !input.trim()}
+              disabled={!busy && (historyLoading || !input.trim())}
               title={t(busy ? "chat.cancel" : "chat.send")}
               aria-label={t(busy ? "chat.cancel" : "chat.send")}
               className={

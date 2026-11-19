@@ -359,13 +359,14 @@ struct ChatStore {
 
 fn read_chat_store(app: &tauri::AppHandle, story_path: &str) -> Result<ChatStore, SettingsError> {
     let path = chat_sessions_path(app, story_path)?;
-    if !path.exists() {
-        return Ok(ChatStore::default());
-    }
-    let raw = std::fs::read_to_string(&path).map_err(|e| SettingsError {
-        code: SettingsErrorCode::ChatSessionsReadFailed,
-        detail: e.to_string(),
-    })?;
+    let raw = match std::fs::read_to_string(&path) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(ChatStore::default()),
+        Err(e) => return Err(SettingsError {
+            code: SettingsErrorCode::ChatSessionsReadFailed,
+            detail: e.to_string(),
+        }),
+    };
     serde_json::from_str(&raw).map_err(|e| SettingsError {
         code: SettingsErrorCode::ChatSessionsInvalid,
         detail: format!("JSON error at line {}, column {}", e.line(), e.column()),
@@ -379,8 +380,7 @@ fn write_chat_store(app: &tauri::AppHandle, story_path: &str, store: &ChatStore)
     std::fs::write(&path, raw).map_err(|e| save_failed(e.to_string()))
 }
 
-// Liest alle Sessions einer Story. Gibt einen leeren Store zurück, wenn noch
-// keine Datei existiert oder sie kaputt ist (kein fataler Fehler).
+// Liest alle Sessions einer Story. Ohne Datei ist der Verlauf leer.
 #[tauri::command]
 fn list_chat_sessions(
     app: tauri::AppHandle,
