@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** CommandPalette — globale Suche (Cmd/Ctrl+K) über alle Entitäten einer
  *  Story: Titel UND Fließtext (Szenenprosa, Dokument-Body, ...), fuzzy via
  *  Fuse.js. Rein clientseitig — `entities`/`bodies` sind über load_story
@@ -30,6 +31,7 @@ const MAX_RESULTS = 30;
 const SNIPPET_RADIUS = 60;
 
 export default function CommandPalette({ open, onClose, entities, bodies, onOpenEditor, onNavigate }: Props) {
+  const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -89,13 +91,13 @@ export default function CommandPalette({ open, onClose, entities, bodies, onOpen
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onKeyDown}
-            placeholder="Story durchsuchen — Titel und Text…"
+            placeholder={t("search.placeholder")}
             className="flex-1 bg-transparent text-sm text-ink placeholder:text-ink-faint outline-none"
           />
         </div>
         <div className="flex-1 overflow-auto">
           {query.trim() && results.length === 0 && (
-            <p className="px-3 py-6 text-center text-sm text-ink-faint">Keine Treffer.</p>
+            <p className="px-3 py-6 text-center text-sm text-ink-faint">{t("search.empty")}</p>
           )}
           {results.map((r, i) => (
             <ResultRow
@@ -122,12 +124,6 @@ function colorFor(type: string): string {
   if (type === "scene-version") return ENTITY_TYPE_META.scene.color;
   return ENTITY_TYPE_META[type]?.color ?? "text-ink-faint";
 }
-function labelFor(type: string): string {
-  if (type === "scene-version") return "Version";
-  if (type === "document") return "Dokument";
-  return ENTITY_TYPE_META[type]?.singular ?? type;
-}
-
 function ResultRow({
   result,
   active,
@@ -139,6 +135,7 @@ function ResultRow({
   onClick: () => void;
   onMouseEnter: () => void;
 }) {
+  const { t } = useTranslation();
   const { item, matches } = result;
   const Icon = iconFor(item.type);
   const titleMatch = matches?.find((m: FuseResultMatch) => m.key === "title");
@@ -163,7 +160,7 @@ function ResultRow({
           <span className="text-sm text-ink truncate">
             {titleSnippet ? renderHighlighted(titleSnippet.text, titleSnippet.ranges) : item.title}
           </span>
-          <span className="text-[10px] uppercase tracking-wide text-ink-faint shrink-0">{labelFor(item.type)}</span>
+          <span className="text-[10px] uppercase tracking-wide text-ink-faint shrink-0">{t(`entity.${item.type}`, { defaultValue: item.type })}</span>
         </div>
         {bodySnippet && (
           <p className="text-xs text-ink-muted truncate mt-0.5">{renderHighlighted(bodySnippet.text, bodySnippet.ranges)}</p>

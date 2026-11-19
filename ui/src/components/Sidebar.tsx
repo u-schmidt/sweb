@@ -4,15 +4,14 @@
  *  er tut). */
 
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Home, BookOpen, Map, MapPin, Users, Lightbulb, Globe, Images, Layers, Network, NotebookText, Settings, Pencil, FileText, X, Search, ChevronDown, ChevronRight, LucideIcon } from "lucide-react";
 import { isMacTauriWindow } from "../runtime/tauri";
 import CommitButton from "./CommitButton";
 
-const SEARCH_SHORTCUT_HINT = isMacTauriWindow() ? "⌘K" : "Strg+K";
-
 type NavItem = {
   icon: LucideIcon;
-  label: string;
+  description?: string;
   view: string;
 };
 
@@ -23,33 +22,26 @@ type NavItem = {
 // Manuskript bleiben unter "Weitere Ansichten", bis sich zeigt, ob sie noch
 // jemand braucht.
 const MAIN_ITEMS: NavItem[] = [
-  { icon: Home, label: "Story", view: "story" },
-  { icon: Pencil, label: "Schreiben", view: "editor" },
-  { icon: Map, label: "Timeline", view: "timeline" },
+  { icon: Home, view: "story", description: "storyTip" },
+  { icon: Pencil, view: "editor", description: "editorTip" },
+  { icon: Map, view: "timeline", description: "timelineTip" },
 ];
 const REFERENCE_ITEMS: NavItem[] = [
-  { icon: Users, label: "Charaktere", view: "characters" },
-  { icon: MapPin, label: "Orte", view: "locations" },
-  { icon: Lightbulb, label: "Konzepte", view: "concepts" },
-  { icon: Globe, label: "Glossar", view: "glossary" },
-  { icon: Images, label: "Bilder", view: "images" },
+  { icon: Users, view: "characters" },
+  { icon: MapPin, view: "locations" },
+  { icon: Lightbulb, view: "concepts" },
+  { icon: Globe, view: "glossary" },
+  { icon: Images, view: "images" },
 ];
 const LEGACY_ITEMS: NavItem[] = [
-  { icon: NotebookText, label: "Manuskript", view: "manuscript" },
-  { icon: Layers, label: "Kapitel", view: "chapters" },
-  { icon: BookOpen, label: "Szenen", view: "scenes" },
-  { icon: Network, label: "Graph", view: "graph" },
+  { icon: NotebookText, view: "manuscript", description: "manuscriptTip" },
+  { icon: Layers, view: "chapters", description: "chaptersTip" },
+  { icon: BookOpen, view: "scenes", description: "scenesTip" },
+  { icon: Network, view: "graph", description: "graphTip" },
 ];
 const LEGACY_STORAGE_KEY = "sweb.legacyNavOpen";
-const PURPOSE: Record<string, string> = {
-  story: "Story-Übersicht", editor: "Schreiben: Gliederung und Text",
-  timeline: "Zeitliche Abfolge planen",
-  manuscript: "Manuskript lesen", chapters: "Kapitel und Lesereihenfolge organisieren",
-  scenes: "Szenen, Versionen und Metadaten verwalten", graph: "Verbindungen erkunden",
-};
-
 const BOTTOM_ITEMS: NavItem[] = [
-  { icon: Settings, label: "Einstellungen", view: "settings" },
+  { icon: Settings, view: "settings" },
 ];
 
 interface Props {
@@ -68,6 +60,8 @@ interface Props {
 }
 
 export default function Sidebar({ currentView, onNavigate, openEntities, onSelectEntity, onCloseEntity, onOpenSearch, storyPath, storyRefreshKey }: Props) {
+  const { t } = useTranslation();
+  const shortcut = isMacTauriWindow() ? "⌘K" : t("nav.searchShortcut");
   const [legacyOpen, setLegacyOpen] = useState(() => window.localStorage.getItem(LEGACY_STORAGE_KEY) === "1");
   const legacyActive = LEGACY_ITEMS.some((item) => item.view === currentView);
   const isActive = (view: string) =>
@@ -75,12 +69,13 @@ export default function Sidebar({ currentView, onNavigate, openEntities, onSelec
       : currentView === view;
   const renderItem = (item: NavItem) => {
     const Icon = item.icon;
+    const label = t(`nav.${item.view}`);
     const active = isActive(item.view);
     return (
       <button
         key={item.view}
         onClick={() => onNavigate(item.view)}
-        title={PURPOSE[item.view] ?? item.label}
+        title={item.description ? t(`nav.${item.description}`) : label}
         aria-current={active ? "page" : undefined}
         className={`
           w-full flex items-center gap-3
@@ -92,7 +87,7 @@ export default function Sidebar({ currentView, onNavigate, openEntities, onSelec
         `}
       >
         <Icon size={16} className="shrink-0" />
-        <span className="truncate">{item.label}</span>
+        <span className="truncate">{label}</span>
       </button>
     );
   };
@@ -102,16 +97,16 @@ export default function Sidebar({ currentView, onNavigate, openEntities, onSelec
       <div className="flex flex-col">
         <button
           onClick={onOpenSearch}
-          title={`Suchen (${SEARCH_SHORTCUT_HINT})`}
+          title={t("nav.searchTip", { shortcut })}
           className="w-full flex items-center gap-3 px-4 py-2 text-sm transition-colors cursor-pointer text-ink-muted hover:text-ink-secondary border-l-2 border-transparent hover:bg-surface-1/50"
         >
           <Search size={16} className="shrink-0" />
-          <span className="flex-1 text-left truncate">Suchen</span>
-          <span className="text-[10px] text-ink-faint shrink-0">{SEARCH_SHORTCUT_HINT}</span>
+          <span className="flex-1 text-left truncate">{t("nav.search")}</span>
+          <span className="text-[10px] text-ink-faint shrink-0">{shortcut}</span>
         </button>
         <div className="border-t border-line my-1" />
       </div>
-      <nav aria-label="Story-Navigation" className="flex-1 min-h-0 overflow-y-auto pb-2">
+      <nav aria-label={t("nav.storyNav")} className="flex-1 min-h-0 overflow-y-auto pb-2">
       {MAIN_ITEMS.slice(0, 2).map(renderItem)}
       {openEntities.length > 0 && (
         <div className="flex flex-col">
@@ -126,7 +121,7 @@ export default function Sidebar({ currentView, onNavigate, openEntities, onSelec
             >
               <button
                 onClick={() => onSelectEntity(entity.id)}
-                title={`Weiter schreiben: ${entity.title}`}
+                title={t("nav.resume", { title: entity.title })}
                 aria-current={entity.active ? "page" : undefined}
                 className="flex-1 min-w-0 flex items-center gap-3 cursor-pointer text-left"
               >
@@ -135,8 +130,8 @@ export default function Sidebar({ currentView, onNavigate, openEntities, onSelec
               </button>
               <button
                 onClick={() => onCloseEntity(entity.id)}
-                title={`Text schließen: ${entity.title}`}
-                aria-label={`Text schließen: ${entity.title}`}
+                title={t("nav.closeText", { title: entity.title })}
+                aria-label={t("nav.closeText", { title: entity.title })}
                 className="shrink-0 opacity-50 group-hover:opacity-100 focus-visible:opacity-100 text-ink-faint hover:text-ink-secondary p-0.5 rounded"
               >
                 <X size={12} />
@@ -157,7 +152,7 @@ export default function Sidebar({ currentView, onNavigate, openEntities, onSelec
           className="w-full flex items-center gap-3 px-4 py-2 text-xs text-ink-muted hover:text-ink-secondary cursor-pointer"
         >
           {legacyOpen || legacyActive ? <ChevronDown size={14} className="shrink-0" /> : <ChevronRight size={14} className="shrink-0" />}
-          Weitere Ansichten
+          {t("nav.moreViews")}
         </button>
         {(legacyOpen || legacyActive) && LEGACY_ITEMS.map(renderItem)}
         <CommitButton storyPath={storyPath} refreshKey={storyRefreshKey} />

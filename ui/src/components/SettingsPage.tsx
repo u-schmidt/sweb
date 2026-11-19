@@ -5,6 +5,8 @@
  *  den nativen Ordner-Dialog öffnet. */
 
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { applyLanguage, languageOptions, normalizeLanguage } from "../i18n";
 import { invoke } from "../runtime/tauri";
 import { applyTheme } from "../lib/theme";
 import {
@@ -38,6 +40,7 @@ const EMPTY: Settings = {
   default_story_folder: null,
   auto_copy_images: false,
   theme: "dark",
+  language: null,
   api_key: null,
   api_base_url: null,
   model: null,
@@ -48,10 +51,12 @@ const EMPTY: Settings = {
 };
 
 export default function SettingsPage() {
+  const { t } = useTranslation();
   const [draft, setDraft] = useState<Settings>(EMPTY);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   // Beim Mount die gespeicherten Settings laden.
   useEffect(() => {
@@ -81,31 +86,36 @@ export default function SettingsPage() {
   async function save() {
     setError(null);
     setSaved(false);
+    setSaving(true);
     try {
       await invoke("save_settings", { settings: draft });
+      await applyLanguage(draft.language);
       setSaved(true);
     } catch (e) {
       setError(String(e));
+    } finally {
+      setSaving(false);
     }
   }
 
   if (!loaded) {
     return (
-      <div className="p-6 text-ink-muted text-sm">Lade Einstellungen…</div>
+      <div className="p-6 text-ink-muted text-sm">{t("settings.loading")}</div>
     );
   }
 
   return (
     <div className="p-6 flex flex-col h-full overflow-auto">
       <div className="flex items-center gap-3 mb-6">
-        <h1 className="text-xl font-bold tracking-tight">Einstellungen</h1>
+        <h1 className="text-xl font-bold tracking-tight">{t("nav.settings")}</h1>
         <div className="flex-1" />
         <button
           onClick={save}
-          className="text-xs border border-line-strong hover:border-ink-muted px-3 py-1.5 rounded inline-flex items-center gap-1.5 text-ink-secondary hover:text-ink"
+          disabled={saving}
+          className="text-xs border border-line-strong hover:border-ink-muted px-3 py-1.5 rounded inline-flex items-center gap-1.5 text-ink-secondary hover:text-ink disabled:opacity-50"
         >
           <Save size={12} />
-          Speichern
+          {t("settings.save")}
         </button>
       </div>
 
@@ -118,7 +128,7 @@ export default function SettingsPage() {
       {saved && (
         <div className="mb-4 flex items-center gap-2 text-positive-text text-sm bg-positive-bg border border-positive-border rounded px-3 py-2">
           <Check size={14} />
-          Einstellungen gespeichert.
+          {t("settings.saved")}
         </div>
       )}
 
@@ -126,29 +136,29 @@ export default function SettingsPage() {
         {/* ── Story ── */}
         <section>
           <h2 className="text-xs font-medium text-ink-secondary uppercase tracking-wide mb-3 flex items-center gap-2">
-            <FolderOpen size={13} /> Story
+            <FolderOpen size={13} /> {t("nav.story")}
           </h2>
           <div className="space-y-3">
             <label className="block text-sm">
-              <span className="text-ink-muted text-xs">Standard-Ordner (Startpunkt des Story-Dialogs)</span>
+              <span className="text-ink-muted text-xs">{t("settings.storyFolder")}</span>
               <div className="flex gap-2 mt-1">
                 <input
                   value={draft.default_story_folder ?? ""}
                   onChange={(e) => setDraft((d) => ({ ...d, default_story_folder: e.target.value || null }))}
-                  placeholder="Kein Standard-Ordner"
+                  placeholder={t("settings.noStoryFolder")}
                   className="flex-1 bg-surface-1 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:outline-none focus:border-ink-muted"
                 />
                 <button
                   onClick={() => pickFolder("default_story_folder")}
                   className="text-xs border border-line-strong hover:border-ink-muted px-2 py-1.5 rounded inline-flex items-center gap-1 text-ink-secondary hover:text-ink shrink-0"
                 >
-                  <FolderSearch size={12} /> Durchsuchen…
+                  <FolderSearch size={12} /> {t("settings.browse")}
                 </button>
               </div>
             </label>
 
             <div className="text-sm">
-              <span className="text-ink-muted text-xs">Zuletzt geöffnete Story (Auto-Open)</span>
+              <span className="text-ink-muted text-xs">{t("settings.lastStory")}</span>
               <div className="mt-1 text-ink-secondary text-xs truncate">
                 {draft.last_story_path || "—"}
               </div>
@@ -159,23 +169,23 @@ export default function SettingsPage() {
         {/* ── Bilder ── */}
         <section>
           <h2 className="text-xs font-medium text-ink-secondary uppercase tracking-wide mb-3 flex items-center gap-2">
-            <Image size={13} /> Bilder
+            <Image size={13} /> {t("nav.images")}
           </h2>
           <div className="space-y-3">
             <label className="block text-sm">
-              <span className="text-ink-muted text-xs">Bild-Pool-Ordner</span>
+              <span className="text-ink-muted text-xs">{t("settings.imagePool")}</span>
               <div className="flex gap-2 mt-1">
                 <input
                   value={draft.image_pool_path ?? ""}
                   onChange={(e) => setDraft((d) => ({ ...d, image_pool_path: e.target.value || null }))}
-                  placeholder="Kein Bild-Pool"
+                  placeholder={t("settings.noImagePool")}
                   className="flex-1 bg-surface-1 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:outline-none focus:border-ink-muted"
                 />
                 <button
                   onClick={() => pickFolder("image_pool_path")}
                   className="text-xs border border-line-strong hover:border-ink-muted px-2 py-1.5 rounded inline-flex items-center gap-1 text-ink-secondary hover:text-ink shrink-0"
                 >
-                  <FolderSearch size={12} /> Durchsuchen…
+                  <FolderSearch size={12} /> {t("settings.browse")}
                 </button>
               </div>
             </label>
@@ -188,7 +198,7 @@ export default function SettingsPage() {
                 className="accent-ink-secondary"
               />
               <span className="text-ink-secondary">
-                Bilder beim Import automatisch in den Story-Ordner kopieren
+                {t("settings.autoCopyImages")}
               </span>
             </label>
           </div>
@@ -197,36 +207,54 @@ export default function SettingsPage() {
         {/* ── Darstellung ── */}
         <section>
           <h2 className="text-xs font-medium text-ink-secondary uppercase tracking-wide mb-3 flex items-center gap-2">
-            <Palette size={13} /> Darstellung
+            <Palette size={13} /> {t("settings.appearance")}
           </h2>
           <label className="block text-sm">
-            <span className="text-ink-muted text-xs">Theme</span>
+            <span className="text-ink-muted text-xs">{t("settings.theme")}</span>
             <div className="mt-1">
               <Dropdown
                 value={draft.theme}
                 options={[
-                  { value: "dark", label: "Dunkel" },
-                  { value: "light", label: "Hell" },
+                  { value: "dark", label: t("settings.dark") },
+                  { value: "light", label: t("settings.light") },
                 ]}
                 onChange={(v) => {
                   setDraft((d) => ({ ...d, theme: v }));
                   applyTheme(v); // Live-Vorschau, unabhängig vom "Speichern"-Klick
                 }}
-                placeholder="Theme wählen…"
+                placeholder={t("settings.chooseTheme")}
                 className="w-full"
               />
             </div>
           </label>
+          <div className="mt-3">
+            <label htmlFor="ui-language" className="text-ink-muted text-xs">{t("settings.language")}</label>
+            <select
+              id="ui-language"
+              value={normalizeLanguage(draft.language)}
+              disabled={saving}
+              onChange={(event) => {
+                setDraft((current) => ({ ...current, language: normalizeLanguage(event.target.value) }));
+                setSaved(false);
+              }}
+              className="mt-1 block w-full bg-surface-1 border border-line-strong rounded px-2 py-1.5 text-sm text-ink"
+            >
+              <option value="auto">{t("settings.automaticLanguage")}</option>
+              {languageOptions.map(({ value, label }) => (
+                <option key={value} value={value} lang={value}>{label}</option>
+              ))}
+            </select>
+          </div>
         </section>
 
         {/* ── Hermes-Chat ── */}
         <section>
           <h2 className="text-xs font-medium text-ink-secondary uppercase tracking-wide mb-3 flex items-center gap-2">
-            <Bot size={13} /> Hermes-Chat
+            <Bot size={13} /> {t("settings.chat")}
           </h2>
           <div className="space-y-3">
             <label className="block text-sm">
-              <span className="text-ink-muted text-xs">API-Server-URL</span>
+              <span className="text-ink-muted text-xs">{t("settings.serverUrl")}</span>
               <input
                 value={draft.api_base_url ?? ""}
                 onChange={(e) => setDraft((d) => ({ ...d, api_base_url: e.target.value || null }))}
@@ -235,29 +263,29 @@ export default function SettingsPage() {
               />
             </label>
             <label className="block text-sm">
-              <span className="text-ink-muted text-xs">API-Key (wird nur lokal in der Settings-Datei gespeichert)</span>
+              <span className="text-ink-muted text-xs">{t("settings.apiKey")}</span>
               <input
                 type="password"
                 value={draft.api_key ?? ""}
                 onChange={(e) => setDraft((d) => ({ ...d, api_key: e.target.value || null }))}
-                placeholder="API_SERVER_KEY aus der Hermes-.env"
+                placeholder={t("settings.apiKeyPlaceholder")}
                 className="mt-1 w-full bg-surface-1 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:outline-none focus:border-ink-muted"
               />
             </label>
             <label className="block text-sm">
-              <span className="text-ink-muted text-xs">Modell (leer = Server-Standard)</span>
+              <span className="text-ink-muted text-xs">{t("settings.model")}</span>
               <input
                 value={draft.model ?? ""}
                 onChange={(e) => setDraft((d) => ({ ...d, model: e.target.value || null }))}
-                placeholder="z.B. deepseek-v4-flash:0731-cloud"
+                placeholder={t("settings.modelPlaceholder")}
                 className="mt-1 w-full bg-surface-1 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:outline-none focus:border-ink-muted"
               />
               <span className="text-ink-faint text-xs">
-                Leer lassen, damit der Hermes-API-Server sein Standardmodell (config.yaml → model.default) nutzt.
+                {t("settings.modelHelp")}
               </span>
             </label>
             <label className="block text-sm">
-              <span className="text-ink-muted text-xs">Session-Warnung ab (Nachrichten)</span>
+              <span className="text-ink-muted text-xs">{t("settings.warningThreshold")}</span>
               <input
                 type="number"
                 min={1}
@@ -271,24 +299,24 @@ export default function SettingsPage() {
                 className="mt-1 w-full bg-surface-1 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:outline-none focus:border-ink-muted"
               />
               <span className="text-ink-faint text-xs">
-                Ab dieser Nachrichtenanzahl zeigt das Chat-Panel eine „Neue Session empfohlen"-Warnung.
+                {t("settings.warningHelp")}
               </span>
             </label>
             <label className="block text-sm">
-              <span className="text-ink-muted text-xs">Zusätzliche Agenten-Anweisungen</span>
+              <span className="text-ink-muted text-xs">{t("settings.agentInstructions")}</span>
               <textarea
                 value={draft.agent_instructions_extra ?? ""}
                 onChange={(e) => setDraft((d) => ({ ...d, agent_instructions_extra: e.target.value || null }))}
-                placeholder="z.B. Lade zuerst den Skill `sweb-story-authoring`."
+                placeholder={t("settings.instructionsPlaceholder")}
                 rows={2}
                 className="mt-1 w-full bg-surface-1 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:outline-none focus:border-ink-muted resize-none"
               />
               <span className="text-ink-faint text-xs">
-                Wird an den System-Prompt des Chat-Agenten angehängt (z.B. ein Skill-Hinweis).
+                {t("settings.instructionsHelp")}
               </span>
             </label>
             <div className="text-sm">
-              <span className="text-ink-muted text-xs">Pfad-Mappings (host → container)</span>
+              <span className="text-ink-muted text-xs">{t("settings.pathMappings")}</span>
               <div className="mt-1 space-y-1.5">
                 {(draft.agent_path_mappings ?? []).map((m, i) => (
                   <div key={i} className="flex gap-1.5 items-center">
@@ -319,7 +347,7 @@ export default function SettingsPage() {
                         arr.splice(i, 1);
                         setDraft((d) => ({ ...d, agent_path_mappings: arr }));
                       }}
-                      title="Mapping entfernen"
+                      title={t("settings.removeMapping")}
                       className="text-ink-faint hover:text-red-400 p-1 rounded shrink-0"
                     >
                       <X size={12} />
@@ -335,11 +363,11 @@ export default function SettingsPage() {
                   }
                   className="text-xs text-ink-muted hover:text-ink-secondary inline-flex items-center gap-1"
                 >
-                  <Plus size={11} /> Mapping hinzufügen
+                  <Plus size={11} /> {t("settings.addMapping")}
                 </button>
               </div>
               <span className="text-ink-faint text-xs">
-                Rechnet den Story-Pfad in den Container-Pfad um, den der Agent sieht (Docker-Mounts). Leer = kein Mapping.
+                {t("settings.mappingHelp")}
               </span>
               {/* Live-Warnung: Mappings sind konfiguriert, aber keins passt auf
                   den aktuellen Story-Pfad — dann bekäme der Agent den rohen
@@ -352,8 +380,7 @@ export default function SettingsPage() {
                 (draft.agent_path_mappings ?? []).length > 0 &&
                 !(draft.agent_path_mappings ?? []).some((m) => pathMappingMatches(draft.last_story_path!, m.host)) && (
                   <p className="mt-1.5 text-xs text-amber-400 bg-amber-950/40 border border-amber-800 rounded px-2 py-1.5">
-                    Kein Mapping passt auf den aktuellen Story-Pfad ({draft.last_story_path}). Der Agent bekäme diesen
-                    Pfad unverändert — prüfe Groß-/Kleinschreibung und Präfix.
+                    {t("settings.mappingWarning", { path: draft.last_story_path })}
                   </p>
                 )}
             </div>
@@ -366,7 +393,7 @@ export default function SettingsPage() {
         {/* ── Sicherheitsnetz ── */}
         <section>
           <h2 className="text-xs font-medium text-ink-secondary uppercase tracking-wide mb-3 flex items-center gap-2">
-            <History size={13} /> Sicherheitsnetz
+            <History size={13} /> {t("settings.versioning")}
           </h2>
           <div className="space-y-3">
             <label className="flex items-center gap-3 text-sm cursor-pointer">
@@ -376,13 +403,10 @@ export default function SettingsPage() {
                 onChange={(e) => setDraft((d) => ({ ...d, git_versioning_enabled: e.target.checked }))}
                 className="accent-ink-secondary"
               />
-              <span className="text-ink-secondary">Git-Verlauf für Storys aktivieren</span>
+              <span className="text-ink-secondary">{t("settings.enableGit")}</span>
             </label>
             <p className="text-xs text-ink-faint">
-              Legt pro Story unsichtbar ein lokales Git-Repo an und macht vor/nach jeder Chat-Anfrage einen
-              Checkpoint-Commit — ein Fallback, falls der Agent etwas Ungewolltes ändert. Wiederherstellen geht aktuell
-              nur extern über die Git-CLI oder einen GUI-Client im Story-Ordner, es gibt noch keine Verlaufs-Ansicht in
-              Sweb.
+              {t("settings.gitHelp")}
             </p>
           </div>
         </section>

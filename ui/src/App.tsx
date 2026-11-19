@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { invoke, listen, isMacTauriWindow } from "./runtime/tauri";
-import { applyTheme } from "./lib/theme";
 import { editorDraftStore } from "./lib/draftStore";
 import { editorDraftKey, patchDraftSave, StoryLoadScope, type StorySnapshot } from "./lib/editorDraft";
 import { resolveEditorEntity } from "./lib/editorEntity";
@@ -25,7 +25,7 @@ import GraphView from "./components/graph/GraphView";
 import EditorView from "./components/EditorView";
 import WritingDesk, { firstDeskTarget } from "./components/WritingDesk";
 import type { Selection } from "./components/CodeMirrorEditor";
-import type { StoryData } from "./types";
+import type { Settings, StoryData } from "./types";
 
 // Menschenlesbare Labels für den Chat-Kontext ("Ansicht: …") — die internen
 // View-Keys (siehe Sidebar.tsx NAV_ITEMS) sind für den Agenten-Kontext sonst
@@ -73,7 +73,9 @@ const DESK_RESUME_KEY = "sweb.deskLastText:";
 // titleBarStyle "Overlay" (tauri.conf.json) über dem Inhalt schweben.
 const RESERVE_TRAFFIC_LIGHTS = isMacTauriWindow();
 
-function App() {
+function App({ startupSettings }: { startupSettings: Settings | null }) {
+  const { t } = useTranslation();
+  const viewLabel = (view: string) => t(`nav.${view}`, { defaultValue: view });
   const [loadedStory, setLoadedStory] = useState<StorySnapshot | null>(null);
   const [storyPath, setStoryPath] = useState<string | null>(null);
   const [, setDraftRevision] = useState(0);
@@ -139,7 +141,12 @@ function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
   // Globaler Ladezustand für den Header-Indikator (null = nichts lädt).
-  const [loading, setLoading] = useState<string | null>(null);
+  const [loading, setLoading] = useState<
+    { key: "app.creatingStory" | "app.loadingStory" } | { text: string } | null
+  >(null);
+  const setImagePoolLoading = useCallback((text: string | null) => {
+    setLoading(text === null ? null : { text });
+  }, []);
   const [refreshing, setRefreshing] = useState(false);
   // Zählt bei jedem manuellen Refresh hoch -- Views mit einem eigenen,
   // von `entities`/`bodies` entkoppelten Fetch (aktuell nur TimelinePage,
@@ -371,25 +378,14 @@ function App() {
     };
   }, [storyPath]);
 
-  // Beim Start: die gespeicherten Settings laden und die letzte Story
-  // automatisch öffnen, wenn der Pfad noch existiert. Sonst bleibt die App
-  // leer und der Nutzer öffnet manuell.
+  // Die zuletzt geöffnete Story wiederherstellen, falls ein Pfad gespeichert ist.
   useEffect(() => {
-    (async () => {
-      try {
-        const settings = await invoke<{ last_story_path: string | null; image_pool_path: string | null; theme?: string | null }>("load_settings");
-        applyTheme(settings.theme);
-        if (settings.image_pool_path) setImagePoolPath(settings.image_pool_path);
-        if (settings.last_story_path) {
-          selectStory(settings.last_story_path);
-          await loadStory(settings.last_story_path);
-        }
-      } catch (e) {
-        // Settings sind optional — kein Fehler, wenn sie fehlen/kaputt sind.
-        console.warn("Settings konnten nicht geladen werden:", e);
-      }
-    })();
-  }, []);
+    if (startupSettings?.image_pool_path) setImagePoolPath(startupSettings.image_pool_path);
+    if (startupSettings?.last_story_path) {
+      selectStory(startupSettings.last_story_path);
+      void loadStory(startupSettings.last_story_path);
+    }
+  }, [startupSettings]);
 
   // Öffnet den nativen Ordner-Dialog und lädt die gewählte Story.
   async function openStory() {
@@ -410,7 +406,7 @@ function App() {
   async function createStory(title: string) {
     try {
       setError(null);
-      setLoading("Lege Story an…");
+      setLoading({ key: "app.creatingStory" });
       const path = await invoke<string | null>("create_story", { title });
       if (path) {
         selectStory(path);
@@ -426,7 +422,7 @@ function App() {
   async function loadStory(path: string) {
     const generation = loadScope.current.begin(path);
     if (generation === null) return;
-    setLoading("Lade Story…");
+    setLoading({ key: "app.loadingStory" });
     try {
       setError(null);
       const result = await invoke<StoryData>("load_story", { path });
@@ -495,7 +491,7 @@ function App() {
         storyPath: storyPath ?? "",
         imagePoolPath,
         onPickImagePool: pickImagePool,
-        onImagePoolLoading: setLoading,
+        onImagePoolLoading: setImagePoolLoading,
         onReload: () => loadStory(storyPath ?? ""),
         onFocusChange: (id: string | null) => {
           setFocusedByView(prev => ({ ...prev, [currentView]: id }));
@@ -545,9 +541,9 @@ function App() {
     .join(" | ");
 
   const chatContextSummary = [
-    `Ansicht: ${VIEW_LABELS[currentView] ?? (currentView === "editor" ? "Schreiben" : currentView)}`,
+    t("app.viewContext", { view: viewLabel(currentView) }),
     storyEntity ? `Story: ${storyEntity.title}` : null,
-    editorEntity ? `Text: ${editorResolution?.displayTitle}` : focused ? `Auswahl: ${focused.title}` : null,
+    editorEntity ? t("app.textContext", { title: editorResolution?.displayTitle }) : focused ? t("app.selectionContext", { title: focused.title }) : null,
   ].filter((line): line is string => line !== null);
 
   return (
@@ -572,8 +568,8 @@ function App() {
             ungespeicherte Änderungen weg (siehe registerBeforeNavigate). */}
         {navStack.length > 0 && (
           <button
-            title={`Zurück zu ${VIEW_LABELS[navStack[navStack.length - 1].view] ?? navStack[navStack.length - 1].view}`}
-            aria-label="Zurück"
+            title={t("app.backTo", { view: viewLabel(navStack[navStack.length - 1].view) })}
+            aria-label={t("app.back")}
             className="w-7 h-7 rounded inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-1 shrink-0"
             onClick={goBack}
           >
@@ -582,8 +578,8 @@ function App() {
         )}
         {navStack.length > 1 && (
           <button
-            title={`Zurück zur Übersicht (${VIEW_LABELS[navStack[0].view] ?? navStack[0].view})`}
-            aria-label="Zurück zur Übersicht"
+            title={t("app.overviewOf", { view: viewLabel(navStack[0].view) })}
+            aria-label={t("app.overview")}
             className="w-7 h-7 rounded inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-1 shrink-0"
             onClick={goToRoot}
           >
@@ -604,17 +600,17 @@ function App() {
         {unsavedDrafts.length > 0 && (
           <button
             onClick={() => openEditor(unsavedDrafts.find((entry) => entry.snapshot.error || entry.snapshot.externalChange !== null)?.entityKey ?? unsavedDrafts[0].entityKey)}
-            title="Erhaltenen Entwurf öffnen"
+            title={t("app.openDraft")}
             className="text-xs text-amber-400 px-2 py-1 rounded hover:bg-surface-1"
           >
-            {unsavedDrafts.length} {unsavedDrafts.length === 1 ? "Entwurf nicht gespeichert" : "Entwürfe nicht gespeichert"}
+            {t("app.unsavedDrafts", { count: unsavedDrafts.length })}
           </button>
         )}
 
         {loading && (
           <span className="text-xs text-ink-secondary inline-flex items-center gap-2">
             <Loader2 size={12} className="animate-spin" />
-            {loading}
+            {"key" in loading ? t(loading.key) : loading.text}
           </span>
         )}
 
@@ -623,19 +619,19 @@ function App() {
           onClick={() => setNewStoryOpen(true)}
         >
           <Plus size={13} />
-          Neu
+          {t("app.new")}
         </button>
         <button
           className="text-xs px-1.5 py-1 rounded inline-flex items-center gap-1 text-ink-muted hover:text-ink hover:bg-surface-1"
           onClick={openStory}
         >
           <FolderOpen size={13} />
-          Öffnen
+          {t("app.open")}
         </button>
         {story && (
           <button
-            title="Story durchsuchen (Strg/⌘+K)"
-            aria-label="Story durchsuchen"
+            title={t("app.searchTip")}
+            aria-label={t("app.searchStory")}
             className="w-7 h-7 rounded inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-1"
             onClick={() => setPaletteOpen(true)}
           >
@@ -644,8 +640,8 @@ function App() {
         )}
         {story && (
           <button
-            title="Aktuelle Sicht neu laden (z.B. wenn der Agent im Hintergrund etwas geändert hat)"
-            aria-label="Neu laden"
+            title={t("app.reloadTip")}
+            aria-label={t("app.reload")}
             disabled={refreshing}
             className="w-7 h-7 rounded inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-1 disabled:opacity-40"
             onClick={refresh}
@@ -654,8 +650,8 @@ function App() {
           </button>
         )}
         <button
-          title="Seitenleiste"
-          aria-label="Seitenleiste"
+          title={t("app.sidePanel")}
+          aria-label={t("app.sidePanel")}
           className={`w-7 h-7 rounded inline-flex items-center justify-center ${
             sidePanelOpen ? "text-ink bg-surface-1" : "text-ink-muted hover:text-ink hover:bg-surface-1"
           }`}
@@ -680,11 +676,11 @@ function App() {
 
         <ImageUsageContext.Provider value={imageUsage}>
         <div className="flex-1 min-w-0 min-h-0 overflow-auto">
-          {error && <p className="text-red-400 text-sm p-6">Fehler: {error}</p>}
+          {error && <p className="text-red-400 text-sm p-6">{t("app.error", { detail: error })}</p>}
 
           {!story && !error && (
             <div className="p-6 text-ink-muted">
-              Wähle einen Story-Ordner, um den Graph zu sehen.
+              {t("app.empty")}
             </div>
           )}
 
@@ -697,7 +693,7 @@ function App() {
               storyPath={storyPath ?? ""}
               imagePoolPath={imagePoolPath}
               onPickImagePool={pickImagePool}
-              onImagePoolLoading={setLoading}
+              onImagePoolLoading={setImagePoolLoading}
               onReload={() => loadStory(storyPath ?? "")}
               onNavigate={navigateToView}
               onNavigateToEntity={goToEntity}
@@ -804,7 +800,7 @@ function App() {
               imagePoolPath={imagePoolPath}
               storyPath={storyPath ?? ""}
               onPickImagePool={pickImagePool}
-              onImagePoolLoading={setLoading}
+              onImagePoolLoading={setImagePoolLoading}
               onNavigate={navigateToView}
               onNavigateToEntity={goToEntity}
               entities={story.entities}
@@ -816,7 +812,7 @@ function App() {
 
           {story && currentView !== "story" && currentView !== "timeline" && currentView !== "graph" && currentView !== "scenes" && currentView !== "manuscript" && currentView !== "characters" && currentView !== "locations" && currentView !== "chapters" && currentView !== "concepts" && currentView !== "glossary" && currentView !== "images" && currentView !== "settings" && currentView !== "editor" && (
             <div className="p-6 text-ink-muted">
-              Sicht "{currentView}" kommt noch.
+              {t("app.notImplemented", { view: currentView })}
             </div>
           )}
         </div>
@@ -872,6 +868,7 @@ function NewStoryModal({
   onCancel: () => void;
   onCreate: (title: string) => Promise<void>;
 }) {
+  const { t } = useTranslation();
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -889,18 +886,18 @@ function NewStoryModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70">
       <div className="w-[26rem] max-w-[90vw] border border-line-strong bg-surface-1 rounded-lg shadow-xl p-5">
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-sm font-semibold text-ink">Neue Story</h3>
+          <h3 className="text-sm font-semibold text-ink">{t("app.newStory")}</h3>
           <button onClick={onCancel} className="text-ink-muted hover:text-ink">
             <X size={16} />
           </button>
         </div>
-        <label className="block text-xs text-ink-muted mb-1">Titel</label>
+        <label className="block text-xs text-ink-muted mb-1">{t("app.title")}</label>
         <input
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && submit()}
           autoFocus
-          placeholder="z.B. Meine Geschichte"
+          placeholder={t("app.titleExample")}
           className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:border-ink-muted outline-none"
         />
         <div className="flex items-center justify-end gap-2 mt-5">
@@ -908,14 +905,14 @@ function NewStoryModal({
             onClick={onCancel}
             className="text-xs text-ink-muted hover:text-ink-secondary px-3 py-1.5 rounded"
           >
-            Abbrechen
+            {t("app.cancel")}
           </button>
           <button
             onClick={submit}
             disabled={!title.trim() || busy}
             className="text-xs bg-zinc-200 hover:bg-white text-zinc-900 px-3 py-1.5 rounded font-medium disabled:opacity-50"
           >
-            {busy ? "Anlegen…" : "Anlegen"}
+            {t(busy ? "app.creating" : "app.create")}
           </button>
         </div>
       </div>

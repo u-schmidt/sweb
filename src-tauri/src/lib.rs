@@ -138,6 +138,8 @@ struct Settings {
     // Darstellung; aktuell nur "dark" (Sweb ist dunkel), als Feld vorbereitet.
     #[serde(default)]
     theme: String,
+    #[serde(default)]
+    language: Option<String>,
     // API-Key für den Hermes-API-Server (Port 8643), den das Chat-Sidepanel
     // nutzt. Wird NUR in der echten Settings-Datei (App-Config-Verzeichnis)
     // gespeichert — nie im Repo. Die eingecheckte settings.example.json ist

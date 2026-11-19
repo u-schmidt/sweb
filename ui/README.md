@@ -49,3 +49,17 @@ npm run build   # tsc + Produktions-Build
 
 Für die echte Desktop-App (Tauri-Fenster + echtes Rust-Backend) siehe das
 Root-README (`cargo tauri dev`).
+
+## Übersetzungen
+
+Die mitgelieferten Kataloge für Deutsch und Englisch liegen unter
+`src/i18n/`. In React-Komponenten liefert `useTranslation()` die Funktion
+`t`, etwa für `t("settings.language")`. Ergänze neue UI-Texte mit demselben
+Schlüssel in beiden Katalogen. Verwende für Meldungen mit Zahlen oder Namen
+ganze Sätze mit Platzhaltern, damit jede Sprache ihre eigene Satzstellung
+verwenden kann.
+
+Weitere Sprachen registrierst du mit Katalog und Eigenname in
+`src/i18n/index.ts`. Unter **Einstellungen → Darstellung → Sprache**
+wechselt die UI nach dem Speichern. Beim ersten Ausbau sind die Navigation,
+die globale Suche und die Einstellungen übersetzt. Weitere Ansichten folgen.

@@ -4,6 +4,7 @@
   "default_story_folder": null,
   "auto_copy_images": false,
   "theme": "dark",
+  "language": "auto",
   "api_key": "",
   "api_base_url": "http://127.0.0.1:8643",
   "model": "",

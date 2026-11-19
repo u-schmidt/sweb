@@ -1,7 +1,7 @@
 /** theme — wendet das gewählte Theme (Settings.theme) als data-theme-Attribut
  *  auf <html> an. Die eigentlichen Farbwerte stehen als CSS-Variablen in
  *  styles.css (pro [data-theme]); hier nur das Setzen des Attributs, zentral
- *  statt dupliziert zwischen App.tsx (Start) und SettingsPage.tsx (Wechsel).
+ *  statt dupliziert zwischen main.tsx (Start) und SettingsPage.tsx (Wechsel).
  *
  *  Der zuletzt angewendete Wert wird zusätzlich in localStorage gecacht:
  *  `initTheme()` liest ihn SYNCHRON, bevor React überhaupt rendert (siehe

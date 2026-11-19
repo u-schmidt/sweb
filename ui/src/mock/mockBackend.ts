@@ -605,9 +605,11 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
   if (/^(update|create|delete|rename|split)_/.test(cmd)) mockDirty = true;
   switch (cmd) {
     case "load_settings":
-      return { ...settings };
+      return { ...settings, language: window.localStorage.getItem("sweb.mock.language") };
     case "save_settings":
       settings = { ...args.settings };
+      if (settings.language) window.localStorage.setItem("sweb.mock.language", settings.language);
+      else window.localStorage.removeItem("sweb.mock.language");
       return null;
 
     case "list_chat_sessions": {

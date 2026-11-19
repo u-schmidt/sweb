@@ -9,6 +9,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { GitCommitHorizontal } from "lucide-react";
 import { invoke } from "../runtime/tauri";
 import { editorDraftStore } from "../lib/draftStore";
@@ -19,15 +20,19 @@ interface Props {
   refreshKey: unknown;
 }
 
-type Feedback = { kind: "ok" | "info" | "error"; text: string } | null;
+type Feedback =
+  | { kind: "ok"; id: string }
+  | { kind: "info" }
+  | { kind: "error"; detail?: string };
 
 export default function CommitButton({ storyPath, refreshKey }: Props) {
+  const { t } = useTranslation();
   // null = Versionierung aus oder noch unbekannt
   const [hasChanges, setHasChanges] = useState<boolean | null>(null);
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<Feedback>(null);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const check = useCallback(async () => {
@@ -68,7 +73,7 @@ export default function CommitButton({ storyPath, refreshKey }: Props) {
       // Text, den man gerade sichern will.
       const flushed = await editorDraftStore.flushStory(storyPath);
       if (!flushed) {
-        setFeedback({ kind: "error", text: "Ein Entwurf konnte nicht gespeichert werden — Commit abgebrochen." });
+        setFeedback({ kind: "error" });
         return;
       }
       const result = await invoke<{ short_id: string } | null>("git_commit_manual", {
@@ -76,15 +81,15 @@ export default function CommitButton({ storyPath, refreshKey }: Props) {
         message: message.trim() || "Manuell gesichert",
       });
       if (result) {
-        setFeedback({ kind: "ok", text: `Gesichert (${result.short_id.slice(0, 7)})` });
+        setFeedback({ kind: "ok", id: result.short_id.slice(0, 7) });
         setMessage("");
         setOpen(false);
       } else {
-        setFeedback({ kind: "info", text: "Nichts zu sichern — alles ist schon committet." });
+        setFeedback({ kind: "info" });
       }
       await check();
     } catch (e) {
-      setFeedback({ kind: "error", text: String(e) });
+      setFeedback({ kind: "error", detail: String(e) });
     } finally {
       setBusy(false);
     }
@@ -97,12 +102,12 @@ export default function CommitButton({ storyPath, refreshKey }: Props) {
       <button
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
-        title={hasChanges ? "Ungesicherte Änderungen seit dem letzten Commit" : "Alles gesichert"}
+        title={t(hasChanges ? "checkpoint.dirtyTip" : "checkpoint.cleanTip")}
         className="w-full flex items-center gap-3 px-4 py-2 text-sm transition-colors cursor-pointer text-ink-muted hover:text-ink-secondary border-l-2 border-transparent hover:bg-surface-1/50"
       >
         <GitCommitHorizontal size={16} className="shrink-0" />
-        <span className="flex-1 text-left truncate">Sichern</span>
-        {hasChanges && <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" aria-label="Ungesicherte Änderungen" />}
+        <span className="flex-1 text-left truncate">{t("checkpoint.checkpoint")}</span>
+        {hasChanges && <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" aria-label={t("checkpoint.dirty")} />}
       </button>
       {open && (
         <form
@@ -119,7 +124,7 @@ export default function CommitButton({ storyPath, refreshKey }: Props) {
             onKeyDown={(e) => {
               if (e.key === "Escape") setOpen(false);
             }}
-            placeholder="Was hast du geändert?"
+            placeholder={t("checkpoint.message")}
             maxLength={200}
             className="w-full text-xs bg-surface-1 border border-line-strong rounded px-2 py-1 text-ink placeholder:text-ink-faint focus:outline-none focus:border-ink-muted"
           />
@@ -128,7 +133,7 @@ export default function CommitButton({ storyPath, refreshKey }: Props) {
             disabled={busy}
             className="self-end text-xs border border-line-strong hover:border-ink-muted px-2 py-0.5 rounded text-ink-secondary hover:text-ink disabled:opacity-50"
           >
-            {busy ? "Sichere…" : "Commit"}
+            {t(busy ? "checkpoint.saving" : "checkpoint.commit")}
           </button>
         </form>
       )}
@@ -139,7 +144,9 @@ export default function CommitButton({ storyPath, refreshKey }: Props) {
             feedback.kind === "error" ? "text-red-400" : feedback.kind === "ok" ? "text-emerald-400" : "text-ink-muted"
           }`}
         >
-          {feedback.text}
+          {feedback.kind === "ok" && t("checkpoint.saved", { id: feedback.id })}
+          {feedback.kind === "info" && t("checkpoint.noChanges")}
+          {feedback.kind === "error" && (feedback.detail ?? t("checkpoint.draftFailed"))}
         </p>
       )}
     </div>
