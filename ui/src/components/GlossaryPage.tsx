@@ -51,8 +51,10 @@ type PromoteType = keyof typeof PROMOTE_TARGETS;
 // Aufzählung) — der Picker im Modal erlaubt jederzeit, sie zu überschreiben.
 function defaultPromoteType(heading: string): PromoteType {
   const h = heading.toLowerCase();
-  if (h.includes("person") || /\b(people|characters?)\b/.test(h)) return "character";
-  if (h.includes("ort") || /\b(places?|locations?)\b/.test(h)) return "location";
+  // Deutsche Komposita ("Nebenpersonen", "Handlungsorte") zählen, englische
+  // Wörter, die die Buchstaben nur enthalten ("Sports", "Personal"), nicht.
+  if (/personen|(^|[^\p{L}])(person|people|characters?)(?!\p{L})/u.test(h)) return "character";
+  if (/orte(?!\p{L})|(^|[^\p{L}])(ort(e|s\p{L}*|schaft\p{L}*)?|places?|locations?)(?!\p{L})/u.test(h)) return "location";
   return "concept";
 }
 

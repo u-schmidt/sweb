@@ -1275,15 +1275,8 @@ pub fn rename_scene(root: &Path, scene_id: &str, new_id: &str, new_title: &str) 
         &format!("# {new_title}"),
     )?;
 
-    if new_id == scene_id {
-        let update = persistence::BatchWrite { path: scene_entry.path.clone(), original: scene_original, content: scene_content };
-        persistence::write_batch(std::slice::from_ref(&update))?;
-        return Ok(vec![update.path]);
-    }
-    ensure_new_id(root, new_id)?;
-
-    // Neue Dateien vorbereiten: (alter Pfad, alter Inhalt, neuer Pfad, neuer Inhalt).
-    let mut moves = vec![(scene_entry.path.clone(), scene_original, target_dir(root, "scene")?.join(format!("{new_id}.md")), scene_content)];
+    // Versionsdateien: Szenen-Verweis und Titelüberschrift nachziehen.
+    let mut versions = Vec::new();
     for le in &loaded {
         let Entity::SceneVersion(version) = &le.entity else { continue };
         if version.scene != scene_id { continue; }
@@ -1295,7 +1288,24 @@ pub fn rename_scene(root: &Path, scene_id: &str, new_id: &str, new_title: &str) 
             &format!("# Version {vid} — {old_title}"),
             &format!("# Version {vid} — {new_title}"),
         )?;
-        moves.push((le.path.clone(), original, target_dir(root, "scene-version")?.join(format!("{new_id}_{vid}.md")), content));
+        versions.push((le.path.clone(), original, vid.clone(), content));
+    }
+
+    if new_id == scene_id {
+        // Gleiche ID: alles bleibt an seinem Platz, nur Inhalte ändern sich.
+        let mut updates = vec![persistence::BatchWrite { path: scene_entry.path.clone(), original: scene_original, content: scene_content }];
+        updates.extend(versions.into_iter()
+            .filter(|(_, original, _, content)| original != content)
+            .map(|(path, original, _, content)| persistence::BatchWrite { path, original, content }));
+        persistence::write_batch(&updates)?;
+        return Ok(updates.into_iter().map(|update| update.path).collect());
+    }
+    ensure_new_id(root, new_id)?;
+
+    // Neue Dateien vorbereiten: (alter Pfad, alter Inhalt, neuer Pfad, neuer Inhalt).
+    let mut moves = vec![(scene_entry.path.clone(), scene_original, target_dir(root, "scene")?.join(format!("{new_id}.md")), scene_content)];
+    for (path, original, vid, content) in versions {
+        moves.push((path, original, target_dir(root, "scene-version")?.join(format!("{new_id}_{vid}.md")), content));
     }
     if let Some((_, _, taken, _)) = moves.iter().find(|(_, _, to, _)| to.exists()) {
         return Err(WriteError::exists(taken));
@@ -2795,9 +2805,12 @@ mod tests {
     fn rename_scene_mit_gleicher_id_aendert_nur_den_titel() {
         let dir = rename_story("same");
         let touched = rename_scene(&dir, "scene-alt", "scene-alt", "Nur Titel").unwrap();
-        assert_eq!(touched, vec![dir.join("scene-alt.md")]);
+        assert_eq!(touched, vec![dir.join("scene-alt.md"), dir.join("scene-alt_V1.md")]);
         let scene = std::fs::read_to_string(dir.join("scene-alt.md")).unwrap();
         assert!(scene.contains("title: Nur Titel") && scene.ends_with("# Nur Titel\n"));
+        // Die Versionsüberschrift folgt dem Titel auch ohne neue ID.
+        let version = std::fs::read_to_string(dir.join("scene-alt_V1.md")).unwrap();
+        assert!(version.contains("scene: scene-alt") && version.contains("# Version V1 — Nur Titel"));
         assert!(std::fs::read_to_string(dir.join("scene-danach.md")).unwrap().contains("timeline-after: scene-alt"));
         std::fs::remove_dir_all(&dir).unwrap();
     }

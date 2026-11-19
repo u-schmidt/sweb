@@ -72,6 +72,14 @@ function deriveTitle(messages: Message[]): string {
   return text.length > 48 ? text.slice(0, 48) + "…" : text;
 }
 
+// Ältere Versionen haben den deutschen Platzhalter als Titel gespeichert.
+// Leer behandeln, damit die Anzeige übersetzt wird und der nächste Turn
+// den Titel aus der ersten Nachricht ableiten kann.
+const LEGACY_UNTITLED = "Neue Unterhaltung";
+function withoutLegacyTitle(session: ChatSession): ChatSession {
+  return session.title === LEGACY_UNTITLED ? { ...session, title: "" } : session;
+}
+
 // Inaktivitäts-Timeout (siehe armStallTimeout/handleStall) — wird bei jedem
 // chat-delta neu gestartet, ist also KEINE feste Obergrenze pro Turn, sondern
 // die maximal erlaubte Funkstille. Der Agent macht bei vielen Turns ausgiebig
@@ -221,7 +229,7 @@ export default function ChatPanel({
     }
     invoke<ChatStore>("list_chat_sessions", { storyPath })
       .then((store) => {
-        setSessions(store.sessions ?? []);
+        setSessions((store.sessions ?? []).map(withoutLegacyTitle));
         setActiveSessionId(store.active_session_id ?? "");
       })
       .catch(() => {

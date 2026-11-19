@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
+import { useTranslation } from "react-i18next";
 
 export interface DropdownOption {
   value: string;
@@ -28,7 +29,9 @@ interface Props {
   showEmptyOption?: boolean;
 }
 
-export default function Dropdown({ value, options, onChange, placeholder = "Auswählen…", className = "", id, "aria-label": ariaLabel, disabled = false, showEmptyOption = true }: Props) {
+export default function Dropdown({ value, options, onChange, placeholder, className = "", id, "aria-label": ariaLabel, disabled = false, showEmptyOption = true }: Props) {
+  const { t } = useTranslation();
+  const shownPlaceholder = placeholder ?? t("picker.choose");
   const [open, setOpen] = useState(false);
   // Nach oben aufklappen, wenn unter dem Trigger kein Platz ist (z. B. die
   // unzugeordneten Szenen ganz unten in der Timeline).
@@ -95,7 +98,7 @@ export default function Dropdown({ value, options, onChange, placeholder = "Ausw
               <span lang={selected.lang} className={`truncate ${selected.colorClass || ""}`}>{selected.label}</span>
             </>
           ) : (
-            <span className="truncate">{placeholder}</span>
+            <span className="truncate">{shownPlaceholder}</span>
           )}
         </span>
         <ChevronDown size={14} className={`shrink-0 text-ink-muted transition-transform ${open ? "rotate-180" : ""}`} />
@@ -113,7 +116,7 @@ export default function Dropdown({ value, options, onChange, placeholder = "Ausw
                 value === "" ? "text-ink bg-surface-2/50" : "text-ink-muted"
               }`}
             >
-              {placeholder}
+              {shownPlaceholder}
             </button>
           )}
 

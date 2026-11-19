@@ -255,6 +255,8 @@
     "dismiss": "Dismiss notice",
     "unassigned": "“{{title}}” was removed from the chapter. Its text is kept.",
     "undo": "Undo",
+    "undoMissing": "The scene or its original chapter no longer exists.",
+    "undoReassigned": "The scene has been assigned to a chapter in the meantime.",
     "start": "Create a chapter on the left to start writing.",
     "chooseScene": "Choose a scene on the left."
   },
@@ -324,6 +326,7 @@
   },
   "picker": {
     "search": "Search…",
+    "choose": "Select…",
     "none": "None",
     "add": "Add…",
     "remove": "Remove",
@@ -727,6 +730,9 @@
     "settings_invalid": "The settings file has an invalid format.",
     "settings_save_failed": "The settings could not be saved.",
     "folder_dialog_failed": "The folder picker could not complete the selection.",
+    "chat_sessions_read_failed": "The chat history for this story could not be read.",
+    "chat_sessions_invalid": "The chat history file for this story has an invalid format.",
+    "chat_sessions_save_failed": "The chat history for this story could not be saved.",
     "image_pool_unavailable": "The image pool is unavailable. Check this folder: {{path}}",
     "story_images_unavailable": "Images in the story folder could not be loaded: {{path}}",
     "image_not_in_pool": "Image “{{id}}” was not found in the image pool.",

@@ -41,6 +41,7 @@ function harness(writeOverride, reloadOverride) {
   const fields = load('lib/sceneVersion.ts');
   const { useSceneUnassignment } = load('hooks/useSceneUnassignment.ts', {
     react,
+    'react-i18next': { useTranslation: () => ({ t: key => key }) },
     '../lib/manuscriptChapter': load('lib/manuscriptChapter.ts', { './sceneVersion': fields }),
     '../lib/outlineMove': load('lib/outlineMove.ts', { './slugify': load('lib/slugify.ts') }),
     '../runtime/tauri': { invoke: async (command, args) => {
@@ -112,7 +113,7 @@ test('undo refuses to overwrite later assignment and never crosses story paths',
   await h.render('/story').undoRemoval();
   assert.equal(h.writes.length, 1);
   assert.equal(h.scene().chapter, 'two');
-  assert.match(h.render().error, /inzwischen/);
+  assert.match(h.render().error, /writing\.undoReassigned/);
 });
 
 test('double activation sends only one pending batch', async () => {

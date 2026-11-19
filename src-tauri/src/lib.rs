@@ -206,6 +206,9 @@ enum SettingsErrorCode {
     SettingsInvalid,
     SettingsSaveFailed,
     FolderDialogFailed,
+    ChatSessionsReadFailed,
+    ChatSessionsInvalid,
+    ChatSessionsSaveFailed,
 }
 
 #[derive(Debug, Serialize)]
@@ -309,16 +312,16 @@ fn resolve_agent_story_path(app: tauri::AppHandle, path: String) -> Result<Strin
 // gelassen.
 
 // Der Pfad zur Sessions-Datei einer Story im App-Config-Verzeichnis.
-fn chat_sessions_path(app: &tauri::AppHandle, story_path: &str) -> Result<PathBuf, String> {
+fn chat_sessions_path(app: &tauri::AppHandle, story_path: &str) -> Result<PathBuf, SettingsError> {
     use std::collections::hash_map::DefaultHasher;
     use std::hash::{Hash, Hasher};
 
-    let dir = app
-        .path()
-        .app_config_dir()
-        .map_err(|e| format!("Config-Verzeichnis nicht gefunden: {e}"))?;
-    std::fs::create_dir_all(&dir)
-        .map_err(|e| format!("Config-Verzeichnis konnte nicht erstellt werden: {e}"))?;
+    let directory_unavailable = |detail| SettingsError {
+        code: SettingsErrorCode::SettingsDirectoryUnavailable,
+        detail,
+    };
+    let dir = app.path().app_config_dir().map_err(|e| directory_unavailable(e.to_string()))?;
+    std::fs::create_dir_all(&dir).map_err(|e| directory_unavailable(e.to_string()))?;
     let mut hasher = DefaultHasher::new();
     story_path.hash(&mut hasher);
     Ok(dir.join(format!("chat-{:016x}.json", hasher.finish())))
@@ -354,23 +357,26 @@ struct ChatStore {
     sessions: Vec<ChatSession>,
 }
 
-fn read_chat_store(app: &tauri::AppHandle, story_path: &str) -> Result<ChatStore, String> {
+fn read_chat_store(app: &tauri::AppHandle, story_path: &str) -> Result<ChatStore, SettingsError> {
     let path = chat_sessions_path(app, story_path)?;
     if !path.exists() {
         return Ok(ChatStore::default());
     }
-    let raw = std::fs::read_to_string(&path)
-        .map_err(|e| format!("Chat-Sessions konnten nicht gelesen werden: {e}"))?;
-    serde_json::from_str(&raw).map_err(|e| format!("Chat-Sessions-Datei ist kaputt: {e}"))
+    let raw = std::fs::read_to_string(&path).map_err(|e| SettingsError {
+        code: SettingsErrorCode::ChatSessionsReadFailed,
+        detail: e.to_string(),
+    })?;
+    serde_json::from_str(&raw).map_err(|e| SettingsError {
+        code: SettingsErrorCode::ChatSessionsInvalid,
+        detail: format!("JSON error at line {}, column {}", e.line(), e.column()),
+    })
 }
 
-fn write_chat_store(app: &tauri::AppHandle, story_path: &str, store: &ChatStore) -> Result<(), String> {
+fn write_chat_store(app: &tauri::AppHandle, story_path: &str, store: &ChatStore) -> Result<(), SettingsError> {
     let path = chat_sessions_path(app, story_path)?;
-    let raw = serde_json::to_string_pretty(store)
-        .map_err(|e| format!("Chat-Sessions konnten nicht serialisiert werden: {e}"))?;
-    std::fs::write(&path, raw)
-        .map_err(|e| format!("Chat-Sessions konnten nicht geschrieben werden: {e}"))?;
-    Ok(())
+    let save_failed = |detail| SettingsError { code: SettingsErrorCode::ChatSessionsSaveFailed, detail };
+    let raw = serde_json::to_string_pretty(store).map_err(|e| save_failed(e.to_string()))?;
+    std::fs::write(&path, raw).map_err(|e| save_failed(e.to_string()))
 }
 
 // Liest alle Sessions einer Story. Gibt einen leeren Store zurück, wenn noch
@@ -380,7 +386,7 @@ fn list_chat_sessions(
     app: tauri::AppHandle,
     story_path: String,
     state: State<'_, AppState>,
-) -> Result<ChatStore, String> {
+) -> Result<ChatStore, SettingsError> {
     let _guard = state.chat_sessions_lock.lock().unwrap();
     read_chat_store(&app, &story_path)
 }
@@ -393,7 +399,7 @@ fn save_chat_session(
     story_path: String,
     session: ChatSession,
     state: State<'_, AppState>,
-) -> Result<ChatStore, String> {
+) -> Result<ChatStore, SettingsError> {
     let _guard = state.chat_sessions_lock.lock().unwrap();
     let mut store = read_chat_store(&app, &story_path)?;
     let mut session = session;
@@ -426,7 +432,7 @@ fn delete_chat_session(
     story_path: String,
     session_id: String,
     state: State<'_, AppState>,
-) -> Result<ChatStore, String> {
+) -> Result<ChatStore, SettingsError> {
     let _guard = state.chat_sessions_lock.lock().unwrap();
     let mut store = read_chat_store(&app, &story_path)?;
     store.sessions.retain(|s| s.id != session_id);
@@ -775,7 +781,7 @@ struct StoryData {
 // Ergebnis, die async-Funktion wartet darauf. So läuft der Dialog nicht auf dem
 // UI-Thread, die App bleibt reaktionsfähig.
 #[tauri::command]
-async fn open_story(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<Option<String>, String> {
+async fn open_story(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<Option<String>, SettingsError> {
     use tauri_plugin_dialog::DialogExt;
 
     // Channel: der Dialog-Callback sendet das Ergebnis hierher.
@@ -797,7 +803,10 @@ async fn open_story(app: tauri::AppHandle, state: State<'_, AppState>) -> Result
     });
 
     // Auf das Ergebnis warten (ohne den UI-Thread zu blockieren).
-    let picked = rx.await.map_err(|e| format!("Dialog-Fehler: {e}"))?;
+    let picked = rx.await.map_err(|error| SettingsError {
+        code: SettingsErrorCode::FolderDialogFailed,
+        detail: error.to_string(),
+    })?;
 
     // Wenn ein Ordner gewählt wurde, im Zustand speichern UND in den Settings
     // persistieren (damit die App beim nächsten Start automatisch öffnet).

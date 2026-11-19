@@ -255,6 +255,8 @@
     "dismiss": "Hinweis schließen",
     "unassigned": "„{{title}}“ ist jetzt ohne Kapitel. Text bleibt erhalten.",
     "undo": "Rückgängig",
+    "undoMissing": "Szene oder ursprüngliches Kapitel ist nicht mehr vorhanden.",
+    "undoReassigned": "Die Szene wurde inzwischen einem Kapitel zugeordnet.",
     "start": "Lege links ein Kapitel an, um mit dem Schreiben zu beginnen.",
     "chooseScene": "Wähle links eine Szene."
   },
@@ -324,6 +326,7 @@
   },
   "picker": {
     "search": "Suchen…",
+    "choose": "Auswählen…",
     "none": "Keine",
     "add": "Hinzufügen…",
     "remove": "Entfernen",
@@ -727,6 +730,9 @@
     "settings_invalid": "Die Einstellungsdatei hat ein ungültiges Format.",
     "settings_save_failed": "Die Einstellungen konnten nicht gespeichert werden.",
     "folder_dialog_failed": "Die Ordnerauswahl konnte nicht abgeschlossen werden.",
+    "chat_sessions_read_failed": "Der Chatverlauf dieser Story konnte nicht gelesen werden.",
+    "chat_sessions_invalid": "Die Chatverlauf-Datei dieser Story hat ein ungültiges Format.",
+    "chat_sessions_save_failed": "Der Chatverlauf dieser Story konnte nicht gespeichert werden.",
     "image_pool_unavailable": "Der Bild-Pool ist nicht erreichbar. Prüfe den Ordner: {{path}}",
     "story_images_unavailable": "Die Bilder im Story-Ordner konnten nicht geladen werden: {{path}}",
     "image_not_in_pool": "Das Bild „{{id}}“ wurde im Bild-Pool nicht gefunden.",

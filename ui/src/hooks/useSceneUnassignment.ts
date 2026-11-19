@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import type { Entity } from "../types";
 import { invoke } from "../runtime/tauri";
 import { resolveChapterScenes } from "../lib/manuscriptChapter";
@@ -7,6 +8,7 @@ import { planSceneMove, planSceneUnassignment } from "../lib/outlineMove";
 // Undo plans a fresh move against current metadata, so later title/order edits
 // are preserved instead of restoring stale entity snapshots.
 export function useSceneUnassignment(entities: Entity[], storyPath: string, onReload: () => Promise<void>) {
+  const { t } = useTranslation();
   const [undo, setUndo] = useState<{ path: string; sceneId: string; title: string; chapterId: string; beforeId: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -46,10 +48,10 @@ export function useSceneUnassignment(entities: Entity[], storyPath: string, onRe
       const { sceneId, chapterId, beforeId } = pendingUndo;
       const scene = scenes.find((s) => s.id === sceneId);
       if (!scene || !chapters.some((c) => c.chapter.id === chapterId)) {
-        throw new Error("Szene oder ursprüngliches Kapitel ist nicht mehr vorhanden.");
+        throw new Error(t("writing.undoMissing"));
       }
       if (scene.chapter || chapters.some((c) => c.sceneIds.includes(sceneId))) {
-        throw new Error("Die Szene wurde inzwischen einem Kapitel zugeordnet.");
+        throw new Error(t("writing.undoReassigned"));
       }
       const updates = planSceneMove(chapters, scenes, sceneId, chapterId, beforeId);
       if (!updates) return;
