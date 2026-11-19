@@ -13,7 +13,7 @@ Your story lives in a folder of Markdown files with YAML metadata. You can read 
 - **Save local checkpoints** and restore earlier states through the built-in Git history.
 - **Work with an optional chat agent** that can read and edit your story through a separately configured Hermes server.
 
-The interface currently uses German labels. The instructions below include those labels where needed.
+Sweb is available in German and English. On first launch, the interface is in German. To switch to English, open **Einstellungen → Darstellung → Sprache**, select **English**, and click **Speichern**. The instructions below use English labels. See [Interface language](docs/setup.md#interface-language) for all language options.
 
 ## Build and run
 
@@ -60,10 +60,10 @@ The command builds the frontend and the native app. Bundles are written to `src-
 
 For a short walkthrough of writing and organizing a story, see the [User guide](docs/user-guide.md).
 
-1. Click **Neu** in the top bar, enter a title in the **Neue Story** dialog, and select a dedicated folder for the story. To work on an existing Sweb story, click **Öffnen** and select its folder.
-2. Open **Schreiben** to create and arrange chapters and scenes and start writing.
-3. Add characters, places, and reference material through **Charaktere**, **Orte**, **Konzepte**, and **Glossar**. Use **Timeline** to organize the sequence of events.
-4. Open **Einstellungen** to choose an image pool, set a default story folder, or adjust the appearance. Click **Speichern** to save settings.
+1. Click **New** in the top bar, enter a title, click **Create**, and select a dedicated folder for the story. To work on an existing Sweb story, click **Open** and select its folder.
+2. Open **Write** to create and arrange chapters and scenes and start writing.
+3. Add characters, places, and reference material through **Characters**, **Locations**, **Concepts**, and **Glossary**. Use **Timeline** to organize the sequence of events.
+4. Open **Settings** to choose an image pool, set a default story folder, or adjust the appearance. Click **Save** to save settings.
 
 Story files stay in the folder you chose. App settings, including credentials, are stored separately in the app's user configuration directory. [settings.example.json](settings.example.json) shows the available settings; it is a reference file and is not loaded automatically.
 
@@ -71,7 +71,7 @@ Story files stay in the folder you chose. App settings, including credentials, a
 
 Writing and organizing a story does not require an agent server. To use the chat panel, you need a separately running Hermes server compatible with Sweb's chat integration and access to the story files from that server.
 
-In **Einstellungen → Hermes-Chat**, enter the server's base URL and API key. The default URL is `http://127.0.0.1:8643`. If the agent runs in a container, configure host-to-container path mappings and mount the story folder so the agent can access it. Path mappings translate paths; the folder must also be shared with the container.
+In **Settings → Hermes chat**, enter the server's base URL and API key. The default URL is `http://127.0.0.1:8643`. If the agent runs in a container, configure host-to-container path mappings and mount the story folder so the agent can access it. Path mappings translate paths; the folder must also be shared with the container.
 
 The Hermes server is not included in this repository. The integration expects Hermes session and streaming endpoints; an OpenAI-compatible API alone is not sufficient.
 

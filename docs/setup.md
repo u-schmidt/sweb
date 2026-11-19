@@ -2,7 +2,7 @@
 
 This guide covers building Sweb from source, starting the desktop app, and configuring it. For an introduction to Sweb, see the [README](../README.md). To start writing and organizing a story, see the [User guide](user-guide.md).
 
-The instructions target macOS and a terminal running zsh or bash. Other platforms have not been verified for this guide. The app currently uses German interface labels; those labels are included below so you can find the relevant controls.
+The instructions target macOS and a terminal running zsh or bash. Other platforms have not been verified for this guide. The instructions use English interface labels. Sweb starts in German on first launch. See [Interface language](#interface-language) to switch before following the steps in the app.
 
 ## 1. Install prerequisites
 
@@ -48,25 +48,31 @@ Starting Sweb requires no API key or agent server. Writing, organizing stories, 
 
 ## 4. Choose a story folder
 
-To create a story, click **Neu** in the top bar, enter a title in the **Neue Story** dialog, and select a dedicated folder. Sweb creates the story files inside the selected folder.
+To create a story, click **New** in the top bar, enter a title, click **Create**, and select a dedicated folder. Sweb creates the story files inside the selected folder.
 
-To open an existing Sweb story, click **Öffnen** and select its folder. Opening a folder of arbitrary Markdown notes does not convert those notes into a Sweb story; the files need Sweb's metadata format.
+To open an existing Sweb story, click **Open** and select its folder. Opening a folder of arbitrary Markdown notes does not convert those notes into a Sweb story; the files need Sweb's metadata format.
 
 Sweb remembers the last opened story and tries to reopen it on the next launch. Story files remain in the folder you selected, separately from the app and its source code.
 
 ## 5. Configure the app
 
-Open **Einstellungen** in the sidebar. After changing settings, click **Speichern** at the top of the page.
+Open **Settings** in the sidebar. After changing settings, click **Save** at the top of the page.
 
 | Section | Setting | Effect |
 |---|---|---|
-| Story | Standard-Ordner | Starting location for the story folder dialog. This does not move existing stories. |
-| Bilder | Bild-Pool-Ordner | Folder containing images you want to browse and assign to story entries. |
-| Bilder | Bilder beim Import automatisch in den Story-Ordner kopieren | Preference for copying imported images into the story folder. |
-| Darstellung | Theme | Choose the light or dark appearance. |
-| Sicherheitsnetz | Git-Verlauf für Storys aktivieren | Enable local Git checkpoints for stories; enabled by default. No system Git installation is required for this feature. |
+| Story | Default folder for opening stories | Starting location for the story folder dialog. |
+| Images | Image pool folder | Folder containing images you want to browse and assign to story entries. |
+| Images | Copy imported images to the story folder | Copy assigned images into the story folder. |
+| Appearance | Theme | Choose the light or dark appearance. |
+| Version history | Enable Git history for stories | Enable local Git checkpoints for stories. This is on by default and works without a system Git installation. |
 
 The image pool can be shared by several stories. References identify images by content hash rather than their original file path. An image pool is optional if you only want to work with text.
+
+### Interface language
+
+From the initial German interface, open **Einstellungen → Darstellung → Sprache**, select **English**, and click **Speichern**. To change the language again, use **Settings → Appearance → Language** and click **Save**. The interface switches as soon as the setting is saved.
+
+Choose **Deutsch** or **English** to set a fixed language. **Automatic (system language)** uses the first supported language in your system's preferred language list and falls back to English if neither is listed.
 
 ### Where settings are stored
 
@@ -88,19 +94,19 @@ The chat panel connects to a separately running Hermes agent server. That server
 
 ### Server connection
 
-In **Einstellungen → Hermes-Chat**:
+Open **Settings → Hermes chat**.
 
-1. Set **API-Server-URL** to the server's base address. The default is `http://127.0.0.1:8643`; do not append `/v1` or the chat endpoint.
-2. Enter the server's **API-Key**.
-3. Leave **Modell** empty to use the server's default model. The current streaming integration sends a model override, but the server endpoint it was built against does not use that override.
-4. Optionally add **Zusätzliche Agenten-Anweisungen** for conventions the agent should follow.
-5. Click **Speichern**, open a story, and send a message in its chat panel.
+1. Set **API server URL** to the server's base address, such as the default `http://127.0.0.1:8643`. Use the address by itself, without `/v1` or a chat endpoint.
+2. Enter the server's key in the **API key** field.
+3. Leave **Model** empty to use the server's default model. The current streaming integration sends a model override, but the server endpoint it was built against does not use that override.
+4. Optionally add **Additional agent instructions** for conventions the agent should follow.
+5. Click **Save**, open a story, and send a message in its chat panel.
 
 The integration creates sessions through `POST /api/sessions` and sends chat turns through `POST /api/sessions/{id}/chat/stream`. An OpenAI-compatible completion endpoint alone is not sufficient. The server keeps its own conversation history; Sweb also stores a local copy for the chat interface.
 
 ### Story access and container paths
 
-If Hermes runs on the same machine and sees the same paths, no path mappings are needed. For a container-based agent, share the story folder with the container and add a mapping under **Pfad-Mappings (host → container)**.
+If Hermes runs on the same machine and sees the same paths, no path mappings are needed. For a container-based agent, share the story folder with the container and add a mapping under **Path mappings (host → container)**.
 
 For example, if you mount this host folder at `/workspace/stories`:
 
@@ -114,7 +120,7 @@ Replace the host path with your actual folder. Mappings translate the path sent 
 
 ### Authoring instructions
 
-The repository includes a [story authoring skill](agent-skills/sweb-story-authoring/SKILL.md) for agents working with Sweb files. Make those instructions available in your agent environment before referring to them in **Zusätzliche Agenten-Anweisungen**, for example:
+The repository includes a [story authoring skill](agent-skills/sweb-story-authoring/SKILL.md) for agents working with Sweb files. Make those instructions available in your agent environment before referring to them in **Additional agent instructions**.
 
 ```text
 Read the sweb-story-authoring skill before reading or editing story files.
