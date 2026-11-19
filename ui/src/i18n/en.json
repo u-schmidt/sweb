@@ -18,6 +18,7 @@
     "language": "Language",
     "automaticLanguage": "Automatic (system language)",
     "chat": "Hermes chat",
+    "chatHelp": "Connect to the Hermes API server (default port 8643) to work on your story with the agent in chat.",
     "serverUrl": "API server URL",
     "apiKey": "API key (stored locally in the settings file)",
     "apiKeyPlaceholder": "API_SERVER_KEY from the Hermes .env file",

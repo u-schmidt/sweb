@@ -387,7 +387,7 @@ export default function SettingsPage() {
                 )}
             </div>
             <p className="text-xs text-ink-faint">
-              Verbindet das Chat-Sidepanel mit dem Hermes-API-Server (Port 8643), um gemeinsam an der Story zu arbeiten.
+              {t("settings.chatHelp")}
             </p>
           </div>
         </section>

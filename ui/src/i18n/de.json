@@ -18,6 +18,7 @@
     "language": "Sprache",
     "automaticLanguage": "Automatisch (Systemsprache)",
     "chat": "Hermes-Chat",
+    "chatHelp": "Über den Hermes-API-Server (Standardport 8643) kannst du im Chat gemeinsam mit dem Agenten an deiner Story arbeiten.",
     "serverUrl": "API-Server-URL",
     "apiKey": "API-Key (wird nur lokal in der Settings-Datei gespeichert)",
     "apiKeyPlaceholder": "API_SERVER_KEY aus der Hermes-.env",
