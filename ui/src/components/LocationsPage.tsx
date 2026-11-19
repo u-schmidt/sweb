@@ -4,6 +4,7 @@
  *  useEntityCrud (geteilt mit CharactersPage/ChaptersPage/ConceptsPage). */
 
 import { MapPin, BookOpen, FolderTree, ExternalLink, ChevronRight } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import type { Entity } from "../types";
 import EntityModal from "./EntityModal";
 import ImagesSection from "./ImagesSection";
@@ -72,6 +73,7 @@ interface Props {
 }
 
 export default function LocationsPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, onNavigateToEntity, onOpenEditor, focusRequestId, onConsumeFocusRequest, initialSelectedId }: Props) {
+  const { t } = useTranslation();
   const {
     items: locations,
     selected,
@@ -133,19 +135,19 @@ export default function LocationsPage({ entities, bodies, storyPath, storySlug, 
     <div className="flex h-full">
       <EntityListColumn
         icon={<MapPin size={14} className="text-ink-muted" />}
-        label="Orte"
+        label={t("nav.locations")}
         items={locations}
         selectedId={selectedId}
         onSelect={select}
         onCreate={() => setCreateOpen(true)}
-        createTitle="Neuer Ort"
-        emptyText="Noch keine Orte."
+        createTitle={t("locations.new")}
+        emptyText={t("locations.empty")}
         renderSubtitle={(l) => {
           const chain = ancestorChain(locations, l);
           if (chain.length === 0) return null;
           return (
             <div className="text-xs text-ink-muted truncate">
-              in {chain.map((a) => a.title).join(" → ")}
+              {t("locations.ancestry", { path: chain.map((a) => a.title).join(" → ") })}
             </div>
           );
         }}
@@ -157,7 +159,7 @@ export default function LocationsPage({ entities, bodies, storyPath, storySlug, 
       {/* Rechte Spalte: Detail + Beziehungen */}
       <div className="flex-1 overflow-auto p-6">
         {!selected ? (
-          <p className="text-ink-muted text-sm">Wähle einen Ort.</p>
+          <p className="text-ink-muted text-sm">{t("locations.choose")}</p>
         ) : (
           <div className="max-w-3xl">
             {ancestors.length > 0 && (
@@ -189,7 +191,7 @@ export default function LocationsPage({ entities, bodies, storyPath, storySlug, 
               <div className="flex-1 min-w-0">
                 <EntityDetailHeader
                   title={selected.title}
-                  entityLabel="Ort"
+                  entityLabel={t("entity.location")}
                   editing={editing}
                   saving={saving}
                   confirmDelete={confirmDelete}
@@ -203,13 +205,13 @@ export default function LocationsPage({ entities, bodies, storyPath, storySlug, 
 
                 {/* Metadaten (inline editierbar) */}
                 <div className="mt-3 space-y-1.5">
-                  <InlineField label="Titel" value={editing ? (drafts.title ?? selected.title) : selected.title} editing={editing} onChange={(v) => setDrafts((d) => ({ ...d, title: v }))} />
+                  <InlineField label={t("app.title")} value={editing ? (drafts.title ?? selected.title) : selected.title} editing={editing} onChange={(v) => setDrafts((d) => ({ ...d, title: v }))} />
                   <EntityPickerField
-                    label="Übergeordnet"
+                    label={t("locations.parent")}
                     value={editing ? (drafts.parent ?? selected.parent ?? "") : (selected.parent ?? "")}
                     options={parentOptions}
                     editing={editing}
-                    placeholder="Kein übergeordneter Ort"
+                    placeholder={t("locations.noParent")}
                     onChange={(v) => setDrafts((d) => ({ ...d, parent: v }))}
                   />
                 </div>
@@ -224,32 +226,32 @@ export default function LocationsPage({ entities, bodies, storyPath, storySlug, 
                 Chat-Panel ist links/rechts ohnehin wenig Platz übrig. */}
             <div className="mt-6">
               <div className="flex items-center gap-2 mb-2">
-                <h2 className="text-sm font-semibold text-ink-secondary">Beschreibung</h2>
+                <h2 className="text-sm font-semibold text-ink-secondary">{t("story.description")}</h2>
                 <button
                   onClick={() => onOpenEditor?.(selected.id)}
                   className="text-[11px] text-ink-muted hover:text-ink-secondary inline-flex items-center gap-1"
                 >
                   <ExternalLink size={11} />
-                  Im Editor öffnen
+                  {t("story.openInEditor")}
                 </button>
               </div>
               <div className="border border-line rounded-lg p-4 min-h-[8rem]">
                 {body.trim() ? (
                   renderMarkdown(body)
                 ) : (
-                  <p className="text-sm text-ink-faint">Keine Beschreibung.</p>
+                  <p className="text-sm text-ink-faint">{t("story.noDescription")}</p>
                 )}
               </div>
             </div>
 
             {/* Beziehungen */}
             {childLocations.length === 0 && scenes.length === 0 ? (
-              <p className="mt-4 text-xs text-ink-faint">Keine Verknüpfungen.</p>
+              <p className="mt-4 text-xs text-ink-faint">{t("locations.noLinks")}</p>
             ) : (
               <div className="mt-4 space-y-1.5">
                 {childLocations.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-xs text-ink-muted shrink-0">Untergeordnete Orte:</span>
+                    <span className="text-xs text-ink-muted shrink-0">{t("locations.childLocations")}</span>
                     {childLocations.map((cl) => (
                       <RelationRow
                         key={cl.id}
@@ -263,7 +265,7 @@ export default function LocationsPage({ entities, bodies, storyPath, storySlug, 
                 )}
                 {scenes.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-xs text-ink-muted shrink-0">Szenen:</span>
+                    <span className="text-xs text-ink-muted shrink-0">{t("locations.linkedScenes")}</span>
                     {scenes.map((s) => (
                       <RelationRow
                         key={s.id}
@@ -272,7 +274,7 @@ export default function LocationsPage({ entities, bodies, storyPath, storySlug, 
                         title={s.title}
                         subtitle={
                           s.focus
-                            ? `Fokus: ${entities.find((c) => c.id === s.focus)?.title ?? s.focus}`
+                            ? t("writing.focus", { name: entities.find((c) => c.id === s.focus)?.title ?? s.focus })
                             : undefined
                         }
                         onClick={() => onNavigateToEntity?.("scenes", s.id)}
@@ -289,7 +291,7 @@ export default function LocationsPage({ entities, bodies, storyPath, storySlug, 
       {/* Neuer-Ort-Modal */}
       {createOpen && (
         <EntityModal
-          title="Neuer Ort"
+          title={t("locations.new")}
           prefix="loc"
           type="location"
           storySlug={storySlug}

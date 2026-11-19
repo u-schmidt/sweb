@@ -438,5 +438,16 @@
     "filterStatus": "Filter {{status}}",
     "noMatches": "Keine Treffer für „{{query}}“.",
     "status": "Status: {{status}}"
+  },
+  "locations": {
+    "new": "Neuer Ort",
+    "empty": "Noch keine Orte.",
+    "choose": "Wähle einen Ort.",
+    "ancestry": "in {{path}}",
+    "parent": "Übergeordnet",
+    "noParent": "Kein übergeordneter Ort",
+    "noLinks": "Keine Verknüpfungen.",
+    "childLocations": "Untergeordnete Orte:",
+    "linkedScenes": "Szenen:"
   }
 }

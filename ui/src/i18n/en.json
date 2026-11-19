@@ -438,5 +438,16 @@
     "filterStatus": "Filter by status: {{status}}",
     "noMatches": "No results for “{{query}}”.",
     "status": "Status: {{status}}"
+  },
+  "locations": {
+    "new": "New location",
+    "empty": "No locations yet.",
+    "choose": "Choose a location.",
+    "ancestry": "in {{path}}",
+    "parent": "Parent location",
+    "noParent": "No parent location",
+    "noLinks": "No linked locations or scenes.",
+    "childLocations": "Child locations:",
+    "linkedScenes": "Scenes:"
   }
 }
