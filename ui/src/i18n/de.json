@@ -259,9 +259,7 @@
     "chooseScene": "Wähle links eine Szene."
   },
   "editor": {
-    "missingEntity": "Entität nicht gefunden",
     "missingNamedEntity": "Entität „{{id}}“ nicht gefunden.",
-    "missingRevision": "Dateirevision fehlt — bitte Story neu laden",
     "notes": "Notizen",
     "saveTip": "Jetzt speichern (Strg/⌘+S)",
     "reloadTip": "Neu laden (z.B. wenn der Agent die Datei geändert hat)",
@@ -722,5 +720,25 @@
     "active": "Filter aktiv ({{count}})",
     "reset": "Zurücksetzen",
     "pov": "Fokus (POV)"
+  },
+  "commandError": {
+    "invalid_entity_id": "Die ID „{{id}}“ ist ungültig.",
+    "entity_id_taken": "Die ID „{{id}}“ ist bereits vergeben.",
+    "version_id_taken": "Die Szene „{{sceneId}}“ hat bereits eine Version mit der ID „{{id}}“.",
+    "entity_not_found": "Der Eintrag „{{id}}“ wurde nicht gefunden. Lade die Story neu.",
+    "ambiguous_entity": "Mehrere Dateien verwenden die ID „{{id}}“. Prüfe die Dateien im Story-Ordner.",
+    "entity_type_mismatch": "„{{id}}“ ist vom Typ „{{actual}}“. Erwartet wurde „{{expected}}“.",
+    "file_already_exists": "Die Datei existiert bereits: {{path}}",
+    "invalid_entity_type": "Der Eintragstyp „{{entityType}}“ wird hier nicht unterstützt.",
+    "invalid_document_role": "Die Dokumentrolle „{{role}}“ wird nicht unterstützt.",
+    "invalid_story_title": "Aus diesem Story-Titel lässt sich keine ID bilden. Verwende mindestens einen Buchstaben oder eine Zahl.",
+    "timeline_cycle": "Die Position nach „{{id}}“ würde einen Kreis in der Timeline erzeugen. Wähle eine andere Position.",
+    "invalid_frontmatter": "Der Metadatenblock ist unvollständig: {{path}}",
+    "file_changed": "Die Datei wurde in der Zwischenzeit geändert. Lade die Story neu und versuche es erneut.",
+    "permission_denied": "Der Zugriff auf diese Datei wurde verweigert: {{path}}",
+    "duplicate_batch_entry": "„{{id}}“ ist in diesem Speichervorgang mehrfach enthalten.",
+    "write_failed": "Die Änderung konnte nicht gespeichert werden. Technische Details stehen in der Konsole.",
+    "revision_missing": "Die Dateirevision fehlt. Lade die Story neu.",
+    "no_save_target": "Für diesen Entwurf ist kein Speicherziel verfügbar."
   }
 }

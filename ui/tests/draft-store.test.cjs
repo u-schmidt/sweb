@@ -200,6 +200,21 @@ test('structured IO errors remain readable and retain the local draft', async ()
   assert.equal(d.snapshot().error, 'file deleted'); assert.equal(d.snapshot().body, 'local');
 });
 
+test('a rejected write keeps its code and parameters when recovering a draft', async () => {
+  const storage = memoryStorage();
+  const draft = fixture(storage).store.open('/story', 'a', 'base', 'r0');
+  const failure = { code: 'permission_denied', path: '/story/a.md', kind: 'io', current: null };
+  draft.configure(async () => { throw Object.assign(new Error('translated'), { failure }); });
+  draft.edit('local');
+  assert.equal(await draft.flush(), false);
+
+  const recovered = fixture(storage).store.open('/story', 'a', 'base', 'r0').snapshot();
+  assert.equal(recovered.body, 'local');
+  assert.equal(recovered.status, 'error');
+  assert.equal(recovered.error.code, 'permission_denied');
+  assert.equal(recovered.error.path, '/story/a.md');
+});
+
 
 test('watcher body normalization before acknowledgement does not create a false conflict', async () => {
   const f = fixture(memoryStorage()), d = f.store.open('/story', 'a', 'base', 'r0'); let finish;

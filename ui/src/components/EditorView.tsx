@@ -25,6 +25,7 @@ import { AlertCircle, Check, Eye, Loader2, StickyNote, Pencil, RefreshCw, Scisso
 import { renderMarkdown } from "../lib/markdown";
 import { editorDraftStore, type DraftStatus } from "../lib/draftStore";
 import { editorDraftKey } from "../lib/editorDraft";
+import { draftErrorMessage } from "../lib/commandError";
 import { resolveEditorEntity } from "../lib/editorEntity";
 import { editableSceneVersionParts, editableSceneVersionLineOffsets, replaceSceneVersionField } from "../lib/sceneVersion";
 import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from "./CodeMirrorEditor";
@@ -117,13 +118,13 @@ function BoundEditorView({
 
   useEffect(() => {
     draft.configure(async (currentBody, expectedRevision) => {
-      if (!entity) throw new Error(t("editor.missingEntity"));
-      if (!expectedRevision) throw new Error(t("editor.missingRevision"));
+      if (!entity) throw { code: "entity_not_found", id: entityId };
+      if (!expectedRevision) throw { code: "revision_missing" };
       const receipt = await invoke<{ modified_at: string; revision: string }>("update_entity_body", { path: storyPath, entity, body: currentBody, expectedRevision });
       onContentSaved(storyPath, bodyKey, currentBody, receipt.modified_at, receipt.revision);
       return receipt.revision;
     });
-  }, [draft, entity, storyPath, bodyKey, onContentSaved, t]);
+  }, [draft, entity, entityId, storyPath, bodyKey, onContentSaved]);
 
   useEffect(() => { draft.observe(initialBody, initialRevision); }, [draft, initialBody, initialRevision]);
 
@@ -433,7 +434,7 @@ function BoundEditorView({
       {error && (
         <div className="flex items-center gap-2 text-red-400 text-xs px-4 py-2 border-t border-line">
           <AlertCircle size={12} className="shrink-0" />
-          <span className="flex-1">{t("editor.saveError", { detail: error })}</span>
+          <span className="flex-1">{t("editor.saveError", { detail: draftErrorMessage(error, t) })}</span>
           <button
             onClick={() => flushSave()}
             className="text-ink-secondary hover:text-ink underline underline-offset-2 shrink-0"

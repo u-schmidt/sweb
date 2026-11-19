@@ -50,7 +50,7 @@ function harness(writeOverride) {
   } };
   const hooks = load('hooks/useEntityDraft.ts', { react, '../runtime/tauri': ipc, '../lib/draftStore': { editorDraftStore: store }, '../lib/sceneVersion': fields });
   const common = { react, 'react-i18next': { useTranslation: () => ({ t: key => key, i18n: { resolvedLanguage: 'de' } }) }, '../runtime/tauri': ipc, '../lib/draftStore': { editorDraftStore: store }, 'react/jsx-runtime': { jsx, jsxs: jsx }, '../hooks/useEntityDraft': hooks, '../../hooks/useEntityDraft': hooks,
-    '../lib/sceneVersion': fields, '../../lib/sceneVersion': fields, '../lib/editorDraft': identity,
+    '../lib/sceneVersion': fields, '../../lib/sceneVersion': fields, '../lib/editorDraft': identity, '../lib/commandError': load('lib/commandError.ts'),
     '../lib/markdown': { renderMarkdown: value => value }, '../../lib/markdown': { renderMarkdown: value => value },
     '../lib/editorEntity': load('lib/editorEntity.ts'), './SceneContextRail': { useSceneContextRailTabs: () => [] },
     '../lib/sidePanel': { usePublishSidePanelTabs: () => {}, requestSidePanelTab: id => tabRequests.push(id) }, './SceneNotesTab': { default: 'SceneNotesTab' }, '../lib/outlineMove': { splitSceneId: () => 'scene-new' }, './SceneVersionFields': { default: 'SceneVersionFields' },

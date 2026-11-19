@@ -598,6 +598,19 @@ function sortEntitiesByChapterChain(list: AnyEntity[]): AnyEntity[] {
 
 // ───────────────────────── Command-Dispatch
 
+function validateId(id: string) {
+  if (!id.trim() || id === "." || id === ".." || /[\\/\p{Cc}]/u.test(id)) {
+    throw { code: "invalid_entity_id", id };
+  }
+}
+
+function ensureNewId(id: string) {
+  validateId(id);
+  if (entities.some((entity) => entity.type !== "scene-version" && entity.id === id)) {
+    throw { code: "entity_id_taken", id };
+  }
+}
+
 export async function mockInvoke(cmd: string, args: Record<string, any>): Promise<any> {
   // Winzige künstliche Latenz, damit Ladezustände (Spinner) sichtbar bleiben.
   await new Promise((r) => setTimeout(r, 80));
@@ -681,11 +694,11 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
 
     case "update_entity_body": {
       const idx = findIndex(args.entity);
-      if (idx === -1) throw { kind: "io", message: "Entität nicht gefunden (Mock)", current: null };
+      if (idx === -1) throw { code: "entity_not_found", id: args.entity.id, kind: "io", current: null };
       const current = entities[idx];
       const revision = mockRevision(current);
       if (args.expectedRevision !== revision) {
-        throw { kind: "conflict", message: "Datei geändert (Mock)", current: { body: bodies[bodyKey(current)] ?? "", revision } };
+        throw { code: "file_changed", kind: "conflict", current: { body: bodies[bodyKey(current)] ?? "", revision } };
       }
       bodies[bodyKey(current)] = args.body;
       const ts = nowTs(); modifiedAt[bodyKey(current)] = ts;
@@ -695,7 +708,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     case "update_entity": {
       const entity = args.entity as AnyEntity;
       const idx = findIndex(entity);
-      if (idx === -1) throw `Entität '${entity.id}' nicht gefunden (Mock)`;
+      if (idx === -1) throw { code: "entity_not_found", id: entity.id };
       entities[idx] = { ...entity };
       // Wie im Backend: ohne body bleibt der Text unangetastet (Metadaten-Save).
       if (typeof args.body === "string") bodies[bodyKey(entity)] = args.body;
@@ -712,9 +725,12 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     // wird die gesamte Charge abgelehnt, bevor irgendetwas geändert wurde.
     case "update_entities_batch": {
       const updates = args.updates as { entity: AnyEntity }[];
+      const seen = new Set<number>();
       const indices = updates.map(({ entity }) => {
         const idx = findIndex(entity);
-        if (idx === -1) throw `Entität '${entity.id}' nicht gefunden (Mock)`;
+        if (idx === -1) throw { code: "entity_not_found", id: entity.id };
+        if (seen.has(idx)) throw { code: "duplicate_batch_entry", id: entity.id };
+        seen.add(idx);
         return idx;
       });
       const snapshotEntities = entities.map((e) => ({ ...e }));
@@ -736,7 +752,8 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
 
     case "create_entity": {
       const { entityType, id, story, title } = args;
-      if (entities.some((e) => e.id === id)) throw `Datei existiert bereits (Mock): ${id}`;
+      ensureNewId(id);
+      if (!["character", "location", "chapter", "concept"].includes(entityType)) throw { code: "invalid_entity_type", entity_type: entityType };
       entities.push({ type: entityType, id, title, story, images: [] });
       bodies[id] = `\n# ${title}\n`;
       modifiedAt[id] = nowTs();
@@ -751,7 +768,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     // aus dem Manuskript (siehe ManuscriptView.splitChapter) gebraucht.
     case "create_chapter": {
       const { chapterId, story, title, after } = args;
-      if (entities.some((e) => e.id === chapterId)) throw `Kapitel existiert bereits (Mock): ${chapterId}`;
+      ensureNewId(chapterId);
       if (after) {
         const successor = entities.find((e) => e.type === "chapter" && e.after === after);
         if (successor) successor.after = chapterId;
@@ -785,9 +802,9 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     case "create_document": {
       const { story, id, title, role } = args;
       if (role !== "world-lore" && role !== "guidelines" && role !== "glossary") {
-        throw `Unbekannte Dokument-Rolle (Mock): ${role}`;
+        throw { code: "invalid_document_role", role };
       }
-      if (entities.some((e) => e.id === id)) throw `Datei existiert bereits (Mock): ${id}`;
+      ensureNewId(id);
       entities.push({ type: "document", id, title, story });
       bodies[id] =
         role === "glossary"
@@ -804,7 +821,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
 
     case "create_scene": {
       const { sceneId, story, title, focus, location, characters, after, event } = args;
-      if (entities.some((e) => e.id === sceneId)) throw `Szene existiert bereits (Mock): ${sceneId}`;
+      ensureNewId(sceneId);
       if (after) {
         const successor = entities.find((e) => (e.type === "event" || e.type === "scene") && e.timeline_after === after);
         if (successor) successor.timeline_after = sceneId;
@@ -895,6 +912,11 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
 
     case "create_scene_version": {
       const { sceneId, versionId, label, status } = args;
+      validateId(sceneId);
+      validateId(versionId);
+      if (entities.some((e) => e.type === "scene-version" && e.scene === sceneId && e.id === versionId)) {
+        throw { code: "version_id_taken", id: versionId, scene_id: sceneId };
+      }
       entities.push({ type: "scene-version", id: versionId, title: "", scene: sceneId, label, status });
       bodies[`${sceneId}::${versionId}`] = `\n# Version ${versionId}\n\n## Beats\n\n1. \n\n## Ausformulierung\n\n`;
       return `/mock/story/${sceneId}_${versionId}.md`;
@@ -909,7 +931,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
 
     case "create_event": {
       const { id, story, title, description, after, date, importance, category, status } = args;
-      if (entities.some((e) => e.id === id)) throw `Datei existiert bereits (Mock): ${id}`;
+      ensureNewId(id);
       const effectiveAfter = after || entities.filter((e) => e.type === "event").slice(-1)[0]?.id;
       repointSuccessor(effectiveAfter, id);
       entities.push({
@@ -926,7 +948,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     case "update_event": {
       const { id, title, description, after, date, importance, category, status } = args;
       const ev = entities.find((e) => e.type === "event" && e.id === id);
-      if (!ev) throw `Event '${id}' nicht gefunden (Mock)`;
+      if (!ev) throw { code: "entity_not_found", id };
       repointSuccessor(id, ev.timeline_after); // alte Position schließen
       const newSuccessor = after ? entities.find((e) => e.type === "event" && e.timeline_after === after) : null;
       ev.title = title;
@@ -1003,6 +1025,8 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     case "create_story": {
       const title = args.title as string;
       const slug = title.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+      if (!slug) throw { code: "invalid_story_title" };
+      ensureNewId(slug);
       entities = [{ type: "story", id: slug, title, slug, genre: "", "world-lore": [], guidelines: [], glossary: [], images: [] }];
       bodies = { [slug]: `\n# ${title}\n` };
       modifiedAt = { [slug]: nowTs() };

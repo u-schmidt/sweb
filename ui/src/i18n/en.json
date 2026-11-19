@@ -259,9 +259,7 @@
     "chooseScene": "Choose a scene on the left."
   },
   "editor": {
-    "missingEntity": "Entry not found",
     "missingNamedEntity": "Entry “{{id}}” not found.",
-    "missingRevision": "File revision is missing. Reload the story.",
     "notes": "Notes",
     "saveTip": "Save now (Ctrl/⌘+S)",
     "reloadTip": "Reload, for example after the agent changes the file",
@@ -722,5 +720,25 @@
     "active": "Active filters ({{count}})",
     "reset": "Reset",
     "pov": "Point of view (POV)"
+  },
+  "commandError": {
+    "invalid_entity_id": "The ID “{{id}}” is invalid.",
+    "entity_id_taken": "The ID “{{id}}” is already in use.",
+    "version_id_taken": "Scene “{{sceneId}}” already has a version with the ID “{{id}}”.",
+    "entity_not_found": "Entry “{{id}}” could not be found. Reload the story.",
+    "ambiguous_entity": "More than one file uses the ID “{{id}}”. Check the files in the story folder.",
+    "entity_type_mismatch": "“{{id}}” has type “{{actual}}”. The expected type was “{{expected}}”.",
+    "file_already_exists": "The file already exists: {{path}}",
+    "invalid_entity_type": "The entry type “{{entityType}}” is not supported here.",
+    "invalid_document_role": "The document role “{{role}}” is not supported.",
+    "invalid_story_title": "This story title cannot be used to generate an ID. Use at least one letter or number.",
+    "timeline_cycle": "Placing this entry after “{{id}}” would create a loop on the timeline. Choose a different position.",
+    "invalid_frontmatter": "The metadata block is incomplete: {{path}}",
+    "file_changed": "The file changed in the meantime. Reload the story and try again.",
+    "permission_denied": "Access was denied to this file: {{path}}",
+    "duplicate_batch_entry": "“{{id}}” is included more than once in this save operation.",
+    "write_failed": "The change could not be saved. Technical details are available in the console.",
+    "revision_missing": "The file revision is missing. Reload the story.",
+    "no_save_target": "There is no file to save this draft to."
   }
 }

@@ -8,6 +8,7 @@ use std::io::Read;
 use sweb::graph::{Edge, TimelineIssue, TimelineItem};
 use sweb::model::Entity;
 use sweb::watcher;
+use sweb::write_error::WriteError;
 use tauri::{Emitter, Manager, State};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -814,7 +815,7 @@ async fn open_story(app: tauri::AppHandle, state: State<'_, AppState>) -> Result
 // Settings setzen. Gibt den Story-Ordnerpfad zurück (None = abgebrochen).
 // Gleiches oneshot-Muster wie `open_story`.
 #[tauri::command]
-async fn create_story(app: tauri::AppHandle, state: State<'_, AppState>, title: String) -> Result<Option<String>, String> {
+async fn create_story(app: tauri::AppHandle, state: State<'_, AppState>, title: String) -> Result<Option<String>, WriteError> {
     use tauri_plugin_dialog::DialogExt;
 
     let (tx, rx) = tokio::sync::oneshot::channel::<Option<String>>();
@@ -982,7 +983,7 @@ fn timeline_issues(state: State<'_, AppState>, path: String) -> Result<Vec<Timel
 
 // Legt eine neue Event-Datei an (event-<id>.md im Story-Root).
 #[tauri::command]
-fn create_event(state: State<'_, AppState>, path: String, id: String, story: String, title: String, description: String, after: String, date: String, importance: Option<u8>, category: String, status: String) -> Result<String, String> {
+fn create_event(state: State<'_, AppState>, path: String, id: String, story: String, title: String, description: String, after: String, date: String, importance: Option<u8>, category: String, status: String) -> Result<String, WriteError> {
     let root = PathBuf::from(&path);
     let touched = sweb::writer::create_event(&root, &id, &story, &title, &description, &after, &date, importance, &category, &status)?;
     let p = touched[0].display().to_string();
@@ -993,7 +994,7 @@ fn create_event(state: State<'_, AppState>, path: String, id: String, story: Str
 // Aktualisiert das Frontmatter eines bestehenden Events (Body bleibt erhalten).
 // Findet die Event-Datei über ihre ID im Story-Root.
 #[tauri::command]
-fn update_event(state: State<'_, AppState>, path: String, id: String, title: String, description: String, after: String, date: String, importance: Option<u8>, category: String, status: String) -> Result<(), String> {
+fn update_event(state: State<'_, AppState>, path: String, id: String, title: String, description: String, after: String, date: String, importance: Option<u8>, category: String, status: String) -> Result<(), WriteError> {
     let root = PathBuf::from(&path);
     let event_path = sweb::writer::resolve_id_path(&root, &id, "event")?;
     let result = sweb::writer::update_event(&root, &event_path, &title, &description, &after, &date, importance, &category, &status);
@@ -1027,7 +1028,7 @@ fn delete_event(state: State<'_, AppState>, path: String, id: String) -> Result<
 // beim JSON-Argument-Namen, sodass `type_` als `type` erwartet würde (Bug
 // "missing required key type"). `entity_type` ist eindeutig.
 #[tauri::command]
-fn create_entity(state: State<'_, AppState>, path: String, entity_type: String, id: String, story: String, title: String) -> Result<String, String> {
+fn create_entity(state: State<'_, AppState>, path: String, entity_type: String, id: String, story: String, title: String) -> Result<String, WriteError> {
     let root = PathBuf::from(&path);
     let p = sweb::writer::create_entity(&root, &entity_type, &id, &story, &title)?;
     patch_entity_cache(&state, &root, std::slice::from_ref(&p));
@@ -1036,7 +1037,7 @@ fn create_entity(state: State<'_, AppState>, path: String, entity_type: String, 
 
 // Legt ein neues Kapitel an (mit `after`-Kette für die Lese-Reihenfolge).
 #[tauri::command]
-fn create_chapter(state: State<'_, AppState>, path: String, chapter_id: String, story: String, title: String, after: String) -> Result<String, String> {
+fn create_chapter(state: State<'_, AppState>, path: String, chapter_id: String, story: String, title: String, after: String) -> Result<String, WriteError> {
     let root = PathBuf::from(&path);
     let touched = sweb::writer::create_chapter(&root, &chapter_id, &story, &title, &after)?;
     let p = touched[0].display().to_string();
@@ -1047,7 +1048,7 @@ fn create_chapter(state: State<'_, AppState>, path: String, chapter_id: String, 
 // Legt ein neues Verweisdokument an (type: document) und verknüpft es an der
 // Story. `role` = "world-lore" | "guidelines" | "glossary".
 #[tauri::command]
-fn create_document(state: State<'_, AppState>, path: String, story: String, id: String, title: String, role: String) -> Result<String, String> {
+fn create_document(state: State<'_, AppState>, path: String, story: String, id: String, title: String, role: String) -> Result<String, WriteError> {
     let root = PathBuf::from(&path);
     let touched = sweb::writer::create_document(&root, &story, &id, &title, &role)?;
     let p = touched[0].display().to_string();
@@ -1069,7 +1070,7 @@ fn delete_entity(state: State<'_, AppState>, path: String, id: String) -> Result
 
 // Legt eine neue Scene-Version an (Datei <scene-id>_<version-id>.md).
 #[tauri::command]
-fn create_scene_version(state: State<'_, AppState>, path: String, scene_id: String, version_id: String, label: String, status: String) -> Result<String, String> {
+fn create_scene_version(state: State<'_, AppState>, path: String, scene_id: String, version_id: String, label: String, status: String) -> Result<String, WriteError> {
     let root = PathBuf::from(&path);
     let touched = sweb::writer::create_scene_version(&root, &scene_id, &version_id, &label, &status)?;
     let p = touched[0].display().to_string();
@@ -1102,7 +1103,7 @@ fn create_scene(
     characters: Vec<String>,
     after: String,
     event: String,
-) -> Result<String, String> {
+) -> Result<String, WriteError> {
     let root = PathBuf::from(&path);
     let touched = sweb::writer::create_scene(
         &root,
@@ -1332,12 +1333,12 @@ fn thumbnail_dir_path(app: &tauri::AppHandle) -> Option<PathBuf> {
 // kompletten `load_story`-Reload auszulösen, nur um diesen einen Zeitstempel
 // zu bekommen.
 #[tauri::command]
-fn update_entity(state: State<'_, AppState>, path: String, entity: Entity, body: Option<String>) -> Result<String, String> {
+fn update_entity(state: State<'_, AppState>, path: String, entity: Entity, body: Option<String>) -> Result<String, WriteError> {
     let root = PathBuf::from(&path);
 
     // In eine Closure gefasst: sammelt alle berührten Pfade (für den
     // Cache-Patch unten) UND liefert am Ende den modified_at-Zeitstempel.
-    let result: Result<(String, Vec<PathBuf>), String> = (|| {
+    let result: Result<(String, Vec<PathBuf>), WriteError> = (|| {
         let target = sweb::writer::resolve_entity_path(&root, &entity)?;
         let mut touched = Vec::new();
 
@@ -1433,7 +1434,7 @@ struct BatchEntityUpdate {
 // einzelner `update_entity`-Aufrufe, und kein halb-synchronisierter Zustand
 // mehr, wenn einer davon mittendrin fehlschlägt.
 #[tauri::command]
-fn update_entities_batch(state: State<'_, AppState>, path: String, updates: Vec<BatchEntityUpdate>) -> Result<(), String> {
+fn update_entities_batch(state: State<'_, AppState>, path: String, updates: Vec<BatchEntityUpdate>) -> Result<(), WriteError> {
     let root = PathBuf::from(&path);
     // Batches reorder and reassign; they never carry text (see write_entities_metadata_batch).
     let entities: Vec<Entity> = updates.into_iter().map(|u| u.entity).collect();

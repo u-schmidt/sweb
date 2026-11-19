@@ -1,10 +1,11 @@
 import { editorDraftKey } from "./editorDraft";
+import type { CommandFailure } from "./commandError";
 
 export type DraftStatus = "saved" | "pending" | "saving" | "error" | "conflict";
 export interface DraftSnapshot {
   body: string;
   status: DraftStatus;
-  error: string | null;
+  error: string | CommandFailure | null;
   externalChange: string | null;
   externalRevision: string | null;
   recoveryError: string | null;
@@ -18,6 +19,13 @@ interface Options {
   cancel?: typeof clearTimeout;
 }
 const PREFIX = "sweb.draft.v1:";
+
+function storedFailure(value: unknown): CommandFailure | null {
+  if (value && typeof value === "object" && "code" in value && typeof value.code === "string") {
+    return value as CommandFailure;
+  }
+  return null;
+}
 
 /** Owns text independently of mounted editors. One write at a time per identity. */
 export class EditorDraft {
@@ -48,7 +56,7 @@ export class EditorDraft {
         if (recovery.body !== initialBody) {
           this.savedBody = recovery.base;
           this.savedRevision = typeof recovery.baseRevision === "string" ? recovery.baseRevision : null;
-          this.state = { ...this.state, body: recovery.body, status: "pending", error: typeof recovery.error === "string" ? recovery.error : null };
+          this.state = { ...this.state, body: recovery.body, status: "pending", error: typeof recovery.error === "string" ? recovery.error : storedFailure(recovery.error) };
           if (recovery.base !== initialBody || (initialRevision !== null && this.savedRevision !== initialRevision)) {
             this.state.externalChange = initialBody;
             this.state.externalRevision = initialRevision;
@@ -163,7 +171,7 @@ export class EditorDraft {
       this.savingBody = body;
       this.publish({ status: "saving", error: null, isSaving: true });
       try {
-        if (!writer) throw new Error("Kein Speicherziel verfügbar");
+        if (!writer) throw { code: "no_save_target" };
         const revision = await writer(body, this.savedRevision);
         this.savedBody = body;
         if (typeof revision === "string") this.savedRevision = revision;
@@ -172,11 +180,13 @@ export class EditorDraft {
       } catch (error) {
         this.cancelTimer();
         this.checkDeferredObservation();
-        const failure = error as { kind?: string; message?: string; current?: { body: string; revision: string } } | null;
+        const legacy = error as { failure?: CommandFailure; kind?: string; message?: string; current?: { body: string; revision: string } } | null;
+        const command = storedFailure(legacy?.failure) ?? storedFailure(error);
+        const failure = command ?? legacy;
         if (failure?.kind === "conflict" && typeof failure.current?.body === "string" && typeof failure.current?.revision === "string") {
           this.publish({ status: "conflict", externalChange: failure.current.body, externalRevision: failure.current.revision, error: null });
         } else {
-          this.publish({ status: this.state.externalChange !== null ? "conflict" : "error", error: failure?.message ?? String(error) });
+          this.publish({ status: this.state.externalChange !== null ? "conflict" : "error", error: command ?? legacy?.message ?? String(error) });
         }
         return false;
       } finally { this.savingBody = null; }

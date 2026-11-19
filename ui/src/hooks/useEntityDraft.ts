@@ -28,7 +28,7 @@ export function useEntityDraft({ storyPath, entityKey, entity, body, revision, o
   useEffect(() => {
     if (!entity) return;
     draft.configure(async (currentBody, expectedRevision) => {
-      if (!expectedRevision) throw new Error("Dateirevision fehlt — bitte Story neu laden");
+      if (!expectedRevision) throw { code: "revision_missing" };
       const receipt = await invoke<{ revision: string; modified_at: string }>("update_entity_body", {
         path: storyPath, entity, body: currentBody, expectedRevision,
       });

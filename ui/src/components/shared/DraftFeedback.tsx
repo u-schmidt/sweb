@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { EditorDraft, DraftSnapshot } from "../../lib/draftStore";
+import { draftErrorMessage } from "../../lib/commandError";
 
 /** Visible even after leaving edit mode; a failed save must not disappear with its input. */
 export default function DraftFeedback({ draft, snapshot, showSaved = false }: { draft: EditorDraft; snapshot: DraftSnapshot; showSaved?: boolean }) {
@@ -18,7 +19,7 @@ export default function DraftFeedback({ draft, snapshot, showSaved = false }: { 
           </button>
         )}
       </div>
-      {error && <p className="text-red-400">{error}</p>}
+      {error && <p className="text-red-400">{draftErrorMessage(error, t)}</p>}
       {externalChange !== null && (
         <div className="text-amber-300 space-y-1">
           <p>{t("draft.paused")}</p>

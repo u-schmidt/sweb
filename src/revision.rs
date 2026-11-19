@@ -1,5 +1,5 @@
 //! Revisions identify the complete bytes loaded; timestamps are display data only.
-use crate::{model::Entity, parser, persistence, writer};
+use crate::{model::Entity, parser, persistence, write_error::WriteError, writer};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::path::Path;
@@ -16,23 +16,25 @@ pub struct RevisionContent {
 #[derive(Debug, Serialize)]
 pub struct BodySaveError {
     pub kind: &'static str,
-    pub message: String,
+    #[serde(flatten)]
+    pub error: WriteError,
     pub current: Option<RevisionContent>,
 }
 impl BodySaveError {
-    fn io(message: impl ToString) -> Self {
+    fn io(error: WriteError) -> Self {
         Self {
             kind: "io",
-            message: message.to_string(),
+            error,
             current: None,
         }
     }
-    fn conflict(content: &str) -> Self {
+
+    fn conflict(path: &Path, content: &str) -> Self {
         Self {
             kind: "conflict",
-            message:
-                "Die Datei wurde seit dem Laden geändert. Der Entwurf wurde nicht geschrieben."
-                    .into(),
+            error: WriteError::FileChanged {
+                path: path.display().to_string(),
+            },
             current: Some(RevisionContent {
                 body: parser::extract_body(content),
                 revision: content_revision(content.as_bytes()),
@@ -55,14 +57,19 @@ fn same_identity(a: &Entity, b: &Entity) -> bool {
     }
 }
 fn read_target(path: &Path, entity: &Entity) -> Result<String, BodySaveError> {
-    let content = std::fs::read_to_string(path).map_err(BodySaveError::io)?;
-    let yaml = parser::extract_frontmatter(&content)
-        .ok_or_else(|| BodySaveError::io("Kein abgeschlossenes Frontmatter"))?;
-    let current = parser::parse_entity(&yaml).map_err(BodySaveError::io)?;
+    let content = std::fs::read_to_string(path)
+        .map_err(|error| BodySaveError::io(WriteError::io(path, error)))?;
+    let yaml = parser::extract_frontmatter(&content).ok_or_else(|| {
+        BodySaveError::io(WriteError::InvalidFrontmatter {
+            path: path.display().to_string(),
+        })
+    })?;
+    let current = parser::parse_entity(&yaml)
+        .map_err(|detail| BodySaveError::io(WriteError::from(detail)))?;
     if !same_identity(&current, entity) {
-        return Err(BodySaveError::io(
-            "Die Datei gehört nicht mehr zu dieser Entität",
-        ));
+        return Err(BodySaveError::io(WriteError::FileChanged {
+            path: path.display().to_string(),
+        }));
     }
     Ok(content)
 }
@@ -79,11 +86,13 @@ pub fn save_body(
     let target = writer::resolve_entity_path(root, entity).map_err(BodySaveError::io)?;
     let original = read_target(&target, entity)?;
     if content_revision(original.as_bytes()) != expected_revision {
-        return Err(BodySaveError::conflict(&original));
+        return Err(BodySaveError::conflict(&target, &original));
     }
     // extract_frontmatter also accepts an unterminated block; replacing its "body" would drop the metadata.
     let offset = parser::body_offset(&original).ok_or_else(|| {
-        BodySaveError::io("Kein abgeschlossenes Frontmatter (schließendes --- fehlt). Der Entwurf wurde nicht geschrieben.")
+        BodySaveError::io(WriteError::InvalidFrontmatter {
+            path: target.display().to_string(),
+        })
     })?;
     let prefix = &original[..offset];
     // A closing delimiter at EOF needs a newline before the first body line.
@@ -96,10 +105,10 @@ pub fn save_body(
     };
     let replacement = format!("{prefix}{separator}{body}");
     if !persistence::write_if_unchanged(&target, original.as_bytes(), replacement.as_bytes())
-        .map_err(BodySaveError::io)?
+        .map_err(|error| BodySaveError::io(WriteError::io(&target, error)))?
     {
         let current = read_target(&target, entity)?;
-        return Err(BodySaveError::conflict(&current));
+        return Err(BodySaveError::conflict(&target, &current));
     }
     let modified_at = std::fs::metadata(&target)
         .ok()
@@ -143,6 +152,10 @@ mod tests {
             std::fs::write(&path, &external).unwrap();
             let error = save_body(&dir, &entity, "local", &revision).unwrap_err();
             assert_eq!(error.kind, "conflict");
+            let payload = serde_json::to_value(&error).unwrap();
+            assert_eq!(payload["kind"], "conflict");
+            assert_eq!(payload["code"], "file_changed");
+            assert_eq!(payload["current"]["body"], parser::extract_body(&external));
             assert_eq!(std::fs::read_to_string(&path).unwrap(), external);
             assert_eq!(
                 error.current.unwrap().revision,
@@ -225,9 +238,10 @@ mod tests {
     fn unterminated_frontmatter_is_never_replaced_by_the_body() {
         let base = "---\ntype: character\nid: a\ntitle: A\nrole: hero\n";
         let (dir, path, entity) = fixture(base);
-        let error = save_body(&dir, &entity, "text", &content_revision(base.as_bytes())).unwrap_err();
+        let error =
+            save_body(&dir, &entity, "text", &content_revision(base.as_bytes())).unwrap_err();
         assert_eq!(error.kind, "io");
-        assert!(error.message.contains("Frontmatter"));
+        assert!(matches!(error.error, WriteError::InvalidFrontmatter { .. }));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), base);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         std::fs::remove_dir_all(dir).unwrap();

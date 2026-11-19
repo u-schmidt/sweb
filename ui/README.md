@@ -65,3 +65,10 @@ wechselt die UI nach dem Speichern. Übersetzt sind die Navigation, die
 globale Suche, die Einstellungen, die Story-Übersicht, die Schreibansicht,
 die Timeline, die Ansichten für Charaktere, Orte, Konzepte, Glossar und
 Bilder sowie Manuskript, Kapitel, Szenen, Graph und das Chat-Panel.
+
+Für das Anlegen und Speichern liefern die Desktop-Befehle einen Fehlercode
+mit den benötigten Werten (etwa `entity_id_taken` und `id`). Die UI
+übersetzt ihn über `commandError` in beiden Katalogen. Technische Details
+bleiben in der lokalen Konsole verfügbar. Textkonflikte liefern zusätzlich
+den aktuellen Dateiinhalt und seine Revision, damit der Editor die beiden
+Fassungen zur Auswahl stellen kann.

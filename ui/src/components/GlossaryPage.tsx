@@ -22,6 +22,7 @@ import ConfirmDeleteInline from "./shared/ConfirmDeleteInline";
 import EntityPickerField from "./shared/EntityPickerField";
 import { parseGlossary, serializeGlossary, type GlossarySection } from "../lib/glossary";
 import { slugify } from "../lib/slugify";
+import { draftErrorMessage } from "../lib/commandError";
 
 import { useEntityDraft } from "../hooks/useEntityDraft";
 import DraftFeedback from "./shared/DraftFeedback";
@@ -131,7 +132,8 @@ export default function GlossaryPage({ entities, bodies, revisions, storyPath, s
       i === sectionIndex ? { ...s, items: s.items.filter((_, j) => j !== itemIndex) } : s
     );
     if (!await persist(sections)) {
-      throw new Error(draft.snapshot().error ?? t("glossary.saveConflict"));
+      const error = draft.snapshot().error;
+      throw new Error(error ? draftErrorMessage(error, t) : t("glossary.saveConflict"));
     }
     // The target view needs the refreshed entry on its first render.
     await onReload();

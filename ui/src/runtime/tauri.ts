@@ -15,6 +15,8 @@
 import * as realCore from "@tauri-apps/api/core";
 import * as realEvent from "@tauri-apps/api/event";
 import type { UnlistenFn } from "@tauri-apps/api/event";
+import i18n from "i18next";
+import { CommandError, commandErrorMessage, isCommandFailure } from "../lib/commandError";
 import { mockInvoke, mockListen } from "../mock/mockBackend";
 
 function inTauri(): boolean {
@@ -30,8 +32,12 @@ export function isMacTauriWindow(): boolean {
 }
 
 export function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  if (inTauri()) return realCore.invoke<T>(cmd, args);
-  return mockInvoke(cmd, args ?? {}) as Promise<T>;
+  const response = inTauri() ? realCore.invoke<T>(cmd, args) : mockInvoke(cmd, args ?? {}) as Promise<T>;
+  return response.catch((error: unknown) => {
+    if (!isCommandFailure(error)) throw error;
+    if (error.detail) console.warn(`[sweb] ${cmd}: ${error.code}`, error.detail);
+    throw new CommandError(error, commandErrorMessage(error, i18n.t));
+  });
 }
 
 export function listen<T>(

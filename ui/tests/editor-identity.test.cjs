@@ -69,7 +69,7 @@ function editorHarness(invokeOverride) {
       writes.push(args); return Promise.resolve(invokeOverride ? invokeOverride(args) : '123').then(result => typeof result === 'string' ? { modified_at: result, revision: 'saved:' + args.body } : result);
     } },
     '../lib/draftStore': { ...draftModule, editorDraftStore: store },
-    '../lib/editorDraft': identity, '../lib/editorEntity': resolution,
+    '../lib/editorDraft': identity, '../lib/commandError': load('lib/commandError.ts'), '../lib/editorEntity': resolution,
     '../lib/sceneVersion': versionBody, '../lib/markdown': { renderMarkdown: body => body },
     './SceneContextRail': { useSceneContextRailTabs: () => [] },
     '../lib/sidePanel': { usePublishSidePanelTabs: () => {}, requestSidePanelTab: id => tabRequests.push(id) }, './SceneNotesTab': { default: 'SceneNotesTab' }, '../lib/outlineMove': { splitSceneId: () => 'scene-new' },

@@ -16,4 +16,5 @@ pub mod revision;
 mod persistence;
 pub mod versioning;
 pub mod watcher;
+pub mod write_error;
 pub mod writer;
