@@ -1282,12 +1282,19 @@ pub fn rename_scene(root: &Path, scene_id: &str, new_id: &str, new_title: &str) 
         if version.scene != scene_id { continue; }
         let vid = &version.common.id;
         let original = read_text(&le.path)?;
-        let content = with_fields(
-            &original,
-            &[("scene", str_value(new_id))],
-            &format!("# Version {vid} — {old_title}"),
-            &format!("# Version {vid} — {new_title}"),
-        )?;
+        let old_heading = format!("# Version {vid} — {old_title}");
+        let new_heading = format!("# Version {vid} — {new_title}");
+        let content = if new_id == scene_id {
+            let body_start = parser::body_offset(&original).ok_or_else(|| WriteError::InvalidFrontmatter {
+                path: le.path.display().to_string(),
+            })?;
+            let Some(content) = replace_heading(&original, body_start, &old_heading, &new_heading) else {
+                continue;
+            };
+            content
+        } else {
+            with_fields(&original, &[("scene", str_value(new_id))], &old_heading, &new_heading)?
+        };
         versions.push((le.path.clone(), original, vid.clone(), content));
     }
 
@@ -1295,7 +1302,6 @@ pub fn rename_scene(root: &Path, scene_id: &str, new_id: &str, new_title: &str) 
         // Gleiche ID: alles bleibt an seinem Platz, nur Inhalte ändern sich.
         let mut updates = vec![persistence::BatchWrite { path: scene_entry.path.clone(), original: scene_original, content: scene_content }];
         updates.extend(versions.into_iter()
-            .filter(|(_, original, _, content)| original != content)
             .map(|(path, original, _, content)| persistence::BatchWrite { path, original, content }));
         persistence::write_batch(&updates)?;
         return Ok(updates.into_iter().map(|update| update.path).collect());
@@ -1495,29 +1501,36 @@ fn read_text(path: &Path) -> Result<String, WriteError> {
     std::fs::read_to_string(path).map_err(|e| WriteError::io(path, e))
 }
 
-// Setzt Frontmatter-Felder und ersetzt die erste nichtleere Body-Zeile, wenn
-// sie genau `old_heading` ist (eine von sweb oder dem Agenten erzeugte
-// Titelüberschrift). Alles andere im Body bleibt unverändert.
+// Setzt Frontmatter-Felder und passt eine passende Titelüberschrift im Body an.
 fn with_fields(content: &str, fields: &[(&str, serde_yaml::Value)], old_heading: &str, new_heading: &str) -> Result<String, String> {
     let (mut mapping, body) = frontmatter_parts(content)?;
     for (key, value) in fields {
         mapping.insert(serde_yaml::Value::String((*key).into()), value.clone());
     }
-    let mut new_body = String::with_capacity(body.len());
-    let mut first = old_heading.is_empty();
-    for line in body.split_inclusive('\n') {
-        if !first && !line.trim().is_empty() {
-            first = true;
-            let text = line.trim_end_matches(['\r', '\n']);
-            if text == old_heading {
-                new_body.push_str(new_heading);
-                new_body.push_str(&line[text.len()..]);
-                continue;
-            }
-        }
-        new_body.push_str(line);
+    let new_body = replace_heading(body, 0, old_heading, new_heading);
+    render_mapping(&mapping, new_body.as_deref().unwrap_or(body))
+}
+
+// Ersetzt die erste nichtleere Body-Zeile, wenn sie genau der alten Überschrift
+// entspricht. Frontmatter, Zeilenenden und der übrige Text bleiben bytegleich.
+fn replace_heading(content: &str, body_start: usize, old_heading: &str, new_heading: &str) -> Option<String> {
+    if old_heading.is_empty() || old_heading == new_heading {
+        return None;
     }
-    render_mapping(&mapping, &new_body)
+    let mut start = body_start;
+    for line in content[body_start..].split_inclusive('\n') {
+        if line.trim().is_empty() {
+            start += line.len();
+            continue;
+        }
+        if line.trim_end_matches(['\r', '\n']) != old_heading {
+            return None;
+        }
+        let mut updated = content.to_owned();
+        updated.replace_range(start..start + old_heading.len(), new_heading);
+        return Some(updated);
+    }
+    None
 }
 
 // Setzt das `selected-version`-Feld im Frontmatter einer Scene-Datei (analog
@@ -2804,13 +2817,27 @@ mod tests {
     #[test]
     fn rename_scene_mit_gleicher_id_aendert_nur_den_titel() {
         let dir = rename_story("same");
+        let version_path = dir.join("scene-alt_V1.md");
+        let frontmatter = "---\r\ntype: scene-version\r\nid: 'V1'\r\nscene: scene-alt # Verweis\r\nlabels: [a, b]\r\n---\r\n";
+        let prose = "\r\n## Ausformulierung\r\n\r\nText bleibt stehen.\r\n";
+        std::fs::write(
+            &version_path,
+            format!("{frontmatter}\r\n# Version V1 — Alter Titel\r\n{prose}"),
+        ).unwrap();
+
+        let custom_path = dir.join("scene-alt_V2.md");
+        let custom = "---\ntype: scene-version\nid: V2\nscene: 'scene-alt' # eigener Entwurf\n---\n\n# Eigene Überschrift\n\n# Version V2 — Alter Titel\n";
+        std::fs::write(&custom_path, custom).unwrap();
+
         let touched = rename_scene(&dir, "scene-alt", "scene-alt", "Nur Titel").unwrap();
-        assert_eq!(touched, vec![dir.join("scene-alt.md"), dir.join("scene-alt_V1.md")]);
+        assert_eq!(touched, vec![dir.join("scene-alt.md"), version_path.clone()]);
         let scene = std::fs::read_to_string(dir.join("scene-alt.md")).unwrap();
         assert!(scene.contains("title: Nur Titel") && scene.ends_with("# Nur Titel\n"));
-        // Die Versionsüberschrift folgt dem Titel auch ohne neue ID.
-        let version = std::fs::read_to_string(dir.join("scene-alt_V1.md")).unwrap();
-        assert!(version.contains("scene: scene-alt") && version.contains("# Version V1 — Nur Titel"));
+        assert_eq!(
+            std::fs::read_to_string(version_path).unwrap(),
+            format!("{frontmatter}\r\n# Version V1 — Nur Titel\r\n{prose}"),
+        );
+        assert_eq!(std::fs::read_to_string(custom_path).unwrap(), custom);
         assert!(std::fs::read_to_string(dir.join("scene-danach.md")).unwrap().contains("timeline-after: scene-alt"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
