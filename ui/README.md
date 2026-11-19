@@ -62,4 +62,5 @@ verwenden kann.
 Weitere Sprachen registrierst du mit Katalog und Eigenname in
 `src/i18n/index.ts`. Unter **Einstellungen → Darstellung → Sprache**
 wechselt die UI nach dem Speichern. Übersetzt sind die Navigation, die
-globale Suche, die Einstellungen, die Story-Übersicht und die Schreibansicht.
+globale Suche, die Einstellungen, die Story-Übersicht, die Schreibansicht
+und die Timeline.

@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** ScenesView — Master-Detail für Szenen (einheitliches Editier-Konzept).
  *
  *  Editing-Regeln:
@@ -1074,6 +1075,7 @@ export function CreateSceneModal({
   scenes: Entity[];
   initialEvent?: string;
 }) {
+  const { t } = useTranslation();
   const [sceneId, setSceneId] = useState("");
   const [title, setTitle] = useState("");
   const [after, setAfter] = useState("");
@@ -1140,37 +1142,37 @@ export function CreateSceneModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-sm font-semibold text-ink">Neue Szene</h3>
-          <button onClick={onCancel} className="text-ink-muted hover:text-ink">
+          <h3 className="text-sm font-semibold text-ink">{t("sceneCreate.new")}</h3>
+          <button onClick={onCancel} aria-label={t("app.close")} className="text-ink-muted hover:text-ink">
             <X size={16} />
           </button>
         </div>
 
-        <label className="block text-xs text-ink-secondary mb-1">Titel</label>
+        <label className="block text-xs text-ink-secondary mb-1">{t("app.title")}</label>
         <input
           value={title}
           onChange={(e) => onTitleChange(e.target.value)}
-          placeholder="Titel der Szene"
+          placeholder={t("sceneCreate.title")}
           autoFocus
           className="w-full bg-surface-2 border border-line-strong rounded px-3 py-1.5 text-sm text-ink mb-3 focus:outline-none focus:border-ink-muted"
         />
 
-        <label className="block text-xs text-ink-secondary mb-1">ID</label>
+        <label className="block text-xs text-ink-secondary mb-1">{t("entryForm.id")}</label>
         <input
           value={sceneId}
           onChange={(e) => setSceneId(slugify(e.target.value))}
           placeholder="105"
           className="w-full bg-surface-2 border border-line-strong rounded px-3 py-1.5 text-sm text-ink mb-3 focus:outline-none focus:border-ink-muted"
         />
-        {finalId && <p className="text-xs text-ink-muted mb-2">Wird zu: {finalId}</p>}
-        {duplicate && <p className="text-xs text-red-400 mb-2">ID existiert bereits.</p>}
+        {finalId && <p className="text-xs text-ink-muted mb-2">{t("entryForm.resolvedId", { id: finalId })}</p>}
+        {duplicate && <p className="text-xs text-red-400 mb-2">{t("entryForm.duplicateId")}</p>}
 
-        <label className="block text-xs text-ink-secondary mb-1">Nach (optional)</label>
+        <label className="block text-xs text-ink-secondary mb-1">{t("sceneCreate.after")}</label>
         <Dropdown
           value={after}
           options={afterOptions}
           onChange={setAfter}
-          placeholder="— Anfang (vor allem) —"
+          placeholder={t("entryForm.start")}
           className="w-full mb-4"
         />
 
@@ -1178,21 +1180,21 @@ export function CreateSceneModal({
           <div className="flex items-center gap-2 mb-4 text-xs text-ink-secondary">
             <CalendarClock size={12} className="text-amber-400 shrink-0" />
             <span>
-              Wird dem Event <span className="text-ink font-medium">{event}</span> zugeordnet
+              {t("sceneCreate.willAssign", { event: events.find((item) => item.id === event)?.title || event })}
             </span>
           </div>
         )}
 
         <div className="flex items-center justify-end gap-2">
           <button onClick={onCancel} className="text-xs text-ink-secondary hover:text-ink px-3 py-1.5 rounded">
-            Abbrechen
+            {t("app.cancel")}
           </button>
           <button
             onClick={submit}
             disabled={busy || !finalId || !title.trim() || duplicate}
             className="text-xs bg-zinc-100 text-zinc-900 hover:bg-zinc-200 px-3 py-1.5 rounded font-medium disabled:opacity-50"
           >
-            {busy ? "Anlegen…" : "Anlegen"}
+            {t(busy ? "app.creating" : "app.create")}
           </button>
         </div>
       </div>

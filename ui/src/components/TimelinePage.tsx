@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** TimelinePage — vertikale Timeline mit echter Zeitachse.
  *
  *  Layout:
@@ -135,6 +136,7 @@ interface Thumb {
 }
 
 export default function TimelinePage({ storyPath, storySlug, entities, edges, onReload, onNavigateToEntity, onOpenEditor, onFocusChange, initialSelectedId, focusRequestId, onConsumeFocusRequest, reloadSignal, imagePoolPath, onImagePoolLoading }: Props) {
+  const { t } = useTranslation();
   const [items, setItems] = useState<TimelineItem[]>([]);
   const [issues, setIssues] = useState<TimelineIssue[]>([]);
   const [issuesOpen, setIssuesOpen] = useState(false);
@@ -534,12 +536,12 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
   return (
     <div className="p-6 flex flex-col h-full">
       <div className="flex items-center gap-3 mb-3">
-        <h1 className="text-xl font-bold tracking-tight">Timeline</h1>
+        <h1 className="text-xl font-bold tracking-tight">{t("nav.timeline")}</h1>
         <div className="flex-1" />
         <button
           onClick={toggleImages}
           aria-pressed={showImages}
-          title={showImages ? "Bilder ausblenden (nur Farben)" : "Porträts, Orts- und Event-Bilder zeigen"}
+          title={t(showImages ? "timeline.hideImages" : "timeline.showImages")}
           className={`text-xs border px-2 py-1 rounded inline-flex items-center gap-1 ${
             showImages
               ? "border-ink-muted bg-surface-1 text-ink"
@@ -547,21 +549,21 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
           }`}
         >
           <ImageIcon size={12} />
-          Bilder
+          {t("nav.images")}
         </button>
         <button
           onClick={() => setModal({ kind: "new" })}
           className="text-xs border border-line-strong hover:border-ink-muted px-2 py-1 rounded inline-flex items-center gap-1 text-ink-secondary hover:text-ink"
         >
           <Plus size={12} />
-          Event
+          {t("entity.event")}
         </button>
       </div>
 
       {eventItems.length > 0 && (
         <div className="flex items-center gap-x-4 gap-y-2 flex-wrap mb-4">
           <div className="flex items-center gap-1.5">
-            <span className="text-[11px] text-ink-muted">Wichtigkeit:</span>
+            <span className="text-[11px] text-ink-muted">{t("timeline.importanceFilter")}</span>
             <div className="flex items-center gap-0.5">
               <button
                 onClick={() => setMinImportance(1)}
@@ -571,13 +573,13 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
                     : "border-line-strong text-ink-muted hover:border-ink-muted hover:text-ink-secondary"
                 }`}
               >
-                Alle
+                {t("timeline.all")}
               </button>
               {[2, 3, 4, 5].map((level) => (
                 <button
                   key={level}
                   onClick={() => setMinImportance(level)}
-                  title={`Nur Events mit Wichtigkeit ≥ ${level}`}
+                  title={t("timeline.importanceAtLeast", { level })}
                   className={`text-[11px] px-2 py-1 rounded border transition-colors ${
                     minImportance === level
                       ? "border-amber-500 bg-amber-500/20 text-filter-active-text"
@@ -590,7 +592,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
             </div>
           </div>
           <FilterDropdown
-            label="Kategorie"
+            label={t("timeline.category")}
             options={allCategories.map((c) => ({ value: c, label: c }))}
             active={activeCategories}
             onToggle={(v) => toggleInSet(setActiveCategories, v)}
@@ -598,14 +600,14 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
             colorFor={categoryColor}
           />
           <FilterDropdown
-            label="Ort"
+            label={t("entity.location")}
             options={allLocations.map((l) => ({ value: l.id, label: l.title }))}
             active={activeLocations}
             onToggle={(v) => toggleInSet(setActiveLocations, v)}
             onReset={() => setActiveLocations(new Set())}
           />
           <FilterDropdown
-            label="Charakter"
+            label={t("entity.character")}
             options={allCharacters.map((c) => ({ value: c.id, label: c.title }))}
             active={activeCharacters}
             onToggle={(v) => toggleInSet(setActiveCharacters, v)}
@@ -632,13 +634,13 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
       )}
 
       {eventItems.length === 0 && !unassigned && (
-        <p className="text-ink-muted text-sm">Noch keine Timeline-Einträge.</p>
+        <p className="text-ink-muted text-sm">{t("timeline.empty")}</p>
       )}
 
       {/* Vertikale Timeline */}
       {eventItems.length > 0 && visibleNodes.length === 0 && (
         <p className="text-ink-muted text-sm">
-          Kein Event entspricht den gewählten Filtern.
+          {t("timeline.noMatches")}
         </p>
       )}
       {visibleNodes.length > 0 && (
@@ -677,7 +679,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
                         focusColorClass={scene?.focus ? characterColors.get(scene.focus) ?? "" : ""}
                         portrait={portraitOf(scene?.focus)}
                         statusKey={stage.key}
-                        statusLabel={stage.label}
+                        statusLabel={t(`status.${stage.key || "new"}`)}
                         statusBadgeClass={stage.badgeClass}
                         isSelected={isSelected}
                         onClick={() => {
@@ -730,7 +732,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
                     <div key={`insert-${index}`} className="relative flex justify-center min-h-[28px] group">
                       <div className="w-24 shrink-0 flex justify-center items-center cursor-pointer py-1"
                            onClick={() => setModal({ kind: "new", after: aboveId })}
-                           title={`Neues Event nach „${aboveTitle}“ einfügen`}
+                           title={t("timeline.insertEvent", { title: aboveTitle })}
                       >
                         <div className="w-5 h-5 rounded-full border border-amber-500/60 bg-surface-1 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                           <Plus size={10} className="text-amber-400" />
@@ -772,7 +774,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
                             focusColorClass={fullScene?.focus ? characterColors.get(fullScene.focus) ?? "" : ""}
                             portrait={portraitOf(fullScene?.focus)}
                             statusKey={stage.key}
-                            statusLabel={stage.label}
+                            statusLabel={t(`status.${stage.key || "new"}`)}
                             statusBadgeClass={stage.badgeClass}
                             isSelected={false}
                             onClick={() => setScenePreview(scene)}
@@ -804,7 +806,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
                             ? "border-amber-400 bg-amber-500 text-zinc-900"
                             : "border-amber-500 bg-surface-1 text-amber-500 hover:bg-surface-2"
                         }`}
-                        title={`${item.title} (Wichtigkeit ${item.importance})`}
+                        title={t("timeline.eventNodeTitle", { title: item.title, level: item.importance })}
                       >
                         <CalendarClock size={iconSize} />
                       </button>
@@ -848,7 +850,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
                       <EventThumb thumb={toThumb(eventImage(entityById.get(item.id), item.scenes.map((sc) => sc.id), entityById))} />
                       <span className="flex flex-col min-w-0">
                       <span className="text-[10px] uppercase tracking-wide text-ink-muted">
-                        Event
+                        {t("entity.event")}
                       </span>
                       <span className="text-sm font-medium text-ink">
                         {item.title}
@@ -867,7 +869,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
                       )}
                       {item.scenes.length === 0 && (
                         <span className="text-[10px] text-ink-faint mt-1 italic">
-                          Keine Szenen
+                          {t("timeline.noScenes")}
                         </span>
                       )}
                       </span>
@@ -878,7 +880,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
                             setCreateSceneForEvent(item.id);
                           }}
                           className="p-0.5 hover:text-sky-300"
-                          title={`Szene zu „${item.title}“ anlegen`}
+                          title={t("timeline.addSceneToEvent", { title: item.title })}
                         >
                           <BookPlus size={12} />
                         </button>
@@ -888,7 +890,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
                             setEventPreview(item);
                           }}
                           className="p-0.5 hover:text-ink"
-                          title="Event bearbeiten"
+                          title={t("event.edit")}
                         >
                           <Pencil size={10} />
                         </button>
@@ -900,7 +902,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
                   <div key={`insert-${index}`} className="relative flex justify-center min-h-[28px] group">
                     <div className="w-24 shrink-0 flex justify-center items-center cursor-pointer py-1"
                          onClick={() => setModal({ kind: "new", after: aboveId })}
-                         title={`Neues Event nach „${aboveTitle}“ einfügen`}
+                         title={t("timeline.insertEvent", { title: aboveTitle })}
                     >
                       <div className="w-5 h-5 rounded-full border border-amber-500/60 bg-surface-1 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                         <Plus size={10} className="text-amber-400" />
@@ -918,7 +920,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
               <div className="flex items-center gap-2 mb-3">
                 <AlertCircle size={14} className="text-ink-muted" />
                 <span className="text-xs font-medium text-ink-secondary uppercase tracking-wide">
-                  Unzugeordnete Szenen
+                  {t("timeline.unassignedScenes")}
                 </span>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -946,7 +948,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
                         colorClass: "text-ink-secondary",
                       }))}
                       onChange={(id) => assignSceneToEvent(scene.id, id)}
-                      placeholder="Zu Event…"
+                      placeholder={t("timeline.assignToEvent")}
                       showEmptyOption={false}
                       className="w-32"
                     />
@@ -964,7 +966,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
                         colorClass: "text-ink-secondary",
                       }))}
                       onChange={(id) => placeSceneAfter(scene.id, id)}
-                      placeholder="Einordnen nach…"
+                      placeholder={t("timeline.placeAfter")}
                       showEmptyOption={false}
                       className="w-40"
                     />
@@ -983,12 +985,12 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
           <div className="flex items-center gap-2 mb-3">
             <AlertCircle size={14} className="text-ink-muted" />
             <span className="text-xs font-medium text-ink-secondary uppercase tracking-wide">
-              Unzugeordnete Szenen
+              {t("timeline.unassignedScenes")}
             </span>
           </div>
           {eventItems.length === 0 && (
             <p className="text-ink-muted text-sm mb-3">
-              Erstelle ein Event, um Szenen auf der Timeline anzuordnen.
+              {t("timeline.createEventFirst")}
             </p>
           )}
           <div className="flex flex-wrap gap-2">
@@ -1098,19 +1100,21 @@ function TimelineIssuesBanner({
   entityById: Map<string, Entity>;
   onJumpTo: (id: string) => void;
 }) {
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage;
   const titleOf = (id: string) => entityById.get(id)?.title ?? id;
   const severe = issues.filter((i) => i.kind !== "ineffective_predecessor");
   const minor = issues.filter((i) => i.kind === "ineffective_predecessor");
 
   function describe(issue: TimelineIssue): string {
     if (issue.kind === "fork") {
-      const others = (issue.conflicts_with ?? []).map(titleOf).join(", ");
-      return `beansprucht denselben Vorgänger („${titleOf(issue.predecessor_id)}") wie: ${others}`;
+      const others = new Intl.ListFormat(locale).format((issue.conflicts_with ?? []).map(titleOf));
+      return t("timelineIssues.fork", { predecessor: titleOf(issue.predecessor_id), others });
     }
     if (issue.kind === "dangling_predecessor") {
-      return `verweist auf einen nicht (mehr) existierenden Vorgänger („${issue.predecessor_id}")`;
+      return t("timelineIssues.missing", { predecessor: issue.predecessor_id });
     }
-    return `„Nach: ${titleOf(issue.predecessor_id)}" wird ignoriert — gehört zu einem anderen Event, die echte Position kommt von dessen eigener Kette`;
+    return t("timelineIssues.ignored", { predecessor: titleOf(issue.predecessor_id) });
   }
 
   return (
@@ -1122,10 +1126,9 @@ function TimelineIssuesBanner({
         {open ? <ChevronDown size={14} className="shrink-0" /> : <ChevronRight size={14} className="shrink-0" />}
         <AlertTriangle size={14} className="shrink-0" />
         <span className="flex-1">
-          {severe.length > 0
-            ? `${severe.length} mehrdeutige Reihenfolge${severe.length === 1 ? "" : "n"} erkannt`
-            : `${minor.length} unwirksame Vorgänger-Angabe${minor.length === 1 ? "" : "n"}`}
-          {severe.length > 0 && minor.length > 0 && ` + ${minor.length} unwirksame Vorgänger-Angabe${minor.length === 1 ? "" : "n"}`}
+          {severe.length > 0 && t("timelineIssues.ambiguous", { count: severe.length, formatted: severe.length.toLocaleString(locale) })}
+          {severe.length > 0 && minor.length > 0 && " + "}
+          {minor.length > 0 && t("timelineIssues.ineffective", { count: minor.length, formatted: minor.length.toLocaleString(locale) })}
         </span>
       </button>
       {open && (
@@ -1139,7 +1142,7 @@ function TimelineIssuesBanner({
                     <button onClick={() => onJumpTo(issue.node_id)} className="text-amber-300 hover:underline font-medium">
                       {titleOf(issue.node_id)}
                     </button>{" "}
-                    {describe(issue)}.
+                    {describe(issue)}
                   </span>
                 </div>
               ))}
@@ -1154,7 +1157,7 @@ function TimelineIssuesBanner({
                     <button onClick={() => onJumpTo(issue.node_id)} className="text-ink-secondary hover:underline font-medium">
                       {titleOf(issue.node_id)}
                     </button>
-                    : {describe(issue)}.
+                    : {describe(issue)}
                   </span>
                 </div>
               ))}
@@ -1188,6 +1191,7 @@ function FilterDropdown({
   onReset: () => void;
   colorFor?: (value: string) => string;
 }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
@@ -1214,7 +1218,7 @@ function FilterDropdown({
       ? label
       : active.size === 1
       ? options.find((o) => active.has(o.value))?.label ?? label
-      : `${label} · ${active.size}`;
+      : t("timeline.filterCount", { label, count: active.size });
 
   return (
     <div className="relative" ref={rootRef}>
@@ -1238,7 +1242,7 @@ function FilterDropdown({
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={`${label} suchen…`}
+              placeholder={t("timeline.searchFilter", { label })}
               className="w-full bg-surface-0 border-b border-line px-2 py-1.5 text-xs text-ink placeholder:text-ink-faint outline-none"
             />
           )}
@@ -1250,10 +1254,10 @@ function FilterDropdown({
                 active.size === 0 ? "text-filter-active-text bg-amber-500/10" : "text-ink-secondary hover:bg-surface-2"
               }`}
             >
-              Alle
+              {t("timeline.all")}
             </button>
             {filtered.length === 0 ? (
-              <p className="px-2 py-1.5 text-xs text-ink-faint">Keine Treffer.</p>
+              <p className="px-2 py-1.5 text-xs text-ink-faint">{t("search.empty")}</p>
             ) : (
               filtered.map((opt) => {
                 const isActive = active.has(opt.value);
@@ -1286,13 +1290,14 @@ function FilterDropdown({
 // Szenen bzw. ihrer Orte): kleine Collage in voller Farbe — dass sie nicht das
 // Event selbst zeigt, verrät die gestrichelte Kante, nicht ein Abdunkeln.
 function EventThumb({ thumb }: { thumb: Thumb | null }) {
+  const { t } = useTranslation();
   if (!thumb) return null;
   if (!thumb.inherited) {
     return <img src={thumb.srcs[0]} alt="" loading="lazy" className="shrink-0 w-16 h-11 rounded object-cover" />;
   }
   return (
     <span
-      title="Noch kein eigenes Bild — Orte der Szenen"
+      title={t("timeline.inheritedImages")}
       className="shrink-0 w-16 h-11 rounded overflow-hidden flex gap-px outline outline-1 outline-dashed outline-offset-2 outline-line-strong"
     >
       {thumb.srcs.map((src) => (
@@ -1380,6 +1385,7 @@ function EventPreview({
   onClose: () => void;
   onEdit: () => void;
 }) {
+  const { t } = useTranslation();
   useEscapeKey(onClose);
 
   return (
@@ -1392,8 +1398,8 @@ function EventPreview({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-line">
-          <span className="text-[10px] uppercase tracking-wide text-ink-muted">Event</span>
-          <button onClick={onClose} className="text-ink-muted hover:text-ink" title="Schließen">
+          <span className="text-[10px] uppercase tracking-wide text-ink-muted">{t("entity.event")}</span>
+          <button onClick={onClose} className="text-ink-muted hover:text-ink" title={t("app.close")}>
             <X size={16} />
           </button>
         </div>
@@ -1401,7 +1407,7 @@ function EventPreview({
           <h2 className="text-base font-semibold text-ink">{item.title}</h2>
           <div className="flex items-center gap-2 flex-wrap text-xs text-ink-muted">
             {item.date && <span>{item.date}</span>}
-            <span>Wichtigkeit {item.importance}/5</span>
+            <span>{t("timeline.importanceScore", { level: item.importance })}</span>
             {item.category && (
               <span className={`border rounded px-1.5 py-0.5 ${categoryColor(item.category)}`}>
                 {item.category}
@@ -1411,7 +1417,7 @@ function EventPreview({
               const stage = statusStage(item.status);
               return stage.key !== "" ? (
                 <span className={`rounded-full border px-1.5 py-0.5 ${stage.badgeClass}`}>
-                  {stage.label}
+                  {t(`status.${stage.key || "new"}`)}
                 </span>
               ) : null;
             })()}
@@ -1421,7 +1427,7 @@ function EventPreview({
               {item.description}
             </p>
           ) : (
-            <p className="text-sm text-ink-faint">Keine Beschreibung.</p>
+            <p className="text-sm text-ink-faint">{t("story.noDescription")}</p>
           )}
         </div>
         <div className="flex justify-end gap-2 px-4 py-3 border-t border-line">
@@ -1430,7 +1436,7 @@ function EventPreview({
             className="text-xs bg-zinc-200 hover:bg-white text-zinc-900 px-3 py-1.5 rounded font-medium inline-flex items-center gap-1.5"
           >
             <Pencil size={12} />
-            Bearbeiten
+            {t("markdownEditor.edit")}
           </button>
         </div>
       </div>
@@ -1461,6 +1467,7 @@ function ScenePreview({
   onClose: () => void;
   onOpen: () => void;
 }) {
+  const { t } = useTranslation();
   useEscapeKey(onClose);
 
   return (
@@ -1473,8 +1480,8 @@ function ScenePreview({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-line">
-          <span className="text-[10px] uppercase tracking-wide text-ink-muted">Szene</span>
-          <button onClick={onClose} className="text-ink-muted hover:text-ink" title="Schließen">
+          <span className="text-[10px] uppercase tracking-wide text-ink-muted">{t("entity.scene")}</span>
+          <button onClick={onClose} className="text-ink-muted hover:text-ink" title={t("app.close")}>
             <X size={16} />
           </button>
         </div>
@@ -1484,38 +1491,38 @@ function ScenePreview({
           {focusName && (
             <div className="flex items-center gap-2 text-ink-secondary">
               <Star size={13} className="text-amber-400 shrink-0" />
-              <span className="text-ink-muted w-16 shrink-0">Fokus</span>
+              <span className="text-ink-muted w-16 shrink-0">{t("editor.focus")}</span>
               {focusName}
             </div>
           )}
           {locationName && (
             <div className="flex items-center gap-2 text-ink-secondary">
               <MapPin size={13} className="text-ink-muted shrink-0" />
-              <span className="text-ink-muted w-16 shrink-0">Ort</span>
+              <span className="text-ink-muted w-16 shrink-0">{t("entity.location")}</span>
               {locationName}
             </div>
           )}
           {characterNames.length > 0 && (
             <div className="flex items-center gap-2 text-ink-secondary">
               <Users size={13} className="text-ink-muted shrink-0" />
-              <span className="text-ink-muted w-16 shrink-0">Anwesend</span>
+              <span className="text-ink-muted w-16 shrink-0">{t("sceneContext.present")}</span>
               {characterNames.join(", ")}
             </div>
           )}
           {!focusName && !locationName && characterNames.length === 0 && (
-            <p className="text-ink-faint">Keine weiteren Details.</p>
+            <p className="text-ink-faint">{t("timeline.noSceneDetails")}</p>
           )}
         </div>
-        {!writingTarget && onWrite && <p className="px-4 pb-3 text-xs text-ink-muted">Der Text dieser Szene ist nicht eindeutig zugeordnet — bitte in den Szenendetails prüfen.</p>}
+        {!writingTarget && onWrite && <p className="px-4 pb-3 text-xs text-ink-muted">{t("timeline.ambiguousScene")}</p>}
         <div className="flex justify-end gap-2 px-4 py-3 border-t border-line">
           <button
             onClick={onOpen}
             className="text-xs border border-line-strong text-ink-secondary hover:text-ink px-3 py-1.5 rounded font-medium inline-flex items-center gap-1.5"
           >
             <ExternalLink size={12} />
-            Szenendetails
+            {t("timeline.sceneDetails")}
           </button>
-          {writingTarget && onWrite && <button onClick={() => onWrite(writingTarget.entityKey)} title="Szene schreiben" className="text-xs bg-ink text-surface-0 px-3 py-1.5 rounded font-medium inline-flex items-center gap-1.5 hover:opacity-90"><Pencil size={12} /> Schreiben</button>}
+          {writingTarget && onWrite && <button onClick={() => onWrite(writingTarget.entityKey)} title={t("timeline.writeScene")} className="text-xs bg-ink text-surface-0 px-3 py-1.5 rounded font-medium inline-flex items-center gap-1.5 hover:opacity-90"><Pencil size={12} /> {t("nav.editor")}</button>}
         </div>
       </div>
     </div>

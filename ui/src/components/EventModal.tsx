@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** EventModal — Anlegen/Bearbeiten eines Events auf der Timeline. */
 
 import { useState } from "react";
@@ -5,7 +6,7 @@ import { invoke } from "../runtime/tauri";
 import { X, Trash2, CalendarClock, BookOpen } from "lucide-react";
 import type { TimelineItem, Entity } from "../types";
 import Dropdown, { type DropdownOption } from "./Dropdown";
-import { STATUS_DROPDOWN_OPTIONS } from "../lib/statusMeta";
+import { STATUS_DROPDOWN_OPTIONS, statusStage } from "../lib/statusMeta";
 import MultiEntityPickerField from "./shared/MultiEntityPickerField";
 import ConfirmDeleteInline from "./shared/ConfirmDeleteInline";
 import { useEscapeKey } from "../hooks/useEscapeKey";
@@ -35,6 +36,7 @@ function CategoryField({
   suggestions: string[];
   onChange: (v: string) => void;
 }) {
+  const { t } = useTranslation();
   const [showSuggestions, setShowSuggestions] = useState(false);
   const filtered = suggestions.filter((s) =>
     s.toLowerCase().includes(value.toLowerCase())
@@ -50,7 +52,7 @@ function CategoryField({
         }}
         onFocus={() => setShowSuggestions(true)}
         onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
-        placeholder="z.B. Politik, Beziehung, Mystery…"
+        placeholder={t("event.categoryExample")}
         className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:border-ink-muted outline-none"
       />
       {showSuggestions && filtered.length > 0 && (
@@ -76,6 +78,7 @@ function CategoryField({
 }
 
 export default function EventModal({ storyPath, storySlug, items, scenes, editing, initialAfter, onClose, onSaved, onDeleted, onScenesChanged }: Props) {
+  const { t } = useTranslation();
   const isEdit = editing !== null;
   const [id, setId] = useState(editing ? editing.id : "");
   const [title, setTitle] = useState(editing ? editing.title : "");
@@ -112,7 +115,7 @@ export default function EventModal({ storyPath, storySlug, items, scenes, editin
         : null;
     return {
       id: s.id,
-      title: otherEvent ? `${s.title || s.id} (bei „${otherEvent.title}“)` : s.title || s.id,
+      title: otherEvent ? t("event.sceneAtEvent", { scene: s.title || s.id, event: otherEvent.title }) : s.title || s.id,
     };
   });
 
@@ -206,15 +209,15 @@ export default function EventModal({ storyPath, storySlug, items, scenes, editin
 
   async function save() {
     if (!title.trim()) {
-      setError("Titel darf nicht leer sein.");
+      setError(t("event.missingTitle"));
       return;
     }
     if (!isEdit && !finalId) {
-      setError("ID darf nicht leer sein (wird aus dem Titel abgeleitet).");
+      setError(t("event.missingId"));
       return;
     }
     if (!isEdit && duplicateId) {
-      setError("ID existiert bereits.");
+      setError(t("entryForm.duplicateId"));
       return;
     }
     setSaving(true);
@@ -274,74 +277,74 @@ export default function EventModal({ storyPath, storySlug, items, scenes, editin
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-line">
           <h2 className="text-sm font-semibold text-ink">
-            {isEdit ? "Event bearbeiten" : "Neues Event"}
+            {t(isEdit ? "event.edit" : "event.new")}
           </h2>
-          <button onClick={onClose} className="text-ink-muted hover:text-ink">
+          <button onClick={onClose} aria-label={t("app.close")} className="text-ink-muted hover:text-ink">
             <X size={16} />
           </button>
         </div>
 
         <div className="p-4 space-y-3">
           <div>
-            <label className="block text-xs text-ink-muted mb-1">Titel</label>
+            <label className="block text-xs text-ink-muted mb-1">{t("app.title")}</label>
             <input
               value={title}
               onChange={(e) => onTitleChange(e.target.value)}
-              placeholder="z.B. Erstkontakt"
+              placeholder={t("event.titleExample")}
               className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:border-ink-muted outline-none"
             />
           </div>
 
           {!isEdit && (
             <div>
-              <label className="block text-xs text-ink-muted mb-1">ID</label>
+              <label className="block text-xs text-ink-muted mb-1">{t("entryForm.id")}</label>
               <input
                 value={id}
                 onChange={(e) => setId(slugify(e.target.value))}
-                placeholder="z.B. erstkontakt"
+                placeholder={t("event.idExample")}
                 className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:border-ink-muted outline-none"
               />
-              {finalId && <p className="text-[11px] text-ink-faint mt-1">Wird zu: {finalId}</p>}
-              {duplicateId && <p className="text-[11px] text-red-400 mt-1">ID existiert bereits.</p>}
+              {finalId && <p className="text-[11px] text-ink-faint mt-1">{t("entryForm.resolvedId", { id: finalId })}</p>}
+              {duplicateId && <p className="text-[11px] text-red-400 mt-1">{t("entryForm.duplicateId")}</p>}
             </div>
           )}
 
           <div>
-            <label className="block text-xs text-ink-muted mb-1">Beschreibung</label>
+            <label className="block text-xs text-ink-muted mb-1">{t("story.description")}</label>
             <textarea
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               rows={3}
-              placeholder="Was passiert in diesem Event?"
+              placeholder={t("event.descriptionPlaceholder")}
               className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:border-ink-muted outline-none resize-none"
             />
           </div>
 
           <div>
             <label className="block text-xs text-ink-muted mb-1">
-              Nach welchem Element? (optional)
+              {t("event.afterOptional")}
             </label>
             <Dropdown
               value={after}
               options={afterOptions}
               onChange={setAfter}
-              placeholder="— Anfang (vor allem) —"
+              placeholder={t("entryForm.start")}
             />
           </div>
 
           <div>
-            <label className="block text-xs text-ink-muted mb-1">Datum (optional)</label>
+            <label className="block text-xs text-ink-muted mb-1">{t("event.dateOptional")}</label>
             <input
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              placeholder="z.B. 2024-05-04"
+              placeholder={t("event.dateExample")}
               className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:border-ink-muted outline-none"
             />
           </div>
 
           <div>
             <label className="block text-xs text-ink-muted mb-1">
-              Wichtigkeit
+              {t("timeline.importance")}
             </label>
             <div className="flex items-center gap-1">
               {[1, 2, 3, 4, 5].map((level) => (
@@ -349,7 +352,7 @@ export default function EventModal({ storyPath, storySlug, items, scenes, editin
                   key={level}
                   type="button"
                   onClick={() => setImportance(level)}
-                  title={`Wichtigkeit ${level}`}
+                  title={t("timeline.importanceValue", { level })}
                   className={`flex-1 text-xs py-1.5 rounded border transition-colors ${
                     level === importance
                       ? "border-amber-500 bg-amber-500/20 text-amber-300"
@@ -361,22 +364,22 @@ export default function EventModal({ storyPath, storySlug, items, scenes, editin
               ))}
             </div>
             <p className="text-[11px] text-ink-faint mt-1">
-              1 = kleines Detail, 5 = zentrales Story-Ereignis
+              {t("event.importanceHint")}
             </p>
           </div>
 
           <div>
             <label className="block text-xs text-ink-muted mb-1">
-              Kategorie (optional)
+              {t("event.categoryOptional")}
             </label>
             <CategoryField value={category} suggestions={knownCategories} onChange={setCategory} />
           </div>
 
           <div>
-            <label className="block text-xs text-ink-muted mb-1">Status</label>
+            <label className="block text-xs text-ink-muted mb-1">{t("entryForm.status")}</label>
             <Dropdown
-              value={status}
-              options={STATUS_DROPDOWN_OPTIONS}
+              value={statusStage(status).key}
+              options={STATUS_DROPDOWN_OPTIONS.map((option) => ({ ...option, label: t(`status.${option.value || "new"}`) }))}
               onChange={setStatus}
               showEmptyOption={false}
               className="w-full"
@@ -386,14 +389,14 @@ export default function EventModal({ storyPath, storySlug, items, scenes, editin
           {isEdit && (
             <div>
               <MultiEntityPickerField
-                label="Szenen"
+                label={t("nav.scenes")}
                 value={attachedSceneIds}
                 options={sceneOptions}
                 onChange={setAttachedScenes}
-                placeholder="Szene zuordnen…"
+                placeholder={t("event.attachScene")}
               />
               {savingScenes && (
-                <p className="text-[11px] text-ink-faint mt-1">Speichert…</p>
+                <p className="text-[11px] text-ink-faint mt-1">{t("draft.saving")}</p>
               )}
             </div>
           )}
@@ -412,7 +415,7 @@ export default function EventModal({ storyPath, storySlug, items, scenes, editin
                 className="text-xs text-red-400 hover:text-red-300 px-2 py-1.5 rounded inline-flex items-center gap-1"
               >
                 <Trash2 size={12} />
-                Löschen
+                {t("entryForm.delete")}
               </button>
             )
           )}
@@ -426,14 +429,14 @@ export default function EventModal({ storyPath, storySlug, items, scenes, editin
                 onClick={onClose}
                 className="text-xs text-ink-muted hover:text-ink-secondary px-3 py-1.5 rounded"
               >
-                Abbrechen
+                {t("app.cancel")}
               </button>
               <button
                 onClick={save}
                 disabled={saving || (!isEdit && (!title.trim() || !finalId || duplicateId))}
                 className="text-xs bg-zinc-200 hover:bg-white text-zinc-900 px-3 py-1.5 rounded font-medium disabled:opacity-50"
               >
-                {saving ? "Speichern…" : isEdit ? "Änderungen speichern" : "Event anlegen"}
+                {t(saving ? "draft.saving" : isEdit ? "event.saveChanges" : "event.create")}
               </button>
             </div>
           )}

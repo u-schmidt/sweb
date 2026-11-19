@@ -803,11 +803,16 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     }
 
     case "create_scene": {
-      const { sceneId, story, title, focus, location, characters } = args;
+      const { sceneId, story, title, focus, location, characters, after, event } = args;
       if (entities.some((e) => e.id === sceneId)) throw `Szene existiert bereits (Mock): ${sceneId}`;
+      if (after) {
+        const successor = entities.find((e) => (e.type === "event" || e.type === "scene") && e.timeline_after === after);
+        if (successor) successor.timeline_after = sceneId;
+      }
       entities.push({
         type: "scene", id: sceneId, title, story,
         focus: focus || undefined, location: location || undefined,
+        timeline_after: after || undefined, event: event || undefined,
         characters: characters ?? [], images: [], date: "",
       });
       bodies[sceneId] = `\n# ${title}\n`;
