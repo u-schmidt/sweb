@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** WritingDesk — the one writing screen: chapter/scene outline on the left,
  *  the editor for the chosen text beside it (passed as children, see App.tsx),
  *  Kontext/Pfad/Chat in the global side panel. Replaces the round trip through
@@ -31,7 +32,6 @@ import { buildManuscript, resolveChapterScenes, type ManuscriptEntry } from "../
 import { planChapterMove, planSceneMove, renamedSceneId, uniqueId } from "../lib/outlineMove";
 import { editorDraftStore } from "../lib/draftStore";
 import ConfirmDeleteInline from "./shared/ConfirmDeleteInline";
-import { formatWordCount } from "../lib/sceneVersion";
 import { slugify } from "../lib/slugify";
 import { useCharacterColors } from "../lib/characterColors";
 import { tagsInUse } from "../lib/tags";
@@ -86,6 +86,8 @@ export function firstDeskTarget(entities: Entity[]): string | null {
 }
 
 export default function WritingDesk({ entities, edges, bodies, storyPath, storySlug, activeEntityId, onOpen, onReload, children }: Props) {
+  const { t, i18n } = useTranslation();
+  const number = useMemo(() => new Intl.NumberFormat(i18n.resolvedLanguage), [i18n.resolvedLanguage]);
   const outline = useMemo(() => buildOutline(entities, bodies), [entities, bodies]);
   const { scenes, chapters } = outline;
   // Chronological scene order from the backend; `entities` is a dependency so
@@ -192,7 +194,7 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
           const reopen = newId !== target.id && activeEntityId?.startsWith(`${target.id}::`)
             ? `${newId}::${activeEntityId.slice(target.id.length + 2)}` : null;
           if (newId !== target.id) {
-            if (!await editorDraftStore.flushStory(storyPath)) throw new Error("Ungespeicherte Änderungen zuerst speichern; nichts umbenannt.");
+            if (!await editorDraftStore.flushStory(storyPath)) throw new Error(t("writing.renameBlocked"));
             await checkpoint(`Vor dem Umbenennen der Szene „${target.title}“`);
             // The files are replaced, so the editor lets go of them first.
             if (reopen) onOpen(null);
@@ -243,14 +245,14 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
     try {
       await invoke("git_checkpoint", { path: storyPath, message });
     } catch (e) {
-      throw new Error(`Sicherungspunkt fehlgeschlagen, nichts geändert: ${e}`);
+      throw new Error(t("writing.checkpointFailed", { detail: String(e) }));
     }
   }
 
   function deleteScene(scene: Entity) {
     void run(async () => {
       // Unsaved text goes to disk first, so neither the checkpoint nor the editor loses it.
-      if (!await editorDraftStore.flushStory(storyPath)) throw new Error("Ungespeicherte Änderungen zuerst speichern; nichts gelöscht.");
+      if (!await editorDraftStore.flushStory(storyPath)) throw new Error(t("writing.deleteBlocked"));
       await checkpoint(`Vor dem Löschen der Szene „${scene.title}“`);
       if (scene.id === activeSceneId) {
         const at = allEntries.findIndex((m) => m.scene.id === scene.id);
@@ -322,11 +324,11 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
   function sceneRow(entry: ManuscriptEntry, chapterId: string | null) {
     const { scene, words } = entry;
     const active = scene.id === activeSceneId;
-    if (adding?.kind === "renameScene" && adding.sceneId === scene.id) return <div key={scene.id}>{titleInput("Szenentitel")}</div>;
+    if (adding?.kind === "renameScene" && adding.sceneId === scene.id) return <div key={scene.id}>{titleInput(t("writing.titleScene"))}</div>;
     if (confirmDelete?.kind === "scene" && confirmDelete.id === scene.id) {
       return (
         <div key={scene.id} className="pl-5 pr-2 py-1.5 bg-surface-1 space-y-1">
-          <p className="text-xs text-ink-secondary truncate" title={scene.title}>„{scene.title}“ mit ihrem Text löschen?</p>
+          <p className="text-xs text-ink-secondary truncate" title={scene.title}>{t("writing.deleteSceneQuestion", { title: scene.title })}</p>
           <ConfirmDeleteInline variant="text" prompt="" saving={busy} onConfirm={() => deleteScene(scene)} onCancel={() => setConfirmDelete(null)} />
         </div>
       );
@@ -351,27 +353,27 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
           }`}
         >
           {scene.focus && (
-            <span className={`shrink-0 max-w-16 truncate rounded px-1 text-[9px] font-semibold uppercase tracking-wide ${characterColors.get(scene.focus) ?? "bg-surface-2 text-ink-muted"}`} title={`Fokus: ${characterName(scene.focus)}`}>
+            <span className={`shrink-0 max-w-16 truncate rounded px-1 text-[9px] font-semibold uppercase tracking-wide ${characterColors.get(scene.focus) ?? "bg-surface-2 text-ink-muted"}`} title={t("writing.focus", { name: characterName(scene.focus) })}>
               {characterName(scene.focus).split(" ")[0]}
             </span>
           )}
           <span className="truncate flex-1">{scene.title}</span>
           {(scene.tags ?? []).slice(0, 2).map((tag) => (
-            <span key={tag} className="shrink-0 max-w-16 truncate rounded border border-line-strong px-1 text-[9px] text-ink-muted" title={`Tag: ${tag}`}>{tag}</span>
+            <span key={tag} className="shrink-0 max-w-16 truncate rounded border border-line-strong px-1 text-[9px] text-ink-muted" title={t("writing.tag", { name: tag })}>{tag}</span>
           ))}
           {(scene.tags ?? []).length > 2 && <span className="shrink-0 text-[9px] text-ink-faint" title={(scene.tags ?? []).join(", ")}>+{(scene.tags ?? []).length - 2}</span>}
-          {words > 0 && <span className="text-[10px] text-ink-faint tabular-nums shrink-0">{formatWordCount(words)}</span>}
+          {words > 0 && <span className="text-[10px] text-ink-faint tabular-nums shrink-0">{number.format(words)}</span>}
         </button>
         <div className={`absolute right-1 hidden group-hover:flex group-focus-within:flex items-center rounded ${active ? "bg-surface-1" : "bg-surface-0"}`}>
           {chapterId && (
-            <button onClick={() => { if (!busy) void unassignment.removeScene(scene.id, chapterId); }} disabled={busy} title="Aus Kapitel entfernen — Szene und Text bleiben erhalten" aria-label={`${scene.title} aus Kapitel entfernen`} className="p-1 rounded text-ink-faint hover:text-ink-secondary hover:bg-surface-2 disabled:opacity-30">
+            <button onClick={() => { if (!busy) void unassignment.removeScene(scene.id, chapterId); }} disabled={busy} title={t("writing.removeTip")} aria-label={t("writing.removeFromChapter", { title: scene.title })} className="p-1 rounded text-ink-faint hover:text-ink-secondary hover:bg-surface-2 disabled:opacity-30">
               <Unlink size={11} />
             </button>
           )}
-          <button onClick={() => { setTitle(scene.title); setAdding({ kind: "renameScene", sceneId: scene.id }); }} title={`${scene.title} umbenennen`} aria-label={`${scene.title} umbenennen`} className="p-1 rounded text-ink-faint hover:text-ink-secondary hover:bg-surface-2">
+          <button onClick={() => { setTitle(scene.title); setAdding({ kind: "renameScene", sceneId: scene.id }); }} title={t("writing.rename", { title: scene.title })} aria-label={t("writing.rename", { title: scene.title })} className="p-1 rounded text-ink-faint hover:text-ink-secondary hover:bg-surface-2">
             <Pencil size={11} />
           </button>
-          <button onClick={() => setConfirmDelete({ kind: "scene", id: scene.id })} title={`${scene.title} löschen`} aria-label={`${scene.title} löschen`} className="p-1 rounded text-ink-faint hover:text-red-400 hover:bg-surface-2">
+          <button onClick={() => setConfirmDelete({ kind: "scene", id: scene.id })} title={t("writing.delete", { title: scene.title })} aria-label={t("writing.delete", { title: scene.title })} className="p-1 rounded text-ink-faint hover:text-red-400 hover:bg-surface-2">
             <Trash2 size={11} />
           </button>
         </div>
@@ -399,8 +401,8 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
   return (
     <div className="h-full flex min-w-0">
       <aside className="w-64 shrink-0 border-r border-line flex flex-col min-h-0">
-        <div role="tablist" aria-label="Reihenfolge der Gliederung" className="shrink-0 flex gap-1 px-2 py-1.5 border-b border-line">
-          {([["timeline", "Timeline"], ["chapters", "Kapitel"]] as const).map(([value, label]) => (
+        <div role="tablist" aria-label={t("writing.order")} className="shrink-0 flex gap-1 px-2 py-1.5 border-b border-line">
+          {(["timeline", "chapters"] as const).map((value) => (
             <button
               key={value}
               role="tab"
@@ -410,12 +412,12 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
                 mode === value ? "bg-surface-2 text-ink" : "text-ink-muted hover:text-ink-secondary hover:bg-surface-1"
               }`}
             >
-              {label}
+              {t(`nav.${value}`)}
             </button>
           ))}
         </div>
         {knownTags.length > 0 && (
-          <div className="shrink-0 flex flex-wrap items-center gap-1 px-2 py-1.5 border-b border-line" aria-label="Nach Tag filtern">
+          <div className="shrink-0 flex flex-wrap items-center gap-1 px-2 py-1.5 border-b border-line" aria-label={t("writing.filter")}>
             {knownTags.map((tag) => (
               <button
                 key={tag}
@@ -430,7 +432,7 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
             ))}
             {activeFilter && (
               <span className="text-[11px] text-ink-faint ml-auto">
-                {scenes.filter(shown).length} von {scenes.length}
+                {t("writing.filterCount", { shown: number.format(scenes.filter(shown).length), total: number.format(scenes.length) })}
               </span>
             )}
           </div>
@@ -440,11 +442,11 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
             onClick={() => looseRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
             className="shrink-0 px-3 py-2 border-b border-line text-left text-xs text-ink-muted hover:text-ink-secondary cursor-pointer"
           >
-            {scenes.length} Szenen · <span className="underline underline-offset-2">{loose.length} ohne Kapitel</span>
+            {t("writing.sceneCount", { count: scenes.length, formatted: number.format(scenes.length) })} · <span className="underline underline-offset-2">{t("writing.looseCount", { formatted: number.format(loose.length) })}</span>
           </button>
         )}
         {mode === "timeline" && (
-          <nav aria-label="Gliederung" className="flex-1 min-h-0 overflow-y-auto py-2">
+          <nav aria-label={t("writing.outline")} className="flex-1 min-h-0 overflow-y-auto py-2">
             {timeline.map((item, index) => {
               if (item.type === "standalone_scene") {
                 const entry = entryFor(item.id);
@@ -458,7 +460,7 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
                   <div className="px-3 pt-1.5 pb-1">
                     {item.type === "event" && item.date && <div className="text-[10px] text-ink-faint tabular-nums">{item.date}</div>}
                     <div className={`text-xs font-semibold ${rows.length > 0 ? "text-ink-secondary" : "text-ink-faint"}`} title={item.type === "event" ? item.description || item.title : undefined}>
-                      {item.type === "event" ? item.title : "Ohne Event"}
+                      {item.type === "event" ? item.title : t("writing.noEvent")}
                     </div>
                   </div>
                   {rows.map((entry) => sceneRow(entry, null))}
@@ -467,15 +469,15 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
             })}
             {offTimeline.some((m) => shown(m.scene)) && timeline.length > 0 && (
               <div className="mt-2 pt-2 border-t border-line">
-                <div className="px-3 py-1.5 text-xs font-semibold text-ink-muted">Nicht in der Timeline</div>
+                <div className="px-3 py-1.5 text-xs font-semibold text-ink-muted">{t("writing.notInTimeline")}</div>
                 {offTimeline.filter((m) => shown(m.scene)).map((entry) => sceneRow(entry, null))}
               </div>
             )}
-            {timeline.length === 0 && <p className="px-3 py-2 text-xs text-ink-faint">Noch keine Events oder Szenen.</p>}
+            {timeline.length === 0 && <p className="px-3 py-2 text-xs text-ink-faint">{t("writing.emptyTimeline")}</p>}
           </nav>
         )}
         {mode === "chapters" && (
-        <nav ref={outlineRef} aria-label="Gliederung" className="flex-1 min-h-0 overflow-y-auto py-2">
+        <nav ref={outlineRef} aria-label={t("writing.outline")} className="flex-1 min-h-0 overflow-y-auto py-2">
           {chapters.map(({ chapter, entries: allChapterEntries }, index) => {
             const open = !collapsed.has(chapter.id);
             const entries = allChapterEntries.filter((m) => shown(m.scene));
@@ -487,9 +489,9 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
                 onDrop={(e) => { e.preventDefault(); dropOn({ chapterId: chapter.id, beforeSceneId: null }); }}
                 className={`pb-2 ${isDrop(chapter.id, null) ? "bg-surface-1/60" : ""}`}
               >
-                {adding?.kind === "rename" && adding.chapterId === chapter.id ? titleInput("Kapiteltitel") : confirmDelete?.kind === "chapter" && confirmDelete.id === chapter.id ? (
+                {adding?.kind === "rename" && adding.chapterId === chapter.id ? titleInput(t("writing.titleChapter")) : confirmDelete?.kind === "chapter" && confirmDelete.id === chapter.id ? (
                   <div className="px-2 py-1.5 bg-surface-1 space-y-1">
-                    <p className="text-xs text-ink-secondary">Kapitel „{chapter.title}“ löschen? Die Szenen bleiben erhalten und stehen danach ohne Kapitel.</p>
+                    <p className="text-xs text-ink-secondary">{t("writing.deleteChapterQuestion", { title: chapter.title })}</p>
                     <ConfirmDeleteInline variant="text" prompt="" saving={busy} onConfirm={() => deleteChapter(chapter)} onCancel={() => setConfirmDelete(null)} />
                   </div>
                 ) : (
@@ -514,24 +516,24 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
                   </button>
                   <button
                     onClick={() => { setTitle(chapter.title); setAdding({ kind: "rename", chapterId: chapter.id }); }}
-                    title={`${chapter.title} umbenennen`}
-                    aria-label={`${chapter.title} umbenennen`}
+                    title={t("writing.rename", { title: chapter.title })}
+                    aria-label={t("writing.rename", { title: chapter.title })}
                     className="shrink-0 p-1 rounded text-ink-faint opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-ink-secondary hover:bg-surface-2"
                   >
                     <Pencil size={11} />
                   </button>
                   <button
                     onClick={() => setConfirmDelete({ kind: "chapter", id: chapter.id })}
-                    title={`${chapter.title} löschen`}
-                    aria-label={`${chapter.title} löschen`}
+                    title={t("writing.delete", { title: chapter.title })}
+                    aria-label={t("writing.delete", { title: chapter.title })}
                     className="shrink-0 p-1 rounded text-ink-faint opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-red-400 hover:bg-surface-2"
                   >
                     <Trash2 size={11} />
                   </button>
                   <button
                     onClick={() => { if (!open) toggleChapter(chapter.id); setTitle(""); setAdding({ kind: "scene", chapterId: chapter.id }); }}
-                    title={`Neue Szene in ${chapter.title}`}
-                    aria-label={`Neue Szene in ${chapter.title}`}
+                    title={t("writing.addScene", { title: chapter.title })}
+                    aria-label={t("writing.addScene", { title: chapter.title })}
                     className="shrink-0 p-1 rounded text-ink-faint opacity-60 group-hover:opacity-100 focus-visible:opacity-100 hover:text-ink-secondary hover:bg-surface-2"
                   >
                     <Plus size={12} />
@@ -540,29 +542,29 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
                 )}
                 {open && entries.map((entry) => sceneRow(entry, chapter.id))}
                 {open && entries.length === 0 && adding?.kind !== "scene" && (
-                  <p className="pl-7 pr-2 py-1 text-xs text-ink-faint">Noch keine Szene</p>
+                  <p className="pl-7 pr-2 py-1 text-xs text-ink-faint">{t("writing.emptyChapter")}</p>
                 )}
-                {adding?.kind === "scene" && adding.chapterId === chapter.id && titleInput("Titel der neuen Szene")}
+                {adding?.kind === "scene" && adding.chapterId === chapter.id && titleInput(t("writing.newSceneTitle"))}
               </div>
             );
           })}
 
-          {adding?.kind === "chapter" ? titleInput("Titel des neuen Kapitels") : (
+          {adding?.kind === "chapter" ? titleInput(t("writing.newChapterTitle")) : (
             <button
               onClick={() => { setTitle(""); setAdding({ kind: "chapter" }); }}
               onDragOver={(e) => chapterDragOver(e, "end")}
               onDrop={(e) => { if (!chapterDragId) return; e.preventDefault(); dropChapter(null); }}
               className={`w-full flex items-center gap-1.5 pl-2 pr-2 py-1.5 text-xs text-ink-muted hover:text-ink-secondary cursor-pointer border-t-2 ${chapterDrop === "end" ? "border-ink-secondary" : "border-transparent"}`}
             >
-              <Plus size={12} /> Kapitel
+              <Plus size={12} /> {t("writing.addChapter")}
             </button>
           )}
 
           {loose.some((m) => shown(m.scene)) && (
             <div ref={looseRef} className="mt-3 pt-2 border-t border-line">
-              <div className="pl-2 pr-2 py-1.5 text-xs font-semibold text-ink-secondary" title="Diese Szenen stehen in keinem Kapitel, in der Reihenfolge der Timeline. Zieh sie in ein Kapitel, um sie ins Manuskript aufzunehmen.">
-                Ohne Kapitel · {loose.length}
-                <span className="block font-normal text-ink-faint">in Timeline-Reihenfolge</span>
+              <div className="pl-2 pr-2 py-1.5 text-xs font-semibold text-ink-secondary" title={t("writing.looseHint")}>
+                {t("writing.looseHeading", { formatted: number.format(loose.length) })}
+                <span className="block font-normal text-ink-faint">{t("writing.timelineOrder")}</span>
               </div>
               {loose.filter((m) => shown(m.scene)).map((entry) => sceneRow(entry, null))}
             </div>
@@ -571,9 +573,9 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
         )}
         {unassignment.pendingUndo && (
           <div role="status" className="px-3 py-2 text-xs text-ink-secondary border-t border-line break-words">
-            <button onClick={unassignment.dismiss} title="Hinweis schließen" aria-label="Hinweis schließen" className="float-right ml-2 p-0.5 rounded text-ink-faint hover:text-ink-secondary"><X size={11} /></button>
-            „{unassignment.pendingUndo.title}“ ist jetzt ohne Kapitel. Text bleibt erhalten.
-            <button onClick={() => { if (!busy) void unassignment.undoRemoval(); }} disabled={busy} className="block mt-1 underline underline-offset-2 disabled:opacity-30">Rückgängig</button>
+            <button onClick={unassignment.dismiss} title={t("writing.dismiss")} aria-label={t("writing.dismiss")} className="float-right ml-2 p-0.5 rounded text-ink-faint hover:text-ink-secondary"><X size={11} /></button>
+            {t("writing.unassigned", { title: unassignment.pendingUndo.title })}
+            <button onClick={() => { if (!busy) void unassignment.undoRemoval(); }} disabled={busy} className="block mt-1 underline underline-offset-2 disabled:opacity-30">{t("writing.undo")}</button>
           </div>
         )}
         {(error || unassignment.error) && <p role="alert" className="px-3 py-2 text-xs text-red-400 border-t border-line break-words">{error || unassignment.error}</p>}
@@ -583,7 +585,7 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
         <div className="flex-1 min-h-0">
           {children ?? (
             <p className="p-6 text-sm text-ink-muted">
-              {chapters.length === 0 ? "Lege links ein Kapitel an, um mit dem Schreiben zu beginnen." : "Wähle links eine Szene."}
+              {chapters.length === 0 ? t("writing.start") : t("writing.chooseScene")}
             </p>
           )}
         </div>

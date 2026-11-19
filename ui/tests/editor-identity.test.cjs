@@ -63,6 +63,7 @@ function editorHarness(invokeOverride) {
   });
   const dependencies = {
     react, 'react/jsx-runtime': { jsx, jsxs: jsx },
+    'react-i18next': { useTranslation: () => ({ t: key => key, i18n: { resolvedLanguage: 'de' } }) },
     '../runtime/tauri': { invoke: (command, args) => {
       assert.equal(command, 'update_entity_body');
       writes.push(args); return Promise.resolve(invokeOverride ? invokeOverride(args) : '123').then(result => typeof result === 'string' ? { modified_at: result, revision: 'saved:' + args.body } : result);

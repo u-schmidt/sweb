@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** SceneContextRail — liefert die Tab-Inhalte für den globalen SidePanel
  *  (siehe SidePanel.tsx, lib/sidePanel.ts), solange EditorView eine
  *  Scene-Version bearbeitet: "Kontext" zeigt die Entitäten, die die Szene
@@ -68,6 +69,7 @@ export function useSceneContextRailTabs({
   onReload,
   onNavigateToEntity,
 }: RailArgs): SidePanelTab[] {
+  const { t } = useTranslation();
   // Welche "weiteren Anwesenden" gerade zur vollen Karte aufgeklappt sind
   // (nicht standardmäßig alle offen — sonst bläst eine Szene mit 4-5
   // Anwesenden die Seitenleiste sofort auf).
@@ -147,7 +149,7 @@ export function useSceneContextRailTabs({
     return [
       {
         id: "context",
-        label: "Kontext",
+        label: t("sceneContext.context"),
         icon: Layers,
         render: () => (
           <div className="flex-1 min-h-0 overflow-auto p-3 space-y-3">
@@ -164,14 +166,14 @@ export function useSceneContextRailTabs({
 
             {isEmpty && !scene && (
               <p className="text-xs text-ink-faint">
-                Diese Szene hat noch keine verknüpften Charaktere oder Orte.
+                {t("sceneContext.empty")}
               </p>
             )}
 
             {context.focus && (
               <EntityQuickCard
                 entity={context.focus}
-                badge="Fokus"
+                badge={t("editor.focus")}
                 body={bodies[context.focus.id] ?? ""}
                 revision={revisions[context.focus.id] ?? null}
                 storyPath={storyPath}
@@ -194,7 +196,7 @@ export function useSceneContextRailTabs({
             {context.others.length > 0 && (
               <div className="space-y-2">
                 <h4 className="text-[11px] text-ink-muted uppercase tracking-wide px-0.5">
-                  Weitere Anwesende
+                  {t("sceneContext.others")}
                 </h4>
                 <div className="flex flex-wrap gap-1.5">
                   {context.others.map((other) => (
@@ -231,7 +233,7 @@ export function useSceneContextRailTabs({
       },
       {
         id: "path",
-        label: "Pfad",
+        label: t("sceneContext.path"),
         icon: Route,
         render: () => (
           <CharacterPathTab
@@ -250,6 +252,7 @@ export function useSceneContextRailTabs({
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
+    t,
     sceneId,
     context,
     scene,
@@ -289,6 +292,7 @@ function SceneCard(props: SceneCardProps) {
 }
 
 function BoundSceneCard({ scene, entities, body, revision, storyPath, onReload }: SceneCardProps) {
+  const { t } = useTranslation();
   const { draft, snapshot } = useEntityDraft({ storyPath, entityKey: scene.id, entity: scene, body, revision, onReload });
   const [abstractEditing, setAbstractEditing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -302,7 +306,7 @@ function BoundSceneCard({ scene, entities, body, revision, storyPath, onReload }
     setSaving(true);
     setError(null);
     try {
-      if (!await draft.flush()) throw new Error("Textentwurf zuerst speichern oder Konflikt lösen");
+      if (!await draft.flush()) throw new Error(t("sceneContext.saveDraftFirst"));
       await invoke("update_entity", { path: storyPath, entity: { ...scene, ...patch } });
       await onReload();
     } catch (e) {
@@ -316,16 +320,16 @@ function BoundSceneCard({ scene, entities, body, revision, storyPath, onReload }
     <div className="border border-line rounded-md p-2.5 space-y-2">
       <div className="flex items-center gap-1.5">
         <span className="text-sm font-medium text-ink truncate flex-1">{scene.title}</span>
-        <span className="text-[9px] uppercase tracking-wide text-ink-muted shrink-0">Szene</span>
+        <span className="text-[9px] uppercase tracking-wide text-ink-muted shrink-0">{t("entity.scene")}</span>
       </div>
 
       <div>
         <div className="flex items-center justify-between">
-          <span className="text-[10px] text-ink-faint">Kurzfassung</span>
+          <span className="text-[10px] text-ink-faint">{t("sceneContext.summary")}</span>
           <button
             onClick={() => { if (abstractEditing) void draft.flush(); setAbstractEditing((e) => !e); }}
-            title={abstractEditing ? "Vorschau" : "Kurzfassung bearbeiten"}
-            aria-label={abstractEditing ? "Vorschau" : "Kurzfassung bearbeiten"}
+            title={t(abstractEditing ? "markdownEditor.preview" : "sceneContext.editSummary")}
+            aria-label={t(abstractEditing ? "markdownEditor.preview" : "sceneContext.editSummary")}
             className="text-ink-faint hover:text-ink-muted p-0.5"
           >
             {abstractEditing ? <Eye size={11} /> : <Pencil size={11} />}
@@ -335,25 +339,25 @@ function BoundSceneCard({ scene, entities, body, revision, storyPath, onReload }
           <CodeMirrorEditor compact value={snapshot.body} onChange={(value) => draft.edit(value)} autoFocus className="h-32 w-full text-xs" />
         ) : (
           <div className="max-h-40 overflow-auto pt-0.5 text-xs text-ink-secondary leading-relaxed">
-            {abstract.trim() ? renderMarkdown(abstract) : <p className="text-ink-faint">Noch keine Kurzfassung.</p>}
+            {abstract.trim() ? renderMarkdown(abstract) : <p className="text-ink-faint">{t("sceneContext.noSummary")}</p>}
           </div>
         )}
       </div>
 
       <div className="space-y-1.5 border-t border-line pt-2 [&_.w-24]:w-16 [&_.text-sm]:text-xs">
-        <EntityPickerField label="Fokus" value={scene.focus ?? ""} options={options("character")} editing placeholder="Kein Fokus" onChange={(id) => save({ focus: id || undefined })} />
-        <EntityPickerField label="Ort" value={scene.location ?? ""} options={options("location")} editing placeholder="Kein Ort" onChange={(id) => save({ location: id || undefined })} />
+        <EntityPickerField label={t("editor.focus")} value={scene.focus ?? ""} options={options("character")} editing placeholder={t("sceneContext.noFocus")} onChange={(id) => save({ focus: id || undefined })} />
+        <EntityPickerField label={t("entity.location")} value={scene.location ?? ""} options={options("location")} editing placeholder={t("sceneContext.noLocation")} onChange={(id) => save({ location: id || undefined })} />
         {/* Ein bisheriges "Nach" gehört zum alten Event und wird mit gelöscht — dieselbe Regel wie in ScenesView. */}
-        <EntityPickerField label="Event" value={scene.event ?? ""} options={options("event")} editing placeholder="Kein Event" onChange={(id) => { if ((id || undefined) !== (scene.event || undefined)) void save({ event: id || undefined, "timeline-after": undefined }); }} />
+        <EntityPickerField label={t("entity.event")} value={scene.event ?? ""} options={options("event")} editing placeholder={t("sceneContext.noEvent")} onChange={(id) => { if ((id || undefined) !== (scene.event || undefined)) void save({ event: id || undefined, "timeline-after": undefined }); }} />
         <MultiEntityPickerField label="Anwesend" value={scene.characters ?? []} options={options("character")} onChange={(ids) => save({ characters: ids })} />
         <div className="flex items-start gap-2 text-xs">
-          <span className="text-ink-muted w-16 shrink-0 pt-0.5">Tags:</span>
+          <span className="text-ink-muted w-16 shrink-0 pt-0.5">{t("sceneContext.tags")}</span>
           <TagField value={scene.tags ?? []} known={tagsInUse(entities)} onChange={(tags) => save({ tags })} />
         </div>
       </div>
 
       <DraftFeedback draft={draft} snapshot={snapshot} showSaved={abstractEditing} />
-      {saving && <p className="text-[10px] text-ink-faint">Speichert…</p>}
+      {saving && <p className="text-[10px] text-ink-faint">{t("draft.saving")}</p>}
       {error && <p className="text-[10px] text-red-400">{error}</p>}
     </div>
   );
@@ -402,6 +406,7 @@ function EntityQuickCard(props: CardProps) {
 }
 
 function BoundEntityQuickCard({ entity, badge, body, revision, storyPath, onReload, onNavigateToEntity }: CardProps) {
+  const { t } = useTranslation();
   const { draft, snapshot } = useEntityDraft({ storyPath, entityKey: entity.id, entity, body, revision, onReload });
   const meta = ENTITY_TYPE_META[entity.type];
   const Icon = meta?.icon;
@@ -447,7 +452,7 @@ function BoundEntityQuickCard({ entity, badge, body, revision, storyPath, onRelo
     setSaving(true);
     setError(null);
     try {
-      if (!await draft.flush()) throw new Error("Textentwurf zuerst speichern oder Konflikt lösen");
+      if (!await draft.flush()) throw new Error(t("sceneContext.saveDraftFirst"));
       await invoke("update_entity", {
         path: storyPath,
         entity: { ...entity, ...patch },
@@ -478,7 +483,7 @@ function BoundEntityQuickCard({ entity, badge, body, revision, storyPath, onRelo
         {badge && <span className="text-[9px] uppercase tracking-wide text-amber-400 shrink-0">{badge}</span>}
 
         <div ref={statusRef} className="relative shrink-0">
-          <button onClick={() => setStatusOpen((o) => !o)} title={stage.label} className="block p-0.5">
+          <button onClick={() => setStatusOpen((o) => !o)} title={t(`status.${stage.key || "new"}`)} className="block p-0.5">
             <span className={`block w-2 h-2 rounded-full ${stage.dotClass}`} />
           </button>
           {statusOpen && (
@@ -495,7 +500,7 @@ function BoundEntityQuickCard({ entity, badge, body, revision, storyPath, onRelo
                   }`}
                 >
                   <span className={`w-2 h-2 rounded-full shrink-0 ${s.dotClass}`} />
-                  {s.label}
+                  {t(`status.${s.key || "new"}`)}
                 </button>
               ))}
             </div>
@@ -504,7 +509,7 @@ function BoundEntityQuickCard({ entity, badge, body, revision, storyPath, onRelo
 
         <button
           onClick={() => onNavigateToEntity?.(meta?.view ?? entity.type, entity.id)}
-          title="Vollständige Seite öffnen"
+          title={t("sceneContext.openFull")}
           className="text-ink-faint hover:text-ink-secondary shrink-0"
         >
           <ExternalLink size={12} />
@@ -519,7 +524,7 @@ function BoundEntityQuickCard({ entity, badge, body, revision, storyPath, onRelo
             onChange={(e) => handleRoleChange(e.target.value)}
             onBlur={() => setRoleEditing(false)}
             onKeyDown={(e) => e.key === "Enter" && setRoleEditing(false)}
-            placeholder="Rolle…"
+            placeholder={t("sceneContext.rolePlaceholder")}
             className="w-full bg-surface-0 border border-line-strong rounded px-1.5 py-0.5 text-xs text-ink outline-none focus:border-ink-muted"
           />
         ) : (
@@ -527,17 +532,17 @@ function BoundEntityQuickCard({ entity, badge, body, revision, storyPath, onRelo
             onClick={() => setRoleEditing(true)}
             className="block w-full text-left text-xs text-ink-muted hover:text-ink-secondary truncate"
           >
-            {role || "Rolle hinzufügen…"}
+            {role || t("sceneContext.addRole")}
           </button>
         )
       )}
 
       <div className="-mx-2.5 -mb-2.5 border-t border-line">
         <div className="flex items-center justify-between px-2.5 pt-1.5">
-          <span className="text-[10px] text-ink-faint">Beschreibung</span>
+          <span className="text-[10px] text-ink-faint">{t("story.description")}</span>
           <button
             onClick={() => { if (bodyEditing) void draft.flush(); setBodyEditing((e) => !e); }}
-            title={bodyEditing ? "Vorschau" : "Bearbeiten"}
+            title={t(bodyEditing ? "markdownEditor.preview" : "markdownEditor.edit")}
             className="text-ink-faint hover:text-ink-muted p-0.5"
           >
             {bodyEditing ? <Eye size={11} /> : <Pencil size={11} />}
@@ -554,14 +559,14 @@ function BoundEntityQuickCard({ entity, badge, body, revision, storyPath, onRelo
         ) : (
           <div className="max-h-56 overflow-auto px-2.5 pb-2 pt-0.5 text-xs text-ink-secondary leading-relaxed">
             {bodyDraft.trim() ? renderMarkdown(bodyDraft) : (
-              <p className="text-ink-faint">Keine Beschreibung.</p>
+              <p className="text-ink-faint">{t("story.noDescription")}</p>
             )}
           </div>
         )}
       </div>
 
       <DraftFeedback draft={draft} snapshot={snapshot} showSaved={bodyEditing} />
-      {saving && <p className="text-[10px] text-ink-faint">Speichert…</p>}
+      {saving && <p className="text-[10px] text-ink-faint">{t("draft.saving")}</p>}
       {error && <p className="text-[10px] text-red-400">{error}</p>}
     </div>
   );

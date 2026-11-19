@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** Structured scene fields project the shared body draft. Each input reports only
  * its own field; the parent applies it to the latest draft, so edits from another
  * surface cannot be replaced by stale sibling fields. Local state only controls
@@ -41,6 +42,7 @@ const BOX_CLASS = "border border-line rounded-md overflow-hidden";
 function FieldHeader({ label, meta, open = true, onToggle, onSearch, actions }: {
   label: string; meta?: string; open?: boolean; onToggle?: () => void; onSearch: () => void; actions?: React.ReactNode;
 }) {
+  const { t } = useTranslation();
   const title = (
     <>
       <h3 className="text-xs text-ink-muted uppercase tracking-wide">{label}</h3>
@@ -60,8 +62,8 @@ function FieldHeader({ label, meta, open = true, onToggle, onSearch, actions }: 
         {actions}
         <button
           onClick={onSearch}
-          title="Suchen (Strg/⌘+F)"
-          aria-label={`${label} durchsuchen`}
+          title={t("markdownEditor.searchTip")}
+          aria-label={t("editor.findInField", { label })}
           className="text-ink-faint hover:text-ink-secondary p-0.5 rounded"
         >
           <Search size={12} />
@@ -90,6 +92,7 @@ export default function SceneVersionFields({
   onRewrite,
   onSplitMarker,
 }: Props) {
+  const { t, i18n } = useTranslation();
   const parts = initialParts;
   const [beatsOpen, toggleBeats] = usePersistedOpen("sweb.editorBeatsOpen");
   const beatsRef = useRef<CodeMirrorEditorHandle>(null);
@@ -103,7 +106,7 @@ export default function SceneVersionFields({
   return (
     <div className="h-full w-full flex flex-col gap-3 overflow-y-auto">
       <div className="shrink-0">
-        <FieldHeader label="Beats" meta={beatCount > 0 ? String(beatCount) : "leer"} open={beatsOpen} onToggle={toggleBeats} onSearch={() => beatsRef.current?.openSearch()} />
+        <FieldHeader label={t("editor.beats")} meta={beatCount > 0 ? beatCount.toLocaleString(i18n.resolvedLanguage) : t("editor.empty")} open={beatsOpen} onToggle={toggleBeats} onSearch={() => beatsRef.current?.openSearch()} />
         {beatsOpen && (
           <div className={`${BOX_CLASS} h-[32vh] min-h-40`}>
             <CodeMirrorEditor
@@ -123,15 +126,15 @@ export default function SceneVersionFields({
           Scroll-/Cursor-Persistenz (siehe EditorView). */}
       <div className="flex-1 min-h-48 flex flex-col">
         <FieldHeader
-          label="Ausformulierung"
+          label={t("editor.prose")}
           onSearch={() => proseRef.current?.openSearch()}
           actions={onRewrite && parts.prose.trim() ? (
             <button
               onClick={onRewrite}
-              title="Legt eine Kopie des jetzigen Texts als alte Fassung in die Notizen und zeigt sie daneben. Der Text hier bleibt zum Umschreiben stehen."
+              title={t("editor.rewriteTip")}
               className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] text-ink-faint hover:text-ink-secondary"
             >
-              <RotateCcw size={11} /> Neu schreiben
+              <RotateCcw size={11} /> {t("editor.rewrite")}
             </button>
           ) : undefined}
         />

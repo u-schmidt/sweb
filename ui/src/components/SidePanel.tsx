@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** SidePanel — globale, ein-/ausblendbare Seitenleiste zwischen Hauptbereich
  *  und Hauptfläche. Eine einzige Spalte, die immer nur EINEN Tab-Inhalt
  *  zeigt (Chat oder einer der Tabs, die die aktive Sicht über
@@ -45,6 +46,7 @@ interface Props {
 }
 
 export default function SidePanel({ onClose, onOpen, open, viewId, chatContextSummary, chatContext, chatStoryPath }: Props) {
+  const { t } = useTranslation();
   const publishedTabs = useSidePanelTabs();
   const [width, setWidth] = useState<number>(loadStoredWidth);
   const [resizing, setResizing] = useState(false);
@@ -133,7 +135,7 @@ export default function SidePanel({ onClose, onOpen, open, viewId, chatContextSu
       <div
         onMouseDown={onResizeMouseDown}
         onDoubleClick={() => persistWidth(DEFAULT_WIDTH)}
-        title="Breite ziehen (Doppelklick: zurücksetzen)"
+        title={t("sidePanel.resize")}
         className="absolute -left-1 top-0 bottom-0 w-2 cursor-col-resize z-10 group"
       >
         <div
@@ -176,8 +178,8 @@ export default function SidePanel({ onClose, onOpen, open, viewId, chatContextSu
         {tabs.length <= 1 && <div className="flex-1" />}
         <button
           onClick={onClose}
-          title="Seitenleiste schließen"
-          aria-label="Seitenleiste schließen"
+          title={t("sidePanel.close")}
+          aria-label={t("sidePanel.close")}
           className="text-ink-faint hover:text-ink-secondary p-1 rounded hover:bg-surface-1 shrink-0"
         >
           <X size={14} />

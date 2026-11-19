@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** MultiEntityPickerField — wie EntityPickerField, aber für Mehrfachauswahl
  *  (z.B. Anwesende Charaktere einer Szene). Ausgewählte Einträge
  *  erscheinen als entfernbare Chips; ein "+ Hinzufügen"-Trigger öffnet eine
@@ -28,9 +29,11 @@ export default function MultiEntityPickerField({
   value,
   options,
   onChange,
-  placeholder = "Hinzufügen…",
+  placeholder: placeholderProp,
   chipClassName = "bg-zinc-200 text-zinc-900 border-zinc-200",
 }: Props) {
+  const { t } = useTranslation();
+  const placeholder = placeholderProp ?? t("picker.add");
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
@@ -84,7 +87,7 @@ export default function MultiEntityPickerField({
                 <button
                   type="button"
                   onClick={() => remove(id)}
-                  title="Entfernen"
+                  title={t("picker.remove")}
                   className="hover:opacity-70"
                 >
                   <X size={11} />
@@ -95,7 +98,7 @@ export default function MultiEntityPickerField({
           {orphanIds.map((id) => (
             <span
               key={id}
-              title="Ziel existiert nicht mehr — Klick zum Entfernen"
+              title={t("picker.missing")}
               className="text-xs px-2 py-1 rounded border border-red-500/40 bg-red-950/30 text-red-400 inline-flex items-center gap-1"
             >
               {id}
@@ -121,13 +124,13 @@ export default function MultiEntityPickerField({
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Suchen…"
+              placeholder={t("picker.search")}
               className="w-full bg-surface-0 border-b border-line px-2 py-1.5 text-xs text-ink placeholder:text-ink-faint outline-none"
             />
             <div className="max-h-48 overflow-auto">
               {filtered.length === 0 ? (
                 <p className="px-2 py-1.5 text-xs text-ink-faint">
-                  {available.length === 0 ? "Alle bereits ausgewählt." : "Keine Treffer."}
+                  {t(available.length === 0 ? "picker.allSelected" : "search.empty")}
                 </p>
               ) : (
                 filtered.map((o) => (

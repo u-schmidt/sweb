@@ -49,7 +49,7 @@ function harness(writeOverride) {
     return { revision: `r${++revision}`, modified_at: '123' };
   } };
   const hooks = load('hooks/useEntityDraft.ts', { react, '../runtime/tauri': ipc, '../lib/draftStore': { editorDraftStore: store }, '../lib/sceneVersion': fields });
-  const common = { react, 'react-i18next': { useTranslation: () => ({ t: key => key }) }, '../runtime/tauri': ipc, '../lib/draftStore': { editorDraftStore: store }, 'react/jsx-runtime': { jsx, jsxs: jsx }, '../hooks/useEntityDraft': hooks, '../../hooks/useEntityDraft': hooks,
+  const common = { react, 'react-i18next': { useTranslation: () => ({ t: key => key, i18n: { resolvedLanguage: 'de' } }) }, '../runtime/tauri': ipc, '../lib/draftStore': { editorDraftStore: store }, 'react/jsx-runtime': { jsx, jsxs: jsx }, '../hooks/useEntityDraft': hooks, '../../hooks/useEntityDraft': hooks,
     '../lib/sceneVersion': fields, '../../lib/sceneVersion': fields, '../lib/editorDraft': identity,
     '../lib/markdown': { renderMarkdown: value => value }, '../../lib/markdown': { renderMarkdown: value => value },
     '../lib/editorEntity': load('lib/editorEntity.ts'), './SceneContextRail': { useSceneContextRailTabs: () => [] },
@@ -173,8 +173,8 @@ test('structured fields display shared changes and report only the field being e
   const isBeats = node => node.type === 'CodeMirrorEditor' && node.props.value === '1. shared beat';
   // Beats are closed until asked for; the prose is always there; Notizen live in the side panel.
   assert.equal(full.find(isBeats), null); assert.ok(full.find(node => node.type === 'CodeMirrorEditor' && node.props.value === 'base prose'));
-  assert.equal(full.find(node => node.props?.label === 'Notizen'), null);
-  full.find(node => node.props?.label === 'Beats').props.onToggle(); full.render(shared);
+  assert.equal(full.find(node => node.props?.label === 'editor.notes'), null);
+  full.find(node => node.props?.label === 'editor.beats').props.onToggle(); full.render(shared);
   const beats = full.find(isBeats); assert.ok(beats);
   beats.props.onChange('typed'); assert.deepEqual(changes, [['beats', 'typed']]);
 });

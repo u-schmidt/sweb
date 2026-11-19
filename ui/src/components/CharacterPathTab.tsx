@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** CharacterPathTab — vertikaler Charakter-Pfad als SidePanel-Tab (siehe
  *  docs/devlog.md, Problem 4). Ursprünglich Tab B des
  *  scene-gebundenen SceneContextRail ("wo war die Person davor, wo geht's
@@ -43,6 +44,7 @@ export function CharacterPathTab({
   onSelectSubject: (id: string) => void;
   onNavigateToEntity?: (view: string, id: string) => void;
 }) {
+  const { t, i18n } = useTranslation();
   // ACHTUNG: alle Hooks müssen vor jedem bedingten Return stehen (Rules of
   // Hooks) — `timeline`/`subject` sind erst nach dem ersten full_timeline-
   // Roundtrip vorhanden, deshalb werden `subject`/`stops`/`nowIndex` unten
@@ -69,13 +71,13 @@ export function CharacterPathTab({
   }, [subject?.id, currentSceneId]);
 
   if (timelineError) {
-    return <div className="p-3 text-xs text-red-400">Fehler: {timelineError}</div>;
+    return <div className="p-3 text-xs text-red-400">{t("app.error", { detail: timelineError })}</div>;
   }
   if (!timeline) {
-    return <div className="p-3 text-xs text-ink-muted">Lädt…</div>;
+    return <div className="p-3 text-xs text-ink-muted">{t("characterPath.loading")}</div>;
   }
   if (!subject) {
-    return <div className="p-3 text-xs text-ink-faint">Kein Charakter gewählt.</div>;
+    return <div className="p-3 text-xs text-ink-faint">{t("characterPath.noCharacter")}</div>;
   }
 
   function handleScroll() {
@@ -110,26 +112,26 @@ export function CharacterPathTab({
       <div className="px-3 py-2 border-b border-line shrink-0 flex items-center gap-1.5">
         <span className="text-xs font-medium text-ink truncate flex-1">{subject.title}</span>
         <span className="text-[10px] text-ink-faint shrink-0">
-          {stops.length} Szene{stops.length === 1 ? "" : "n"}
+          {t("writing.sceneCount", { count: stops.length, formatted: stops.length.toLocaleString(i18n.resolvedLanguage) })}
         </span>
       </div>
 
       {nowIndex >= 0 && delta !== 0 && (
         <button
           onClick={scrollToNow}
-          title="Zurück zur aktuellen Szene"
+          title={t("characterPath.backToScene")}
           className="w-full flex items-center gap-1.5 px-3 py-1.5 border-b border-line bg-surface-1 text-[11px] text-ink-secondary hover:text-ink shrink-0"
         >
           {delta < 0 ? <ChevronUp size={12} className="shrink-0" /> : <ChevronDown size={12} className="shrink-0" />}
           <span className="flex-1 text-left truncate">
-            {Math.abs(delta)} {delta < 0 ? "vor" : "nach"} „{stops[nowIndex].scene.title}"
+            {t(delta < 0 ? "characterPath.before" : "characterPath.after", { distance: Math.abs(delta).toLocaleString(i18n.resolvedLanguage), title: stops[nowIndex].scene.title })}
           </span>
           <Crosshair size={12} className="shrink-0" />
         </button>
       )}
 
       {stops.length === 0 ? (
-        <p className="p-3 text-xs text-ink-faint">{subject.title} kommt (noch) in keiner Szene vor.</p>
+        <p className="p-3 text-xs text-ink-faint">{t("characterPath.noScenes", { title: subject.title })}</p>
       ) : (
         <div ref={containerRef} onScroll={handleScroll} className="flex-1 min-h-0 overflow-y-auto p-2.5">
           {stops.map((stop, i) => (
@@ -180,6 +182,7 @@ function PathStopRow({
   onSelectSubject: (id: string) => void;
   refCb: (el: HTMLDivElement | null) => void;
 }) {
+  const { t } = useTranslation();
   const stage = statusStage(stop.scene.status);
   return (
     <div ref={refCb} className="flex gap-2 py-1">
@@ -188,7 +191,7 @@ function PathStopRow({
           className={`block w-2.5 h-2.5 rounded-full ${stage.dotClass} ${
             isNow ? "ring-2 ring-offset-1 ring-offset-surface-0 ring-sky-400" : ""
           }`}
-          title={stage.label}
+          title={t(`status.${stage.key || "new"}`)}
         />
       </div>
       <div
@@ -220,7 +223,7 @@ function PathStopRow({
               <button
                 key={c.id}
                 onClick={() => onSelectSubject(c.id)}
-                title={`Pfad von ${c.title} ansehen`}
+                title={t("characterPath.showPath", { title: c.title })}
                 className={`text-[10px] px-1.5 py-0.5 rounded-full hover:brightness-110 transition-[filter] ${
                   colorMap.get(c.id) ?? "bg-surface-2 text-ink-secondary"
                 }`}

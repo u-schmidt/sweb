@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** TagField — freie Schlagwörter einer Entität als entfernbare Chips plus ein
  *  Eingabefeld, das die schon verwendeten Tags anbietet (siehe lib/tags.ts).
  *  Enter übernimmt den getippten Text oder den markierten Vorschlag. */
@@ -13,6 +14,7 @@ interface Props {
 }
 
 export default function TagField({ value, known, onChange }: Props) {
+  const { t } = useTranslation();
   const [adding, setAdding] = useState(false);
   const [text, setText] = useState("");
   const query = text.trim().replace(/^#+/, "").toLocaleLowerCase("de");
@@ -31,7 +33,7 @@ export default function TagField({ value, known, onChange }: Props) {
       {value.map((tag) => (
         <span key={tag} className="inline-flex items-center gap-0.5 rounded border border-line-strong px-1.5 py-0.5 text-[11px] text-ink-secondary">
           {tag}
-          <button onClick={() => onChange(value.filter((t) => t !== tag))} title={`Tag „${tag}“ entfernen`} aria-label={`Tag ${tag} entfernen`} className="text-ink-faint hover:text-ink-secondary">
+          <button onClick={() => onChange(value.filter((t) => t !== tag))} title={t("picker.removeTag", { tag })} aria-label={t("picker.removeTag", { tag })} className="text-ink-faint hover:text-ink-secondary">
             <X size={10} />
           </button>
         </span>
@@ -47,8 +49,8 @@ export default function TagField({ value, known, onChange }: Props) {
               if (e.key === "Escape") { setText(""); setAdding(false); }
             }}
             onBlur={() => { if (text.trim()) commit(text); setAdding(false); }}
-            placeholder="Tag…"
-            aria-label="Tag hinzufügen"
+            placeholder={t("picker.tag")}
+            aria-label={t("picker.addTag")}
             className="w-28 bg-surface-0 border border-line-strong rounded px-1.5 py-0.5 text-[11px] text-ink outline-none focus:border-ink-muted"
           />
           {suggestions.length > 0 && (

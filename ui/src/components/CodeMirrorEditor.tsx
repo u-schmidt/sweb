@@ -17,7 +17,8 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { Compartment, EditorState, RangeSetBuilder } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, lineNumbers, placeholder as placeholderExt, scrollPastEnd, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { splitMarkers } from "../lib/sceneSplit";
-import { formatWordCount } from "../lib/sceneVersion";
+import { useTranslation } from "react-i18next";
+import { codeMirrorPhrases } from "../i18n/codeMirror";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
 
@@ -89,6 +90,7 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
   firstLineOffset = 0,
   onSplitMarker,
 }, ref) {
+  const { t, i18n } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
 
@@ -141,6 +143,7 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
         // die Suchleiste) — siehe useEscapeKey für den zugehörigen
         // defaultPrevented-Guard, der ein umgebendes Modal davon abhält, bei
         // genau diesem Escape mitzuschließen.
+        EditorState.phrases.of(codeMirrorPhrases[i18n.resolvedLanguage ?? ""] ?? {}),
         search({ top: true }),
         keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
         EditorView.lineWrapping,
@@ -151,7 +154,13 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
         // Ende hinaus man scrollen könnte) und würde dort nur unten
         // zusätzlichen Leerraum in Höhe des aktuellen Inhalts anhängen.
         ...(autoHeight ? [] : [scrollPastEnd()]),
-        ...(onSplitMarker ? [splitMarkerButtons((index, words) => onSplitMarkerRef.current?.(index, words))] : []),
+        ...(onSplitMarker ? [splitMarkerButtons(
+          (index, words) => onSplitMarkerRef.current?.(index, words),
+          (count) => t("editor.splitHere", {
+            words: t("story.words", { count, formatted: count.toLocaleString(i18n.resolvedLanguage) }),
+          }),
+          t("editor.splitHereTip"),
+        )] : []),
         ...(placeholder ? [placeholderExt(placeholder)] : []),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
@@ -330,14 +339,20 @@ function topAnchor(view: EditorView): number {
 // Knopf am Ende jeder Trennlinie. Zeigt die Länge des folgenden Abschnitts,
 // damit man vor dem Teilen sieht, wie groß das neue Stück würde.
 class SplitMarkerWidget extends WidgetType {
-  constructor(readonly index: number, readonly words: number, readonly onSplit: (index: number, words: number) => void) { super(); }
-  eq(other: SplitMarkerWidget) { return other.index === this.index && other.words === this.words; }
+  constructor(
+    readonly index: number,
+    readonly words: number,
+    readonly label: string,
+    readonly title: string,
+    readonly onSplit: (index: number, words: number) => void,
+  ) { super(); }
+  eq(other: SplitMarkerWidget) { return other.index === this.index && other.words === this.words && other.label === this.label; }
   toDOM() {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "ml-3 px-1.5 rounded text-[11px] font-sans text-ink-faint hover:text-ink-secondary hover:bg-surface-1";
-    button.textContent = `✂ Hier teilen · ${formatWordCount(this.words)} Wörter`;
-    button.title = "Der Text ab dieser Linie wird eine eigene Szene direkt danach. Die Wortzahl gilt für den Abschnitt bis zur nächsten Linie.";
+    button.textContent = this.label;
+    button.title = this.title;
     button.addEventListener("mousedown", (e) => e.preventDefault());
     button.addEventListener("click", (e) => { e.preventDefault(); this.onSplit(this.index, this.words); });
     return button;
@@ -345,12 +360,15 @@ class SplitMarkerWidget extends WidgetType {
   ignoreEvent() { return true; }
 }
 
-function splitMarkerButtons(onSplit: (index: number, words: number) => void) {
+function splitMarkerButtons(onSplit: (index: number, words: number) => void, label: (words: number) => string, title: string) {
   const build = (view: EditorView): DecorationSet => {
     const builder = new RangeSetBuilder<Decoration>();
     for (const marker of splitMarkers(view.state.doc.toString())) {
       const line = view.state.doc.line(marker.line + 1);
-      builder.add(line.to, line.to, Decoration.widget({ widget: new SplitMarkerWidget(marker.index, marker.wordsAfter, onSplit), side: 1 }));
+      builder.add(line.to, line.to, Decoration.widget({
+        widget: new SplitMarkerWidget(marker.index, marker.wordsAfter, label(marker.wordsAfter), title, onSplit),
+        side: 1,
+      }));
     }
     return builder.finish();
   };

@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** EntityPickerField — wie InlineField, aber für Felder, die per ID auf eine
  *  andere Entität verweisen (z.B. Orte/Übergeordnet). Lesend zeigt es den
  *  aufgelösten Titel statt der rohen ID; im Edit-Modus eine durchsuchbare
@@ -50,10 +51,12 @@ export default function EntityPickerField({
   value,
   options,
   editing,
-  placeholder = "Keine",
+  placeholder: placeholderProp,
   onChange,
   showClearOption = true,
 }: Props) {
+  const { t } = useTranslation();
+  const placeholder = placeholderProp ?? t("picker.none");
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
@@ -116,7 +119,7 @@ export default function EntityPickerField({
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Suchen…"
+              placeholder={t("picker.search")}
               className="w-full bg-surface-0 border-b border-line px-2 py-1.5 text-xs text-ink placeholder:text-ink-faint outline-none"
             />
             <div className="max-h-48 overflow-auto">
@@ -134,7 +137,7 @@ export default function EntityPickerField({
                 </button>
               )}
               {filtered.length === 0 && (
-                <p className="px-2 py-1.5 text-xs text-ink-faint">Keine Treffer.</p>
+                <p className="px-2 py-1.5 text-xs text-ink-faint">{t("search.empty")}</p>
               )}
               {filtered.map((o) => (
                 <button

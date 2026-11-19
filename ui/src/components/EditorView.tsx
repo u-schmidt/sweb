@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** EditorView — eingebettete Editor-Sicht (ersetzt den Hauptbereich), damit das
  *  globale Chat-Panel rechts sichtbar bleibt. Bearbeitet generisch den Body
  *  einer Entität (Character/Location/Concept/Chapter-Notizen/world-lore) als
@@ -31,7 +32,6 @@ import SceneVersionFields from "./SceneVersionFields";
 import { useSceneContextRailTabs } from "./SceneContextRail";
 import SceneNotesTab from "./SceneNotesTab";
 import { splitSceneId } from "../lib/outlineMove";
-import { formatWordCount } from "../lib/sceneVersion";
 import { requestSidePanelTab, usePublishSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
 import type { Entity, Edge } from "../types";
 
@@ -93,6 +93,7 @@ function BoundEditorView({
   onSelectionChange,
 }: Props) {
   const { entity, displayTitle, bodyKey } = resolveEditorEntity(entities, entityId);
+  const { t, i18n } = useTranslation();
   const initialRevision = revisions[bodyKey] ?? null;
   const initialBody = entity ? bodies[bodyKey] ?? "" : "";
   const entityFrontmatterLines = entity ? frontmatterLines[bodyKey] ?? 0 : 0;
@@ -116,13 +117,13 @@ function BoundEditorView({
 
   useEffect(() => {
     draft.configure(async (currentBody, expectedRevision) => {
-      if (!entity) throw new Error("Entität nicht gefunden");
-      if (!expectedRevision) throw new Error("Dateirevision fehlt — bitte Story neu laden");
+      if (!entity) throw new Error(t("editor.missingEntity"));
+      if (!expectedRevision) throw new Error(t("editor.missingRevision"));
       const receipt = await invoke<{ modified_at: string; revision: string }>("update_entity_body", { path: storyPath, entity, body: currentBody, expectedRevision });
       onContentSaved(storyPath, bodyKey, currentBody, receipt.modified_at, receipt.revision);
       return receipt.revision;
     });
-  }, [draft, entity, storyPath, bodyKey, onContentSaved]);
+  }, [draft, entity, storyPath, bodyKey, onContentSaved, t]);
 
   useEffect(() => { draft.observe(initialBody, initialRevision); }, [draft, initialBody, initialRevision]);
 
@@ -182,9 +183,9 @@ function BoundEditorView({
   // Notizen leben neben der Prosa in der Seitenleiste, nicht mehr darunter.
   const hasSceneFields = sceneVersionParts !== null;
   const panelTabs = useMemo<SidePanelTab[]>(() => hasSceneFields
-    ? [...railTabs, { id: "notes", label: "Notizen", icon: StickyNote, render: () => <SceneNotesTab draft={draft} frontmatterLines={entityFrontmatterLines} /> }]
+    ? [...railTabs, { id: "notes", label: t("editor.notes"), icon: StickyNote, render: () => <SceneNotesTab draft={draft} frontmatterLines={entityFrontmatterLines} /> }]
     : railTabs,
-  [hasSceneFields, railTabs, draft, entityFrontmatterLines]);
+  [hasSceneFields, railTabs, draft, entityFrontmatterLines, t]);
   usePublishSidePanelTabs("editor-scene-context", panelTabs);
 
   // "Neu schreiben": der bisherige Text bleibt in der Ausformulierung zum
@@ -216,11 +217,11 @@ function BoundEditorView({
     if (!split || !entity || !parentScene || !split.title.trim() || split.busy) return;
     setSplit({ ...split, busy: true, error: null });
     try {
-      if (!await draft.flush()) throw new Error("Text konnte nicht gespeichert werden; nichts geteilt.");
+      if (!await draft.flush()) throw new Error(t("editor.splitFailed"));
       try {
         await invoke("git_checkpoint", { path: storyPath, message: `Vor dem Teilen der Szene „${parentScene.title}“` });
       } catch (e) {
-        throw new Error(`Sicherungspunkt fehlgeschlagen, nichts geteilt: ${e}`);
+        throw new Error(t("editor.splitCheckpointFailed", { detail: String(e) }));
       }
       const newId = splitSceneId(parentScene.id, split.title, entities.map((e) => e.id));
       await invoke("split_scene", { path: storyPath, sceneId: parentScene.id, versionId: entity.id, marker: split.marker, newId, title: split.title.trim(), focus: split.focus });
@@ -234,7 +235,7 @@ function BoundEditorView({
   if (!entity) {
     return (
       <div className="flex-1 min-h-0 p-6 text-ink-muted text-sm">
-        Entität "{entityId}" nicht gefunden.
+        {t("editor.missingNamedEntity", { id: entityId })}
       </div>
     );
   }
@@ -251,8 +252,8 @@ function BoundEditorView({
         {mode === "edit" && !sceneVersionParts && (
           <button
             onClick={() => plainEditorRef.current?.openSearch()}
-            title="Suchen (Strg/⌘+F)"
-            aria-label="Suchen"
+            title={t("markdownEditor.searchTip")}
+            aria-label={t("nav.search")}
             className="w-7 h-7 rounded inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-1 shrink-0"
           >
             <Search size={14} />
@@ -261,36 +262,36 @@ function BoundEditorView({
         <button
           onClick={() => void flushSave()}
           disabled={status === "saved" || status === "conflict" || snapshot.isSaving}
-          title="Jetzt speichern (Strg/⌘+S)"
+          title={t("editor.saveTip")}
           className="text-xs px-2 py-1 rounded border border-line text-ink-secondary disabled:opacity-40"
-        >Speichern</button>
+        >{t("settings.save")}</button>
         <div className="flex items-center border border-line-strong rounded overflow-hidden shrink-0">
           <button
             onClick={() => setMode("edit")}
-            title={entity?.type === "scene-version" ? "Schreiben" : "Bearbeiten"}
+            title={t(entity?.type === "scene-version" ? "nav.editor" : "markdownEditor.edit")}
             aria-pressed={mode === "edit"}
             className={`px-2 py-1 text-xs inline-flex items-center gap-1 ${
               mode === "edit" ? "bg-surface-2 text-ink" : "text-ink-muted hover:text-ink-secondary"
             }`}
           >
-            <Pencil size={11} /> {entity?.type === "scene-version" ? "Schreiben" : "Bearbeiten"}
+            <Pencil size={11} /> {t(entity?.type === "scene-version" ? "nav.editor" : "markdownEditor.edit")}
           </button>
           <button
             onClick={() => setMode("preview")}
-            title="Vorschau"
+            title={t("markdownEditor.preview")}
             aria-pressed={mode === "preview"}
             className={`px-2 py-1 text-xs inline-flex items-center gap-1 ${
               mode === "preview" ? "bg-surface-2 text-ink" : "text-ink-muted hover:text-ink-secondary"
             }`}
           >
-            <Eye size={11} /> Vorschau
+            <Eye size={11} /> {t("markdownEditor.preview")}
           </button>
         </div>
         <button
           onClick={manualRefresh}
           disabled={refreshing}
-          title="Neu laden (z.B. wenn der Agent die Datei geändert hat)"
-          aria-label="Neu laden"
+          title={t("editor.reloadTip")}
+          aria-label={t("app.reload")}
           className="text-ink-muted hover:text-ink p-1.5 rounded hover:bg-surface-1 shrink-0 disabled:opacity-40"
         >
           <RefreshCw size={15} className={refreshing ? "animate-spin" : ""} />
@@ -303,31 +304,31 @@ function BoundEditorView({
           className="flex flex-wrap items-center gap-2 border-b border-line bg-surface-1 px-4 py-2 text-xs shrink-0"
         >
           <Scissors size={12} className="text-ink-muted shrink-0" />
-          <span className="text-ink-secondary">Ab dieser Linie wird eine neue Szene direkt danach ({formatWordCount(split.words)} Wörter bis zur nächsten Linie). Notizen bleiben hier.</span>
+          <span className="text-ink-secondary">{t("editor.splitHint", { words: t("story.words", { count: split.words, formatted: split.words.toLocaleString(i18n.resolvedLanguage) }) })}</span>
           <input
             autoFocus
             value={split.title}
             onChange={(e) => setSplit({ ...split, title: e.target.value })}
             onKeyDown={(e) => { if (e.key === "Escape") setSplit(null); }}
-            placeholder="Titel der neuen Szene"
-            aria-label="Titel der neuen Szene"
+            placeholder={t("writing.newSceneTitle")}
+            aria-label={t("writing.newSceneTitle")}
             className="min-w-48 flex-1 rounded border border-line bg-surface-0 px-2 py-1 text-ink"
           />
           <label className="flex items-center gap-1 text-ink-muted">
-            Fokus
+            {t("editor.focus")}
             <select
               value={split.focus}
               onChange={(e) => setSplit({ ...split, focus: e.target.value })}
               className="rounded border border-line bg-surface-0 px-1 py-1 text-ink"
             >
-              <option value="">wie bisher</option>
+              <option value="">{t("editor.sameFocus")}</option>
               {characters.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
             </select>
           </label>
           <button type="submit" disabled={!split.title.trim() || split.busy} className="rounded border border-line-strong px-2 py-1 text-ink disabled:opacity-40">
-            {split.busy ? "Teilt…" : "Teilen"}
+            {t(split.busy ? "editor.splitting" : "editor.split")}
           </button>
-          <button type="button" onClick={() => setSplit(null)} disabled={split.busy} className="text-ink-muted hover:text-ink-secondary">Abbrechen</button>
+          <button type="button" onClick={() => setSplit(null)} disabled={split.busy} className="text-ink-muted hover:text-ink-secondary">{t("app.cancel")}</button>
           {split.error && <p role="alert" className="basis-full text-red-400">{split.error}</p>}
         </form>
       )}
@@ -340,30 +341,30 @@ function BoundEditorView({
         <div className="flex items-center gap-2 text-amber-300 bg-amber-950/40 border-b border-amber-800 text-xs px-4 py-2 shrink-0">
           <AlertCircle size={12} className="shrink-0" />
           <span className="flex-1">
-            Die Datei oder ihre Metadaten wurden extern geändert. Dein Entwurf bleibt erhalten; automatisches Speichern ist pausiert.
+            {t("editor.externalChange")}
           </span>
           <button
             disabled={snapshot.isSaving}
             onClick={adoptExternalChange}
             className="text-amber-200 hover:text-amber-100 underline underline-offset-2 shrink-0"
           >
-            Externe Version übernehmen
+            {t("draft.useExternal")}
           </button>
           <button
             disabled={snapshot.isSaving}
             onClick={dismissExternalChange}
             className="text-ink-muted hover:text-ink-secondary underline underline-offset-2 shrink-0"
           >
-            Eigenen Text speichern
+            {t("draft.keepLocal")}
           </button>
         </div>
       )}
 
       {externalChange !== null && (
         <details className="text-xs px-4 py-2 border-b border-line shrink-0">
-          <summary className="cursor-pointer text-amber-300">Externe Textversion ansehen</summary>
-          <pre className="whitespace-pre-wrap max-h-48 overflow-auto mt-2 text-ink-secondary">{externalChange || "(Leerer Text)"}</pre>
-          <p className="text-ink-muted mt-2">„Externe Version übernehmen“ ersetzt deinen Entwurf. „Eigenen Text speichern“ schreibt deinen Text mit den aktuellen Metadaten der Datei.</p>
+          <summary className="cursor-pointer text-amber-300">{t("draft.viewExternal")}</summary>
+          <pre className="whitespace-pre-wrap max-h-48 overflow-auto mt-2 text-ink-secondary">{externalChange || t("draft.emptyText")}</pre>
+          <p className="text-ink-muted mt-2">{t("editor.externalChoices")}</p>
         </details>
       )}
 
@@ -404,7 +405,7 @@ function BoundEditorView({
                   onChange={handleChange}
                   autoFocus
                   className="h-full w-full font-mono"
-                  placeholder="## Physical Appearance&#10;...&#10;&#10;## History&#10;..."
+                  placeholder={t("markdownEditor.placeholder")}
                   initialScrollAnchor={initialScrollAnchor}
                   onScrollAnchorChange={onScrollAnchorChange}
                   initialSelection={initialSelection}
@@ -418,26 +419,26 @@ function BoundEditorView({
       ) : (
         <div className="flex-1 w-full overflow-auto bg-surface-0 p-6 text-sm text-ink-secondary">
           <div className="max-w-3xl mx-auto">
-            {body.trim() ? renderMarkdown(body) : <p className="text-ink-faint">Nichts zu zeigen.</p>}
+            {body.trim() ? renderMarkdown(body) : <p className="text-ink-faint">{t("markdownEditor.emptyPreview")}</p>}
           </div>
         </div>
       )}
 
       {recoveryError && (
         <div className="text-amber-400 text-xs px-4 py-2 border-t border-line">
-          Die lokale Wiederherstellungskopie konnte nicht gespeichert werden. Der Entwurf bleibt in dieser Sitzung erhalten: {recoveryError}
+          {t("draft.recoveryError", { detail: recoveryError })}
         </div>
       )}
 
       {error && (
         <div className="flex items-center gap-2 text-red-400 text-xs px-4 py-2 border-t border-line">
           <AlertCircle size={12} className="shrink-0" />
-          <span className="flex-1">Speichern fehlgeschlagen — Entwurf erhalten: {error}</span>
+          <span className="flex-1">{t("editor.saveError", { detail: error })}</span>
           <button
             onClick={() => flushSave()}
             className="text-ink-secondary hover:text-ink underline underline-offset-2 shrink-0"
           >
-            Erneut versuchen
+            {t("draft.retry")}
           </button>
         </div>
       )}
@@ -446,10 +447,8 @@ function BoundEditorView({
 }
 
 function SaveStatusLine({ status }: { status: DraftStatus }) {
-  const label = status === "pending" ? "Änderungen ausstehend"
-    : status === "conflict" ? "Extern geändert — Entwurf erhalten"
-    : status === "saving" ? "Speichert…"
-    : status === "error" ? "Nicht gespeichert" : "Gespeichert";
+  const { t } = useTranslation();
+  const label = t(status === "error" ? "editor.unsaved" : `draft.${status}`);
   const color = status === "pending" || status === "conflict" ? "text-amber-400"
     : status === "error" ? "text-red-400"
     : status === "saving" ? "text-ink-muted" : "text-ink-faint";
