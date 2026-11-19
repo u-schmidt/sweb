@@ -1547,7 +1547,6 @@ fn git_has_changes(
         return Ok(None);
     }
     let root = PathBuf::from(&path);
-    ensure_story_repo(&root)?;
     sweb::versioning::has_uncommitted_changes(&root)
         .map(Some)
         .map_err(|detail| GitError::GitStatusFailed { detail })

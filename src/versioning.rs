@@ -162,19 +162,35 @@ fn worktree_tree(repo: &gix::Repository, root: &Path) -> Result<gix::ObjectId, S
     let mut editor = repo
         .edit_tree(empty_tree_id)
         .map_err(|e| format!("Tree-Editor konnte nicht erstellt werden: {e}"))?;
-    write_dir_into_tree(repo, &mut editor, root, root)?;
+    visit_worktree_files(root, root, &mut |path, bytes| {
+        let blob = repo.write_blob(bytes)
+            .map_err(|e| format!("Blob konnte nicht geschrieben werden: {e}"))?;
+        editor.upsert(path, gix::objs::tree::EntryKind::Blob, blob)
+            .map_err(|e| format!("Datei konnte nicht in den Tree eingefügt werden: {e}"))?;
+        Ok(())
+    })?;
     Ok(editor
         .write()
         .map_err(|e| format!("Tree konnte nicht geschrieben werden: {e}"))?
         .detach())
 }
 
-// Gibt es Änderungen seit dem letzten Commit? Gleicher Content-Hash-Vergleich
-// wie in commit_snapshot, aber ohne zu committen oder den Index anzufassen —
-// für die "ungesicherte Änderungen"-Anzeige neben dem manuellen Commit.
+// Vergleicht den Arbeitsstand mit HEAD für die Statusanzeige.
+// Ohne Repository oder ersten Commit gibt es noch keinen gesicherten Stand.
 pub fn has_uncommitted_changes(root: &Path) -> Result<bool, String> {
-    let repo = gix::open(root).map_err(|e| format!("Git-Repo konnte nicht geöffnet werden: {e}"))?;
-    let tree_id = worktree_tree(&repo, root)?;
+    let repo = match gix::open(root) {
+        Ok(repo) => repo,
+        Err(gix::open::Error::NotARepository { .. })
+            if root.is_dir()
+                && matches!(
+                    std::fs::symlink_metadata(root.join(".git")),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound
+                ) =>
+        {
+            return Ok(true);
+        }
+        Err(error) => return Err(format!("Git-Repo konnte nicht geöffnet werden: {error}")),
+    };
     let Ok(head_id) = repo.head_id() else {
         return Ok(true);
     };
@@ -184,7 +200,35 @@ pub fn has_uncommitted_changes(root: &Path) -> Result<bool, String> {
         .tree_id()
         .map_err(|e| format!("HEAD-Tree konnte nicht gelesen werden: {e}"))?
         .detach();
-    Ok(head_tree_id != tree_id)
+    Ok(head_tree_id != hash_worktree(&repo, root)?)
+}
+
+fn hash_worktree(repo: &gix::Repository, root: &Path) -> Result<gix::ObjectId, String> {
+    use gix::object::tree::editor::ToComponents;
+    use gix::objs::{compute_hash, Kind, WriteTo};
+
+    let hash_kind = repo.object_hash();
+    let mut editor = repo.edit_tree(gix::ObjectId::empty_tree(hash_kind))
+        .map_err(|e| format!("Tree-Editor konnte nicht erstellt werden: {e}"))?
+        .detach();
+    visit_worktree_files(root, root, &mut |path, bytes| {
+        let blob = compute_hash(hash_kind, Kind::Blob, bytes)
+            .map_err(|e| format!("Blob-Hash konnte nicht berechnet werden: {e}"))?;
+        editor.upsert(path.to_components(), gix::objs::tree::EntryKind::Blob, blob)
+            .map_err(|e| format!("Datei konnte nicht in den Tree eingefügt werden: {e}"))?;
+        Ok(())
+    })?;
+
+    // Der Editor serialisiert die Bäume von unten nach oben. Für den Vergleich
+    // genügt jeweils ihre ID, daher schreibt dieser Callback keine Git-Objekte.
+    let mut buffer = Vec::new();
+    editor.write(|tree| {
+        buffer.clear();
+        tree.write_to(&mut buffer)
+            .map_err(|e| format!("Tree konnte nicht serialisiert werden: {e}"))?;
+        compute_hash(hash_kind, Kind::Tree, &buffer)
+            .map_err(|e| format!("Tree-Hash konnte nicht berechnet werden: {e}"))
+    })
 }
 
 // Liefert eine CommitSummary für den aktuellen HEAD-Commit (None nur bei
@@ -311,15 +355,11 @@ fn now_ts() -> i64 {
         .unwrap_or(0)
 }
 
-// Läuft `dir` rekursiv ab und fügt jede Datei (außer `.git` und dem
-// OS-Müll-Denylist) unter ihrem zu `root` relativen Pfad in den Tree-Editor
-// ein. Verzeichnisse entstehen implizit durch verschachtelte Pfade — der
-// Editor legt Zwischen-Trees selbst an.
-fn write_dir_into_tree(
-    repo: &gix::Repository,
-    editor: &mut gix::object::tree::Editor<'_>,
+// Gemeinsame Dateiauswahl für Checkpoints und den Statusvergleich.
+fn visit_worktree_files(
     root: &Path,
     dir: &Path,
+    visit: &mut impl FnMut(&str, &[u8]) -> Result<(), String>,
 ) -> Result<(), String> {
     let entries =
         std::fs::read_dir(dir).map_err(|e| format!("Verzeichnis {} konnte nicht gelesen werden: {e}", dir.display()))?;
@@ -337,7 +377,7 @@ fn write_dir_into_tree(
             .file_type()
             .map_err(|e| format!("Dateityp konnte nicht gelesen werden: {e}"))?;
         if file_type.is_dir() {
-            write_dir_into_tree(repo, editor, root, &path)?;
+            visit_worktree_files(root, &path, visit)?;
             continue;
         }
         if !file_type.is_file() {
@@ -345,9 +385,6 @@ fn write_dir_into_tree(
         }
 
         let bytes = std::fs::read(&path).map_err(|e| format!("Datei {} konnte nicht gelesen werden: {e}", path.display()))?;
-        let blob_id = repo
-            .write_blob(bytes)
-            .map_err(|e| format!("Blob konnte nicht geschrieben werden: {e}"))?;
 
         let rel_path = path
             .strip_prefix(root)
@@ -355,9 +392,7 @@ fn write_dir_into_tree(
             .to_string_lossy()
             .replace('\\', "/"); // Windows-Pfadtrenner -> Git-Tree-Konvention (immer '/')
 
-        editor
-            .upsert(rel_path.as_str(), gix::objs::tree::EntryKind::Blob, blob_id)
-            .map_err(|e| format!("Datei konnte nicht in den Tree eingefügt werden: {e}"))?;
+        visit(&rel_path, &bytes)?;
     }
     Ok(())
 }
@@ -446,10 +481,51 @@ mod tests {
         std::fs::write(dir.join("a.md"), "eins").unwrap();
         ensure_repo(&dir).unwrap();
         assert!(!has_uncommitted_changes(&dir).unwrap());
-        std::fs::write(dir.join("a.md"), "zwei").unwrap();
+        let repo = gix::open(&dir).unwrap();
+        let head = repo.head_id().unwrap().detach();
+        let index_path = dir.join(".git/index");
+        let index = std::fs::read(&index_path).unwrap();
+        let nested = dir.join("Scenes");
+        std::fs::create_dir(&nested).unwrap();
+        let draft = b"Nicht gesicherter Entwurf";
+        let draft_id = gix::objs::compute_hash(repo.object_hash(), gix::objs::Kind::Blob, draft).unwrap();
+        std::fs::write(nested.join("draft.md"), draft).unwrap();
+        let objects_before = repo.objects.iter().unwrap().count();
+
         assert!(has_uncommitted_changes(&dir).unwrap());
+        let repo = gix::open(&dir).unwrap();
+        assert!(repo.find_object(draft_id).is_err());
+        assert_eq!(repo.objects.iter().unwrap().count(), objects_before);
+        assert_eq!(repo.head_id().unwrap().detach(), head);
+        assert_eq!(std::fs::read(&index_path).unwrap(), index);
+
         commit_snapshot(&dir, "Manuell").unwrap();
         assert!(!has_uncommitted_changes(&dir).unwrap());
+        std::fs::write(nested.join(".DS_Store"), "ignorieren").unwrap();
+        assert!(!has_uncommitted_changes(&dir).unwrap());
+        std::fs::write(dir.join("a.md"), "zwei").unwrap();
+        assert!(has_uncommitted_changes(&dir).unwrap());
+        std::fs::write(dir.join("a.md"), "eins").unwrap();
+        assert!(!has_uncommitted_changes(&dir).unwrap());
+        std::fs::remove_file(nested.join("draft.md")).unwrap();
+        assert!(has_uncommitted_changes(&dir).unwrap());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn has_uncommitted_changes_legt_keinen_checkpoint_an() {
+        let dir = temp_dir("status-without-checkpoint");
+        std::fs::write(dir.join("a.md"), "Noch ungesichert").unwrap();
+        assert!(has_uncommitted_changes(&dir).unwrap());
+        assert!(!dir.join(".git").exists());
+        assert!(!dir.join(".gitignore").exists());
+
+        let repo = gix::init(&dir).unwrap();
+        assert!(has_uncommitted_changes(&dir).unwrap());
+        assert!(repo.head_id().is_err());
+        assert!(!dir.join(".git/index").exists());
+        assert_eq!(repo.objects.iter().unwrap().count(), 0);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
