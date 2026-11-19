@@ -628,6 +628,8 @@ function requireEntity(id: string, expected?: string): AnyEntity {
   return entity;
 }
 
+const mockChatTimers = new Map<string, ReturnType<typeof setInterval>>();
+
 export async function mockInvoke(cmd: string, args: Record<string, any>): Promise<any> {
   // Winzige künstliche Latenz, damit Ladezustände (Spinner) sichtbar bleiben.
   await new Promise((r) => setTimeout(r, 80));
@@ -1027,8 +1029,9 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     case "list_images":
       return MOCK_POOL_IMAGES.map((img) => ({ ...img }));
     case "resolve_image":
-      return null;
+      return MOCK_POOL_IMAGES.find((img) => img.hash === args.hash) ?? null;
     case "copy_image_to_story":
+      if (!MOCK_POOL_IMAGES.some((img) => img.hash === args.hash)) throw { code: "image_not_in_pool", id: args.hash };
       if (!storyImageHashes.includes(args.hash)) storyImageHashes.push(args.hash);
       return null;
     case "list_story_images":
@@ -1057,24 +1060,27 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     }
 
     case "start_chat": {
-      const runId = `mock-run-${Date.now()}`;
-      const userMessage = args.userMessage as string;
+      const { runId, userMessage } = args;
+      if (!userMessage) throw { code: "chat_empty_message" };
       const reply = `[Mock-Antwort, kein echter Hermes-Server verbunden]\n\nDu hast geschrieben: "${userMessage}". So würde hier später eine echte Agenten-Antwort **stehen** — inklusive \`Markdown\`.`;
       const words = reply.split(" ");
       let i = 0;
       const timer = setInterval(() => {
         if (i >= words.length) {
           clearInterval(timer);
+          mockChatTimers.delete(runId);
           emit("chat-done", { runId });
           return;
         }
         emit("chat-delta", { runId, delta: (i === 0 ? "" : " ") + words[i] });
         i++;
       }, 40);
-      return runId;
+      mockChatTimers.set(runId, timer);
+      return null;
     }
     case "stop_chat":
-      emit("chat-cancelled", { runId: args.runId });
+      clearInterval(mockChatTimers.get(args.runId));
+      mockChatTimers.delete(args.runId);
       return null;
 
     default:

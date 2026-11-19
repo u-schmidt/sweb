@@ -5,6 +5,7 @@ export interface CommandFailure {
   id?: string;
   scene_id?: string;
   path?: string;
+  status?: number;
   entity_type?: string;
   role?: string;
   expected?: string;
@@ -19,9 +20,9 @@ export function isCommandFailure(value: unknown): value is CommandFailure {
 }
 
 export function commandErrorMessage(failure: CommandFailure, t: TFunction): string {
-  const { code, id, scene_id, path, entity_type, role, expected, actual } = failure;
+  const { code, id, scene_id, path, entity_type, role, expected, actual, status } = failure;
   return t(`commandError.${code}`, {
-    id, sceneId: scene_id, path, entityType: entity_type, role, expected, actual,
+    id, sceneId: scene_id, path, entityType: entity_type, role, expected, actual, status,
     defaultValue: t("commandError.write_failed"),
   });
 }

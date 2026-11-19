@@ -28,21 +28,23 @@ export function useImagePool(imagePoolPath: string, storyPath: string, onLoading
   const [pool, setPool] = useState<PoolImage[]>([]);
   const [storyImages, setStoryImages] = useState<PoolImage[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [poolError, setPoolError] = useState<string | null>(null);
+  const [storyError, setStoryError] = useState<string | null>(null);
 
   const loadPool = useCallback(async () => {
+    setPoolError(null);
     if (!imagePoolPath) {
       setPool([]);
       setLoaded(true);
       return;
     }
     setLoaded(false);
-    setError(null);
     onLoading?.(i18n.t("imagePicker.loadingIndex"));
     try {
       setPool(await invoke<PoolImage[]>("list_images", { poolPath: imagePoolPath }));
     } catch (e) {
-      setError(String(e));
+      setPool([]);
+      setPoolError(String(e));
     } finally {
       setLoaded(true);
       onLoading?.(null);
@@ -65,15 +67,16 @@ export function useImagePool(imagePoolPath: string, storyPath: string, onLoading
   }, [loadPool]);
 
   const reloadStoryImages = useCallback(async () => {
+    setStoryError(null);
     if (!storyPath) {
       setStoryImages([]);
       return;
     }
     try {
       setStoryImages(await invoke<PoolImage[]>("list_story_images", { storyPath }));
-    } catch {
-      // Story-lokale Kopien sind ein Komfort-Feature — ein Fehler hier soll
-      // die Pool-Auflösung nicht blockieren.
+    } catch (error) {
+      setStoryImages([]);
+      setStoryError(String(error));
     }
   }, [storyPath]);
 
@@ -91,5 +94,5 @@ export function useImagePool(imagePoolPath: string, storyPath: string, onLoading
   const all = useMemo(() => [...byHash.values()].sort((a, b) => b.created_at - a.created_at), [byHash]);
   const resolve = useCallback((hash: string) => byHash.get(hash), [byHash]);
 
-  return { pool, storyImages, loaded, error, all, resolve, reloadStoryImages };
+  return { pool, storyImages, loaded, error: poolError ?? storyError, all, resolve, reloadStoryImages };
 }

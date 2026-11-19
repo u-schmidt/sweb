@@ -110,6 +110,7 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
   const [assignOpen, setAssignOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [copyError, setCopyError] = useState<string | null>(null);
   // Ein Bild, das man gerade zuordnet oder löst, bleibt sichtbar, auch wenn es
   // dadurch aus dem Filter fällt (z.B. unter "Nicht verwendet") — sonst wäre
   // es nach dem ersten Zuordnen sofort weg. Gilt, bis ein anderes Bild
@@ -179,19 +180,26 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
     setKeptHash(img.hash);
     setSaving(true);
     setSaveError(null);
+    setCopyError(null);
     try {
       await invoke("update_entity", { path: storyPath, entity: { ...entity, images: next } });
       await onReload();
+      return true;
     } catch (e) {
       setSaveError(String(e));
+      return false;
     } finally {
       setSaving(false);
     }
   }
 
   async function assign(img: PoolImage, entity: Entity) {
-    await saveEntityImages(img, entity, attachImage(entity.images ?? [], img.hash));
-    if (await copyImageToStoryIfEnabled(storyPath, imagePoolPath, img.hash)) await reloadStoryImages();
+    if (!await saveEntityImages(img, entity, attachImage(entity.images ?? [], img.hash))) return;
+    try {
+      if (await copyImageToStoryIfEnabled(storyPath, imagePoolPath, img.hash)) await reloadStoryImages();
+    } catch (error) {
+      setCopyError(String(error));
+    }
   }
 
   function entityOf(use: ImageUse): Entity | undefined {
@@ -295,12 +303,13 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
             className="w-52 max-w-full"
           />
 
-          {loaded && missing > 0 && (
+          {loaded && !error && missing > 0 && (
             <span className="text-xs text-amber-500" title={t("images.missingTip")}>
               {t("images.missing", { count: missing, formatted: number.format(missing) })}
             </span>
           )}
           {error && <span className="text-xs text-red-400 truncate">{error}</span>}
+          {copyError && <span role="status" className="text-xs text-red-400 truncate" title={copyError}>{t("images.copyWarning", { detail: copyError })}</span>}
           {saveError && <span className="text-xs text-red-400 truncate" title={saveError}>{t("images.saveError", { detail: saveError })}</span>}
         </div>
 
@@ -378,7 +387,7 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
               </div>
             );
           }}
-          emptyText={emptyText}
+          emptyText={error ? null : emptyText}
           autoFocus
           initialScrollTop={memory.scrollTop}
           onScrollChange={(top) => {

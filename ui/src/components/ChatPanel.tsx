@@ -14,6 +14,7 @@ import { useTranslation } from "react-i18next";
  *  Streaming über /v1/runs — Live-Chunks (chat-delta-Event), Stoppuhr,
  *  Abbrechen (stop_chat), Abbruch beim Schließen. */
 
+import { CommandError, commandErrorMessage, type CommandFailure } from "../lib/commandError";
 import { useEffect, useRef, useState } from "react";
 import { invoke, listen } from "../runtime/tauri";
 import { Bot, Send, Loader2, Plus, Square, ChevronDown, Trash2, RotateCcw } from "lucide-react";
@@ -54,6 +55,8 @@ interface ChatStore {
   active_session_id: string;
   sessions: ChatSession[];
 }
+
+let nextRun = 0;
 
 function freshSessionId(): string {
   return `chat-${Date.now()}`;
@@ -108,9 +111,9 @@ export default function ChatPanel({
   const { t, i18n } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<
-    { key: "chat.cancelled" | "chat.partial" | "chat.timeout" } | { detail: string } | null
+    { key: "chat.partial" | "chat.timeout" } | { failure: CommandFailure } | { detail: string } | null
   >(null);
-  const [errorKind, setErrorKind] = useState<string | null>(null);
+  const errorCode = error && ("failure" in error ? error.failure.code : "key" in error ? "chat_request_timeout" : null);
   // Nachrichten-Index, für den gerade die Wiederherstellen-Bestätigung
   // eingeblendet ist bzw. ein git_restore läuft.
   const [confirmRestoreIndex, setConfirmRestoreIndex] = useState<number | null>(null);
@@ -169,7 +172,7 @@ export default function ChatPanel({
   // Registrierung fertig abgemeldet ist.
   const generationRef = useRef(0);
   // Index der User-Nachricht des aktuell laufenden Turns (siehe send()) —
-  // gebraucht, damit die drei Turn-Ende-Pfade (chat-done/chat-cancelled/
+  // gebraucht, damit die drei Turn-Ende-Pfade (chat-done/chat-failed/
   // handleStall) wissen, welche Nachricht sie mit checkpoint_after markieren
   // sollen.
   const turnMessageIndexRef = useRef<number | null>(null);
@@ -200,7 +203,7 @@ export default function ChatPanel({
   // Hält den aktuell akkumulierten Stream-Text, damit die Event-Callbacks
   // (chat-done) ihn als finale Antwort in den Verlauf schreiben können.
   const streamTextRef = useRef("");
-  // Fallback-Timeout: falls kein chat-done/chat-cancelled ankommt (z.B. Event
+  // Fallback-Timeout: falls kein chat-done/chat-failed ankommt (z.B. Event
   // verloren), wird busy nach 90s trotzdem beendet, damit die UI nicht ewig
   // auf "Agent denkt…" hängen bleibt.
   const sendTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -307,7 +310,7 @@ export default function ChatPanel({
     const myGeneration = generationRef.current;
     let unlistenDelta: (() => void) | null = null;
     let unlistenDone: (() => void) | null = null;
-    let unlistenCancelled: (() => void) | null = null;
+    let unlistenFailed: (() => void) | null = null;
 
     const setup = async () => {
       const [a, b, c] = await Promise.all([
@@ -347,19 +350,25 @@ export default function ChatPanel({
             }
           });
         }),
-        listen<{ runId: string }>("chat-cancelled", (e) => {
+        listen<{ runId: string; failure: CommandFailure }>("chat-failed", (e) => {
           if (myGeneration !== generationRef.current) return;
           if (e.payload.runId !== runIdRef.current) return;
           const sessionId = activeSessionIdRef.current;
           const turnIdx = turnMessageIndexRef.current;
+          const partial = streamTextRef.current.trim();
           streamTextRef.current = "";
           setStreamText(null);
           setBusy(false);
           runIdRef.current = null;
           stopTimer();
-          setError({ key: "chat.cancelled" });
-          setErrorKind("cancelled");
-          checkpoint("Nach Abbruch").then((summary) => {
+          if (partial) {
+            applyMessages(sessionId, (m) => [
+              ...m,
+              { role: "assistant", content: partial + `\n\n*(${i18n.t("chat.partialFailureNote")})*` },
+            ]);
+          }
+          setError({ failure: e.payload.failure });
+          checkpoint("Nach fehlgeschlagener Agent-Antwort").then((summary) => {
             if (summary && turnIdx !== null) {
               patchMessage(sessionId, turnIdx, { checkpoint_after: summary.id });
               maybeComputeDiff(sessionId, turnIdx);
@@ -377,13 +386,13 @@ export default function ChatPanel({
       }
       unlistenDelta = a;
       unlistenDone = b;
-      unlistenCancelled = c;
+      unlistenFailed = c;
     };
     setup();
     return () => {
       unlistenDelta?.();
       unlistenDone?.();
-      unlistenCancelled?.();
+      unlistenFailed?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -421,11 +430,7 @@ export default function ChatPanel({
     const turnIdx = turnMessageIndexRef.current;
     const staleRunId = runIdRef.current;
     runIdRef.current = null;
-    if (staleRunId) {
-      invoke("stop_chat", { runId: staleRunId }).catch((e) =>
-        console.warn("Stop nach Timeout fehlgeschlagen:", e)
-      );
-    }
+    if (staleRunId) stopRun(staleRunId);
     const partial = streamTextRef.current.trim();
     streamTextRef.current = "";
     setStreamText(null);
@@ -440,7 +445,6 @@ export default function ChatPanel({
     } else {
       setError({ key: "chat.timeout" });
     }
-    setErrorKind("timeout");
     checkpoint("Nach Timeout").then((summary) => {
       if (summary && turnIdx !== null) {
         patchMessage(sessionId, turnIdx, { checkpoint_after: summary.id });
@@ -563,24 +567,17 @@ export default function ChatPanel({
       .catch((e) => console.warn("Session konnte nicht gespeichert werden:", e));
   }
 
-  // Abbruch: stop_chat aufrufen. Der chat-cancelled-Event beendet busy.
-  async function cancel() {
+  function cancel() {
     const runId = runIdRef.current;
-    if (runId) {
-      try {
-        await invoke("stop_chat", { runId });
-      } catch (e) {
-        // Stop-Fehler ignorieren — der Stream endet eh.
-        console.warn("Stop fehlgeschlagen:", e);
-      }
-    }
-    // Fallback: UI direkt zurücksetzen. runIdRef sofort leeren, nicht erst
-    // auf das chat-cancelled-Event warten — sonst würden späte Events dieses
-    // Runs (z.B. wenn stop_chat fehlschlägt) noch als "aktuell" durchgehen.
     runIdRef.current = null;
     setStreamText(null);
     setBusy(false);
     stopTimer();
+    if (runId) stopRun(runId);
+  }
+
+  function stopRun(runId: string) {
+    invoke("stop_chat", { runId }).catch((error) => console.warn("Stop fehlgeschlagen:", error));
   }
 
   // Abbruch beim Unmount (Panel schließen während laufender Antwort).
@@ -597,7 +594,6 @@ export default function ChatPanel({
 
     setInput("");
     setError(null);
-    setErrorKind(null);
     setStreamText(null);
     streamTextRef.current = "";
 
@@ -633,31 +629,21 @@ export default function ChatPanel({
       if (summary) patchMessage(targetId, messageIndex, { checkpoint_before: summary.id });
     });
 
+    // Ereignisse können eintreffen, bevor der Start-Aufruf zurückkehrt.
+    const runId = `run-${Date.now()}-${nextRun++}`;
+    runIdRef.current = runId;
     try {
-      // Kein `history`-Feld mehr: Hermes lädt den Verlauf serverseitig über
-      // `sessionId` selbst (siehe start_chat in lib.rs) — inklusive Tool-Calls,
-      // die hier ohnehin nie verfügbar waren (Message trägt nur role/content).
-      const runId = await invoke<string>("start_chat", {
+      await invoke("start_chat", {
         instructions: systemPromptWithExtra,
         userMessage: text,
         sessionId: targetId,
+        runId,
       });
-      runIdRef.current = runId;
-    } catch (e) {
-      // Tauri liefert den ChatError als JSON-String: { kind, message }.
-      let kind = "unknown";
-      let message = String(e);
-      try {
-        const parsed = JSON.parse(String(e));
-        if (parsed && typeof parsed === "object") {
-          kind = parsed.kind ?? "unknown";
-          message = parsed.message ?? message;
-        }
-      } catch {
-        // kein JSON — roher Fehlertext verwenden
-      }
-      setErrorKind(kind);
-      setError({ detail: message });
+      if (runId !== runIdRef.current) stopRun(runId);
+    } catch (error) {
+      if (runId !== runIdRef.current) return;
+      runIdRef.current = null;
+      setError(error instanceof CommandError ? { failure: error.failure } : { detail: String(error) });
       setBusy(false);
       stopTimer();
     }
@@ -677,7 +663,6 @@ export default function ChatPanel({
       setConfirmRestoreIndex(null);
     } catch (e) {
       setError({ detail: String(e) });
-      setErrorKind("restore");
     } finally {
       setRestoringIndex(null);
     }
@@ -699,7 +684,6 @@ export default function ChatPanel({
     setActiveSessionId(id);
     setSwitcherOpen(false);
     setError(null);
-    setErrorKind(null);
   }
 
   function startNewSession() {
@@ -939,22 +923,19 @@ export default function ChatPanel({
           </div>
         )}
         {error && (
-          <div className={`text-xs space-y-1 ${errorKind === "cancelled" ? "text-ink-muted" : "text-red-400"}`}>
-            <p>{"key" in error ? t(error.key) : error.detail}</p>
-            {errorKind === "auth" && (
+          <div className="text-xs space-y-1 text-red-400">
+            <p>{"key" in error ? t(error.key) : "failure" in error ? commandErrorMessage(error.failure, t) : error.detail}</p>
+            {errorCode === "chat_auth" && (
               <p className="text-ink-muted">
                 {t("chat.authHelp")}
               </p>
             )}
-            {errorKind === "network" && (
+            {errorCode === "chat_network" && (
               <p className="text-ink-muted">
                 {t("chat.networkHelp")}
               </p>
             )}
-            {errorKind === "timeout" && (
-              <p className="text-ink-muted">{t("chat.timeoutHelp")}</p>
-            )}
-            {(errorKind === "network" || errorKind === "timeout" || errorKind === "http") && (
+            {(errorCode === "chat_network" || errorCode === "chat_request_timeout" || errorCode === "chat_http" || errorCode === "chat_stream_interrupted") && (
               <button
                 onClick={retry}
                 className="text-ink-secondary hover:text-ink underline underline-offset-2"

@@ -68,8 +68,10 @@ export default function ImagesSection({
   hero = false,
 }: Props) {
   const { t } = useTranslation();
-  const { all, loaded, error, resolve, reloadStoryImages } = useImagePool(imagePoolPath, storyPath, onLoading);
+  const { all, loaded, error: loadError, resolve, reloadStoryImages } = useImagePool(imagePoolPath, storyPath, onLoading);
   const usage = useImageUsage();
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const error = copyError ? t("images.copyWarning", { detail: copyError }) : loadError;
   const [pickerOpen, setPickerOpen] = useState(false);
   // Im Picker ausgewähltes Bild (nur Vorschau, noch nicht angehängt).
   const [pickerHash, setPickerHash] = useState<string | null>(null);
@@ -86,12 +88,17 @@ export default function ImagesSection({
   });
 
   async function toggle(hash: string) {
+    setCopyError(null);
     if (images.includes(hash)) {
       onChange(images.filter((h) => h !== hash));
       return;
     }
     onChange([...images, hash]);
-    if (await copyImageToStoryIfEnabled(storyPath, imagePoolPath, hash)) await reloadStoryImages();
+    try {
+      if (await copyImageToStoryIfEnabled(storyPath, imagePoolPath, hash)) await reloadStoryImages();
+    } catch (error) {
+      setCopyError(String(error));
+    }
   }
 
   function makeCover(hash: string) {

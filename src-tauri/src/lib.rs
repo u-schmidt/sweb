@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 use std::io::Read;
 use sweb::graph::{Edge, TimelineIssue, TimelineItem};
+use sweb::images::ImageError;
 use sweb::model::Entity;
 use sweb::versioning::GitError;
 use sweb::watcher;
@@ -197,47 +198,63 @@ struct PathMapping {
     container: String,
 }
 
-// Der Pfad zur Settings-Datei im App-Config-Verzeichnis. Erstellt das
-// Verzeichnis, falls es noch nicht existiert.
-fn settings_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    let dir = app
-        .path()
-        .app_config_dir()
-        .map_err(|e| format!("Config-Verzeichnis nicht gefunden: {e}"))?;
-    std::fs::create_dir_all(&dir)
-        .map_err(|e| format!("Config-Verzeichnis konnte nicht erstellt werden: {e}"))?;
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum SettingsErrorCode {
+    SettingsDirectoryUnavailable,
+    SettingsReadFailed,
+    SettingsInvalid,
+    SettingsSaveFailed,
+    FolderDialogFailed,
+}
+
+#[derive(Debug, Serialize)]
+struct SettingsError {
+    code: SettingsErrorCode,
+    detail: String,
+}
+
+// Erstellt das Config-Verzeichnis, falls es noch nicht existiert.
+fn settings_path(app: &tauri::AppHandle) -> Result<PathBuf, SettingsError> {
+    let directory_unavailable = |detail| SettingsError {
+        code: SettingsErrorCode::SettingsDirectoryUnavailable,
+        detail,
+    };
+    let dir = app.path().app_config_dir().map_err(|e| directory_unavailable(e.to_string()))?;
+    std::fs::create_dir_all(&dir).map_err(|e| directory_unavailable(e.to_string()))?;
     Ok(dir.join("settings.json"))
 }
 
-// Liest die Settings aus der JSON-Datei. Gibt Defaults zurück, wenn die Datei
-// nicht existiert oder kaputt ist (kein fataler Fehler — Settings sind optional).
 #[tauri::command]
-fn load_settings(app: tauri::AppHandle) -> Result<Settings, String> {
+fn load_settings(app: tauri::AppHandle) -> Result<Settings, SettingsError> {
     let path = settings_path(&app)?;
-    if !path.exists() {
-        // `#[derive(Default)]` gibt für git_versioning_enabled `false` — der
-        // serde-`default = "default_true"`-Helfer greift nur beim
-        // Deserialisieren einer bestehenden (aber unvollständigen) Datei,
-        // nicht hier. Deshalb hier explizit überschreiben.
-        return Ok(Settings {
-            git_versioning_enabled: true,
-            ..Settings::default()
-        });
-    }
-    let raw = std::fs::read_to_string(&path)
-        .map_err(|e| format!("Settings konnten nicht gelesen werden: {e}"))?;
-    serde_json::from_str(&raw).map_err(|e| format!("Settings-Datei ist kaputt: {e}"))
+    read_settings_file(&path)
 }
 
-// Schreibt die Settings als JSON in die Datei.
+fn read_settings_file(path: &Path) -> Result<Settings, SettingsError> {
+    let raw = match std::fs::read_to_string(path) {
+        Ok(raw) => raw,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(Settings { git_versioning_enabled: true, ..Settings::default() });
+        }
+        Err(error) => return Err(SettingsError {
+            code: SettingsErrorCode::SettingsReadFailed,
+            detail: error.to_string(),
+        }),
+    };
+    serde_json::from_str(&raw).map_err(|error| SettingsError {
+        code: SettingsErrorCode::SettingsInvalid,
+        // JSON-Fehler können Werte aus der Datei enthalten, darunter den API-Schlüssel.
+        detail: format!("JSON error at line {}, column {}", error.line(), error.column()),
+    })
+}
+
 #[tauri::command]
-fn save_settings(app: tauri::AppHandle, settings: Settings) -> Result<(), String> {
+fn save_settings(app: tauri::AppHandle, settings: Settings) -> Result<(), SettingsError> {
     let path = settings_path(&app)?;
-    let raw = serde_json::to_string_pretty(&settings)
-        .map_err(|e| format!("Settings konnten nicht serialisiert werden: {e}"))?;
-    std::fs::write(&path, raw)
-        .map_err(|e| format!("Settings konnten nicht geschrieben werden: {e}"))?;
-    Ok(())
+    let save_failed = |detail| SettingsError { code: SettingsErrorCode::SettingsSaveFailed, detail };
+    let raw = serde_json::to_string_pretty(&settings).map_err(|e| save_failed(e.to_string()))?;
+    std::fs::write(path, raw).map_err(|e| save_failed(e.to_string()))
 }
 
 // Rechnet einen Mac-Pfad über die konfigurierten agent_path_mappings in den
@@ -246,7 +263,7 @@ fn save_settings(app: tauri::AppHandle, settings: Settings) -> Result<(), String
 // braucht den /workspace/...-Pfad. Ohne Mappings (leer) wird der Pfad
 // unverändert zurückgegeben (Agent läuft nativ / kein Mount nötig).
 #[tauri::command]
-fn resolve_agent_story_path(app: tauri::AppHandle, path: String) -> Result<String, String> {
+fn resolve_agent_story_path(app: tauri::AppHandle, path: String) -> Result<String, SettingsError> {
     let settings = load_settings(app)?;
     let mappings = settings.agent_path_mappings.unwrap_or_default();
     for m in &mappings {
@@ -480,46 +497,39 @@ struct ChatMessage {
 // unklar, ob Hermes' Agent-Loop auf einen Verbindungsabbruch überhaupt
 // zwischen Schritten prüft, der Zusatzaufwand also fraglichen Nutzen hätte.
 
-// Strukturierter Fehler für den Chat: `kind` erlaubt der UI, gezielt zu
-// reagieren (Auth-Fehler → Settings prüfen, Network → Server down, Timeout).
-#[derive(Serialize)]
-struct ChatError {
-    kind: String,
-    message: String,
+#[derive(Debug, Serialize)]
+#[serde(tag = "code", rename_all = "snake_case")]
+enum ChatError {
+    ChatAuth,
+    ChatHttp { status: u16 },
+    ChatRequestTimeout,
+    ChatNetwork,
+    ChatInvalidAddress,
+    ChatEmptyMessage,
+    ChatRequestFailed,
+    ChatStreamInterrupted,
+    ChatServerError,
 }
 
-// Ordnet einen ureq-Fehler einer ChatError-Kategorie zu.
-fn map_ureq_error(e: ureq::Error) -> ChatError {
+// Nur Fehlerkategorie und Status weiterreichen. HTTP-Fehler können URLs
+// enthalten und Serverantworten können vertrauliche Daten enthalten.
+fn map_ureq_error(error: ureq::Error) -> ChatError {
     use ureq::Error as U;
-    let kind = match &e {
-        U::StatusCode(code) if *code == 401 || *code == 403 => "auth",
-        U::StatusCode(_) => "http",
-        U::Timeout(_) => "timeout",
-        U::ConnectionFailed | U::Io(_) | U::HostNotFound => "network",
-        _ => "unknown",
-    };
-    ChatError {
-        kind: kind.to_string(),
-        message: format!("{e}"),
+    match error {
+        U::StatusCode(401 | 403) => ChatError::ChatAuth,
+        U::StatusCode(status) => ChatError::ChatHttp { status },
+        U::Timeout(_) => ChatError::ChatRequestTimeout,
+        U::Io(error) if error.kind() == std::io::ErrorKind::TimedOut => ChatError::ChatRequestTimeout,
+        U::ConnectionFailed | U::Io(_) | U::HostNotFound => ChatError::ChatNetwork,
+        U::BadUri(_) => ChatError::ChatInvalidAddress,
+        _ => ChatError::ChatRequestFailed,
     }
 }
 
-// Lokal (nicht von Hermes) vergebene run_id. /api/sessions/*/chat/stream
-// liefert anders als /v1/runs keine run_id VOR dem Stream — die Antwort IST
-// der Stream. Die UI braucht die ID aber synchron als Rückgabewert von
-// start_chat (zum Filtern von chat-delta/-done/-cancelled-Events und für
-// stop_chat), daher wird sie hier selbst erzeugt und als Korrelations-ID in
-// jedem emittierten Tauri-Event mitgeschickt — sie muss nicht mit irgendeiner
-// Hermes-internen ID übereinstimmen.
-fn fresh_run_id() -> String {
-    use std::sync::atomic::AtomicU64;
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let ts = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
-    format!("run-{ts}-{n}")
+fn emit_chat_failure(app: &tauri::AppHandle, run_id: &str, stop: &AtomicBool, failure: ChatError) {
+    if !stop.load(Ordering::Relaxed) {
+        let _ = app.emit("chat-failed", serde_json::json!({ "runId": run_id, "failure": failure }));
+    }
 }
 
 // Stellt sicher, dass die Hermes-Session existiert (Zeile in dessen
@@ -562,11 +572,9 @@ fn start_chat(
     instructions: String,
     user_message: String,
     session_id: String,
-) -> Result<String, ChatError> {
-    let settings = load_settings(app.clone()).map_err(|e| ChatError {
-        kind: "settings".to_string(),
-        message: e,
-    })?;
+    run_id: String,
+) -> Result<(), tauri::ipc::InvokeError> {
+    let settings = load_settings(app.clone())?;
     let base_url = settings
         .api_base_url
         .filter(|s| !s.is_empty())
@@ -575,10 +583,7 @@ fn start_chat(
     let base = base_url.trim_end_matches('/').to_string();
 
     if user_message.is_empty() {
-        return Err(ChatError {
-            kind: "input".to_string(),
-            message: "Keine User-Nachricht gefunden".to_string(),
-        });
+        return Err(ChatError::ChatEmptyMessage.into());
     }
 
     ensure_hermes_session(&base, &api_key, &session_id)?;
@@ -599,33 +604,35 @@ fn start_chat(
         body["model"] = serde_json::Value::String(m);
     }
 
-    let run_id = fresh_run_id();
     let stop_flag = Arc::new(AtomicBool::new(false));
-    *state.active_chat_run.lock().unwrap() = Some((run_id.clone(), stop_flag.clone()));
+    {
+        let mut active = state.active_chat_run.lock().unwrap();
+        *active = Some((run_id.clone(), stop_flag.clone()));
+        state.chat_running.store(true, Ordering::Relaxed);
+    }
 
     // POST IST hier der Stream (anders als /v1/runs: kein separates
     // "POST startet, GET .../events liest" mehr) — der Thread macht beides.
     let stream_url = format!("{base}/api/sessions/{session_id}/chat/stream");
-    let api_key2 = api_key.clone();
-    let run_id_owned = run_id.clone();
-    state.chat_running.store(true, Ordering::Relaxed);
-    let app_for_thread = app.clone();
     std::thread::spawn(move || {
-        // RAII statt manuellem Zurücksetzen an jedem Exit-Punkt (früher
-        // Verbindungsfehler, EOF, Read-Fehler) — läuft garantiert, egal wie
-        // der Thread endet.
-        struct ChatRunningGuard(tauri::AppHandle);
-        impl Drop for ChatRunningGuard {
+        // Auch bei einem Verbindungsfehler aufräumen. Ein älterer Thread
+        // darf einen inzwischen gestarteten Run nicht zurücksetzen.
+        struct ChatRunningGuard<'a>(&'a tauri::AppHandle, &'a str);
+        impl Drop for ChatRunningGuard<'_> {
             fn drop(&mut self) {
-                self.0.state::<AppState>().chat_running.store(false, Ordering::Relaxed);
+                let state = self.0.state::<AppState>();
+                let mut active = state.active_chat_run.lock().unwrap();
+                if active.as_ref().is_some_and(|(id, _)| id == self.1) {
+                    *active = None;
+                    state.chat_running.store(false, Ordering::Relaxed);
+                }
             }
         }
-        let _running_guard = ChatRunningGuard(app_for_thread);
+        let _running_guard = ChatRunningGuard(&app, &run_id);
 
-        eprintln!("[sweb-chat] Chat-Stream-Thread gestartet für {stream_url}");
         let resp = match ureq::post(&stream_url)
             .header("Content-Type", "application/json")
-            .header("Authorization", &format!("Bearer {api_key2}"))
+            .header("Authorization", &format!("Bearer {api_key}"))
             .config()
             .timeout_per_call(Some(std::time::Duration::from_secs(180)))
             .build()
@@ -633,8 +640,7 @@ fn start_chat(
         {
             Ok(r) => r,
             Err(e) => {
-                eprintln!("[sweb-chat] Chat-Stream-Fehler: {e}");
-                let _ = app.emit("chat-cancelled", serde_json::json!({ "runId": run_id_owned }));
+                emit_chat_failure(&app, &run_id, &stop_flag, map_ureq_error(e));
                 return;
             }
         };
@@ -656,11 +662,16 @@ fn start_chat(
             let n = match reader.read(&mut buf) {
                 Ok(n) if n > 0 => n,
                 Ok(_) => {
-                    eprintln!("[sweb-chat] Chat-Stream zu Ende (EOF)");
+                    emit_chat_failure(&app, &run_id, &stop_flag, ChatError::ChatStreamInterrupted);
                     break;
                 }
                 Err(e) => {
-                    eprintln!("[sweb-chat] Chat-Stream-Read-Fehler: {e}");
+                    let failure = if e.kind() == std::io::ErrorKind::TimedOut {
+                        ChatError::ChatRequestTimeout
+                    } else {
+                        ChatError::ChatStreamInterrupted
+                    };
+                    emit_chat_failure(&app, &run_id, &stop_flag, failure);
                     break;
                 }
             };
@@ -688,44 +699,34 @@ fn start_chat(
                 if ev != "assistant.delta" {
                     eprintln!("[sweb-chat] Event: {ev}");
                 }
-                let Ok(v) = serde_json::from_str::<serde_json::Value>(data) else { continue };
                 match ev.as_str() {
                     "assistant.delta" => {
+                        let Ok(v) = serde_json::from_str::<serde_json::Value>(data) else { continue };
                         if let Some(delta) = v.get("delta").and_then(|d| d.as_str()) {
                             let _ = app.emit(
                                 "chat-delta",
-                                serde_json::json!({ "runId": run_id_owned, "delta": delta }),
+                                serde_json::json!({ "runId": run_id, "delta": delta }),
                             );
                         }
                     }
                     "run.completed" => {
                         let _ = app.emit(
                             "chat-done",
-                            serde_json::json!({ "runId": run_id_owned }),
+                            serde_json::json!({ "runId": run_id }),
                         );
+                        break 'read_loop;
                     }
                     "error" => {
-                        eprintln!("[sweb-chat] Server-Fehler im Chat-Stream: {data}");
-                        let _ = app.emit(
-                            "chat-cancelled",
-                            serde_json::json!({ "runId": run_id_owned }),
-                        );
+                        emit_chat_failure(&app, &run_id, &stop_flag, ChatError::ChatServerError);
+                        break 'read_loop;
                     }
                     _ => {}
                 }
             }
         }
-        // Slot nur räumen, wenn er noch "unser" Run ist — ein inzwischen
-        // gestarteter neuer Run darf nicht durch einen spät aufräumenden
-        // alten Thread überschrieben werden.
-        let app_state = app.state::<AppState>();
-        let mut active = app_state.active_chat_run.lock().unwrap();
-        if active.as_ref().map(|(id, _)| id.as_str()) == Some(run_id_owned.as_str()) {
-            *active = None;
-        }
     });
 
-    Ok(run_id)
+    Ok(())
 }
 
 // Bricht einen laufenden Chat-Turn ab (Soft-Stop, siehe Kommentar oben an
@@ -849,40 +850,31 @@ async fn create_story(app: tauri::AppHandle, state: State<'_, AppState>, title: 
 // Pfad in den Settings. Gleiches Muster wie `open_story` (oneshot-Channel,
 // damit der Dialog nicht den UI-Thread blockiert).
 #[tauri::command]
-async fn pick_image_pool(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<Option<String>, String> {
-    use tauri_plugin_dialog::DialogExt;
-
-    let (tx, rx) = tokio::sync::oneshot::channel::<Option<String>>();
-    app.dialog().file().pick_folder(move |picked| {
-        let _ = tx.send(picked.map(|p| p.to_string()));
-    });
-    let picked = rx.await.map_err(|e| format!("Dialog-Fehler: {e}"))?;
-
+async fn pick_image_pool(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<Option<String>, SettingsError> {
+    let picked = pick_folder(app.clone()).await?;
     if let Some(path) = &picked {
-        let mut settings = load_settings(app.clone()).unwrap_or_default();
+        let mut settings = load_settings(app.clone())?;
         settings.image_pool_path = Some(path.clone());
-        let _ = save_settings(app, settings);
-        // Pool-Pfad hat sich geändert -> Cache invalidieren, damit beim nächsten
-        // list_images der neue Pool gescannt wird.
+        save_settings(app, settings)?;
         *state.image_pool.lock().unwrap() = None;
         *state.image_pool_path.lock().unwrap() = Some(PathBuf::from(path));
     }
     Ok(picked)
 }
 
-// Öffnet den nativen Ordner-Dialog und gibt den gewählten Pfad zurück, OHNE ihn
-// in den Settings zu speichern. Wird vom Settings-Screen für die Pfad-Felder
-// (Standard-Ordner, Bild-Pool) genutzt — dort entscheidet die UI, was gespeichert
-// wird. Gleiches oneshot-Muster wie `open_story`.
+// Ordner wählen, ohne ihn in den Einstellungen zu speichern.
 #[tauri::command]
-async fn pick_folder(app: tauri::AppHandle) -> Result<Option<String>, String> {
+async fn pick_folder(app: tauri::AppHandle) -> Result<Option<String>, SettingsError> {
     use tauri_plugin_dialog::DialogExt;
 
     let (tx, rx) = tokio::sync::oneshot::channel::<Option<String>>();
     app.dialog().file().pick_folder(move |picked| {
         let _ = tx.send(picked.map(|p| p.to_string()));
     });
-    rx.await.map_err(|e| format!("Dialog-Fehler: {e}"))
+    rx.await.map_err(|error| SettingsError {
+        code: SettingsErrorCode::FolderDialogFailed,
+        detail: error.to_string(),
+    })
 }
 
 // Lädt einen Story-Ordner, baut den Graph und gibt alle Entitäten + Kanten zurück.
@@ -1173,7 +1165,7 @@ async fn list_images(
     app: tauri::AppHandle,
     pool_path: String,
     state: State<'_, AppState>,
-) -> Result<Vec<sweb::images::PoolImage>, String> {
+) -> Result<Vec<sweb::images::PoolImage>, ImageError> {
     // Aktuellen Pool-Pfad live merken, damit die watcher_loop weiß, welchen
     // Ordner sie zusätzlich zum Story-Ordner beobachten soll.
     *state.image_pool_path.lock().unwrap() = Some(PathBuf::from(&pool_path));
@@ -1199,7 +1191,7 @@ async fn list_images(
         &PathBuf::from(&pool_path),
         cache_path.as_deref(),
         thumb_dir.as_deref(),
-    );
+    )?;
 
     let mut items: Vec<_> = pool.index.values().cloned().collect();
     items.sort_by(|a, b| a.filename.cmp(&b.filename));
@@ -1222,7 +1214,7 @@ fn resolve_pool_image(
     pool_path: &str,
     hash: &str,
     state: &State<'_, AppState>,
-) -> Option<sweb::images::PoolImage> {
+) -> Result<Option<sweb::images::PoolImage>, ImageError> {
     *state.image_pool_path.lock().unwrap() = Some(PathBuf::from(pool_path));
 
     // Cache-Hit: gleicher Pool-Pfad -> im gecachten Index nachschlagen.
@@ -1230,7 +1222,7 @@ fn resolve_pool_image(
         let guard = state.image_pool.lock().unwrap();
         if let Some((cached_path, cached)) = &*guard {
             if cached_path == pool_path {
-                return cached.get(hash).cloned();
+                return Ok(cached.get(hash).cloned());
             }
         }
     }
@@ -1242,7 +1234,7 @@ fn resolve_pool_image(
         &PathBuf::from(pool_path),
         cache_path.as_deref(),
         thumb_dir.as_deref(),
-    );
+    )?;
     let result = pool.get(hash).cloned();
 
     // Cache aktualisieren, damit der nächste Aufruf sofort geht.
@@ -1251,7 +1243,7 @@ fn resolve_pool_image(
         *guard = Some((pool_path.to_string(), pool));
     }
 
-    result
+    Ok(result)
 }
 
 // Löst einen einzelnen Content-Hash zu einem Bildpfad auf. Deutlich schlanker
@@ -1263,8 +1255,8 @@ async fn resolve_image(
     pool_path: String,
     hash: String,
     state: State<'_, AppState>,
-) -> Result<Option<sweb::images::PoolImage>, String> {
-    Ok(resolve_pool_image(&app, &pool_path, &hash, &state))
+) -> Result<Option<sweb::images::PoolImage>, ImageError> {
+    resolve_pool_image(&app, &pool_path, &hash, &state)
 }
 
 // Kopiert ein Pool-Bild (per Hash) in den story-lokalen Bilder-Ordner
@@ -1279,9 +1271,9 @@ async fn copy_image_to_story(
     pool_path: String,
     hash: String,
     state: State<'_, AppState>,
-) -> Result<(), String> {
-    let img = resolve_pool_image(&app, &pool_path, &hash, &state)
-        .ok_or_else(|| format!("Bild '{hash}' nicht im Pool gefunden"))?;
+) -> Result<(), ImageError> {
+    let img = resolve_pool_image(&app, &pool_path, &hash, &state)?
+        .ok_or_else(|| ImageError::ImageNotInPool { id: hash.clone() })?;
     sweb::images::copy_to_story(&PathBuf::from(&story_path), &PathBuf::from(&img.path), &hash)
 }
 
@@ -1292,12 +1284,12 @@ async fn copy_image_to_story(
 async fn list_story_images(
     app: tauri::AppHandle,
     story_path: String,
-) -> Result<Vec<sweb::images::PoolImage>, String> {
+) -> Result<Vec<sweb::images::PoolImage>, ImageError> {
     let thumb_dir = thumbnail_dir_path(&app);
-    Ok(sweb::images::list_story_images(
+    sweb::images::list_story_images(
         &PathBuf::from(&story_path),
         thumb_dir.as_deref(),
-    ))
+    )
 }
 
 // Liefert den Pfad zur serialisierten Cache-Datei für einen Pool-Ordner.
@@ -1453,7 +1445,7 @@ fn update_entities_batch(state: State<'_, AppState>, path: String, updates: Vec<
 fn git_versioning_enabled(app: tauri::AppHandle) -> Result<bool, GitError> {
     load_settings(app)
         .map(|settings| settings.git_versioning_enabled)
-        .map_err(|detail| GitError::GitSettingsUnavailable { detail })
+        .map_err(|error| GitError::GitSettingsUnavailable { detail: error.detail })
 }
 
 fn ensure_story_repo(root: &Path) -> Result<(), GitError> {
@@ -1807,5 +1799,36 @@ fn watcher_loop(handle: tauri::AppHandle) {
     }
     {
         let _old = state.image_watcher.lock().unwrap().take();
+    }
+}
+
+#[cfg(test)]
+mod connection_error_tests {
+    use super::*;
+
+    #[test]
+    fn invalid_settings_do_not_expose_json_values() {
+        let path = std::env::temp_dir().join(format!("sweb-settings-error-{}.json", std::process::id()));
+        std::fs::write(&path, r#"{"git_versioning_enabled":"example-secret"}"#).unwrap();
+        let result = read_settings_file(&path);
+        std::fs::remove_file(path).unwrap();
+        let Err(error) = result else { panic!("expected invalid settings") };
+        let json = serde_json::to_value(error).unwrap();
+        assert_eq!(json["code"], "settings_invalid");
+        assert!(!json.to_string().contains("example-secret"));
+    }
+
+    #[test]
+    fn chat_error_uses_safe_details_and_structured_http_status() {
+        let error = map_ureq_error(ureq::Error::StatusCode(503));
+        assert_eq!(
+            serde_json::to_value(error).unwrap(),
+            serde_json::json!({ "code": "chat_http", "status": 503 }),
+        );
+        let invalid = map_ureq_error(ureq::Error::BadUri("example-secret".into()));
+        assert_eq!(
+            serde_json::to_value(invalid).unwrap(),
+            serde_json::json!({ "code": "chat_invalid_address" }),
+        );
     }
 }
