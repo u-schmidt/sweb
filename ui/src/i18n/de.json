@@ -369,7 +369,11 @@
     "resolvedId": "Wird zu: {{id}}",
     "duplicateId": "ID existiert bereits.",
     "start": "— Anfang (vor allem) —",
-    "delete": "Löschen"
+    "delete": "Löschen",
+    "slug": "ID (Slug)",
+    "done": "Fertig",
+    "deleteNamed": "{{entity}} löschen",
+    "discardChanges": "Ungespeicherte Änderungen verwerfen?"
   },
   "timeline": {
     "hideImages": "Bilder ausblenden (nur Farben)",
@@ -404,5 +408,35 @@
     "title": "Titel der Szene",
     "after": "Nach (optional)",
     "willAssign": "Wird dem Event „{{event}}“ zugeordnet"
+  },
+  "characters": {
+    "new": "Neuer Charakter",
+    "empty": "Noch keine Charaktere.",
+    "choose": "Wähle einen Charakter.",
+    "role": "Rolle",
+    "kind": "Art",
+    "aliases": "Aliase",
+    "noScenes": "Kommt in keiner Szene vor.",
+    "relationships": "Beziehungen",
+    "noRelationships": "Keine.",
+    "addRelationship": "Beziehung",
+    "relationshipLabel": "Label:",
+    "reverseLabel": "Rückrichtung:",
+    "labelExample": "z.B. Mentor von",
+    "reverseExample": "optional, z.B. Schüler von",
+    "add": "Hinzufügen"
+  },
+  "entryList": {
+    "chain": "Kapitelreihenfolge",
+    "sortLabel": "Sortierung",
+    "sortBy": "Sortieren: {{order}}",
+    "sortTitle": "Titel (A–Z)",
+    "sortCreated": "Erstellt (neueste zuerst)",
+    "clearSearch": "Suche leeren",
+    "filter": "Filter",
+    "filterStatusTitle": "Filter: {{status}}",
+    "filterStatus": "Filter {{status}}",
+    "noMatches": "Keine Treffer für „{{query}}“.",
+    "status": "Status: {{status}}"
   }
 }

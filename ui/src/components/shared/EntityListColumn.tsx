@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** EntityListColumn — linke Spalte der Master-Detail-Sichten: Kopfzeile
  *  (Icon, Label, Anzahl, "Neu"-Button + optional Sort-Icon), Suche + Liste.
  *  War identisch in CharactersPage/LocationsPage/ChaptersPage/ConceptsPage
@@ -79,9 +80,12 @@ export default function EntityListColumn({
   showStatusFilter = false,
   showStatusDot = false,
   defaultSortKey = "title",
-  chainLabel = "Kapitelreihenfolge",
+  chainLabel: chainLabelProp,
   headerActions,
 }: Props) {
+  const { t, i18n } = useTranslation();
+  const chainLabel = chainLabelProp ?? t("entryList.chain");
+  const sortLabels = { title: t("entryList.sortTitle"), created: t("entryList.sortCreated"), chain: chainLabel };
   const [query, setQuery] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>(defaultSortKey);
   // Status-Filter: leeres Set = "Alle" (kein Filter aktiv). Multi-Select.
@@ -148,15 +152,15 @@ export default function EntityListColumn({
       <div className="px-4 py-3 border-b border-line flex items-center gap-2 shrink-0">
         {icon}
         <span className="text-sm font-semibold text-ink">{label}</span>
-        <span className="text-xs text-ink-faint ml-auto">{items.length}</span>
+        <span className="text-xs text-ink-faint ml-auto">{items.length.toLocaleString(i18n.resolvedLanguage)}</span>
         {/* Sortierung als Icon-Button in der Kopfzeile (kein eigener Block).
             Spart die ~36px Container-Höhe gegenüber dem vorigen Dropdown. */}
         {showSort && items.length > 0 && (
           <div className="relative" ref={sortPopoverRef}>
             <button
               onClick={() => setSortOpen((o) => !o)}
-              title={`Sortieren: ${sortKey === "title" ? "Titel (A–Z)" : sortKey === "created" ? "Erstellt (neueste zuerst)" : chainLabel}`}
-              aria-label="Sortierung"
+              title={t("entryList.sortBy", { order: sortLabels[sortKey] })}
+              aria-label={t("entryList.sortLabel")}
               className={`p-1 rounded transition-colors ${
                 sortOpen
                   ? "text-ink bg-surface-2"
@@ -187,7 +191,7 @@ export default function EntityListColumn({
                       : "text-ink-secondary hover:bg-surface-2 hover:text-ink"
                   }`}
                 >
-                  Titel (A–Z)
+                  {t("entryList.sortTitle")}
                 </button>
                 <button
                   onClick={() => { setSortKey("created"); setSortOpen(false); }}
@@ -197,7 +201,7 @@ export default function EntityListColumn({
                       : "text-ink-secondary hover:bg-surface-2 hover:text-ink"
                   }`}
                 >
-                  Erstellt (neueste zuerst)
+                  {t("entryList.sortCreated")}
                 </button>
               </div>
             )}
@@ -222,13 +226,13 @@ export default function EntityListColumn({
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Suchen…"
+            placeholder={t("picker.search")}
             className="w-full bg-surface-0 border border-line rounded pl-7 pr-6 py-1 text-xs text-ink placeholder:text-ink-faint focus:outline-none focus:border-ink-muted"
           />
           {query && (
             <button
               onClick={() => setQuery("")}
-              title="Suche leeren"
+              title={t("entryList.clearSearch")}
               className="absolute right-4 top-1/2 -translate-y-1/2 text-ink-faint hover:text-ink-secondary"
             >
               <X size={12} />
@@ -244,15 +248,15 @@ export default function EntityListColumn({
           bleibt konsistent mit dem Status-Punkt in den Zeilen. */}
       {showStatusFilter && items.length > 0 && (
         <div className="px-3 py-1 border-b border-line/70 shrink-0 flex items-center gap-2">
-          <span className="text-[10px] uppercase tracking-wide text-ink-faint shrink-0">Filter</span>
+          <span className="text-[10px] uppercase tracking-wide text-ink-faint shrink-0">{t("entryList.filter")}</span>
           {STATUS_STAGES.map((stage) => {
             const active = statusFilter.has(stage.key);
             return (
               <button
                 key={stage.key || "_empty"}
                 onClick={() => toggleStage(stage.key)}
-                title={`Filter: ${stage.label}`}
-                aria-label={`Filter ${stage.label}`}
+                title={t("entryList.filterStatusTitle", { status: t(`status.${stage.key || "new"}`) })}
+                aria-label={t("entryList.filterStatus", { status: t(`status.${stage.key || "new"}`) })}
                 className={`w-2.5 h-2.5 rounded-full shrink-0 transition-all ${stage.dotClass} ${
                   active ? "ring-2 ring-ink-secondary ring-offset-1 ring-offset-surface-0 scale-125" : "opacity-50 hover:opacity-100"
                 }`}
@@ -265,7 +269,7 @@ export default function EntityListColumn({
       <div className="flex-1 overflow-auto">
         {items.length === 0 && <p className="p-4 text-sm text-ink-muted">{emptyText}</p>}
         {items.length > 0 && filtered.length === 0 && (
-          <p className="p-4 text-sm text-ink-faint">Keine Treffer für "{query}".</p>
+          <p className="p-4 text-sm text-ink-faint">{query.trim() ? t("entryList.noMatches", { query }) : t("search.empty")}</p>
         )}
         {filtered.map((item) => {
           const active = item.id === selectedId;
@@ -283,7 +287,7 @@ export default function EntityListColumn({
               <div className="flex items-center gap-2">
                 {showStatusDot && stage && (
                   <span
-                    title={`Status: ${stage.label}`}
+                    title={t("entryList.status", { status: t(`status.${stage.key || "new"}`) })}
                     className={`w-2 h-2 rounded-full shrink-0 ${stage.dotClass}`}
                   />
                 )}

@@ -20,6 +20,7 @@ export default function InlineField({ label, value, editing, onChange }: Props) 
       <span className="text-ink-muted w-24 shrink-0">{label}:</span>
       {editing ? (
         <input
+          aria-label={label}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           className="flex-1 bg-surface-0 border border-line-strong rounded px-2 py-1 text-ink focus:border-ink-muted outline-none"

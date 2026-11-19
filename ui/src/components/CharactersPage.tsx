@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** CharactersPage — Master-Detail: Charaktere-Liste links, Detail + Szenen rechts.
  *  Editierfunktion (2 Ebenen): Inline-Edit der kurzen Metadaten + "Open in Editor"
  *  für den langen Markdown-Body. CRUD-Zustand kommt aus useEntityCrud (geteilt
@@ -39,6 +40,7 @@ interface Props {
 }
 
 export default function CharactersPage({ entities, edges, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, onNavigateToEntity, onOpenEditor, focusRequestId, onConsumeFocusRequest, initialSelectedId }: Props) {
+  const { t } = useTranslation();
   const {
     items: characters,
     selected,
@@ -241,12 +243,12 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
     return [
       {
         id: "scenes",
-        label: "Szenen",
+        label: t("nav.scenes"),
         icon: BookOpen,
         render: () => (
           <div className="flex-1 min-h-0 overflow-auto p-3">
             {scenes.length === 0 ? (
-              <p className="text-xs text-ink-faint">Kommt in keiner Szene vor.</p>
+              <p className="text-xs text-ink-faint">{t("characters.noScenes")}</p>
             ) : (
               <div className="flex flex-wrap gap-1.5">
                 {scenes.map((s) => {
@@ -264,7 +266,7 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
                       iconClassName="text-sky-400"
                       title={s.title}
                       subtitle={subtitle || undefined}
-                      badge={s.focus === selected.id ? "Fokus" : undefined}
+                      badge={s.focus === selected.id ? t("editor.focus") : undefined}
                       onClick={() => onNavigateToEntity?.("scenes", s.id)}
                     />
                   );
@@ -276,13 +278,13 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
       },
       {
         id: "relationships",
-        label: "Beziehungen",
+        label: t("characters.relationships"),
         icon: Link2,
         render: () => (
           <div className="flex-1 min-h-0 overflow-auto p-3 space-y-2">
             <div className="flex flex-wrap gap-1.5">
               {relationshipEntries.length === 0 && !addingRelationship && (
-                <span className="text-xs text-ink-faint">Keine.</span>
+                <span className="text-xs text-ink-faint">{t("characters.noRelationships")}</span>
               )}
               {relationshipEntries.map((r) => (
                 <span
@@ -294,7 +296,7 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
                     {r.otherTitle}
                   </button>
                   <span className="text-ink-muted">— {r.label}</span>
-                  <button onClick={() => removeRelationship(r.ownerId, r.relationshipTarget)} title="Entfernen" className="text-ink-faint hover:opacity-70">
+                  <button onClick={() => removeRelationship(r.ownerId, r.relationshipTarget)} title={t("picker.remove")} className="text-ink-faint hover:opacity-70">
                     <X size={11} />
                   </button>
                 </span>
@@ -305,7 +307,7 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
                   className="text-xs px-2 py-1 rounded-full border border-dashed border-line-strong text-ink-secondary hover:border-ink-muted hover:text-ink inline-flex items-center gap-1"
                 >
                   <Plus size={11} />
-                  Beziehung
+                  {t("characters.addRelationship")}
                 </button>
               )}
             </div>
@@ -313,40 +315,40 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
             {addingRelationship && (
               <div className="border border-line rounded-lg p-2.5 space-y-2">
                 <EntityPickerField
-                  label="Charakter"
+                  label={t("entity.character")}
                   value={newRelationTarget}
                   editing
                   options={characters.filter((c) => c.id !== selected.id).map((c) => ({ id: c.id, title: c.title }))}
                   onChange={setNewRelationTarget}
                 />
                 <div className="space-y-1 text-xs">
-                  <span className="text-ink-muted">Label:</span>
+                  <span className="text-ink-muted">{t("characters.relationshipLabel")}</span>
                   <input
                     value={newRelationLabel}
                     onChange={(e) => setNewRelationLabel(e.target.value)}
-                    placeholder="z.B. Mentor von"
+                    placeholder={t("characters.labelExample")}
                     className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1 text-xs text-ink placeholder:text-ink-faint outline-none focus:border-ink-muted"
                   />
                 </div>
                 <div className="space-y-1 text-xs">
-                  <span className="text-ink-muted">Rückrichtung:</span>
+                  <span className="text-ink-muted">{t("characters.reverseLabel")}</span>
                   <input
                     value={newRelationReverseLabel}
                     onChange={(e) => setNewRelationReverseLabel(e.target.value)}
-                    placeholder="optional, z.B. Schüler von"
+                    placeholder={t("characters.reverseExample")}
                     className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1 text-xs text-ink placeholder:text-ink-faint outline-none focus:border-ink-muted"
                   />
                 </div>
                 <div className="flex items-center justify-end gap-2">
                   <button onClick={() => setAddingRelationship(false)} className="text-xs text-ink-muted hover:text-ink px-2 py-1.5">
-                    Abbrechen
+                    {t("app.cancel")}
                   </button>
                   <button
                     onClick={addRelationship}
                     disabled={!newRelationTarget || !newRelationLabel.trim()}
                     className="text-xs bg-zinc-200 hover:bg-white text-zinc-900 px-3 py-1.5 rounded font-medium disabled:opacity-50 shrink-0"
                   >
-                    Hinzufügen
+                    {t("characters.add")}
                   </button>
                 </div>
               </div>
@@ -356,7 +358,7 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
       },
       {
         id: "path",
-        label: "Pfad",
+        label: t("sceneContext.path"),
         icon: Route,
         render: () => (
           <CharacterPathTab
@@ -374,6 +376,7 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
+    t,
     selected,
     scenes,
     entities,
@@ -396,13 +399,13 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
     <div className="flex h-full">
       <EntityListColumn
         icon={<Users size={14} className="text-ink-muted" />}
-        label="Charaktere"
+        label={t("nav.characters")}
         items={characters}
         selectedId={selectedId}
         onSelect={select}
         onCreate={() => setCreateOpen(true)}
-        createTitle="Neuer Charakter"
-        emptyText="Noch keine Charaktere."
+        createTitle={t("characters.new")}
+        emptyText={t("characters.empty")}
         renderSubtitle={(c) => c.role ? <div className="text-xs text-ink-muted truncate">{c.role}</div> : null}
         showSort
         showStatusFilter
@@ -412,7 +415,7 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
       {/* Rechte Spalte: Detail + Szenen */}
       <div className="flex-1 overflow-auto p-6">
         {!selected ? (
-          <p className="text-ink-muted text-sm">Wähle einen Charakter.</p>
+          <p className="text-ink-muted text-sm">{t("characters.choose")}</p>
         ) : (
           <div className="max-w-3xl">
             {/* Kopf: Cover/Galerie-Streifen + Titel/Aktionen/Metadaten */}
@@ -429,7 +432,7 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
               <div className="flex-1 min-w-0">
                 <EntityDetailHeader
                   title={selected.title}
-                  entityLabel="Charakter"
+                  entityLabel={t("entity.character")}
                   editing={editing}
                   saving={saving}
                   confirmDelete={confirmDelete}
@@ -443,10 +446,10 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
 
                 {/* Metadaten (inline editierbar) */}
                 <div className="mt-3 space-y-1.5">
-                  <InlineField label="Titel" value={editing ? (drafts.title ?? selected.title) : selected.title} editing={editing} onChange={(v) => setDrafts((d) => ({ ...d, title: v }))} />
-                  <InlineField label="Rolle" value={editing ? (drafts.role ?? selected.role ?? "") : (selected.role ?? "")} editing={editing} onChange={(v) => setDrafts((d) => ({ ...d, role: v }))} />
-                  <InlineField label="Art" value={editing ? (drafts.kind ?? selected.kind ?? "") : (selected.kind ?? "")} editing={editing} onChange={(v) => setDrafts((d) => ({ ...d, kind: v }))} />
-                  <InlineField label="Aliase" value={editing ? (drafts.aliases ?? selected.aliases?.join(", ") ?? "") : (selected.aliases?.join(", ") ?? "")} editing={editing} onChange={(v) => setDrafts((d) => ({ ...d, aliases: v }))} />
+                  <InlineField label={t("app.title")} value={editing ? (drafts.title ?? selected.title) : selected.title} editing={editing} onChange={(v) => setDrafts((d) => ({ ...d, title: v }))} />
+                  <InlineField label={t("characters.role")} value={editing ? (drafts.role ?? selected.role ?? "") : (selected.role ?? "")} editing={editing} onChange={(v) => setDrafts((d) => ({ ...d, role: v }))} />
+                  <InlineField label={t("characters.kind")} value={editing ? (drafts.kind ?? selected.kind ?? "") : (selected.kind ?? "")} editing={editing} onChange={(v) => setDrafts((d) => ({ ...d, kind: v }))} />
+                  <InlineField label={t("characters.aliases")} value={editing ? (drafts.aliases ?? selected.aliases?.join(", ") ?? "") : (selected.aliases?.join(", ") ?? "")} editing={editing} onChange={(v) => setDrafts((d) => ({ ...d, aliases: v }))} />
                 </div>
               </div>
             </div>
@@ -459,20 +462,20 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
                 docs/devlog.md, Problem 1). */}
             <div className="mt-6">
               <div className="flex items-center gap-2 mb-2">
-                <h2 className="text-sm font-semibold text-ink-secondary">Beschreibung</h2>
+                <h2 className="text-sm font-semibold text-ink-secondary">{t("story.description")}</h2>
                 <button
                   onClick={() => onOpenEditor?.(selected.id)}
                   className="text-[11px] text-ink-muted hover:text-ink-secondary inline-flex items-center gap-1"
                 >
                   <ExternalLink size={11} />
-                  Im Editor öffnen
+                  {t("story.openInEditor")}
                 </button>
               </div>
               <div className="border border-line rounded-lg p-4 min-h-[8rem]">
                 {body.trim() ? (
                   renderMarkdown(body)
                 ) : (
-                  <p className="text-sm text-ink-faint">Keine Beschreibung.</p>
+                  <p className="text-sm text-ink-faint">{t("story.noDescription")}</p>
                 )}
               </div>
             </div>
@@ -483,7 +486,7 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
       {/* Neuer-Charakter-Modal */}
       {createOpen && (
         <EntityModal
-          title="Neuer Charakter"
+          title={t("characters.new")}
           prefix="char"
           type="character"
           storySlug={storySlug}

@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** EntityModal — Modal zum Anlegen einer neuen Entität (Character/Location/
  *  Concept). Fragt Titel + ID (auto aus Titel abgeleitet, editierbar) ab und
  *  ruft `create_entity` auf. Wiederverwendbar für alle drei Entitätstypen.
@@ -9,7 +10,7 @@
  *  (z.B. full_timeline für Events) stillschweigend die falsche Entität
  *  treffen lässt. Siehe docs/devlog.md. */
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { invoke } from "../runtime/tauri";
 import { X } from "lucide-react";
 import { useEscapeKey } from "../hooks/useEscapeKey";
@@ -34,6 +35,9 @@ export default function EntityModal({
   onSaved,
   onClose,
 }: Props) {
+  const { t } = useTranslation();
+  const titleInputId = useId();
+  const slugInputId = useId();
   const [name, setName] = useState("");
   const [id, setId] = useState("");
   const [saving, setSaving] = useState(false);
@@ -51,7 +55,7 @@ export default function EntityModal({
 
   async function save() {
     if (!name.trim() || !finalId) {
-      setError("Titel und ID dürfen nicht leer sein.");
+      setError(t("document.missingFields"));
       return;
     }
     setSaving(true);
@@ -79,15 +83,16 @@ export default function EntityModal({
       >
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-sm font-semibold text-ink">{title}</h2>
-          <button onClick={onClose} className="text-ink-muted hover:text-ink">
+          <button onClick={onClose} aria-label={t("app.close")} className="text-ink-muted hover:text-ink">
             <X size={16} />
           </button>
         </div>
 
         <div className="space-y-3">
           <div>
-            <label className="block text-xs text-ink-muted mb-1">Titel</label>
+            <label htmlFor={titleInputId} className="block text-xs text-ink-muted mb-1">{t("app.title")}</label>
             <input
+              id={titleInputId}
               value={name}
               onChange={(e) => onNameChange(e.target.value)}
               autoFocus
@@ -95,13 +100,14 @@ export default function EntityModal({
             />
           </div>
           <div>
-            <label className="block text-xs text-ink-muted mb-1">ID (Slug)</label>
+            <label htmlFor={slugInputId} className="block text-xs text-ink-muted mb-1">{t("entryForm.slug")}</label>
             <input
+              id={slugInputId}
               value={id}
               onChange={(e) => setId(slugify(e.target.value))}
               className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:border-ink-muted outline-none"
             />
-            {finalId && <p className="text-xs text-ink-muted mt-1">Wird zu: {finalId}</p>}
+            {finalId && <p className="text-xs text-ink-muted mt-1">{t("entryForm.resolvedId", { id: finalId })}</p>}
           </div>
         </div>
 
@@ -112,14 +118,14 @@ export default function EntityModal({
             onClick={onClose}
             className="text-xs text-ink-muted hover:text-ink-secondary px-3 py-1.5 rounded"
           >
-            Abbrechen
+            {t("app.cancel")}
           </button>
           <button
             onClick={save}
             disabled={saving}
             className="text-xs bg-zinc-200 hover:bg-white text-zinc-900 px-3 py-1.5 rounded font-medium disabled:opacity-50"
           >
-            {saving ? "Anlegen…" : "Anlegen"}
+            {t(saving ? "app.creating" : "app.create")}
           </button>
         </div>
       </div>

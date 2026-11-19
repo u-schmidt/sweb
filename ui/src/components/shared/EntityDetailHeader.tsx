@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** EntityDetailHeader — Titel + Bearbeiten/Löschen-Buttons mit
  *  2-Stufen-Löschbestätigung. War identisch in CharactersPage/LocationsPage/
  *  ChaptersPage/ConceptsPage dupliziert; jetzt eine
@@ -42,6 +43,7 @@ export default function EntityDetailHeader({
   status,
   onStatusChange,
 }: Props) {
+  const { t } = useTranslation();
   const stage = statusStage(status);
   return (
     <div className="flex items-center gap-3 min-w-0">
@@ -51,8 +53,8 @@ export default function EntityDetailHeader({
       {onStatusChange && (
         editing ? (
           <Dropdown
-            value={status ?? ""}
-            options={STATUS_DROPDOWN_OPTIONS}
+            value={stage.key}
+            options={STATUS_DROPDOWN_OPTIONS.map((option) => ({ ...option, label: t(`status.${option.value || "new"}`) }))}
             onChange={onStatusChange}
             showEmptyOption={false}
             className="w-36 shrink-0"
@@ -60,7 +62,7 @@ export default function EntityDetailHeader({
         ) : (
           stage.key !== "" && (
             <span className={`shrink-0 text-xs px-2 py-0.5 rounded-full border ${stage.badgeClass}`}>
-              {stage.label}
+              {t(`status.${stage.key || "new"}`)}
             </span>
           )
         )
@@ -81,12 +83,12 @@ export default function EntityDetailHeader({
             }`}
           >
             <Pencil size={12} />
-            {editing ? (saving ? "Speichern…" : "Fertig") : "Bearbeiten"}
+            {t(editing ? (saving ? "draft.saving" : "entryForm.done") : "markdownEditor.edit")}
           </button>
           <button
             onClick={onRequestDelete}
-            title={`${entityLabel} löschen`}
-            aria-label={`${entityLabel} löschen`}
+            title={t("entryForm.deleteNamed", { entity: entityLabel })}
+            aria-label={t("entryForm.deleteNamed", { entity: entityLabel })}
             className="shrink-0 border border-line text-ink-faint hover:text-red-400 hover:border-red-500/50 p-1.5 rounded ml-auto"
           >
             <Trash2 size={12} />

@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** useEntityCrud — gemeinsame CRUD-Zustandsmaschine für die "einfachen"
  *  Master-Detail-Sichten (Character/Location/Chapter/Concept):
  *  Auswahl, Inline-Edit-Drafts, Body-Editor, Bilder, Löschen (2-Stufen).
@@ -50,6 +51,7 @@ export function useEntityCrud({
   onConsumeFocusRequest,
   initialSelectedId,
 }: UseEntityCrudArgs) {
+  const { t } = useTranslation();
   const items = entities.filter((e) => e.type === entityType);
   const [selectedId, setSelectedId] = useState<string | null>(() => {
     if (focusRequestId && items.some((i) => i.id === focusRequestId)) return focusRequestId;
@@ -96,7 +98,7 @@ export function useEntityCrud({
   // Fragt nach, wenn gerade ungespeicherte Änderungen offen sind. true = darf verwerfen.
   function guardDiscard(): boolean {
     if (!isDirty) return true;
-    return window.confirm("Ungespeicherte Änderungen verwerfen?");
+    return window.confirm(t("entryForm.discardChanges"));
   }
 
   function select(id: string) {
