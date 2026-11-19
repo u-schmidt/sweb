@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** GraphView — Kräfte-Layout-Visualisierung der Entitäts-Beziehungen.
  *  Nutzt Daten, die das Backend längst berechnet (graph.rs::build_graph,
  *  zurückgegeben als `StoryData.edges`) — die UI hat sie bisher nie
@@ -22,19 +23,6 @@ import { tick, ALPHA_DECAY, ALPHA_MIN, ALPHA_ON_INTERACTION, type SimNode, type 
 // Szene, nicht Teil des Beziehungsnetzes) bewusst ausgeschlossen.
 const GRAPH_TYPES = new Set(Object.keys(ENTITY_TYPE_META));
 
-const EDGE_LABELS: Record<string, string> = {
-  focus: "Fokus",
-  present: "Anwesend",
-  located: "Ort",
-  in_chapter: "Kapitel",
-  timeline_after: "Zeitlich nach",
-  marks: "Event",
-  version_of: "Version von",
-  child_of: "Übergeordneter Ort",
-  orders: "Enthält Szene",
-  relationship: "Beziehung",
-};
-
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 3;
 
@@ -49,6 +37,8 @@ interface Props {
 }
 
 export default function GraphView({ entities, edges, onNavigate, onNavigateToEntity }: Props) {
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage;
   const containerRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 800, height: 600 });
   const sizeRef = useRef(size);
@@ -318,8 +308,11 @@ export default function GraphView({ entities, edges, onNavigate, onNavigateToEnt
 
   const presentTypes = useMemo(() => {
     const types = new Set(entities.filter((e) => GRAPH_TYPES.has(e.type)).map((e) => e.type));
-    return Array.from(types).sort((a, b) => (ENTITY_TYPE_META[a]?.label ?? a).localeCompare(ENTITY_TYPE_META[b]?.label ?? b));
-  }, [entities]);
+    return Array.from(types, (type) => ({
+      type,
+      label: t(type === "event" ? "images.events" : `nav.${ENTITY_TYPE_META[type].view}`),
+    })).sort((a, b) => a.label.localeCompare(b.label, locale));
+  }, [entities, t, locale]);
 
   const selectedNode = selectedId ? nodesRef.current.find((n) => n.id === selectedId) ?? null : null;
   const selectedEntity = selectedId ? entityById.get(selectedId) ?? null : null;
@@ -342,7 +335,7 @@ export default function GraphView({ entities, edges, onNavigate, onNavigateToEnt
       <div className="flex items-center gap-3 mb-4 shrink-0">
         <h1 className="text-xl font-bold tracking-tight inline-flex items-center gap-2">
           <Network size={18} className="text-teal-400" />
-          Graph
+          {t("nav.graph")}
         </h1>
         <div className="flex-1" />
         <button
@@ -350,13 +343,13 @@ export default function GraphView({ entities, edges, onNavigate, onNavigateToEnt
           className="text-xs border border-line-strong hover:border-ink-muted px-2 py-1 rounded inline-flex items-center gap-1 text-ink-secondary hover:text-ink"
         >
           <RotateCcw size={12} />
-          Layout zurücksetzen
+          {t("graph.reset")}
         </button>
       </div>
 
       {presentTypes.length > 0 && (
         <div className="flex flex-wrap gap-1.5 mb-3 shrink-0">
-          {presentTypes.map((type) => {
+          {presentTypes.map(({ type, label }) => {
             const meta = ENTITY_TYPE_META[type];
             const Icon = meta.icon;
             const hidden = hiddenTypes.has(type);
@@ -372,7 +365,7 @@ export default function GraphView({ entities, edges, onNavigate, onNavigateToEnt
                 }`}
               >
                 <Icon size={12} style={{ color: hidden ? undefined : meta.hex }} />
-                {meta.label} ({count})
+                {label} ({count.toLocaleString(locale)})
               </button>
             );
           })}
@@ -385,7 +378,7 @@ export default function GraphView({ entities, edges, onNavigate, onNavigateToEnt
       >
         {visibleEntities.length === 0 ? (
           <div className="absolute inset-0 flex items-center justify-center text-sm text-ink-faint">
-            {entities.length === 0 ? "Noch keine Entitäten." : "Alle Typen ausgeblendet."}
+            {t(entities.length === 0 ? "graph.empty" : "graph.hidden")}
           </div>
         ) : (
           <svg
@@ -482,6 +475,7 @@ function InfoPanel({
   onNavigateToEntity?: (view: string, id: string) => void;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   const meta = ENTITY_TYPE_META[node.type];
   const Icon = meta?.icon;
 
@@ -506,10 +500,10 @@ function InfoPanel({
       <div className="flex items-start gap-2">
         {Icon && <Icon size={16} style={{ color: meta.hex }} className="shrink-0 mt-0.5" />}
         <div className="min-w-0 flex-1">
-          <div className="text-[10px] uppercase tracking-wide text-ink-muted">{meta?.singular ?? node.type}</div>
+          <div className="text-[10px] uppercase tracking-wide text-ink-muted">{t(`entity.${node.type}`, { defaultValue: node.type })}</div>
           <div className="text-sm font-semibold text-ink truncate">{node.title}</div>
         </div>
-        <button onClick={onClose} className="text-ink-muted hover:text-ink shrink-0">
+        <button onClick={onClose} aria-label={t("app.close")} className="text-ink-muted hover:text-ink shrink-0">
           <X size={14} />
         </button>
       </div>
@@ -520,19 +514,20 @@ function InfoPanel({
           className="mt-2.5 w-full text-xs border border-line-strong hover:border-ink-muted rounded px-2 py-1.5 inline-flex items-center justify-center gap-1.5 text-ink-secondary hover:text-ink"
         >
           <ExternalLink size={11} />
-          Öffnen
+          {t("app.open")}
         </button>
       )}
 
       {connections.length > 0 ? (
         <div className="mt-3">
           <div className="text-[10px] uppercase tracking-wide text-ink-muted mb-1.5">
-            Verbindungen ({connections.length})
+            {t("graph.connections", { count: connections.length })}
           </div>
           <div className="space-y-0.5">
             {connections.map(({ other, kind, label }, i) => {
               const otherMeta = ENTITY_TYPE_META[other.type];
               const OtherIcon = otherMeta?.icon;
+              const connectionLabel = label || t(`graphEdge.${kind}`, { defaultValue: kind });
               return (
                 <button
                   key={i}
@@ -543,9 +538,9 @@ function InfoPanel({
                   <span className="truncate flex-1 text-ink-secondary">{other.title}</span>
                   <span
                     className="text-[10px] text-ink-faint shrink-0 max-w-[5.5rem] truncate"
-                    title={label || undefined}
+                    title={connectionLabel}
                   >
-                    {label || EDGE_LABELS[kind] || kind}
+                    {connectionLabel}
                   </span>
                 </button>
               );
@@ -553,7 +548,7 @@ function InfoPanel({
           </div>
         </div>
       ) : (
-        <p className="mt-3 text-xs text-ink-faint">Keine Verbindungen.</p>
+        <p className="mt-3 text-xs text-ink-faint">{t("graph.noConnections")}</p>
       )}
     </div>
   );

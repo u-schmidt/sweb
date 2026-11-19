@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** ManuscriptView — das ganze Buch als EIN durchgehender Lesefluss (alle
  *  Kapitel, in Lese-Reihenfolge), statt Kapitel für Kapitel wie ChaptersPage.
  *  Additiv (siehe docs/devlog.md, "Chapter-page brain-dump
@@ -69,7 +70,6 @@ import ManuscriptSceneCard from "./ManuscriptSceneCard";
 import { CreateSceneModal } from "./ScenesView";
 import { resolveChapterScenes, buildManuscript } from "../lib/manuscriptChapter";
 import { manuscriptSelection } from "../lib/manuscriptSelection";
-import { formatWordCount } from "../lib/sceneVersion";
 import { slugify } from "../lib/slugify";
 import { usePublishSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
 import { useSceneUnassignment } from "../hooks/useSceneUnassignment";
@@ -106,6 +106,8 @@ export default function ManuscriptView({
   expandedScenesRef,
   scrollTopRef,
 }: Props) {
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage;
   const [actionBusy, setBusy] = useState(false);
   const unassignment = useSceneUnassignment(entities, storyPath, onReload);
   const busy = actionBusy || unassignment.busy;
@@ -421,7 +423,7 @@ export default function ManuscriptView({
 
   const tocTab: SidePanelTab = {
     id: "toc",
-    label: "Inhalt",
+    label: t("manuscript.toc"),
     icon: List,
     render: () => (
       <div className="flex-1 min-h-0 overflow-auto p-2.5 space-y-3">
@@ -481,35 +483,38 @@ export default function ManuscriptView({
       <div className="max-w-3xl mx-auto px-6 pb-6">
         <div className="pt-6 pb-4">
           <h1 className="text-sm font-semibold text-ink-secondary uppercase tracking-wide">
-            Manuskript
+            {t("nav.manuscript")}
           </h1>
           <p className="text-xs text-ink-faint mt-0.5">
-            {chapters.length} Kapitel, {totalScenes} Szene{totalScenes === 1 ? "" : "n"}
-            {totalWords > 0 ? `, ${formatWordCount(totalWords)} Wörter` : ""}
+            {new Intl.ListFormat(locale).format([
+              t("manuscript.chapterCount", { count: chapters.length, formatted: chapters.length.toLocaleString(locale) }),
+              t("writing.sceneCount", { count: totalScenes, formatted: totalScenes.toLocaleString(locale) }),
+              ...(totalWords > 0 ? [t("story.words", { count: totalWords, formatted: totalWords.toLocaleString(locale) })] : []),
+            ])}
           </p>
-          <p className="text-sm text-ink-muted mt-2">Lesen oder direkt weiterschreiben. „Schreiben“ öffnet Beats, Ausformulierung und Notizen der angezeigten Version.</p>
+          <p className="text-sm text-ink-muted mt-2">{t("manuscript.intro")}</p>
           {unassignment.pendingUndo && (
             <div role="status" className="mt-3 text-xs text-ink-secondary">
-              <button onClick={unassignment.dismiss} title="Hinweis schließen" aria-label="Hinweis schließen" className="float-right ml-2 p-0.5 rounded text-ink-faint hover:text-ink-secondary"><X size={11} /></button>
-              „{unassignment.pendingUndo.title}“ ist jetzt ohne Kapitel. Text bleibt erhalten.
-              <button onClick={() => { if (!busy) void unassignment.undoRemoval(); }} disabled={busy} className="ml-2 underline underline-offset-2 disabled:opacity-30">Rückgängig</button>
+              <button onClick={unassignment.dismiss} title={t("writing.dismiss")} aria-label={t("writing.dismiss")} className="float-right ml-2 p-0.5 rounded text-ink-faint hover:text-ink-secondary"><X size={11} /></button>
+              {t("writing.unassigned", { title: unassignment.pendingUndo.title })}
+              <button onClick={() => { if (!busy) void unassignment.undoRemoval(); }} disabled={busy} className="ml-2 underline underline-offset-2 disabled:opacity-30">{t("writing.undo")}</button>
             </div>
           )}
           {unassignment.error && <p role="alert" className="mt-2 text-xs text-red-400">{unassignment.error}</p>}
           {(selectionIssues.length > 0 || unassignedScenes.length > 0) && (
             <details className="mt-3 rounded border border-line p-3 text-sm">
-              <summary className="cursor-pointer text-amber-400">Manuskript prüfen: {selectionIssues.length} Versionsauswahl offen · {unassignedScenes.length} Szene{unassignedScenes.length === 1 ? "" : "n"} außerhalb der Kapitel</summary>
-              <p className="text-xs text-ink-muted mt-2">Szenen außerhalb der Kapitel werden hier nicht gelesen oder mitgezählt. Bei fehlender Auswahl zeigt der Lesefluss die erste vorhandene Version als Vorschau. Die Manuskript-Version wird in den Szenendetails über den Stern gewählt.</p>
-              {selectionIssues.map(s => <div key={`version-${s.id}`} className="mt-2 text-xs"><button onClick={() => onNavigateToEntity?.("scenes", s.id)} className="text-ink-secondary underline underline-offset-2">{s.title}</button><span className="text-amber-400"> — {manuscriptSelection(s, allVersions).label}</span></div>)}
-              {unassignedScenes.map(s => <div key={`chapter-${s.id}`} className="mt-2 text-xs"><button onClick={() => onNavigateToEntity?.("scenes", s.id)} className="text-ink-secondary underline underline-offset-2">{s.title}</button><span className="text-ink-muted"> — keinem vorhandenen Kapitel zugeordnet</span></div>)}
-              {unassignedScenes.length > 0 && chapters.length > 0 && <button onClick={() => onNavigateToEntity?.("chapters", chapters[0]?.id ?? "")} className="mt-3 text-xs text-ink-secondary underline underline-offset-2">Kapitelzuordnung bearbeiten</button>}
+              <summary className="cursor-pointer text-amber-400">{t("manuscript.review", { versions: t("manuscript.openSelections", { count: selectionIssues.length }), unassigned: t("manuscript.outside", { count: unassignedScenes.length }) })}</summary>
+              <p className="text-xs text-ink-muted mt-2">{t("manuscript.reviewHelp")}</p>
+              {selectionIssues.map(s => <div key={`version-${s.id}`} className="mt-2 text-xs"><button onClick={() => onNavigateToEntity?.("scenes", s.id)} className="text-ink-secondary underline underline-offset-2">{s.title}</button><span className="text-amber-400"> — {t(`manuscriptSelection.${manuscriptSelection(s, allVersions).reason}`)}</span></div>)}
+              {unassignedScenes.map(s => <div key={`chapter-${s.id}`} className="mt-2 text-xs"><button onClick={() => onNavigateToEntity?.("scenes", s.id)} className="text-ink-secondary underline underline-offset-2">{s.title}</button><span className="text-ink-muted"> — {t("manuscript.missingChapter")}</span></div>)}
+              {unassignedScenes.length > 0 && chapters.length > 0 && <button onClick={() => onNavigateToEntity?.("chapters", chapters[0]?.id ?? "")} className="mt-3 text-xs text-ink-secondary underline underline-offset-2">{t("manuscript.editChapters")}</button>}
             </details>
           )}
           {structureError && <p className="text-xs text-red-400 mt-1.5">{structureError}</p>}
         </div>
 
         {chapters.length === 0 ? (
-          <p className="text-sm text-ink-faint">Noch keine Kapitel angelegt.</p>
+          <p className="text-sm text-ink-faint">{t("manuscript.empty")}</p>
         ) : (
           chapterManuscripts.map(({ chapter, manuscript }, chapterIndex) => {
             const orderIds = manuscript.map((m) => m.scene.id);
@@ -530,8 +535,8 @@ export default function ManuscriptView({
                 </button>
                 <button
                   onClick={() => setCreateSceneChapterId(chapter.id)}
-                  title="Neue Szene in diesem Kapitel"
-                  aria-label="Neue Szene in diesem Kapitel"
+                  title={t("manuscript.addScene")}
+                  aria-label={t("manuscript.addScene")}
                   className="ml-auto opacity-0 group-hover/chapter:opacity-100 transition-opacity text-ink-faint hover:text-ink-secondary p-0.5 rounded hover:bg-surface-2 shrink-0"
                 >
                   <Plus size={13} />
@@ -539,7 +544,7 @@ export default function ManuscriptView({
               </div>
               {manuscript.length === 0 ? (
                 <p className="text-sm text-ink-faint italic">
-                  Diesem Kapitel sind noch keine Szenen zugeordnet.
+                  {t("manuscript.noScenes")}
                 </p>
               ) : (
                 // Kein eigenes space-y hier — die Karte im readingMode

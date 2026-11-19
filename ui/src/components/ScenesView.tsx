@@ -91,6 +91,7 @@ export default function ScenesView({
   onConsumeFocusRequest,
   initialSelectedId,
 }: Props) {
+  const { t } = useTranslation();
   const scenes = entities.filter((e) => e.type === "scene");
   const versions = entities.filter((e) => e.type === "scene-version");
   const characters = entities.filter((e) => e.type === "character");
@@ -250,7 +251,7 @@ export default function ScenesView({
     ? [
         {
           id: "notes",
-          label: "Notizen",
+          label: t("editor.notes"),
           icon: StickyNote,
           render: () => (
             <SceneNotesCard
@@ -467,19 +468,19 @@ export default function ScenesView({
       {/* Szenen-Liste */}
       <EntityListColumn
         icon={<BookOpen size={14} className="text-ink-muted" />}
-        label="Szenen"
+        label={t("nav.scenes")}
         items={chronoSortedScenes}
         selectedId={selectedId}
         onSelect={selectScene}
         onCreate={() => setCreateSceneOpen(true)}
-        createTitle="Szene anlegen"
+        createTitle={t("scenes.create")}
         showSort
         defaultSortKey="chain"
-        chainLabel="Chronologisch"
+        chainLabel={t("scenes.chronological")}
         emptyText={
           sceneFilter.statuses.size + sceneFilter.chapters.size + sceneFilter.povs.size > 0
-            ? "Keine Szenen für diesen Filter."
-            : "Keine Szenen."
+            ? t("scenes.noFiltered")
+            : t("scenes.empty")
         }
         headerActions={
           <SceneFilter
@@ -494,7 +495,7 @@ export default function ScenesView({
           return (
             <div className="text-xs text-ink-muted flex items-center gap-2 mt-0.5">
               {s.focus && <span className="inline-flex items-center gap-1"><Star size={10} className="text-amber-400" /> {charName(s.focus)}</span>}
-              <span>{vCount} Version{vCount === 1 ? "" : "en"}</span>
+              <span>{t("scenes.versionCount", { count: vCount })}</span>
             </div>
           );
         }}
@@ -503,7 +504,7 @@ export default function ScenesView({
       {/* Detail */}
       <div className="flex-1 overflow-auto p-6">
         {!selected ? (
-          <p className="text-ink-muted">Wähle oder lege eine Szene an.</p>
+          <p className="text-ink-muted">{t("scenes.choose")}</p>
         ) : (
           <div className="max-w-3xl">
             {/* Sprung zur vorherigen/nächsten Szene — chronologisch UND
@@ -516,11 +517,11 @@ export default function ScenesView({
                 Positionsangabe schon. */}
             <div className="flex items-center gap-4 mb-3 text-xs flex-wrap">
               <div className="flex items-center gap-1">
-                <span className="text-ink-muted">Chronologisch:</span>
+                <span className="text-ink-muted">{t("scenes.chronologicalLabel")}</span>
                 <button
                   onClick={() => prevChronoId && selectScene(prevChronoId)}
                   disabled={!prevChronoId}
-                  title={prevChronoId ? `Vorherige: ${sceneTitle(prevChronoId)}` : "Keine vorherige Szene"}
+                  title={prevChronoId ? t("scenes.previous", { title: sceneTitle(prevChronoId) }) : t("scenes.noPrevious")}
                   className="text-ink-secondary hover:text-ink disabled:opacity-30 disabled:hover:text-ink-secondary p-1 rounded hover:bg-surface-1"
                 >
                   <ChevronLeft size={14} />
@@ -528,7 +529,7 @@ export default function ScenesView({
                 <button
                   onClick={() => nextChronoId && selectScene(nextChronoId)}
                   disabled={!nextChronoId}
-                  title={nextChronoId ? `Nächste: ${sceneTitle(nextChronoId)}` : "Keine nächste Szene"}
+                  title={nextChronoId ? t("scenes.next", { title: sceneTitle(nextChronoId) }) : t("scenes.noNext")}
                   className="text-ink-secondary hover:text-ink disabled:opacity-30 disabled:hover:text-ink-secondary p-1 rounded hover:bg-surface-1"
                 >
                   <ChevronRight size={14} />
@@ -536,11 +537,11 @@ export default function ScenesView({
               </div>
               {currentChapter && (
                 <div className="flex items-center gap-1">
-                  <span className="text-ink-muted">Im Kapitel:</span>
+                  <span className="text-ink-muted">{t("scenes.inChapter")}</span>
                   <button
                     onClick={() => prevChapterId && selectScene(prevChapterId)}
                     disabled={!prevChapterId}
-                    title={prevChapterId ? `Vorherige: ${sceneTitle(prevChapterId)}` : "Erste Szene im Kapitel"}
+                    title={prevChapterId ? t("scenes.previous", { title: sceneTitle(prevChapterId) }) : t("scenes.firstInChapter")}
                     className="text-ink-secondary hover:text-ink disabled:opacity-30 disabled:hover:text-ink-secondary p-1 rounded hover:bg-surface-1"
                   >
                     <ChevronLeft size={14} />
@@ -548,7 +549,7 @@ export default function ScenesView({
                   <button
                     onClick={() => nextChapterId && selectScene(nextChapterId)}
                     disabled={!nextChapterId}
-                    title={nextChapterId ? `Nächste: ${sceneTitle(nextChapterId)}` : "Letzte Szene im Kapitel"}
+                    title={nextChapterId ? t("scenes.next", { title: sceneTitle(nextChapterId) }) : t("scenes.lastInChapter")}
                     className="text-ink-secondary hover:text-ink disabled:opacity-30 disabled:hover:text-ink-secondary p-1 rounded hover:bg-surface-1"
                   >
                     <ChevronRight size={14} />
@@ -571,7 +572,7 @@ export default function ScenesView({
               <div className="flex-1 min-w-0">
                 <EntityDetailHeader
                   title={selected.title}
-                  entityLabel="Szene"
+                  entityLabel={t("entity.scene")}
                   editing={editingScene}
                   saving={savingScene}
                   confirmDelete={confirmDeleteScene}
@@ -586,7 +587,7 @@ export default function ScenesView({
                 {/* Metadaten (inline editierbar) + Verknüpfungen (als Chips, lesend) */}
                 <div className="mt-3 space-y-1.5">
                   <InlineField
-                    label="Titel"
+                    label={t("app.title")}
                     value={editingScene ? (sceneDrafts.title ?? selected.title) : selected.title}
                     editing={editingScene}
                     onChange={(v) => setSceneDrafts((d) => ({ ...d, title: v }))}
@@ -611,27 +612,27 @@ export default function ScenesView({
                 Analog zu Characters/Locations/Concepts. */}
             <div className="mt-6">
               <div className="flex items-center gap-2 mb-2">
-                <h2 className="text-sm font-semibold text-ink-secondary">Beschreibung</h2>
+                <h2 className="text-sm font-semibold text-ink-secondary">{t("story.description")}</h2>
                 <button
                   onClick={() => onOpenEditor?.(selected.id)}
                   className="text-[11px] text-ink-muted hover:text-ink-secondary inline-flex items-center gap-1"
                 >
                   <ExternalLink size={11} />
-                  Im Editor öffnen
+                  {t("story.openInEditor")}
                 </button>
                 <button
                   onClick={() => onNavigateToEntity?.("timeline", selected.id)}
                   className="text-[11px] text-ink-muted hover:text-ink-secondary inline-flex items-center gap-1"
                 >
                   <CalendarClock size={11} />
-                  In Timeline anzeigen
+                  {t("scenes.showTimeline")}
                 </button>
               </div>
               <div className="border border-line rounded-lg p-4 min-h-[8rem]">
                 {(bodies[selected.id] ?? "").trim() ? (
                   renderMarkdown(bodies[selected.id] ?? "")
                 ) : (
-                  <p className="text-sm text-ink-faint">Keine Beschreibung.</p>
+                  <p className="text-sm text-ink-faint">{t("story.noDescription")}</p>
                 )}
               </div>
             </div>
@@ -644,13 +645,14 @@ export default function ScenesView({
                 direkt unten, siehe Versions-Body. */}
             {sceneVersions.length !== 1 && (
               <div className="mt-6 flex items-center gap-2 flex-wrap">
-                <span className="text-xs text-ink-muted uppercase tracking-wide mr-1">Versionen</span>
+                <span className="text-xs text-ink-muted uppercase tracking-wide mr-1">{t("scenes.versions")}</span>
                 {sceneVersions.length === 0 ? (
-                  <span className="text-xs text-ink-faint">Keine</span>
+                  <span className="text-xs text-ink-faint">{t("picker.none")}</span>
                 ) : (
                   sceneVersions.map((v) => {
                     const isActive = effectiveVersion?.id === v.id;
                     const isSelected = selected["selected-version"] === v.id;
+                    const selectionAction = t(isSelected ? "scenes.unselectVersion" : "scenes.selectVersion");
                     const stage = statusStage(v.status);
                     return (
                       <div key={v.id} className="inline-flex items-center gap-0.5">
@@ -668,8 +670,8 @@ export default function ScenesView({
                         </button>
                         <button
                           onClick={() => setSelectedVersion(v.id)}
-                          title={isSelected ? "Aus Manuskript-Auswahl entfernen" : "Für das Manuskript auswählen"}
-                          aria-label={`${v.label || v.id}: ${isSelected ? "Aus Manuskript-Auswahl entfernen" : "Für das Manuskript auswählen"}`}
+                          title={selectionAction}
+                          aria-label={t("scenes.namedAction", { title: v.label || v.id, action: selectionAction })}
                           aria-pressed={isSelected}
                           className={`p-1 rounded transition-colors ${
                             isSelected ? "text-amber-400" : "text-ink-faint hover:text-amber-400"
@@ -686,7 +688,7 @@ export default function ScenesView({
                   onClick={() => setCreateVersionOpen(true)}
                   className="px-2.5 py-1.5 rounded text-xs font-medium border border-dashed border-line-strong text-ink-secondary hover:border-ink-muted hover:text-ink inline-flex items-center gap-1"
                 >
-                  <Plus size={12} /> Version
+                  <Plus size={12} /> {t("entity.scene-version")}
                 </button>
 
                 {effectiveVersion && (
@@ -699,7 +701,7 @@ export default function ScenesView({
                   ) : (
                     <button
                       onClick={() => setConfirmDeleteVersion(true)}
-                      title="Version löschen"
+                      title={t("scenes.deleteVersion")}
                       className="text-ink-faint hover:text-red-400 transition-colors"
                     >
                       <Trash2 size={14} />
@@ -720,12 +722,12 @@ export default function ScenesView({
               <div className="mt-6">
                 <div className="flex items-center justify-between mb-2">
                   <h2 className="text-sm font-semibold text-ink-secondary uppercase tracking-wide">
-                    {sceneVersions.length === 1 ? "Text" : `Version ${effectiveVersion.label || effectiveVersion.id}`}
+                    {sceneVersions.length === 1 ? t("diff.text") : t("scenes.versionName", { version: effectiveVersion.label || effectiveVersion.id })}
                   </h2>
                   <div className="flex items-center gap-3">
                     <Dropdown
-                      value={effectiveVersion.status ?? ""}
-                      options={STATUS_DROPDOWN_OPTIONS}
+                      value={statusStage(effectiveVersion.status).key}
+                      options={STATUS_DROPDOWN_OPTIONS.map((option) => ({ ...option, label: t(`status.${option.value || "new"}`) }))}
                       onChange={setVersionStatus}
                       showEmptyOption={false}
                       className="w-36 shrink-0"
@@ -735,13 +737,13 @@ export default function ScenesView({
                       className="text-xs inline-flex items-center gap-1 text-ink-secondary hover:text-ink"
                     >
                       <Edit3 size={12} />
-                      Schreiben
+                      {t("nav.editor")}
                     </button>
                     {sceneVersions.length === 1 && (
                       <>
                         <button
                           onClick={() => setCreateVersionOpen(true)}
-                          title="Weitere Version anlegen"
+                          title={t("scenes.addVersion")}
                           className="text-ink-faint hover:text-ink-secondary transition-colors"
                         >
                           <Plus size={13} />
@@ -755,7 +757,7 @@ export default function ScenesView({
                         ) : (
                           <button
                             onClick={() => setConfirmDeleteVersion(true)}
-                            title="Version löschen"
+                            title={t("scenes.deleteVersion")}
                             className="text-ink-faint hover:text-red-400 transition-colors"
                           >
                             <Trash2 size={13} />
@@ -768,9 +770,9 @@ export default function ScenesView({
 
                 {/* Beats */}
                 <div className="mb-4">
-                  <h3 className="text-xs text-ink-muted uppercase tracking-wide mb-2">Beats</h3>
+                  <h3 className="text-xs text-ink-muted uppercase tracking-wide mb-2">{t("editor.beats")}</h3>
                   {beats.length === 0 ? (
-                    <p className="text-sm text-ink-faint">Keine Beats.</p>
+                    <p className="text-sm text-ink-faint">{t("scenes.noBeats")}</p>
                   ) : (
                     <ol className="space-y-1">
                       {beats.map((beat, i) => (
@@ -786,7 +788,7 @@ export default function ScenesView({
                 {/* Ausformulierung */}
                 {prose && (
                   <div>
-                    <h3 className="text-xs text-ink-muted uppercase tracking-wide mb-2">Ausformulierung</h3>
+                    <h3 className="text-xs text-ink-muted uppercase tracking-wide mb-2">{t("editor.prose")}</h3>
                     <div className="text-sm text-ink-secondary leading-relaxed">{renderMarkdown(prose)}</div>
                   </div>
                 )}
@@ -893,6 +895,7 @@ function SceneRelationFields({
   onChange: (d: Partial<Entity>) => void;
   onNavigateToEntity?: (view: string, id: string) => void;
 }) {
+  const { t } = useTranslation();
   const charTitle = (id: string) => characters.find((c) => c.id === id)?.title ?? id;
   const locTitle = (id: string) => locations.find((l) => l.id === id)?.title ?? id;
   const eventTitle = (id: string) => events.find((e) => e.id === id)?.title ?? id;
@@ -907,7 +910,7 @@ function SceneRelationFields({
       <>
         {entity.focus && (
           <RelField
-            label="Fokus"
+            label={t("editor.focus")}
             icon={Star}
             iconClassName="text-amber-400"
             title={charTitle(entity.focus)}
@@ -916,7 +919,7 @@ function SceneRelationFields({
         )}
         {entity.location && (
           <RelField
-            label="Ort"
+            label={t("entity.location")}
             icon={MapPin}
             iconClassName="text-ink-secondary"
             title={locTitle(entity.location)}
@@ -925,7 +928,7 @@ function SceneRelationFields({
         )}
         {entity.event && (
           <RelField
-            label="Event"
+            label={t("entity.event")}
             icon={GitBranch}
             iconClassName="text-ink-secondary"
             title={eventTitle(entity.event)}
@@ -934,7 +937,7 @@ function SceneRelationFields({
         )}
         {entity["timeline-after"] && (
           <RelField
-            label="Nach"
+            label={t("scenes.after")}
             icon={GitBranch}
             iconClassName="text-ink-secondary"
             title={afterTitle(entity["timeline-after"])}
@@ -948,7 +951,7 @@ function SceneRelationFields({
         )}
         {entity.characters?.length ? (
           <div className="flex items-start gap-2 text-sm">
-            <span className="text-ink-muted w-24 shrink-0 pt-1">Anwesend:</span>
+            <span className="text-ink-muted w-24 shrink-0 pt-1">{t("scenes.present")}</span>
             <div className="flex flex-wrap gap-1.5">
               {entity.characters.map((cid) => (
                 <RelationRow
@@ -1012,46 +1015,46 @@ function SceneRelationFields({
   return (
     <>
       <EntityPickerField
-        label="Fokus"
+        label={t("editor.focus")}
         value={focusId}
         options={characters.map((c) => ({ id: c.id, title: c.title }))}
         editing
-        placeholder="Kein Fokus"
+        placeholder={t("sceneContext.noFocus")}
         onChange={(id) => onChange({ ...draft, focus: id || undefined })}
       />
       <EntityPickerField
-        label="Ort"
+        label={t("entity.location")}
         value={locationId}
         options={locations.map((l) => ({ id: l.id, title: l.title }))}
         editing
-        placeholder="Kein Ort"
+        placeholder={t("sceneContext.noLocation")}
         onChange={(id) => onChange({ ...draft, location: id || undefined })}
       />
       <EntityPickerField
-        label="Event"
+        label={t("entity.event")}
         value={eventId}
         options={events.map((e) => ({ id: e.id, title: e.title }))}
         editing
-        placeholder="Kein Event"
+        placeholder={t("sceneContext.noEvent")}
         onChange={setEvent}
       />
       <EntityPickerField
-        label="Nach"
+        label={t("scenes.after")}
         value={afterId}
         options={afterOptions}
         editing
-        placeholder={eventId ? "Kein Vorgänger (erste Szene des Events)" : "Kein Vorgänger"}
+        placeholder={eventId ? t("scenes.firstInEvent") : t("scenes.noPredecessor")}
         onChange={(id) => onChange({ ...draft, "timeline-after": id || undefined })}
       />
       {eventId && (
         <p className="text-xs text-ink-muted pl-[6.5rem]">
           <GitBranch size={10} className="inline mr-1" />
-          Reihenfolge unter den Szenen dieses Events.
+          {t("scenes.eventOrder")}
         </p>
       )}
 
       <MultiEntityPickerField
-        label="Anwesend"
+        label={t("sceneContext.present")}
         value={present}
         options={characters.map((c) => ({ id: c.id, title: c.title }))}
         onChange={(ids) => onChange({ ...draft, characters: ids })}
@@ -1211,6 +1214,7 @@ function CreateVersionModal({
   onCancel: () => void;
   onCreate: (versionId: string, label: string) => Promise<void>;
 }) {
+  const { t } = useTranslation();
   const [versionId, setVersionId] = useState("");
   const [label, setLabel] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1234,39 +1238,39 @@ function CreateVersionModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-sm font-semibold text-ink">Neue Version</h3>
+          <h3 className="text-sm font-semibold text-ink">{t("scenes.newVersion")}</h3>
           <button onClick={onCancel} className="text-ink-muted hover:text-ink">
             <X size={16} />
           </button>
         </div>
-        <p className="text-xs text-ink-muted mb-3">Szene: {sceneTitle}</p>
+        <p className="text-xs text-ink-muted mb-3">{t("scenes.aboutScene", { title: sceneTitle })}</p>
 
-        <label className="block text-xs text-ink-secondary mb-1">Versions-ID</label>
+        <label className="block text-xs text-ink-secondary mb-1">{t("scenes.versionId")}</label>
         <input
           value={versionId}
           onChange={(e) => setVersionId(e.target.value)}
-          placeholder="z.B. v2"
+          placeholder={t("scenes.versionExample")}
           className="w-full bg-surface-2 border border-line-strong rounded px-3 py-1.5 text-sm text-ink mb-3 focus:outline-none focus:border-ink-muted"
         />
 
-        <label className="block text-xs text-ink-secondary mb-1">Label (optional)</label>
+        <label className="block text-xs text-ink-secondary mb-1">{t("scenes.labelOptional")}</label>
         <input
           value={label}
           onChange={(e) => setLabel(e.target.value)}
-          placeholder="z.B. Zweiter Entwurf"
+          placeholder={t("scenes.labelExample")}
           className="w-full bg-surface-2 border border-line-strong rounded px-3 py-1.5 text-sm text-ink mb-4 focus:outline-none focus:border-ink-muted"
         />
 
         <div className="flex items-center justify-end gap-2">
           <button onClick={onCancel} className="text-xs text-ink-secondary hover:text-ink px-3 py-1.5 rounded">
-            Abbrechen
+            {t("app.cancel")}
           </button>
           <button
             onClick={submit}
             disabled={busy || !versionId.trim()}
             className="text-xs bg-zinc-100 text-zinc-900 hover:bg-zinc-200 px-3 py-1.5 rounded font-medium disabled:opacity-50"
           >
-            {busy ? "Anlegen…" : "Anlegen"}
+            {t(busy ? "app.creating" : "app.create")}
           </button>
         </div>
       </div>

@@ -545,6 +545,16 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
     storyEntity ? `Story: ${storyEntity.title}` : null,
     editorEntity ? t("app.textContext", { title: editorResolution?.displayTitle }) : focused ? t("app.selectionContext", { title: focused.title }) : null,
   ].filter((line): line is string => line !== null);
+  const chatContextDetails = [
+    t("app.viewContext", { view: viewLabel(currentView) }),
+    storyEntity ? `Story: ${storyEntity.title}` : null,
+    storyPath ? t("chat.storyPath", { path: agentStoryPath ?? storyPath }) : null,
+    editorEntity
+      ? t("chat.openFile", { type: editorEntity.type, title: editorResolution?.displayTitle, id: editorResolution?.bodyKey })
+      : focused
+        ? t("chat.focusedEntry", { type: focused.type, title: focused.title, id: focused.id })
+        : null,
+  ].filter(Boolean).join(" | ");
 
   return (
     <div className="h-screen flex flex-col bg-surface-0 text-ink">
@@ -828,6 +838,7 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
           open={sidePanelOpen}
           viewId={currentView}
           chatContextSummary={chatContextSummary}
+          chatContextDetails={chatContextDetails}
           chatContext={chatContext}
           chatStoryPath={storyPath ?? ""}
         />

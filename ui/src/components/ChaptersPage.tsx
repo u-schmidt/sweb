@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** ChaptersPage — Master-Detail: Kapitel-Liste links, Detail + Szenen rechts.
  *  Editierfunktion (2 Ebenen): Inline-Edit der kurzen Metadaten (Titel)
  *  + "Open in Editor" für den langen Markdown-Body. CRUD-Zustand kommt aus
@@ -20,7 +21,6 @@ import EntityPickerField from "./shared/EntityPickerField";
 import ManuscriptSceneCard from "./ManuscriptSceneCard";
 import { flattenTimeline } from "../lib/characterPath";
 import { resolveChapterScenes, buildManuscript } from "../lib/manuscriptChapter";
-import { formatWordCount } from "../lib/sceneVersion";
 import { useEntityCrud } from "../hooks/useEntityCrud";
 import { statusStage } from "../lib/statusMeta";
 import { slugify } from "../lib/slugify";
@@ -58,6 +58,8 @@ interface Props {
 }
 
 export default function ChaptersPage({ entities, bodies, revisions, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, onNavigateToEntity, onOpenEditor, initialSelectedId, focusRequestId, onConsumeFocusRequest, scrollPositionsRef, collapsedScenesRef }: Props) {
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage;
   const {
     items: chapters,
     selected,
@@ -305,7 +307,7 @@ export default function ChaptersPage({ entities, bodies, revisions, storyPath, s
     ? [
         {
           id: "order",
-          label: "Reihenfolge",
+          label: t("chapters.order"),
           icon: ListOrdered,
           render: () => (
             <div className="flex-1 min-h-0 flex flex-col">
@@ -314,7 +316,7 @@ export default function ChaptersPage({ entities, bodies, revisions, storyPath, s
                   value=""
                   options={addSceneOptions}
                   editing
-                  placeholder="Szene hinzufügen…"
+                  placeholder={t("chapters.addScene")}
                   onChange={(id) => addScene(id)}
                   showClearOption={false}
                 />
@@ -322,7 +324,7 @@ export default function ChaptersPage({ entities, bodies, revisions, storyPath, s
               <div className="flex-1 min-h-0 overflow-auto p-2.5 space-y-1.5">
                 {scenes.length === 0 ? (
                   <p className="text-xs text-ink-faint">
-                    Noch keine Szenen zugeordnet.
+                    {t("chapters.noAssignedScenes")}
                   </p>
                 ) : (
                   scenes.map((s, index) => (
@@ -337,7 +339,7 @@ export default function ChaptersPage({ entities, bodies, revisions, storyPath, s
                       <button
                         onClick={() => moveScene(index, -1)}
                         disabled={index === 0 || saving}
-                        title="Nach oben"
+                        title={t("chapters.up")}
                         className="text-ink-muted hover:text-ink disabled:opacity-30 p-1 rounded hover:bg-surface-2 shrink-0"
                       >
                         <ChevronUp size={13} />
@@ -345,7 +347,7 @@ export default function ChaptersPage({ entities, bodies, revisions, storyPath, s
                       <button
                         onClick={() => moveScene(index, 1)}
                         disabled={index === scenes.length - 1 || saving}
-                        title="Nach unten"
+                        title={t("chapters.down")}
                         className="text-ink-muted hover:text-ink disabled:opacity-30 p-1 rounded hover:bg-surface-2 shrink-0"
                       >
                         <ChevronDown size={13} />
@@ -353,7 +355,7 @@ export default function ChaptersPage({ entities, bodies, revisions, storyPath, s
                       <button
                         onClick={() => removeScene(s.id)}
                         disabled={saving}
-                        title="Aus Kapitel entfernen"
+                        title={t("manuscriptCard.remove")}
                         className="text-ink-muted hover:text-red-400 disabled:opacity-30 p-1 rounded hover:bg-surface-2 shrink-0"
                       >
                         <X size={13} />
@@ -367,7 +369,7 @@ export default function ChaptersPage({ entities, bodies, revisions, storyPath, s
         },
         {
           id: "notes",
-          label: "Notizen",
+          label: t("editor.notes"),
           icon: StickyNote,
           render: () => (
             <InlineNotesCard key={JSON.stringify([storyPath, selected.id])} entity={selected} entityKey={selected.id} body={body} revision={revisions[selected.id] ?? null} storyPath={storyPath} onReload={onReload} />
@@ -381,14 +383,14 @@ export default function ChaptersPage({ entities, bodies, revisions, storyPath, s
     <div className="flex h-full">
       <EntityListColumn
         icon={<BookOpen size={14} className="text-ink-muted" />}
-        label="Kapitel"
+        label={t("nav.chapters")}
         items={chapters}
         selectedId={selectedId}
         onSelect={select}
         onCreate={() => setCreateOpen(true)}
-        createTitle="Neues Kapitel"
-        emptyText="Noch keine Kapitel."
-        renderSubtitle={(c) => (c.order?.length ?? 0) > 0 ? <div className="text-xs text-ink-muted truncate">{c.order!.length} Szenen</div> : null}
+        createTitle={t("chapters.new")}
+        emptyText={t("chapters.empty")}
+        renderSubtitle={(c) => (c.order?.length ?? 0) > 0 ? <div className="text-xs text-ink-muted truncate">{t("writing.sceneCount", { count: c.order!.length, formatted: c.order!.length.toLocaleString(locale) })}</div> : null}
         renderPrefix={(c) => {
           const idx = chapters.findIndex((ch) => ch.id === c.id);
           return idx >= 0 ? (
@@ -406,7 +408,7 @@ export default function ChaptersPage({ entities, bodies, revisions, storyPath, s
       {/* Rechte Spalte: Detail + Szenen */}
       <div ref={detailScrollRef} onScroll={handleDetailScroll} className="flex-1 overflow-auto p-6">
         {!selected ? (
-          <p className="text-ink-muted text-sm">Wähle ein Kapitel.</p>
+          <p className="text-ink-muted text-sm">{t("chapters.choose")}</p>
         ) : (
           <div className="max-w-3xl">
             {/* Kopf: Cover/Galerie-Streifen + Titel/Aktionen/Metadaten */}
@@ -423,7 +425,7 @@ export default function ChaptersPage({ entities, bodies, revisions, storyPath, s
               <div className="flex-1 min-w-0">
                 <EntityDetailHeader
                   title={selected.title}
-                  entityLabel="Kapitel"
+                  entityLabel={t("entity.chapter")}
                   editing={editing}
                   saving={saving}
                   confirmDelete={confirmDelete}
@@ -437,10 +439,10 @@ export default function ChaptersPage({ entities, bodies, revisions, storyPath, s
 
                 {/* Metadaten (inline editierbar) */}
                 <div className="mt-3 space-y-1.5">
-                  <InlineField label="Titel" value={editing ? (drafts.title ?? selected.title) : selected.title} editing={editing} onChange={(v) => setDrafts((d) => ({ ...d, title: v }))} />
+                  <InlineField label={t("app.title")} value={editing ? (drafts.title ?? selected.title) : selected.title} editing={editing} onChange={(v) => setDrafts((d) => ({ ...d, title: v }))} />
                   {editing ? (
                     <div>
-                      <label className="block text-xs text-ink-muted mb-1">Nach (Lese-Reihenfolge)</label>
+                      <label className="block text-xs text-ink-muted mb-1">{t("chapters.afterReading")}</label>
                       <Dropdown
                         value={drafts.after ?? ""}
                         options={chapters
@@ -452,17 +454,17 @@ export default function ChaptersPage({ entities, bodies, revisions, storyPath, s
                             colorClass: "text-ink-secondary",
                           }))}
                         onChange={(v) => setDrafts((d) => ({ ...d, after: v }))}
-                        placeholder="— Anfang (vor allem) —"
+                        placeholder={t("entryForm.start")}
                         className="w-full"
                       />
                     </div>
                   ) : (
                     <div className="flex items-center gap-2 text-sm">
-                      <span className="text-ink-muted w-24 shrink-0">Nach:</span>
+                      <span className="text-ink-muted w-24 shrink-0">{t("chapters.after")}</span>
                       <span className="text-ink-secondary">
                         {selected.after
                           ? chapters.find((c) => c.id === selected.after)?.title ?? selected.after
-                          : "Anfang (vor allem)"}
+                          : t("chapters.first")}
                       </span>
                     </div>
                   )}
@@ -484,8 +486,10 @@ export default function ChaptersPage({ entities, bodies, revisions, storyPath, s
             <div className="mt-6">
               <div className="flex items-center gap-2 mb-2 flex-wrap">
                 <h2 className="text-sm font-semibold text-ink-secondary uppercase tracking-wide">
-                  Manuskript ({scenes.length} Szene{scenes.length === 1 ? "" : "n"}
-                  {totalWords > 0 ? `, ${formatWordCount(totalWords)} Wörter` : ""})
+                  {t("chapters.manuscript", { summary: new Intl.ListFormat(locale).format([
+                    t("writing.sceneCount", { count: scenes.length, formatted: scenes.length.toLocaleString(locale) }),
+                    ...(totalWords > 0 ? [t("story.words", { count: totalWords, formatted: totalWords.toLocaleString(locale) })] : []),
+                  ]) })}
                 </h2>
                 {/* Alle Szenen des Manuskripts ein-/ausklappen — nur sichtbar,
                     wenn es überhaupt Szenen gibt. Die Einzel-Collapse-Buttons
@@ -495,8 +499,8 @@ export default function ChaptersPage({ entities, bodies, revisions, storyPath, s
                     <button
                       onClick={() => collapseAll(scenes.map((s) => s.id))}
                       disabled={saving}
-                      title="Alle Szenen einklappen"
-                      aria-label="Alle Szenen einklappen"
+                      title={t("chapters.collapseAll")}
+                      aria-label={t("chapters.collapseAll")}
                       className="text-ink-muted hover:text-ink disabled:opacity-30 p-1 rounded hover:bg-surface-2"
                     >
                       <ChevronsUp size={14} />
@@ -504,8 +508,8 @@ export default function ChaptersPage({ entities, bodies, revisions, storyPath, s
                     <button
                       onClick={() => expandAll(scenes.map((s) => s.id))}
                       disabled={saving}
-                      title="Alle Szenen ausklappen"
-                      aria-label="Alle Szenen ausklappen"
+                      title={t("chapters.expandAll")}
+                      aria-label={t("chapters.expandAll")}
                       className="text-ink-muted hover:text-ink disabled:opacity-30 p-1 rounded hover:bg-surface-2"
                     >
                       <ChevronsDown size={14} />
@@ -517,14 +521,13 @@ export default function ChaptersPage({ entities, bodies, revisions, storyPath, s
               {missingSelectionCount > 0 && (
                 <p className="text-xs text-amber-400 mb-3 flex items-center gap-1.5">
                   <AlertTriangle size={12} className="shrink-0" />
-                  {missingSelectionCount} Szene{missingSelectionCount === 1 ? "" : "n"} ohne
-                  explizit ausgewählte Version — es wird jeweils die erste vorhandene gezeigt.
+                  {t("chapters.missingSelection", { count: missingSelectionCount })}
                 </p>
               )}
 
               {scenes.length === 0 ? (
                 <p className="text-sm text-ink-faint">
-                  Diesem Kapitel sind noch keine Szenen zugeordnet. Füge oben eine Szene hinzu.
+                  {t("chapters.noScenesHint")}
                 </p>
               ) : (
                 <div className="space-y-3">
@@ -586,6 +589,7 @@ function CreateChapterModal({
   onSaved: (id: string) => Promise<void>;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   const [name, setName] = useState("");
   const [id, setId] = useState("");
   const [after, setAfter] = useState("");
@@ -608,7 +612,7 @@ function CreateChapterModal({
 
   async function save() {
     if (!name.trim() || !finalId || duplicate) {
-      setError("Titel und ID dürfen nicht leer sein.");
+      setError(t("document.missingFields"));
       return;
     }
     setSaving(true);
@@ -635,7 +639,7 @@ function CreateChapterModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-sm font-semibold text-ink">Neues Kapitel</h2>
+          <h2 className="text-sm font-semibold text-ink">{t("chapters.new")}</h2>
           <button onClick={onClose} className="text-ink-muted hover:text-ink">
             <X size={16} />
           </button>
@@ -643,7 +647,7 @@ function CreateChapterModal({
 
         <div className="space-y-3">
           <div>
-            <label className="block text-xs text-ink-muted mb-1">Titel</label>
+            <label className="block text-xs text-ink-muted mb-1">{t("app.title")}</label>
             <input
               value={name}
               onChange={(e) => onNameChange(e.target.value)}
@@ -652,17 +656,17 @@ function CreateChapterModal({
             />
           </div>
           <div>
-            <label className="block text-xs text-ink-muted mb-1">ID (Slug)</label>
+            <label className="block text-xs text-ink-muted mb-1">{t("entryForm.slug")}</label>
             <input
               value={id}
               onChange={(e) => setId(slugify(e.target.value))}
               className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:border-ink-muted outline-none"
             />
-            {finalId && <p className="text-xs text-ink-muted mt-1">Wird zu: {finalId}</p>}
-            {duplicate && <p className="text-xs text-red-400 mt-1">ID existiert bereits.</p>}
+            {finalId && <p className="text-xs text-ink-muted mt-1">{t("entryForm.resolvedId", { id: finalId })}</p>}
+            {duplicate && <p className="text-xs text-red-400 mt-1">{t("entryForm.duplicateId")}</p>}
           </div>
           <div>
-            <label className="block text-xs text-ink-muted mb-1">Nach (optional)</label>
+            <label className="block text-xs text-ink-muted mb-1">{t("sceneCreate.after")}</label>
             <Dropdown
               value={after}
               options={chapters.map((c) => ({
@@ -672,7 +676,7 @@ function CreateChapterModal({
                 colorClass: "text-ink-secondary",
               }))}
               onChange={setAfter}
-              placeholder="— Anfang (vor allem) —"
+              placeholder={t("entryForm.start")}
               className="w-full"
             />
           </div>
@@ -682,14 +686,14 @@ function CreateChapterModal({
 
         <div className="flex items-center justify-end gap-2 mt-5">
           <button onClick={onClose} className="text-xs text-ink-secondary hover:text-ink px-3 py-1.5 rounded">
-            Abbrechen
+            {t("app.cancel")}
           </button>
           <button
             onClick={save}
             disabled={saving || !name.trim() || !finalId || duplicate}
             className="text-xs bg-ink text-surface-0 px-3 py-1.5 rounded hover:opacity-90 disabled:opacity-40"
           >
-            {saving ? "Anlegen…" : "Anlegen"}
+            {t(saving ? "app.creating" : "app.create")}
           </button>
         </div>
       </div>

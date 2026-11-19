@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** ManuscriptSceneCard — eine Szene im Manuskript-Lesefluss. Ursprünglich
  *  Teil von ChaptersPage (siehe docs/devlog.md, "manuscript-first
  *  chapter view"), hierher ausgelagert, damit sowohl ChaptersPage (ein
@@ -46,7 +47,7 @@ import type { Entity } from "../types";
 import CodeMirrorEditor from "./CodeMirrorEditor";
 import { renderMarkdown } from "../lib/markdown";
 import { statusStage } from "../lib/statusMeta";
-import { extractProse, wordCount, formatWordCount, editableSceneVersionParts } from "../lib/sceneVersion";
+import { extractProse, wordCount, editableSceneVersionParts } from "../lib/sceneVersion";
 
 
 
@@ -101,6 +102,7 @@ function BoundManuscriptSceneCard({
   };
 }) {
   const { draft: sharedDraft, snapshot, editField } = useEntityDraft({ storyPath, entityKey: `${s.id}::${effectiveVersion?.id ?? ""}`, entity: effectiveVersion, body: rawBody, revision, onReload });
+  const { t, i18n } = useTranslation();
   const stage = statusStage(effectiveVersion?.status);
   // `null` = Body folgt nicht der Beats/Ausformulierung-Konvention (siehe
   // splitSceneVersionBody) — dann bleibt es beim reinen Lesen + Verweis auf
@@ -138,7 +140,7 @@ function BoundManuscriptSceneCard({
 
   const proseBody = !effectiveVersion ? (
     <p className="text-xs text-ink-faint italic">
-      {sceneVersions.length === 0 ? "Noch keine Version angelegt." : "Diese Version hat noch keine Ausformulierung."}
+      {t(sceneVersions.length === 0 ? "manuscriptCard.noVersions" : "manuscriptCard.noProse")}
     </p>
   ) : canEditInline ? (
     editing ? (
@@ -156,7 +158,7 @@ function BoundManuscriptSceneCard({
             onClick={() => { void sharedDraft.flush(); setEditing(false); }}
             className="ml-auto text-[11px] text-ink-muted hover:text-ink-secondary"
           >
-            Fertig
+            {t("entryForm.done")}
           </button>
         </div>
       </>
@@ -169,8 +171,8 @@ function BoundManuscriptSceneCard({
       <div className="group relative -mx-1.5 -my-1 px-1.5 py-1 rounded">
         <button
           onClick={() => setEditing(true)}
-          title="Bearbeiten"
-          aria-label="Ausformulierung bearbeiten"
+          title={t("markdownEditor.edit")}
+          aria-label={t("manuscriptCard.editProse")}
           className="absolute top-0.5 right-0.5 text-ink-faint hover:text-ink-secondary opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded hover:bg-surface-2"
         >
           <Pencil size={11} />
@@ -179,7 +181,7 @@ function BoundManuscriptSceneCard({
           <div className="text-sm text-ink-secondary leading-relaxed">{renderMarkdown(draft)}</div>
         ) : (
           <p className="text-xs text-ink-faint italic">
-            Diese Version hat noch keine Ausformulierung — über das Stift-Symbol schreiben.
+            {t("manuscriptCard.noProseEdit")}
           </p>
         )}
       </div>
@@ -187,7 +189,7 @@ function BoundManuscriptSceneCard({
   ) : staticProse ? (
     <div className="text-sm text-ink-secondary leading-relaxed">{renderMarkdown(staticProse)}</div>
   ) : (
-    <p className="text-xs text-ink-faint italic">Diese Version hat noch keine Ausformulierung.</p>
+    <p className="text-xs text-ink-faint italic">{t("manuscriptCard.noProse")}</p>
   );
 
   if (readingMode) {
@@ -206,7 +208,7 @@ function BoundManuscriptSceneCard({
             e.preventDefault();
             onToggleCollapsed();
           }}
-          title={isCollapsed ? "Ausformulierung einblenden" : "Ausformulierung ausblenden"}
+          title={t(isCollapsed ? "manuscriptCard.showProse" : "manuscriptCard.hideProse")}
           className="group/header flex items-center gap-2 text-xs text-ink-faint mb-2 cursor-pointer hover:text-ink-muted"
         >
           <span className="text-ink-faint p-0.5 -ml-0.5 rounded shrink-0">
@@ -218,7 +220,7 @@ function BoundManuscriptSceneCard({
                 e.stopPropagation();
                 onNavigateToEntity?.("characters", s.focus!);
               }}
-              title={`Fokus: ${focusName}`}
+              title={t("writing.focus", { name: focusName })}
               className="inline-flex items-center gap-1 hover:text-ink-secondary shrink-0"
             >
               <Star size={10} className="text-amber-400" />
@@ -250,19 +252,19 @@ function BoundManuscriptSceneCard({
               {effectiveVersion && (
                 <button
                   onClick={() => onOpenEditor?.(`${s.id}::${effectiveVersion.id}`)}
-                  title={`Szene schreiben: ${s.title} — ${effectiveVersion.label || effectiveVersion.id}`}
-                  aria-label={`Szene schreiben: ${s.title}`}
+                  title={t("manuscriptCard.writeSceneVersion", { title: s.title, version: effectiveVersion.label || effectiveVersion.id })}
+                  aria-label={t("manuscriptCard.writeScene", { title: s.title })}
                   className="inline-flex items-center gap-1 text-ink-secondary hover:text-ink px-2 py-1 rounded border border-line hover:bg-surface-2 focus-visible:outline focus-visible:outline-2"
                 >
-                  <Edit3 size={12} /> Schreiben
+                  <Edit3 size={12} /> {t("nav.editor")}
                 </button>
               )}
               {chapterActions && (
                 <div ref={menuRef} className="relative">
                   <button
                     onClick={() => setMenuOpen((v) => !v)}
-                    title="Struktur bearbeiten"
-                    aria-label="Struktur bearbeiten"
+                    title={t("manuscriptCard.editStructure")}
+                    aria-label={t("manuscriptCard.editStructure")}
                     className="opacity-60 group-hover/header:opacity-100 focus-visible:opacity-100 transition-opacity text-ink-faint hover:text-ink-secondary p-0.5 rounded hover:bg-surface-2"
                   >
                     <MoreHorizontal size={12} />
@@ -274,14 +276,14 @@ function BoundManuscriptSceneCard({
                         disabled={!chapterActions.splitAfter}
                         className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-ink-secondary hover:bg-surface-2 disabled:opacity-30 disabled:hover:bg-transparent"
                       >
-                        <Scissors size={12} className="shrink-0" /> Kapitel nach dieser Szene teilen
+                        <Scissors size={12} className="shrink-0" /> {t("manuscriptCard.splitAfter")}
                       </button>
                       <button
                         onClick={() => runChapterAction(chapterActions.splitBefore)}
                         disabled={!chapterActions.splitBefore}
                         className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-ink-secondary hover:bg-surface-2 disabled:opacity-30 disabled:hover:bg-transparent"
                       >
-                        <Scissors size={12} className="shrink-0" /> Kapitel vor dieser Szene teilen
+                        <Scissors size={12} className="shrink-0" /> {t("manuscriptCard.splitBefore")}
                       </button>
                       <div className="my-1 border-t border-line/60" />
                       <button
@@ -289,23 +291,23 @@ function BoundManuscriptSceneCard({
                         disabled={!chapterActions.moveToPreviousChapter}
                         className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-ink-secondary hover:bg-surface-2 disabled:opacity-30 disabled:hover:bg-transparent"
                       >
-                        <ArrowLeft size={12} className="shrink-0" /> Ins vorherige Kapitel verschieben
+                        <ArrowLeft size={12} className="shrink-0" /> {t("manuscriptCard.movePrev")}
                       </button>
                       <button
                         onClick={() => runChapterAction(chapterActions.moveToNextChapter)}
                         disabled={!chapterActions.moveToNextChapter}
                         className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-ink-secondary hover:bg-surface-2 disabled:opacity-30 disabled:hover:bg-transparent"
                       >
-                        <ArrowRight size={12} className="shrink-0" /> Ins nächste Kapitel verschieben
+                        <ArrowRight size={12} className="shrink-0" /> {t("manuscriptCard.moveNext")}
                       </button>
                       <div className="my-1 border-t border-line/60" />
                       <button
                         onClick={() => runChapterAction(chapterActions.removeFromChapter)}
                         disabled={!chapterActions.removeFromChapter}
-                        title="Szene und Text bleiben erhalten"
+                        title={t("manuscriptCard.keepScene")}
                         className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-ink-secondary hover:bg-surface-2 disabled:opacity-30 disabled:hover:bg-transparent"
                       >
-                        <Unlink size={12} className="shrink-0" /> Aus Kapitel entfernen
+                        <Unlink size={12} className="shrink-0" /> {t("manuscriptCard.remove")}
                       </button>
                     </div>
                   )}
@@ -336,7 +338,7 @@ function BoundManuscriptSceneCard({
           e.preventDefault();
           onToggleCollapsed();
         }}
-        title={isCollapsed ? "Ausformulierung einblenden" : "Ausformulierung ausblenden"}
+        title={t(isCollapsed ? "manuscriptCard.showProse" : "manuscriptCard.hideProse")}
         className="flex items-center gap-2 px-3 py-2 bg-surface-1/60 flex-wrap cursor-pointer hover:bg-surface-2/60 transition-colors"
       >
         <span className="text-ink-muted p-0.5 rounded shrink-0">
@@ -354,7 +356,7 @@ function BoundManuscriptSceneCard({
               e.stopPropagation();
               onNavigateToEntity?.("characters", s.focus!);
             }}
-            title={`Fokus: ${focusName}`}
+            title={t("writing.focus", { name: focusName })}
             className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-full border border-line-strong bg-surface-1/60 text-ink-secondary hover:text-ink hover:border-ink-muted shrink-0"
           >
             <Star size={10} className="text-amber-400" />
@@ -381,16 +383,16 @@ function BoundManuscriptSceneCard({
             {sceneVersions.length > 1 && !selectedVersion && (
               <span
                 className="text-[10px] text-amber-400 shrink-0"
-                title="Nicht explizit als finale Version markiert (siehe Szenen-Ansicht)"
+                title={t("manuscriptCard.notSelectedHint")}
               >
-                nicht ausgewählt
+                {t("manuscriptCard.notSelected")}
               </span>
             )}
-            <span className="text-[10px] text-ink-faint shrink-0">{formatWordCount(words)} Wörter</span>
+            <span className="text-[10px] text-ink-faint shrink-0">{t("story.words", { count: words, formatted: words.toLocaleString(i18n.resolvedLanguage) })}</span>
           </>
         ) : (
           <span className="text-xs text-red-400 shrink-0">
-            {sceneVersions.length === 0 ? "Keine Version vorhanden" : "Keine Version ausgewählt"}
+            {t(sceneVersions.length === 0 ? "manuscriptSelection.noVersions" : "manuscriptCard.noSelection")}
           </span>
         )}
         {s.event && <span className="text-[10px] text-ink-muted shrink-0">{s.event}</span>}
@@ -400,7 +402,7 @@ function BoundManuscriptSceneCard({
               statt links zu flattern. */}
           {stage.key !== "" && (
             <span className={`text-[10px] px-1.5 py-0.5 rounded-full border shrink-0 ${stage.badgeClass}`}>
-              {stage.label}
+              {t(`status.${stage.key || "new"}`)}
             </span>
           )}
           {effectiveVersion && (
@@ -409,11 +411,11 @@ function BoundManuscriptSceneCard({
                 e.stopPropagation();
                 onOpenEditor?.(`${s.id}::${effectiveVersion.id}`);
               }}
-              title={`Szene schreiben: ${s.title} — ${effectiveVersion.label || effectiveVersion.id}`}
-              aria-label={`Szene schreiben: ${s.title}`}
+              title={t("manuscriptCard.writeSceneVersion", { title: s.title, version: effectiveVersion.label || effectiveVersion.id })}
+              aria-label={t("manuscriptCard.writeScene", { title: s.title })}
               className="text-xs inline-flex items-center gap-1 text-ink-secondary hover:text-ink px-2 py-1 rounded border border-line hover:bg-surface-2"
             >
-              <Edit3 size={13} /> Schreiben
+              <Edit3 size={13} /> {t("nav.editor")}
             </button>
           )}
         </div>

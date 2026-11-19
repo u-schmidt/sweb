@@ -41,11 +41,12 @@ interface Props {
   open: boolean;
   viewId: string;
   chatContextSummary: string[];
+  chatContextDetails: string;
   chatContext: string;
   chatStoryPath: string;
 }
 
-export default function SidePanel({ onClose, onOpen, open, viewId, chatContextSummary, chatContext, chatStoryPath }: Props) {
+export default function SidePanel({ onClose, onOpen, open, viewId, chatContextSummary, chatContextDetails, chatContext, chatStoryPath }: Props) {
   const { t } = useTranslation();
   const publishedTabs = useSidePanelTabs();
   const [width, setWidth] = useState<number>(loadStoredWidth);
@@ -61,7 +62,7 @@ export default function SidePanel({ onClose, onOpen, open, viewId, chatContextSu
     id: "chat",
     label: "Chat",
     icon: Bot,
-    render: () => <ChatPanel context={chatContext} contextSummary={chatContextSummary} storyPath={chatStoryPath} input={chatInput} onInputChange={setChatInput} />,
+    render: () => <ChatPanel context={chatContext} contextSummary={chatContextSummary} contextDetails={chatContextDetails} storyPath={chatStoryPath} input={chatInput} onInputChange={setChatInput} />,
   };
   const tabs = [...publishedTabs, chatTab];
   const activeTab = tabs.find((t) => t.id === tabsByView[viewId]) ?? tabs[0];

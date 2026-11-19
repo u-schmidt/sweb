@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import { Eye, Pencil } from "lucide-react";
 import { useEntityDraft } from "../../hooks/useEntityDraft";
@@ -11,6 +12,7 @@ export default function InlineNotesCard({ entity, entityKey, body, revision, sto
   entity: Entity | null; entityKey: string; body: string; revision: string | null; storyPath: string;
   onReload: () => Promise<void>; sceneVersion?: boolean;
 }) {
+  const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
   const { draft, snapshot, editField } = useEntityDraft({ storyPath, entityKey, entity, body, revision, onReload });
   const parts = sceneVersion ? editableSceneVersionParts(snapshot.body) : null;
@@ -19,9 +21,9 @@ export default function InlineNotesCard({ entity, entityKey, body, revision, sto
   return (
     <div className="flex-1 min-h-0 flex flex-col p-2.5">
       <div className="flex items-center justify-between mb-1.5">
-        <span className="text-[10px] uppercase tracking-wide text-ink-faint">Notizen</span>
+        <span className="text-[10px] uppercase tracking-wide text-ink-faint">{t("editor.notes")}</span>
         {canEdit && (
-          <button onClick={() => { if (editing) void draft.flush(); setEditing(!editing); }} title={editing ? "Vorschau" : "Bearbeiten"} className="text-ink-faint hover:text-ink-muted p-0.5">
+          <button onClick={() => { if (editing) void draft.flush(); setEditing(!editing); }} title={t(editing ? "markdownEditor.preview" : "markdownEditor.edit")} className="text-ink-faint hover:text-ink-muted p-0.5">
             {editing ? <Eye size={12} /> : <Pencil size={12} />}
           </button>
         )}
@@ -32,11 +34,11 @@ export default function InlineNotesCard({ entity, entityKey, body, revision, sto
         ) : text.trim() ? (
           <div className="text-xs text-ink-secondary leading-relaxed">{renderMarkdown(text)}</div>
         ) : !entity ? (
-          <p className="text-xs text-ink-faint">Keine Version vorhanden.</p>
+          <p className="text-xs text-ink-faint">{t("inlineNotes.noVersion")}</p>
         ) : canEdit ? (
-          <p className="text-xs text-ink-faint italic">Keine Notizen.</p>
+          <p className="text-xs text-ink-faint italic">{t("inlineNotes.none")}</p>
         ) : (
-          <p className="text-xs text-ink-faint italic">Body-Format hier nicht editierbar — im vollen Editor bearbeiten.</p>
+          <p className="text-xs text-ink-faint italic">{t("inlineNotes.unsupported")}</p>
         )}
       </div>
       <DraftFeedback draft={draft} snapshot={snapshot} showSaved={editing} />

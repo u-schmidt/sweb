@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** EntityDiffView — "Was hat sich geändert"-Zusammenfassung für einen
  *  Chat-Turn. Bekommt das Ergebnis von git_diff_turn (siehe src/diff.rs)
  *  und zeigt es in Begriffen der Entitäten statt als rohen Datei-Diff:
@@ -55,21 +56,42 @@ const TYPE_ICONS: Record<string, LucideIcon> = {
   document: FileText,
 };
 
-const TYPE_LABELS: Record<string, string> = {
-  scene: "Szene",
-  character: "Charakter",
-  location: "Ort",
-  chapter: "Kapitel",
-  event: "Event",
-  concept: "Konzept",
-  "scene-version": "Szenen-Version",
-  story: "Story",
-  document: "Dokument",
+// Older and current diff payloads use German field labels. Keep saved diffs readable in either UI language.
+const DIFF_FIELD_KEYS: Record<string, string> = {
+  "Typ": "type",
+  "Titel": "title",
+  "Status": "status",
+  "Fokus": "focus",
+  "Charaktere": "characters",
+  "Ort": "location",
+  "Kapitel": "chapter",
+  "Zeitlicher Vorgänger": "timelinePredecessor",
+  "Event": "event",
+  "Datum": "date",
+  "Gewählte Version": "selectedVersion",
+  "Rolle": "role",
+  "Art": "kind",
+  "Aliase": "aliases",
+  "Beziehungen": "relationships",
+  "Übergeordneter Ort": "parentLocation",
+  "Szene": "scene",
+  "Label": "label",
+  "Genre": "genre",
+  "Welt-Lore": "worldLore",
+  "Guidelines": "guidelines",
+  "Reihenfolge": "order",
+  "Vorgänger-Kapitel": "previousChapter",
+  "Beschreibung": "description",
+  "Wichtigkeit": "importance",
+  "Kategorie": "category",
+  "Bilder": "images",
+  "Glossar": "glossary"
 };
 
 function EntityCard({ change, onShowDiff }: { change: EntityDiff; onShowDiff: (change: EntityDiff) => void }) {
+  const { t } = useTranslation();
   const Icon = TYPE_ICONS[change.entity_type] ?? FileText;
-  const label = TYPE_LABELS[change.entity_type] ?? change.entity_type;
+  const label = t(change.entity_type === "story" ? "nav.story" : `entity.${change.entity_type}`, { defaultValue: change.entity_type });
   const title = change.title || change.entity_id;
   // Bei added/removed ist genau einer der beiden Stände vorhanden (siehe
   // EntityDiff.body_before/body_after in src/diff.rs) — der Diff-Button zeigt
@@ -95,17 +117,17 @@ function EntityCard({ change, onShowDiff }: { change: EntityDiff; onShowDiff: (c
                 : "bg-negative-bg text-negative-text"
             }`}
           >
-            {change.kind === "added" ? "Neu" : "Gelöscht"}
+            {t(change.kind === "added" ? "diff.added" : "diff.removed")}
           </span>
         )}
         {hasBody && (
           <button
             onClick={() => onShowDiff(change)}
-            title="Diff des Textinhalts anzeigen"
+            title={t("diff.showText")}
             className="text-[10px] text-ink-faint hover:text-ink-secondary shrink-0 ml-auto inline-flex items-center gap-1"
           >
             <GitCompare size={11} />
-            Diff
+            {t("diff.diff")}
           </button>
         )}
       </div>
@@ -116,8 +138,8 @@ function EntityCard({ change, onShowDiff }: { change: EntityDiff; onShowDiff: (c
           ))}
           {change.body_changed && (
             <div className="flex justify-between items-baseline gap-3 py-0.5 text-[12px]">
-              <span className="text-ink-secondary">Text</span>
-              <span className="text-ink-faint">geändert</span>
+              <span className="text-ink-secondary">{t("diff.text")}</span>
+              <span className="text-ink-faint">{t("diff.changed")}</span>
             </div>
           )}
         </div>
@@ -127,10 +149,13 @@ function EntityCard({ change, onShowDiff }: { change: EntityDiff; onShowDiff: (c
 }
 
 function FieldRow({ field }: { field: FieldDiff }) {
+  const { t } = useTranslation();
+  const fieldKey = DIFF_FIELD_KEYS[field.field];
+  const label = fieldKey ? t(`diffFields.${fieldKey}`) : field.field;
   if (field.kind === "scalar") {
     return (
       <div className="flex justify-between items-baseline gap-3 py-0.5 text-[12px]">
-        <span className="text-ink-secondary shrink-0">{field.field}</span>
+        <span className="text-ink-secondary shrink-0">{label}</span>
         <span className="text-right truncate">
           {field.before && <span className="text-ink-faint line-through">{field.before}</span>}
           {field.before && field.after && <span className="text-ink-faint mx-1">→</span>}
@@ -141,7 +166,7 @@ function FieldRow({ field }: { field: FieldDiff }) {
   }
   return (
     <div className="flex justify-between items-baseline gap-3 py-0.5 text-[12px]">
-      <span className="text-ink-secondary shrink-0">{field.field}</span>
+      <span className="text-ink-secondary shrink-0">{label}</span>
       <span className="text-right">
         {field.added.map((v, i) => (
           <span key={`a${i}`} className="inline-block bg-positive-bg text-positive-text rounded-full px-2 py-0.5 text-[11px] ml-1 mb-0.5">
@@ -168,6 +193,7 @@ export default function EntityDiffView({
   // gezielt für NUR diese Nachricht neu zu berechnen, siehe ChatPanel.tsx.
   onOpen?: () => void;
 }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [diffTarget, setDiffTarget] = useState<EntityDiff | null>(null);
   if (changes.length === 0) return null;
@@ -184,7 +210,7 @@ export default function EntityDiffView({
         className="flex items-center gap-1.5 text-[12px] text-ink-secondary hover:text-ink w-full"
       >
         <GitCompare size={12} className="shrink-0" />
-        {changes.length} {changes.length === 1 ? "Entität" : "Entitäten"} geändert
+        {t("diff.summary", { count: changes.length })}
         {open ? <ChevronDown size={12} className="ml-auto" /> : <ChevronRight size={12} className="ml-auto" />}
       </button>
       {open && (

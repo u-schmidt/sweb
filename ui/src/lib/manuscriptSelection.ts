@@ -5,8 +5,8 @@ export function manuscriptSelection(scene: Entity, versions: Entity[]) {
   const candidates = versions.filter(v => v.type === "scene-version" && v.scene === scene.id);
   const selected = scene["selected-version"];
   const matches = selected ? candidates.filter(v => v.id === selected) : [];
-  if (selected && matches.length !== 1) return { issue: true, versionId: null, label: "Manuskript-Auswahl fehlt oder ist mehrdeutig" };
-  if (matches.length === 1) return { issue: false, versionId: matches[0].id, label: `Manuskript-Version: ${matches[0].label || matches[0].id}` };
-  if (candidates.length === 1) return { issue: false, versionId: candidates[0].id, label: "Manuskript-Version: einzige Version (automatisch)" };
-  return { issue: true, versionId: null, label: candidates.length === 0 ? "Keine Version vorhanden" : "Keine Manuskript-Version gewählt" };
+  if (selected && matches.length !== 1) return { issue: true, versionId: null, reason: "missingOrAmbiguous" };
+  if (matches.length === 1) return { issue: false, versionId: matches[0].id, reason: "explicit" };
+  if (candidates.length === 1) return { issue: false, versionId: candidates[0].id, reason: "automatic" };
+  return { issue: true, versionId: null, reason: candidates.length === 0 ? "noVersions" : "noSelection" };
 }

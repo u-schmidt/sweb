@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** SceneFilter — Filter-Popover für die Szenen-Liste.
  *
  *  Sortierung der Liste selbst sitzt in EntityListColumn (showSort,
@@ -51,6 +52,7 @@ interface Props {
 }
 
 export default function SceneFilter({ filter, onChange, chapters, povs }: Props) {
+  const { t } = useTranslation();
   // offen/zu + Klick-außerhalb-schließen. `popoverRef` zeigt auf das Portal,
   // `triggerRef` auf den Button; schließe nur, wenn der Klick keins von beiden
   // trifft (das Portal hängt an document.body, weit weg vom Trigger).
@@ -109,7 +111,7 @@ export default function SceneFilter({ filter, onChange, chapters, povs }: Props)
               onClick={() => clearKey(filterKey)}
               className="text-[10px] text-ink-muted hover:text-ink-secondary"
             >
-              Zurücksetzen
+              {t("sceneFilter.reset")}
             </button>
           )}
         </div>
@@ -153,8 +155,8 @@ export default function SceneFilter({ filter, onChange, chapters, povs }: Props)
       <button
         ref={triggerRef}
         onClick={() => (open ? setOpen(false) : handleOpen())}
-        title={activeCount > 0 ? `Filter aktiv (${activeCount})` : "Szenen filtern"}
-        aria-label="Szenen filtern"
+        title={activeCount > 0 ? t("sceneFilter.active", { count: activeCount }) : t("sceneFilter.filter")}
+        aria-label={t("sceneFilter.filter")}
         className={`relative p-1 rounded transition-colors ${
           open || activeCount > 0
             ? "text-ink bg-surface-2"
@@ -179,33 +181,33 @@ export default function SceneFilter({ filter, onChange, chapters, povs }: Props)
             style={{ top: anchor.top + 4, left: anchor.left - 256 }}
           >
             <div className="flex items-center justify-between px-3 py-2 bg-surface-2/50">
-              <span className="text-xs font-semibold text-ink">Szenen filtern</span>
+              <span className="text-xs font-semibold text-ink">{t("sceneFilter.filter")}</span>
               {activeCount > 0 && (
                 <button
                   onClick={() => onChange(EMPTY_SCENE_FILTER)}
                   className="text-[10px] text-ink-muted hover:text-ink-secondary inline-flex items-center gap-1"
                 >
-                  <X size={10} /> Zurücksetzen
+                  <X size={10} /> {t("sceneFilter.reset")}
                 </button>
               )}
             </div>
             <div className="max-h-72 overflow-auto">
               <Section
-                label="Status"
+                label={t("entryForm.status")}
                 filterKey="statuses"
                 selected={filter.statuses}
                 onToggle={(id) => toggle("statuses", id)}
-                options={STATUS_STAGES.map((s) => ({ id: s.key, title: s.label }))}
+                options={STATUS_STAGES.map((s) => ({ id: s.key, title: t(`status.${s.key || "new"}`) }))}
               />
               <Section
-                label="Kapitel"
+                label={t("entity.chapter")}
                 filterKey="chapters"
                 selected={filter.chapters}
                 onToggle={(id) => toggle("chapters", id)}
                 options={chapters}
               />
               <Section
-                label="Fokus (POV)"
+                label={t("sceneFilter.pov")}
                 filterKey="povs"
                 selected={filter.povs}
                 onToggle={(id) => toggle("povs", id)}

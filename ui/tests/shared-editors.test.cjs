@@ -89,7 +89,7 @@ function harness(writeOverride) {
       change(value) { this.input().props.onChange(value); render(); },
       feedback() { return find(tree, node => node.type === 'DraftFeedback')?.props; },
       edit() {
-        const toggle = find(tree, node => node.type === 'button' && (node.props.title === 'Bearbeiten' || node.props['aria-label'] === 'Ausformulierung bearbeiten'));
+        const toggle = find(tree, node => node.type === 'button' && (node.props.title === 'markdownEditor.edit' || node.props['aria-label'] === 'manuscriptCard.editProse'));
         assert.ok(toggle); toggle.props.onClick(); render();
       } };
   }

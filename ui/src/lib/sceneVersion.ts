@@ -45,12 +45,6 @@ export function wordCount(text: string): number {
   return trimmed ? trimmed.split(/\s+/).length : 0;
 }
 
-// Tausendertrennzeichen für angezeigte Wortzahlen (z.B. "1.234") — ab ein
-// paar tausend Wörtern sonst auf einen Blick schwer lesbar.
-export function formatWordCount(n: number): string {
-  return n.toLocaleString("de-DE");
-}
-
 // ============ Strukturierter Editor (EditorView) ============
 // Anders als extractBeats/extractProse/extractNotes oben (rein lesend, für
 // die Anzeige) müssen split/join hier REVERSIBEL sein: das Ergebnis von

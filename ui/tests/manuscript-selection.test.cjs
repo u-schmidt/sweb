@@ -16,11 +16,11 @@ test('manuscript selection is independent of progress and excludes versions from
   const result = manuscriptSelection({ ...scene, 'selected-version': 'v2' }, [v1, v2, { ...v2, scene: 'other' }]);
   assert.equal(result.issue, false);
   assert.equal(result.versionId, 'v2');
-  assert.equal(result.label, 'Manuskript-Version: Second');
+  assert.equal(result.reason, 'explicit');
 });
 test('single-version fallback is explicit, while alternatives need a selection', () => {
   assert.equal(manuscriptSelection(scene, [v1]).versionId, 'v1');
-  assert.match(manuscriptSelection(scene, [v1]).label, /automatisch/);
+  assert.equal(manuscriptSelection(scene, [v1]).reason, 'automatic');
   assert.equal(manuscriptSelection(scene, [v1, v2]).issue, true);
   assert.equal(manuscriptSelection(scene, [v1, v2]).versionId, null);
 });

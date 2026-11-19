@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** ChatPanel — Chat-Tab-Inhalt im globalen SidePanel (siehe dort), der über
  *  den Hermes-API-Server (Port 8643) mit dem Agenten spricht. Nutzt die
  *  Settings (api_base_url + api_key), die in der SettingsPage hinterlegt
@@ -62,9 +63,9 @@ function freshSessionId(): string {
 // manuelle Benennung in v1, das Feld existiert aber schon für später.
 function deriveTitle(messages: Message[]): string {
   const firstUser = messages.find((m) => m.role === "user");
-  if (!firstUser) return "Neue Unterhaltung";
+  if (!firstUser) return "";
   const text = firstUser.content.trim().replace(/\s+/g, " ");
-  if (!text) return "Neue Unterhaltung";
+  if (!text) return "";
   return text.length > 48 ? text.slice(0, 48) + "…" : text;
 }
 
@@ -83,6 +84,7 @@ const SEND_TIMEOUT_MS = 5 * 60 * 1000;
 export default function ChatPanel({
   context,
   contextSummary,
+  contextDetails,
   storyPath,
   input,
   onInputChange: setInput,
@@ -95,6 +97,7 @@ export default function ChatPanel({
   // SidePanel und überlebt einen Wechsel zu einem anderen Werkzeug.
   context: string;
   contextSummary: string[];
+  contextDetails: string;
   input: string;
   onInputChange: (value: string) => void;
   // Story, der die Sessions gehören (siehe Kommentar oben) — leer, wenn
@@ -102,8 +105,11 @@ export default function ChatPanel({
   // (Sessions bleiben rein im Speicher dieses Panels).
   storyPath: string;
 }) {
+  const { t, i18n } = useTranslation();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<
+    { key: "chat.cancelled" | "chat.partial" | "chat.timeout" } | { detail: string } | null
+  >(null);
   const [errorKind, setErrorKind] = useState<string | null>(null);
   // Nachrichten-Index, für den gerade die Wiederherstellen-Bestätigung
   // eingeblendet ist bzw. ein git_restore läuft.
@@ -351,7 +357,7 @@ export default function ChatPanel({
           setBusy(false);
           runIdRef.current = null;
           stopTimer();
-          setError("Antwort abgebrochen.");
+          setError({ key: "chat.cancelled" });
           setErrorKind("cancelled");
           checkpoint("Nach Abbruch").then((summary) => {
             if (summary && turnIdx !== null) {
@@ -428,11 +434,11 @@ export default function ChatPanel({
     if (partial) {
       applyMessages(sessionId, (m) => [
         ...m,
-        { role: "assistant", content: partial + "\n\n*(Antwort abgebrochen — der Agent hat zu lange nicht mehr reagiert.)*" },
+        { role: "assistant", content: partial + `\n\n*(${i18n.t("chat.partialNote")})*` },
       ]);
-      setError("Antwort abgebrochen — der bisherige Text wurde übernommen.");
+      setError({ key: "chat.partial" });
     } else {
-      setError("Zeitüberschreitung — keine Antwort vom Agenten.");
+      setError({ key: "chat.timeout" });
     }
     setErrorKind("timeout");
     checkpoint("Nach Timeout").then((summary) => {
@@ -651,7 +657,7 @@ export default function ChatPanel({
         // kein JSON — roher Fehlertext verwenden
       }
       setErrorKind(kind);
-      setError(message);
+      setError({ detail: message });
       setBusy(false);
       stopTimer();
     }
@@ -670,7 +676,7 @@ export default function ChatPanel({
       await invoke("git_restore", { path, commitId });
       setConfirmRestoreIndex(null);
     } catch (e) {
-      setError(typeof e === "string" ? e : String(e));
+      setError({ detail: String(e) });
       setErrorKind("restore");
     } finally {
       setRestoringIndex(null);
@@ -720,7 +726,7 @@ export default function ChatPanel({
         activeSessionIdRef.current = nextActive;
         setActiveSessionId(nextActive);
       })
-      .catch((e) => setError(String(e)));
+      .catch((e) => setError({ detail: String(e) }));
   }
 
   const systemPrompt = context
@@ -736,7 +742,7 @@ export default function ChatPanel({
   const SESSION_LIST_CAP = 15;
   const sessionSearchTrimmed = sessionSearch.trim().toLowerCase();
   const matchingSessions = sessionSearchTrimmed
-    ? sortedSessions.filter((s) => s.title.toLowerCase().includes(sessionSearchTrimmed))
+    ? sortedSessions.filter((s) => (s.title || t("chat.new")).toLowerCase().includes(sessionSearchTrimmed))
     : sortedSessions;
   const visibleSessions =
     !sessionSearchTrimmed && !showAllSessions ? matchingSessions.slice(0, SESSION_LIST_CAP) : matchingSessions;
@@ -750,10 +756,10 @@ export default function ChatPanel({
         <div className="relative min-w-0 flex-1" ref={switcherRef}>
           <button
             onClick={() => setSwitcherOpen((o) => !o)}
-            title="Sessions"
+            title={t("chat.sessions")}
             className="w-full text-left text-sm font-semibold truncate inline-flex items-center gap-1 hover:text-ink-secondary"
           >
-            <span className="truncate">{activeSession?.title || "Neue Unterhaltung"}</span>
+            <span className="truncate">{activeSession?.title || t("chat.new")}</span>
             <ChevronDown size={12} className="shrink-0 text-ink-muted" />
           </button>
 
@@ -765,7 +771,7 @@ export default function ChatPanel({
                     type="text"
                     value={sessionSearch}
                     onChange={(e) => setSessionSearch(e.target.value)}
-                    placeholder="Sessions durchsuchen…"
+                    placeholder={t("chat.search")}
                     autoFocus
                     className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1 text-xs text-ink focus:outline-none focus:border-ink-muted"
                   />
@@ -773,9 +779,9 @@ export default function ChatPanel({
               )}
               <div className="max-h-64 overflow-auto py-1">
                 {sortedSessions.length === 0 ? (
-                  <p className="px-3 py-2 text-xs text-ink-faint">Noch keine Sessions.</p>
+                  <p className="px-3 py-2 text-xs text-ink-faint">{t("chat.empty")}</p>
                 ) : matchingSessions.length === 0 ? (
-                  <p className="px-3 py-2 text-xs text-ink-faint">Keine Treffer.</p>
+                  <p className="px-3 py-2 text-xs text-ink-faint">{t("search.empty")}</p>
                 ) : (
                   visibleSessions.map((s) => (
                     <div
@@ -796,13 +802,13 @@ export default function ChatPanel({
                         <>
                           <button onClick={() => switchSession(s.id)} className="flex-1 min-w-0 text-left" disabled={busy}>
                             <div className={`text-xs truncate ${s.id === activeSessionId ? "text-ink" : "text-ink-secondary"}`}>
-                              {s.title}
+                              {s.title || t("chat.new")}
                             </div>
-                            <div className="text-[10px] text-ink-faint">{s.messages.length} Nachrichten</div>
+                            <div className="text-[10px] text-ink-faint">{t("chat.messages", { count: s.messages.length })}</div>
                           </button>
                           <button
                             onClick={() => requestDeleteSession(s.id)}
-                            title="Session löschen"
+                            title={t("chat.deleteSession")}
                             disabled={busy}
                             className="opacity-0 group-hover:opacity-100 text-ink-faint hover:text-red-400 p-1 rounded shrink-0 disabled:opacity-0"
                           >
@@ -819,7 +825,7 @@ export default function ChatPanel({
                   onClick={() => setShowAllSessions(true)}
                   className="w-full text-left px-3 py-1.5 text-[11px] text-ink-faint hover:text-ink-secondary border-t border-line"
                 >
-                  {hiddenSessionCount} ältere Sessions anzeigen…
+                  {t("chat.showOlder", { count: hiddenSessionCount })}
                 </button>
               )}
               <button
@@ -827,7 +833,7 @@ export default function ChatPanel({
                 disabled={busy}
                 className="w-full text-left px-2 py-1.5 text-xs text-ink-secondary hover:bg-surface-2 hover:text-ink border-t border-line inline-flex items-center gap-1 disabled:opacity-40"
               >
-                <Plus size={11} /> Neue Unterhaltung
+                <Plus size={11} /> {t("chat.new")}
               </button>
             </div>
           )}
@@ -837,11 +843,11 @@ export default function ChatPanel({
       {/* Kontext-Anzeige: was der Agent gerade "sieht" */}
       {context && (
         <div className="px-4 py-2 border-b border-line bg-surface-1/50 text-xs text-ink-muted">
-          <p className="font-medium text-ink-secondary mb-1">Kontext für die nächste Nachricht</p>
+          <p className="font-medium text-ink-secondary mb-1">{t("chat.context")}</p>
           {contextSummary.map((line, index) => <p key={index} className="break-words">{line}</p>)}
           <details className="mt-1">
-            <summary className="cursor-pointer text-ink-faint hover:text-ink-secondary">Technische Details</summary>
-            <p className="mt-1 break-all">{context}</p>
+            <summary className="cursor-pointer text-ink-faint hover:text-ink-secondary">{t("chat.technical")}</summary>
+            <p className="mt-1 break-all">{contextDetails}</p>
           </details>
         </div>
       )}
@@ -850,13 +856,12 @@ export default function ChatPanel({
       <div ref={scrollRef} onScroll={handleScroll} className="flex-1 min-h-0 overflow-auto px-4 py-3 space-y-3">
         {messages.length >= warningThreshold && (
           <div className="text-xs text-amber-400 bg-amber-950/40 border border-amber-800 rounded-lg px-3 py-2">
-            Diese Session hat {messages.length} Nachrichten. Eine neue Session wird empfohlen
-            (Token-Window). <button onClick={startNewSession} className="underline underline-offset-2 hover:text-amber-200">Neu starten</button>
+            {t("chat.longSession", { count: messages.length })} <button onClick={startNewSession} className="underline underline-offset-2 hover:text-amber-200">{t("chat.restart")}</button>
           </div>
         )}
         {messages.length === 0 && !busy && (
           <p className="text-xs text-ink-faint">
-            Sprich mit dem Hermes-Agenten, um gemeinsam an der Story zu arbeiten.
+            {t("chat.emptyChat")}
           </p>
         )}
         {messages.map((m, i) => (
@@ -875,8 +880,8 @@ export default function ChatPanel({
                 {confirmRestoreIndex === i ? (
                   <ConfirmDeleteInline
                     variant="text"
-                    prompt="Story-Ordner auf den Stand vor dieser Anfrage zurücksetzen? Änderungen danach — auch aus anderen Unterhaltungen — werden verworfen (bleiben aber im Git-Verlauf wiederherstellbar)."
-                    confirmLabel="Ja, zurücksetzen"
+                    prompt={t("chat.restorePrompt")}
+                    confirmLabel={t("chat.confirmRestore")}
                     saving={restoringIndex === i}
                     onConfirm={() => restore(i, m.checkpoint_before!)}
                     onCancel={() => setConfirmRestoreIndex(null)}
@@ -885,12 +890,12 @@ export default function ChatPanel({
                   <button
                     onClick={() => setConfirmRestoreIndex(i)}
                     disabled={busy}
-                    title="Story-Ordner auf den Stand vor dieser Anfrage zurücksetzen"
-                    aria-label="Story-Ordner auf den Stand vor dieser Anfrage zurücksetzen"
+                    title={t("chat.restoreTip")}
+                    aria-label={t("chat.restoreTip")}
                     className="inline-flex items-center gap-1 text-[10px] text-ink-muted hover:text-ink-secondary disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     <RotateCcw size={13} />
-                    Wiederherstellen
+                    {t("chat.restore")}
                   </button>
                 )}
               </div>
@@ -930,31 +935,31 @@ export default function ChatPanel({
         {busy && (
           <div className="text-sm text-ink-muted inline-flex items-center gap-2">
             <Loader2 size={12} className="animate-spin" />
-            Agent denkt… ({elapsed}s)
+            {t("chat.thinking", { elapsed })}
           </div>
         )}
         {error && (
           <div className={`text-xs space-y-1 ${errorKind === "cancelled" ? "text-ink-muted" : "text-red-400"}`}>
-            <p>{error}</p>
+            <p>{"key" in error ? t(error.key) : error.detail}</p>
             {errorKind === "auth" && (
               <p className="text-ink-muted">
-                Prüfe den API-Key in den Einstellungen (Settings → Hermes-Chat).
+                {t("chat.authHelp")}
               </p>
             )}
             {errorKind === "network" && (
               <p className="text-ink-muted">
-                Der Hermes-API-Server ist nicht erreichbar. Läuft er? (Port 8643)
+                {t("chat.networkHelp")}
               </p>
             )}
             {errorKind === "timeout" && (
-              <p className="text-ink-muted">Der Server hat nicht rechtzeitig geantwortet.</p>
+              <p className="text-ink-muted">{t("chat.timeoutHelp")}</p>
             )}
             {(errorKind === "network" || errorKind === "timeout" || errorKind === "http") && (
               <button
                 onClick={retry}
                 className="text-ink-secondary hover:text-ink underline underline-offset-2"
               >
-                Erneut versuchen
+                {t("draft.retry")}
               </button>
             )}
           </div>
@@ -966,8 +971,8 @@ export default function ChatPanel({
       {showScrollDown && (
         <button
           onClick={scrollToBottom}
-          title="Nach unten scrollen"
-          aria-label="Nach unten scrollen"
+          title={t("chat.scrollDown")}
+          aria-label={t("chat.scrollDown")}
           className="absolute bottom-[170px] left-1/2 -translate-x-1/2 z-20 p-2 rounded-full bg-surface-1 border border-line-strong text-ink-secondary hover:text-ink hover:border-ink-muted shadow-lg"
         >
           <ChevronDown size={16} />
@@ -988,13 +993,13 @@ export default function ChatPanel({
                 send();
               }
             }}
-            placeholder="Nachricht an den Agenten… (Enter = senden, Shift+Enter = Zeilenumbruch)"
+            placeholder={t("chat.input")}
             rows={4}
             className="w-full bg-transparent border-0 px-3 pt-2 pb-1 text-sm text-ink focus:outline-none resize-none"
           />
           <div className="flex items-center justify-between px-2 pb-1.5 pt-0.5">
             <span className="text-[10px] text-ink-faint truncate" title={model ?? undefined}>
-              {model || "Standardmodell"}
+              {model || t("chat.defaultModel")}
             </span>
             {/* Senden im Idle-Zustand, Stop während eines laufenden Streams.
                 Stop sitzt IMMER an derselben Stelle wie Senden — Tool-Spam
@@ -1006,8 +1011,8 @@ export default function ChatPanel({
             <button
               onClick={() => (busy ? cancel() : send())}
               disabled={!busy && !input.trim()}
-              title={busy ? "Antwort abbrechen" : "Senden"}
-              aria-label={busy ? "Antwort abbrechen" : "Senden"}
+              title={t(busy ? "chat.cancel" : "chat.send")}
+              aria-label={t(busy ? "chat.cancel" : "chat.send")}
               className={
                 busy
                   ? "text-xs text-red-300 hover:text-red-200 bg-red-500/10 hover:bg-red-500/20 px-2.5 py-1 rounded inline-flex items-center gap-1"
@@ -1015,7 +1020,7 @@ export default function ChatPanel({
               }
             >
               {busy ? <Square size={12} fill="currentColor" /> : <Send size={13} />}
-              {busy ? "Stop" : null}
+              {busy ? t("chat.stop") : null}
             </button>
           </div>
         </div>

@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** BodyDiffModal — Wort-Diff des Body-Texts einer Entität, aufgerufen über
  *  den "Diff anzeigen"-Button in EntityDiffView. Rein lesend (kein
  *  Autosave/Editieren wie bei MarkdownEditor) — zeigt einfach, was sich am
@@ -26,6 +27,7 @@ interface Props {
 }
 
 export default function BodyDiffModal({ title, before, after, onClose }: Props) {
+  const { t } = useTranslation();
   useEscapeKey(onClose);
   const parts = diffWordsWithSpace(before ?? "", after ?? "");
   const hasChanges = parts.some((p) => p.added || p.removed);
@@ -38,13 +40,13 @@ export default function BodyDiffModal({ title, before, after, onClose }: Props) 
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-line gap-3 shrink-0">
           <h2 className="text-sm font-semibold text-ink truncate">{title}</h2>
-          <button onClick={onClose} title="Schließen" aria-label="Schließen" className="text-ink-muted hover:text-ink shrink-0">
+          <button onClick={onClose} title={t("app.close")} aria-label={t("app.close")} className="text-ink-muted hover:text-ink shrink-0">
             <X size={16} />
           </button>
         </div>
         <div className="flex-1 min-h-0 overflow-auto text-sm leading-relaxed p-4 whitespace-pre-wrap">
           {!hasChanges ? (
-            <p className="text-ink-faint">Keine Änderungen.</p>
+            <p className="text-ink-faint">{t("diff.empty")}</p>
           ) : (
             parts.map((part, i) => (
               <span
