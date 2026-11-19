@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::io::Read;
 use sweb::graph::{Edge, TimelineIssue, TimelineItem};
 use sweb::model::Entity;
+use sweb::versioning::GitError;
 use sweb::watcher;
 use sweb::write_error::WriteError;
 use tauri::{Emitter, Manager, State};
@@ -1012,7 +1013,7 @@ fn update_event(state: State<'_, AppState>, path: String, id: String, title: Str
 
 // Löscht eine Event-Datei. Der Nachfolger wird auf den Vorgänger umgehängt.
 #[tauri::command]
-fn delete_event(state: State<'_, AppState>, path: String, id: String) -> Result<(), String> {
+fn delete_event(state: State<'_, AppState>, path: String, id: String) -> Result<(), WriteError> {
     let root = PathBuf::from(&path);
     let result = sweb::writer::delete_event(&root, &id);
     match &result {
@@ -1058,7 +1059,7 @@ fn create_document(state: State<'_, AppState>, path: String, story: String, id: 
 
 // Löscht eine Entitäts-Datei (Character/Location) über ihre ID.
 #[tauri::command]
-fn delete_entity(state: State<'_, AppState>, path: String, id: String) -> Result<(), String> {
+fn delete_entity(state: State<'_, AppState>, path: String, id: String) -> Result<(), WriteError> {
     let root = PathBuf::from(&path);
     let result = sweb::writer::delete_entity(&root, &id);
     match &result {
@@ -1080,7 +1081,7 @@ fn create_scene_version(state: State<'_, AppState>, path: String, scene_id: Stri
 
 // Löscht eine Scene-Version-Datei über Scene-ID + Versions-ID.
 #[tauri::command]
-fn delete_scene_version(state: State<'_, AppState>, path: String, scene_id: String, version_id: String) -> Result<(), String> {
+fn delete_scene_version(state: State<'_, AppState>, path: String, scene_id: String, version_id: String) -> Result<(), WriteError> {
     let root = PathBuf::from(&path);
     let result = sweb::writer::delete_scene_version(&root, &scene_id, &version_id);
     match &result {
@@ -1124,7 +1125,7 @@ fn create_scene(
 // Benennt eine Szene um: Titel, ID, Dateien und alle Frontmatter-Verweise
 // gemeinsam (siehe writer::rename_scene).
 #[tauri::command]
-fn rename_scene(state: State<'_, AppState>, path: String, scene_id: String, new_id: String, title: String) -> Result<(), String> {
+fn rename_scene(state: State<'_, AppState>, path: String, scene_id: String, new_id: String, title: String) -> Result<(), WriteError> {
     let root = PathBuf::from(&path);
     let result = sweb::writer::rename_scene(&root, &scene_id, &new_id, &title);
     match &result {
@@ -1137,7 +1138,7 @@ fn rename_scene(state: State<'_, AppState>, path: String, scene_id: String, new_
 // Teilt eine Szene an einer Trennlinie ihrer Ausformulierung in zwei
 // (siehe writer::split_scene).
 #[tauri::command]
-fn split_scene(state: State<'_, AppState>, path: String, scene_id: String, version_id: String, marker: usize, new_id: String, title: String, focus: String) -> Result<(), String> {
+fn split_scene(state: State<'_, AppState>, path: String, scene_id: String, version_id: String, marker: usize, new_id: String, title: String, focus: String) -> Result<(), WriteError> {
     let root = PathBuf::from(&path);
     let result = sweb::writer::split_scene(&root, &scene_id, &version_id, marker, &new_id, &title, &focus);
     match &result {
@@ -1149,7 +1150,7 @@ fn split_scene(state: State<'_, AppState>, path: String, scene_id: String, versi
 
 // Löscht eine Szene inkl. aller ihrer Versionen.
 #[tauri::command]
-fn delete_scene(state: State<'_, AppState>, path: String, scene_id: String) -> Result<(), String> {
+fn delete_scene(state: State<'_, AppState>, path: String, scene_id: String) -> Result<(), WriteError> {
     let root = PathBuf::from(&path);
     let result = sweb::writer::delete_scene(&root, &scene_id);
     match &result {
@@ -1449,16 +1450,27 @@ fn update_entities_batch(state: State<'_, AppState>, path: String, updates: Vec<
     result.map(|_| ())
 }
 
+fn git_versioning_enabled(app: tauri::AppHandle) -> Result<bool, GitError> {
+    load_settings(app)
+        .map(|settings| settings.git_versioning_enabled)
+        .map_err(|detail| GitError::GitSettingsUnavailable { detail })
+}
+
+fn ensure_story_repo(root: &Path) -> Result<(), GitError> {
+    sweb::versioning::ensure_repo(root)
+        .map_err(|detail| GitError::GitRepositoryUnavailable { detail })
+}
+
 // Sorgt dafür, dass `path` ein Git-Repo ist (idempotent, siehe
 // sweb::versioning::ensure_repo) — Aufruf einmal pro Story-Öffnen, im
 // Hintergrund (nicht await-et, blockiert das Öffnen der Story nicht).
 #[tauri::command]
-fn git_init_story(path: String, app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+fn git_init_story(path: String, app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), GitError> {
     let _guard = state.git_lock.lock().unwrap();
-    if !load_settings(app)?.git_versioning_enabled {
+    if !git_versioning_enabled(app)? {
         return Ok(());
     }
-    sweb::versioning::ensure_repo(&PathBuf::from(&path))
+    ensure_story_repo(&PathBuf::from(&path))
 }
 
 // Legt einen Checkpoint-Commit an (siehe sweb::versioning::commit_snapshot),
@@ -1479,16 +1491,19 @@ fn git_checkpoint(
     message: String,
     app: tauri::AppHandle,
     state: State<'_, AppState>,
-) -> Result<Option<sweb::versioning::CommitSummary>, String> {
+) -> Result<Option<sweb::versioning::CommitSummary>, GitError> {
     let _guard = state.git_lock.lock().unwrap();
-    if !load_settings(app)?.git_versioning_enabled {
+    if !git_versioning_enabled(app)? {
         return Ok(None);
     }
     let root = PathBuf::from(&path);
-    sweb::versioning::ensure_repo(&root)?;
-    match sweb::versioning::commit_snapshot(&root, &message)? {
+    ensure_story_repo(&root)?;
+    match sweb::versioning::commit_snapshot(&root, &message)
+        .map_err(|detail| GitError::GitCheckpointFailed { detail })?
+    {
         Some(summary) => Ok(Some(summary)),
-        None => sweb::versioning::head_summary(&root),
+        None => sweb::versioning::head_summary(&root)
+            .map_err(|detail| GitError::GitCheckpointFailed { detail }),
     }
 }
 
@@ -1502,14 +1517,15 @@ fn git_commit_manual(
     message: String,
     app: tauri::AppHandle,
     state: State<'_, AppState>,
-) -> Result<Option<sweb::versioning::CommitSummary>, String> {
+) -> Result<Option<sweb::versioning::CommitSummary>, GitError> {
     let _guard = state.git_lock.lock().unwrap();
-    if !load_settings(app)?.git_versioning_enabled {
-        return Err("Git-Versionierung ist deaktiviert (Einstellungen).".to_string());
+    if !git_versioning_enabled(app)? {
+        return Err(GitError::GitDisabled);
     }
     let root = PathBuf::from(&path);
-    sweb::versioning::ensure_repo(&root)?;
+    ensure_story_repo(&root)?;
     sweb::versioning::commit_snapshot(&root, &message)
+        .map_err(|detail| GitError::GitCheckpointFailed { detail })
 }
 
 // Gibt es Änderungen seit dem letzten Commit? None = Versionierung aus (die
@@ -1519,14 +1535,16 @@ fn git_has_changes(
     path: String,
     app: tauri::AppHandle,
     state: State<'_, AppState>,
-) -> Result<Option<bool>, String> {
+) -> Result<Option<bool>, GitError> {
     let _guard = state.git_lock.lock().unwrap();
-    if !load_settings(app)?.git_versioning_enabled {
+    if !git_versioning_enabled(app)? {
         return Ok(None);
     }
     let root = PathBuf::from(&path);
-    sweb::versioning::ensure_repo(&root)?;
-    sweb::versioning::has_uncommitted_changes(&root).map(Some)
+    ensure_story_repo(&root)?;
+    sweb::versioning::has_uncommitted_changes(&root)
+        .map(Some)
+        .map_err(|detail| GitError::GitStatusFailed { detail })
 }
 
 // Setzt den Story-Ordner auf einen früheren Checkpoint zurück (siehe
@@ -1541,19 +1559,16 @@ fn git_restore(
     commit_id: String,
     app: tauri::AppHandle,
     state: State<'_, AppState>,
-) -> Result<Option<sweb::versioning::CommitSummary>, String> {
+) -> Result<Option<sweb::versioning::CommitSummary>, GitError> {
     let _guard = state.git_lock.lock().unwrap();
-    if !load_settings(app)?.git_versioning_enabled {
-        return Err("Git-Versionierung ist deaktiviert.".to_string());
+    if !git_versioning_enabled(app)? {
+        return Err(GitError::GitDisabled);
     }
     if state.chat_running.load(Ordering::Relaxed) {
-        return Err(
-            "Ein Chat-Turn läuft gerade — bitte warten oder abbrechen, bevor wiederhergestellt wird."
-                .to_string(),
-        );
+        return Err(GitError::GitRestoreChatRunning);
     }
     let root = PathBuf::from(&path);
-    sweb::versioning::ensure_repo(&root)?;
+    ensure_story_repo(&root)?;
     let result = sweb::versioning::restore_snapshot(&root, &commit_id);
     // Der Restore schreibt Dateien direkt aus den Git-Objekten, an writer:: vorbei
     // -- der Entity-Cache muss trotzdem verworfen werden, sonst zeigt der
@@ -1575,9 +1590,9 @@ fn git_diff_turn(
     before: String,
     after: String,
     app: tauri::AppHandle,
-) -> Result<Vec<sweb::diff::EntityDiff>, String> {
-    if !load_settings(app)?.git_versioning_enabled {
-        return Err("Git-Versionierung ist deaktiviert.".to_string());
+) -> Result<Vec<sweb::diff::EntityDiff>, GitError> {
+    if !git_versioning_enabled(app)? {
+        return Err(GitError::GitDisabled);
     }
     sweb::diff::diff_commits(&PathBuf::from(&path), &before, &after)
 }

@@ -37,6 +37,14 @@ pub enum WriteError {
         role: String,
     },
     InvalidStoryTitle,
+    EmptySceneTitle,
+    SplitProseMissing,
+    SplitMarkerMissing,
+    SplitTextBeforeMissing,
+    SplitTextAfterMissing,
+    RenameCleanupIncomplete {
+        detail: String,
+    },
     TimelineCycle {
         id: String,
     },
@@ -115,6 +123,14 @@ impl fmt::Display for WriteError {
             Self::InvalidDocumentRole { role } => write!(f, "Unbekannte Dokument-Rolle: {role}"),
             Self::InvalidStoryTitle => {
                 write!(f, "Aus dem Story-Titel lässt sich keine ID ableiten")
+            }
+            Self::EmptySceneTitle => f.write_str("Die Szene braucht einen Titel"),
+            Self::SplitProseMissing => f.write_str("Keine Ausformulierung in dieser Version"),
+            Self::SplitMarkerMissing => f.write_str("Diese Trennlinie gibt es nicht mehr"),
+            Self::SplitTextBeforeMissing => f.write_str("Vor dieser Trennlinie steht kein Text"),
+            Self::SplitTextAfterMissing => f.write_str("Nach dieser Trennlinie steht kein Text"),
+            Self::RenameCleanupIncomplete { detail } => {
+                write!(f, "Szene umbenannt, aber alte Dateien sind zurückgeblieben: {detail}")
             }
             Self::TimelineCycle { id } => {
                 write!(f, "Einfügen nach '{id}' würde einen Zyklus erzeugen")

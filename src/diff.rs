@@ -59,28 +59,20 @@ pub struct EntityDiff {
 // Commit-IDs sind zum Zeitpunkt des Aufrufs bereits vollständig geschriebene,
 // bereits abgeschlossene Checkpoints, deshalb ohne Sperre aufrufbar (siehe
 // git_diff_turn in src-tauri/src/lib.rs).
-pub fn diff_commits(root: &Path, before_id: &str, after_id: &str) -> Result<Vec<EntityDiff>, String> {
-    let repo = gix::open(root).map_err(|e| format!("Git-Repo konnte nicht geöffnet werden: {e}"))?;
+pub fn diff_commits(
+    root: &Path,
+    before_id: &str,
+    after_id: &str,
+) -> Result<Vec<EntityDiff>, crate::versioning::GitError> {
+    use crate::versioning::{checkpoint_tree, GitError};
 
-    let before_oid = gix::ObjectId::from_hex(before_id.as_bytes())
-        .map_err(|e| format!("Ungültige Commit-ID: {e}"))?;
-    let after_oid = gix::ObjectId::from_hex(after_id.as_bytes())
-        .map_err(|e| format!("Ungültige Commit-ID: {e}"))?;
-
-    let before_tree = repo
-        .find_commit(before_oid)
-        .map_err(|e| format!("Commit konnte nicht gelesen werden: {e}"))?
-        .tree()
-        .map_err(|e| format!("Tree konnte nicht gelesen werden: {e}"))?;
-    let after_tree = repo
-        .find_commit(after_oid)
-        .map_err(|e| format!("Commit konnte nicht gelesen werden: {e}"))?
-        .tree()
-        .map_err(|e| format!("Tree konnte nicht gelesen werden: {e}"))?;
+    let repo = gix::open(root).map_err(|e| GitError::GitRepositoryUnavailable { detail: e.to_string() })?;
+    let before_tree = checkpoint_tree(&repo, before_id)?;
+    let after_tree = checkpoint_tree(&repo, after_id)?;
 
     let changes = repo
         .diff_tree_to_tree(Some(&before_tree), Some(&after_tree), Some(gix::diff::Options::default()))
-        .map_err(|e| format!("Diff konnte nicht berechnet werden: {e}"))?;
+        .map_err(|e| GitError::GitDiffFailed { detail: e.to_string() })?;
 
     let mut result = Vec::new();
     for change in changes {

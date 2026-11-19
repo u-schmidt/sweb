@@ -139,6 +139,7 @@ let settings: Record<string, any> = {
   image_pool_path: "/mock/pool",
   default_story_folder: null,
   auto_copy_images: false,
+  git_versioning_enabled: true,
   theme: "dark",
   api_key: null,
   api_base_url: null,
@@ -178,13 +179,20 @@ let mockDirty = true;
 
 function mockCheckpoint() {
   checkpointCounter += 1;
-  const id = `mock-checkpoint-${checkpointCounter}`;
+  const id = checkpointCounter.toString(16).padStart(7, "0").padEnd(40, "f");
   checkpoints.set(id, {
     entities: entities.map((e) => ({ ...e })),
     bodies: { ...bodies },
     modifiedAt: { ...modifiedAt },
   });
-  return { id, short_id: id, timestamp: Math.floor(Date.now() / 1000) };
+  return { id, short_id: id.slice(0, 10), timestamp: Math.floor(Date.now() / 1000) };
+}
+
+function requireCheckpoint(id: string) {
+  if (!/^[a-f\d]{40}$/i.test(id)) throw { code: "git_invalid_checkpoint_id", id };
+  const checkpoint = checkpoints.get(id.toLowerCase());
+  if (!checkpoint) throw { code: "git_checkpoint_unavailable", id, detail: "Checkpoint missing in browser fixtures" };
+  return checkpoint;
 }
 
 // Ein kleiner Mock-Pool: farbige SVG-Platzhalter als data:-URIs (der Mock
@@ -611,6 +619,15 @@ function ensureNewId(id: string) {
   }
 }
 
+function requireEntity(id: string, expected?: string): AnyEntity {
+  const entity = entities.find((e) => e.type !== "scene-version" && e.id === id);
+  if (!entity) throw { code: "entity_not_found", id };
+  if (expected && entity.type !== expected) {
+    throw { code: "entity_type_mismatch", id, expected, actual: entity.type };
+  }
+  return entity;
+}
+
 export async function mockInvoke(cmd: string, args: Record<string, any>): Promise<any> {
   // Winzige künstliche Latenz, damit Ladezustände (Spinner) sichtbar bleiben.
   await new Promise((r) => setTimeout(r, 80));
@@ -667,17 +684,18 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     case "git_init_story":
       return null;
     case "git_checkpoint":
-      return mockCheckpoint();
+      return settings.git_versioning_enabled === false ? null : mockCheckpoint();
     case "git_has_changes":
-      return mockDirty;
+      return settings.git_versioning_enabled === false ? null : mockDirty;
     case "git_commit_manual": {
+      if (settings.git_versioning_enabled === false) throw { code: "git_disabled" };
       if (!mockDirty) return null;
       mockDirty = false;
       return mockCheckpoint();
     }
     case "git_restore": {
-      const snapshot = checkpoints.get(args.commitId);
-      if (!snapshot) throw `Unbekannte Checkpoint-ID (Mock): ${args.commitId}`;
+      if (settings.git_versioning_enabled === false) throw { code: "git_disabled" };
+      const snapshot = requireCheckpoint(args.commitId);
       entities = snapshot.entities.map((e) => ({ ...e }));
       bodies = { ...snapshot.bodies };
       modifiedAt = { ...snapshot.modifiedAt };
@@ -686,9 +704,9 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       return result;
     }
     case "git_diff_turn": {
-      const before = checkpoints.get(args.before);
-      const after = checkpoints.get(args.after);
-      if (!before || !after) return [];
+      if (settings.git_versioning_enabled === false) throw { code: "git_disabled" };
+      const before = requireCheckpoint(args.before);
+      const after = requireCheckpoint(args.after);
       return diffMockEntities(before.entities, after.entities, before.bodies, after.bodies);
     }
 
@@ -781,8 +799,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
 
     case "delete_entity": {
       const { id } = args;
-      const target = entities.find((e) => e.id === id);
-      if (!target) throw `Entität '${id}' nicht gefunden (Mock)`;
+      const target = requireEntity(id);
       // Wie writer.rs::delete_entity: Chapter-Löschung bereinigt
       // referenzierende Szenen, damit keine Dangling References entstehen.
       if (target.type === "chapter") {
@@ -839,8 +856,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
 
     case "delete_scene": {
       const { sceneId } = args;
-      const scene = entities.find((e) => e.id === sceneId && e.type === "scene");
-      if (!scene) throw `Szene '${sceneId}' nicht gefunden (Mock)`;
+      const scene = requireEntity(sceneId, "scene");
       const predecessor = scene.timeline_after;
       // Referenzen bereinigen — spiegelt den Rust-Fix in writer.rs::delete_scene.
       for (const e of entities) {
@@ -858,10 +874,10 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     case "rename_scene": {
       // Spiegelt writer.rs::rename_scene: Titel, ID und alle Verweise gemeinsam.
       const { sceneId, newId, title } = args;
-      const scene = entities.find((e) => e.id === sceneId && e.type === "scene");
-      if (!scene) throw `Szene '${sceneId}' nicht gefunden (Mock)`;
-      if (!String(title ?? "").trim()) throw "Der Titel darf nicht leer sein (Mock)";
-      if (newId !== sceneId && entities.some((e) => e.type !== "scene-version" && e.id === newId)) throw `Entitäts-ID '${newId}' existiert bereits (Mock)`;
+      if (!title.trim()) throw { code: "empty_scene_title" };
+      validateId(newId);
+      const scene = requireEntity(sceneId, "scene");
+      if (newId !== sceneId) ensureNewId(newId);
       scene.title = title.trim();
       if (newId === sceneId) return null;
       for (const e of entities) {
@@ -882,13 +898,17 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     case "split_scene": {
       // Vereinfachte Fassung von writer.rs::split_scene für die Browser-Vorschau.
       const { sceneId, versionId, marker, newId, title, focus } = args;
-      const scene = entities.find((e) => e.id === sceneId && e.type === "scene");
+      if (!title.trim()) throw { code: "empty_scene_title" };
+      ensureNewId(newId);
+      const scene = requireEntity(sceneId, "scene");
+      if (!entities.some((e) => e.type === "scene-version" && e.id === versionId && e.scene === sceneId)) {
+        throw { code: "entity_not_found", id: versionId };
+      }
       const key = `${sceneId}::${versionId}`;
       const body: string = bodies[key] ?? "";
-      if (!scene || !String(title ?? "").trim()) throw "Szene oder Titel fehlt (Mock)";
-      if (entities.some((e) => e.type !== "scene-version" && e.id === newId)) throw `Entitäts-ID '${newId}' existiert bereits (Mock)`;
       const lines = body.split("\n");
       const proseAt = lines.findIndex((l) => l.trim() === "## Ausformulierung");
+      if (proseAt < 0) throw { code: "split_prose_missing" };
       let end = lines.length;
       const markers: number[] = [];
       for (let i = proseAt + 1; i < lines.length; i++) {
@@ -896,8 +916,10 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
         if (/^-{3,}$/.test(lines[i].trim())) markers.push(i);
       }
       const cut = markers[marker];
-      if (proseAt < 0 || cut === undefined) throw "Diese Trennlinie gibt es nicht (Mock)";
+      if (cut === undefined) throw { code: "split_marker_missing" };
       const moved = lines.slice(cut + 1, end).join("\n").trim();
+      if (!moved) throw { code: "split_text_after_missing" };
+      if (!lines.slice(proseAt + 1, cut).join("\n").trim()) throw { code: "split_text_before_missing" };
       bodies[key] = [...lines.slice(0, cut), ...lines.slice(end)].join("\n");
       for (const e of entities) {
         if ((e.type === "scene" || e.type === "event") && e.timeline_after === sceneId) e.timeline_after = newId;
@@ -924,7 +946,9 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
 
     case "delete_scene_version": {
       const { sceneId, versionId } = args;
-      entities = entities.filter((e) => !(e.type === "scene-version" && e.id === versionId && e.scene === sceneId));
+      const idx = entities.findIndex((e) => e.type === "scene-version" && e.id === versionId && e.scene === sceneId);
+      if (idx === -1) throw { code: "entity_not_found", id: versionId };
+      entities.splice(idx, 1);
       delete bodies[`${sceneId}::${versionId}`];
       return null;
     }
@@ -964,8 +988,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
 
     case "delete_event": {
       const { id } = args;
-      const ev = entities.find((e) => e.type === "event" && e.id === id);
-      if (!ev) throw `Event '${id}' nicht gefunden (Mock)`;
+      const ev = requireEntity(id, "event");
       repointSuccessor(id, ev.timeline_after);
       entities = entities.filter((e) => !(e.type === "event" && e.id === id));
       return null;

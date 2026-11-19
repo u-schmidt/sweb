@@ -37,6 +37,37 @@ pub struct CommitSummary {
     pub timestamp: i64,
 }
 
+#[derive(Debug, serde::Serialize)]
+#[serde(tag = "code", rename_all = "snake_case")]
+pub enum GitError {
+    GitDisabled,
+    GitRestoreChatRunning,
+    GitSettingsUnavailable { detail: String },
+    GitRepositoryUnavailable { detail: String },
+    GitCheckpointFailed { detail: String },
+    GitStatusFailed { detail: String },
+    GitRestoreFailed { detail: String },
+    GitDiffFailed { detail: String },
+    GitInvalidCheckpointId { id: String },
+    GitCheckpointUnavailable { id: String, detail: String },
+}
+
+pub(crate) fn checkpoint_tree<'repo>(
+    repo: &'repo gix::Repository,
+    id: &str,
+) -> Result<gix::Tree<'repo>, GitError> {
+    let oid = gix::ObjectId::from_hex(id.as_bytes())
+        .map_err(|_| GitError::GitInvalidCheckpointId { id: id.into() })?;
+    let commit = repo.find_commit(oid).map_err(|error| GitError::GitCheckpointUnavailable {
+        id: id.into(),
+        detail: error.to_string(),
+    })?;
+    commit.tree().map_err(|error| GitError::GitCheckpointUnavailable {
+        id: id.into(),
+        detail: error.to_string(),
+    })
+}
+
 // Idempotent: legt ein Git-Repo an `root` an, falls noch keines existiert
 // (erlaubt dabei ausdrücklich einen bereits gefüllten Ordner — das ist der
 // Normalfall, wenn diese Funktion auf eine bestehende Story trifft). Existiert
@@ -188,20 +219,25 @@ pub fn head_summary(root: &Path) -> Result<Option<CommitSummary>, String> {
 // 2. Das Ergebnis wird selbst wieder über commit_snapshot committet (statt
 //    Index/HEAD hier separat anzufassen) -- damit gilt die Index-Sync-Fixup
 //    aus commit_snapshot automatisch auch hier, ohne sie zu duplizieren.
-pub fn restore_snapshot(root: &Path, target_commit_id: &str) -> Result<Option<CommitSummary>, String> {
-    if let Some(safety) = commit_snapshot(root, "Vor Wiederherstellung")? {
+pub fn restore_snapshot(root: &Path, target_commit_id: &str) -> Result<Option<CommitSummary>, GitError> {
+    if let Some(safety) = commit_snapshot(root, "Vor Wiederherstellung")
+        .map_err(|detail| GitError::GitCheckpointFailed { detail })?
+    {
         eprintln!("Sicherheits-Checkpoint vor Wiederherstellung: {}", safety.short_id);
     }
 
-    let repo = gix::open(root).map_err(|e| format!("Git-Repo konnte nicht geöffnet werden: {e}"))?;
+    let repo = gix::open(root).map_err(|e| GitError::GitRepositoryUnavailable { detail: e.to_string() })?;
+    let target_tree = checkpoint_tree(&repo, target_commit_id)?;
+    restore_tree(root, &repo, &target_tree, target_commit_id)
+        .map_err(|detail| GitError::GitRestoreFailed { detail })
+}
 
-    let target_id = gix::ObjectId::from_hex(target_commit_id.as_bytes())
-        .map_err(|e| format!("Ungültige Commit-ID: {e}"))?;
-    let target_tree = repo
-        .find_commit(target_id)
-        .map_err(|e| format!("Ziel-Commit konnte nicht gelesen werden: {e}"))?
-        .tree()
-        .map_err(|e| format!("Ziel-Tree konnte nicht gelesen werden: {e}"))?;
+fn restore_tree(
+    root: &Path,
+    repo: &gix::Repository,
+    target_tree: &gix::Tree<'_>,
+    target_commit_id: &str,
+) -> Result<Option<CommitSummary>, String> {
     let current_tree = repo
         .head_commit()
         .map_err(|e| format!("HEAD-Commit konnte nicht gelesen werden: {e}"))?
@@ -214,7 +250,7 @@ pub fn restore_snapshot(root: &Path, target_commit_id: &str) -> Result<Option<Co
     // einschalten -- mit `Options::default()` bleibt es aus, und es gibt nur
     // Addition/Modification/Deletion (echtes Checkout-Verhalten).
     let changes = repo
-        .diff_tree_to_tree(Some(&current_tree), Some(&target_tree), Some(gix::diff::Options::default()))
+        .diff_tree_to_tree(Some(&current_tree), Some(target_tree), Some(gix::diff::Options::default()))
         .map_err(|e| format!("Diff konnte nicht berechnet werden: {e}"))?;
 
     for change in changes {
@@ -521,6 +557,30 @@ mod tests {
         assert!(tree.find_entry(".DS_Store").is_none(), ".DS_Store darf nicht im Tree landen");
         assert!(tree.find_entry("story.md").is_some());
 
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn restore_reports_invalid_and_unavailable_checkpoint_ids() {
+        let dir = temp_dir("restore-checkpoint-errors");
+        let file = dir.join("story.md");
+        std::fs::write(&file, "Current story").unwrap();
+        ensure_repo(&dir).unwrap();
+
+        let Err(error) = restore_snapshot(&dir, "invalid") else {
+            panic!("expected invalid checkpoint ID");
+        };
+        assert_eq!(serde_json::to_value(error).unwrap(), serde_json::json!({
+            "code": "git_invalid_checkpoint_id",
+            "id": "invalid",
+        }));
+
+        let missing = "1111111111111111111111111111111111111111";
+        assert!(matches!(
+            restore_snapshot(&dir, missing),
+            Err(GitError::GitCheckpointUnavailable { id, .. }) if id == missing
+        ));
+        assert_eq!(std::fs::read_to_string(file).unwrap(), "Current story");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
