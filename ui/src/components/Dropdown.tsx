@@ -20,6 +20,7 @@ interface Props {
   placeholder?: string;         // Text, wenn kein Wert gewählt
   className?: string;
   id?: string;
+  "aria-label"?: string;
   disabled?: boolean;
   // Ob der "kein Wert"-Eintrag (der onChange("") aufruft) im Panel erscheint.
   // Für "Hinzufügen…"-Dropdowns auf false setzen, damit der Placeholder nicht
@@ -27,7 +28,7 @@ interface Props {
   showEmptyOption?: boolean;
 }
 
-export default function Dropdown({ value, options, onChange, placeholder = "Auswählen…", className = "", id, disabled = false, showEmptyOption = true }: Props) {
+export default function Dropdown({ value, options, onChange, placeholder = "Auswählen…", className = "", id, "aria-label": ariaLabel, disabled = false, showEmptyOption = true }: Props) {
   const [open, setOpen] = useState(false);
   // Nach oben aufklappen, wenn unter dem Trigger kein Platz ist (z. B. die
   // unzugeordneten Szenen ganz unten in der Timeline).
@@ -73,6 +74,7 @@ export default function Dropdown({ value, options, onChange, placeholder = "Ausw
         id={id}
         type="button"
         disabled={disabled}
+        aria-label={ariaLabel}
         aria-expanded={expanded}
         onClick={() => {
           if (!open && containerRef.current) {

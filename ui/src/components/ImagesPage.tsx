@@ -19,6 +19,7 @@ import { invoke } from "../runtime/tauri";
 import { attachImage, detachImage, makeCoverImage } from "../lib/imageAssign";
 import { copyImageToStoryIfEnabled } from "../lib/imageCopy";
 import type { Entity, PoolImage } from "../types";
+import Dropdown from "./Dropdown";
 import ImageBrowser from "./ImageBrowser";
 import { GalleryLightbox } from "./ImagesSection";
 import { useImagePool } from "../hooks/useImagePool";
@@ -285,18 +286,14 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
             )}
           </label>
 
-          <select
+          <Dropdown
             value={sort}
-            onChange={(e) => changeSort(e.target.value as ImageSort)}
-            aria-label={t("entryList.sortLabel")}
-            className="text-xs bg-surface-1 border border-line rounded px-2 py-1.5 text-ink outline-none focus:border-line-strong"
-          >
-            {SORT_ORDER.map((value) => (
-              <option key={value} value={value}>
-                {t(`imageSort.${value}`)}
-              </option>
-            ))}
-          </select>
+            options={SORT_ORDER.map((value) => ({ value, label: t(`imageSort.${value}`) }))}
+            onChange={(value) => changeSort(value as ImageSort)}
+            aria-label={t("entryList.sortBy", { order: t(`imageSort.${sort}`) })}
+            showEmptyOption={false}
+            className="w-52 max-w-full"
+          />
 
           {loaded && missing > 0 && (
             <span className="text-xs text-amber-500" title={t("images.missingTip")}>
