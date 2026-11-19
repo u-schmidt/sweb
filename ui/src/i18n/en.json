@@ -476,5 +476,45 @@
     "promoteTitle": "Convert glossary entry",
     "promote": "Convert",
     "promoteDescription": "Description (becomes the entry’s main text)"
+  },
+  "imageScope": {
+    "story": "In this story",
+    "unused": "Unused",
+    "pool": "Entire pool"
+  },
+  "imageSort": {
+    "newest": "Newest first",
+    "oldest": "Oldest first",
+    "name": "File name",
+    "uses": "Most used"
+  },
+  "images": {
+    "noPoolSelected": "No image pool has been selected yet.",
+    "choosePoolFolder": "Choose pool folder",
+    "loading": "Loading images…",
+    "noMatches": "No images match these filters.",
+    "noStoryImages": "No images are attached to this story yet. Choose “Entire pool” to see all images.",
+    "noUnusedImages": "All images in the pool are already in use.",
+    "emptyPool": "No images in the pool.",
+    "searchPlaceholder": "File name or entry, e.g. Ben",
+    "search": "Search images",
+    "missingTip": "These images are linked to entries but could not be found in the pool or story folder.",
+    "missing_one": "{{formatted}} linked image missing",
+    "missing_other": "{{formatted}} linked images missing",
+    "saveError": "Could not save changes: {{detail}}",
+    "allTypes": "All",
+    "events": "Events",
+    "count_one": "{{formatted}} image",
+    "count_other": "{{formatted}} images",
+    "filteredCount_one": "{{shown}} of {{total}} image",
+    "filteredCount_other": "{{shown}} of {{total}} images",
+    "scopeCount": "{{label}} · {{formatted}}",
+    "assign": "Assign to…",
+    "doneAssigning": "Done assigning"
+  },
+  "imageAssign": {
+    "placeholder": "Search for an entry, e.g. Ben",
+    "search": "Search for an entry to assign the image to",
+    "noResults": "No matching entries."
   }
 }

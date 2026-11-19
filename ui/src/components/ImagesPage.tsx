@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** ImagesPage — eigene Bilder-Seite in der Navigation. Bisher war der Pool
  *  nur über das "+" an einer Entität erreichbar. Hier lässt er sich frei
  *  durchsehen: Raster, große Vorschau, und an jedem Bild, wo es in der Story
@@ -29,15 +30,19 @@ import { countByType, filterImages, sortImages, type ImageScope, type ImageSort 
 const SCOPE_KEY = "sweb.imagesPageScope";
 const SORT_KEY = "sweb.imagesPageSort";
 
-const SORT_LABELS: Record<ImageSort, string> = {
-  newest: "Neueste zuerst",
-  oldest: "Älteste zuerst",
-  name: "Dateiname",
-  uses: "Am häufigsten verwendet",
-};
+const SORT_ORDER: readonly ImageSort[] = ["newest", "oldest", "name", "uses"];
+const SCOPE_ORDER: readonly ImageScope[] = ["story", "unused", "pool"];
 
 // Reihenfolge der Typ-Schalter.
-const TYPE_ORDER = ["character", "location", "event", "scene", "concept", "chapter", "story"];
+const TYPE_ORDER = [
+  ["character", "nav.characters"],
+  ["location", "nav.locations"],
+  ["event", "images.events"],
+  ["scene", "nav.scenes"],
+  ["concept", "nav.concepts"],
+  ["chapter", "nav.chapters"],
+  ["story", "nav.story"],
+] as const;
 
 function readStored<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
   try {
@@ -75,8 +80,6 @@ function memoryFor(storyPath: string): PageMemory {
   return memory;
 }
 
-const NUMBER = new Intl.NumberFormat("de-DE");
-
 interface Props {
   imagePoolPath: string;
   storyPath: string;
@@ -89,10 +92,12 @@ interface Props {
 }
 
 export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, onImagePoolLoading, onNavigate, onNavigateToEntity, entities, onReload }: Props) {
+  const { t, i18n } = useTranslation();
+  const number = useMemo(() => new Intl.NumberFormat(i18n.resolvedLanguage), [i18n.resolvedLanguage]);
   const { all, loaded, error, reloadStoryImages } = useImagePool(imagePoolPath, storyPath, onImagePoolLoading);
   const usage = useImageUsage();
-  const [scope, setScope] = useState<ImageScope>(() => readStored(SCOPE_KEY, ["story", "unused", "pool"], "story"));
-  const [sort, setSort] = useState<ImageSort>(() => readStored(SORT_KEY, ["newest", "oldest", "name", "uses"], "newest"));
+  const [scope, setScope] = useState<ImageScope>(() => readStored(SCOPE_KEY, SCOPE_ORDER, "story"));
+  const [sort, setSort] = useState<ImageSort>(() => readStored(SORT_KEY, SORT_ORDER, "newest"));
   const memory = memoryFor(storyPath);
   const [types, setTypes] = useState<string[]>(memory.types);
   const [query, setQuery] = useState(memory.query);
@@ -123,7 +128,7 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
   // sonst schrumpfen die Zahlen der anderen Schalter beim Anklicken.
   const inScope = useMemo(() => filterImages(all, usage, { scope, types: [], query: "" }), [all, usage, scope]);
   const typeCounts = useMemo(() => countByType(inScope, usage), [inScope, usage]);
-  const availableTypes = TYPE_ORDER.filter((type) => typeCounts.has(type));
+  const availableTypes = TYPE_ORDER.filter(([type]) => typeCounts.has(type));
   // Bei "Nicht verwendet" hängt nichts an Einträgen — Typen ergeben dort keinen Sinn.
   const activeTypes = scope === "unused" ? [] : types.filter((type) => typeCounts.has(type));
 
@@ -210,12 +215,12 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
   if (!imagePoolPath && all.length === 0) {
     return (
       <div className="p-6 space-y-3">
-        <p className="text-sm text-ink-muted">Es ist noch kein Bild-Pool gewählt.</p>
+        <p className="text-sm text-ink-muted">{t("images.noPoolSelected")}</p>
         <button
           onClick={() => void onPickImagePool()}
           className="inline-flex items-center gap-2 text-sm border border-line hover:border-line-strong rounded px-3 py-1.5 text-ink"
         >
-          <FolderOpen size={14} /> Pool-Ordner wählen
+          <FolderOpen size={14} /> {t("images.choosePoolFolder")}
         </button>
       </div>
     );
@@ -223,14 +228,14 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
 
   const filtered = query.trim() !== "" || activeTypes.length > 0;
   const emptyText = !loaded
-    ? "Lade Bilder…"
+    ? t("images.loading")
     : filtered
-      ? "Kein Bild passt zu diesem Filter."
+      ? t("images.noMatches")
       : scope === "story"
-        ? "In dieser Story hängt noch kein Bild. Unter „Ganzer Pool“ siehst du alle Bilder."
+        ? t("images.noStoryImages")
         : scope === "unused"
-          ? "Alle Bilder im Pool hängen schon irgendwo."
-          : "Keine Bilder im Pool.";
+          ? t("images.noUnusedImages")
+          : t("images.emptyPool");
 
   const chipClass = (active: boolean) =>
     `inline-flex items-center gap-1.5 text-xs rounded-full border px-2.5 py-0.5 ${
@@ -241,21 +246,15 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
     <div className="h-full flex flex-col min-h-0">
       <div className="shrink-0 border-b border-line px-4 py-2 space-y-2">
         <div className="flex items-center gap-3 flex-wrap">
-          <h1 className="text-sm font-semibold text-ink">Bilder</h1>
+          <h1 className="text-sm font-semibold text-ink">{t("nav.images")}</h1>
           <div className="inline-flex rounded-md border border-line p-0.5 text-xs">
-            {(
-              [
-                ["story", "In der Story"],
-                ["unused", "Nicht verwendet"],
-                ["pool", "Ganzer Pool"],
-              ] as const
-            ).map(([value, label]) => (
+            {SCOPE_ORDER.map((value) => (
               <button
                 key={value}
                 onClick={() => changeScope(value)}
                 className={`px-2.5 py-1 rounded ${scope === value ? "bg-surface-1 text-ink" : "text-ink-muted hover:text-ink"}`}
               >
-                {label} · {scopeCounts[value]}
+                {t("images.scopeCount", { label: t(`imageScope.${value}`), formatted: number.format(scopeCounts[value]) })}
               </button>
             ))}
           </div>
@@ -271,14 +270,14 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
                   setQuery("");
                 }
               }}
-              placeholder="Name oder Eintrag, z. B. Ben"
-              aria-label="Bilder durchsuchen"
+              placeholder={t("images.searchPlaceholder")}
+              aria-label={t("images.search")}
               className="w-full text-xs bg-surface-1 border border-line rounded pl-7 pr-7 py-1.5 text-ink placeholder:text-ink-faint outline-none focus:border-line-strong"
             />
             {query && (
               <button
                 onClick={() => setQuery("")}
-                title="Suche leeren"
+                title={t("entryList.clearSearch")}
                 className="absolute right-1.5 top-1/2 -translate-y-1/2 text-ink-faint hover:text-ink"
               >
                 <X size={13} />
@@ -289,23 +288,23 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
           <select
             value={sort}
             onChange={(e) => changeSort(e.target.value as ImageSort)}
-            aria-label="Sortierung"
+            aria-label={t("entryList.sortLabel")}
             className="text-xs bg-surface-1 border border-line rounded px-2 py-1.5 text-ink outline-none focus:border-line-strong"
           >
-            {(Object.keys(SORT_LABELS) as ImageSort[]).map((value) => (
+            {SORT_ORDER.map((value) => (
               <option key={value} value={value}>
-                {SORT_LABELS[value]}
+                {t(`imageSort.${value}`)}
               </option>
             ))}
           </select>
 
           {loaded && missing > 0 && (
-            <span className="text-xs text-amber-500" title="Diese Bilder sind an Einträgen verknüpft, aber weder im Pool noch im Story-Ordner zu finden.">
-              {missing} verknüpfte{missing === 1 ? "s Bild fehlt" : " Bilder fehlen"}
+            <span className="text-xs text-amber-500" title={t("images.missingTip")}>
+              {t("images.missing", { count: missing, formatted: number.format(missing) })}
             </span>
           )}
           {error && <span className="text-xs text-red-400 truncate">{error}</span>}
-          {saveError && <span className="text-xs text-red-400 truncate" title={saveError}>Speichern fehlgeschlagen: {saveError}</span>}
+          {saveError && <span className="text-xs text-red-400 truncate" title={saveError}>{t("images.saveError", { detail: saveError })}</span>}
         </div>
 
         {/* Zweite Zeile ist immer da (auch ohne Typ-Schalter), damit die
@@ -315,16 +314,16 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
           {scope !== "unused" && availableTypes.length > 0 && (
             <>
             <button onClick={() => setTypes([])} className={chipClass(activeTypes.length === 0)}>
-              Alle
+              {t("images.allTypes")}
             </button>
-            {availableTypes.map((type) => {
+            {availableTypes.map(([type, label]) => {
               const meta = ENTITY_TYPE_META[type];
               const Icon = meta?.icon ?? Home;
               return (
                 <button key={type} onClick={() => toggleType(type)} className={chipClass(activeTypes.includes(type))}>
                   <Icon size={12} className={meta?.color ?? "text-ink-secondary"} />
-                  {meta?.label ?? "Story"}
-                  <span className="text-ink-faint">{typeCounts.get(type)}</span>
+                  {t(label)}
+                  <span className="text-ink-faint">{number.format(typeCounts.get(type) ?? 0)}</span>
                 </button>
               );
             })}
@@ -334,8 +333,8 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
             {!loaded
               ? "…"
               : filtered
-                ? `${NUMBER.format(shown.length)} von ${NUMBER.format(scopeCounts[scope])} Bildern`
-                : `${NUMBER.format(shown.length)} ${shown.length === 1 ? "Bild" : "Bilder"}`}
+                ? t("images.filteredCount", { count: scopeCounts[scope], shown: number.format(shown.length), total: number.format(scopeCounts[scope]) })
+                : t("images.count", { count: shown.length, formatted: number.format(shown.length) })}
           </span>
         </div>
       </div>
@@ -368,7 +367,7 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
                   }`}
                 >
                   {assignOpen ? <X size={12} /> : <Plus size={12} />}
-                  {assignOpen ? "Zuordnen beenden" : "Zuordnen zu …"}
+                  {t(assignOpen ? "images.doneAssigning" : "images.assign")}
                 </button>
                 {assignOpen && (
                   <AssignSearch

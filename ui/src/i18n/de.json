@@ -476,5 +476,45 @@
     "promoteTitle": "Zu Entität hochstufen",
     "promote": "Hochstufen",
     "promoteDescription": "Beschreibung (wird zum Fließtext)"
+  },
+  "imageScope": {
+    "story": "In der Story",
+    "unused": "Nicht verwendet",
+    "pool": "Ganzer Pool"
+  },
+  "imageSort": {
+    "newest": "Neueste zuerst",
+    "oldest": "Älteste zuerst",
+    "name": "Dateiname",
+    "uses": "Am häufigsten verwendet"
+  },
+  "images": {
+    "noPoolSelected": "Es ist noch kein Bild-Pool gewählt.",
+    "choosePoolFolder": "Pool-Ordner wählen",
+    "loading": "Lade Bilder…",
+    "noMatches": "Kein Bild passt zu diesem Filter.",
+    "noStoryImages": "In dieser Story hängt noch kein Bild. Unter „Ganzer Pool“ siehst du alle Bilder.",
+    "noUnusedImages": "Alle Bilder im Pool hängen schon irgendwo.",
+    "emptyPool": "Keine Bilder im Pool.",
+    "searchPlaceholder": "Name oder Eintrag, z. B. Ben",
+    "search": "Bilder durchsuchen",
+    "missingTip": "Diese Bilder sind an Einträgen verknüpft, aber weder im Pool noch im Story-Ordner zu finden.",
+    "missing_one": "{{formatted}} verknüpftes Bild fehlt",
+    "missing_other": "{{formatted}} verknüpfte Bilder fehlen",
+    "saveError": "Speichern fehlgeschlagen: {{detail}}",
+    "allTypes": "Alle",
+    "events": "Events",
+    "count_one": "{{formatted}} Bild",
+    "count_other": "{{formatted}} Bilder",
+    "filteredCount_one": "{{shown}} von {{total}} Bild",
+    "filteredCount_other": "{{shown}} von {{total}} Bildern",
+    "scopeCount": "{{label}} · {{formatted}}",
+    "assign": "Zuordnen zu …",
+    "doneAssigning": "Zuordnen beenden"
+  },
+  "imageAssign": {
+    "placeholder": "Eintrag suchen, z. B. Ben",
+    "search": "Eintrag zum Zuordnen suchen",
+    "noResults": "Kein passender Eintrag."
   }
 }

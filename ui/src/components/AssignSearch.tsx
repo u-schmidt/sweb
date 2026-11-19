@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** AssignSearch — "Zuordnen zu …" auf der Bilder-Seite: Suchfeld plus Trefferliste
  *  aller Einträge, die Bilder tragen können. Enter oder Klick hängt das Bild an
  *  den markierten Eintrag. Die Suche bleibt danach offen (leer), damit ein Bild
@@ -28,6 +29,7 @@ interface Props {
 export const linkKey = (type: string, id: string) => `${type}:${id}`;
 
 export default function AssignSearch({ entities, linked, busy, onAssign, onClose }: Props) {
+  const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLUListElement>(null);
@@ -87,8 +89,8 @@ export default function AssignSearch({ entities, linked, busy, onAssign, onClose
             else onClose();
           }
         }}
-        placeholder="Eintrag suchen, z. B. Ben"
-        aria-label="Eintrag zum Zuordnen suchen"
+        placeholder={t("imageAssign.placeholder")}
+        aria-label={t("imageAssign.search")}
         className="flex-1 min-w-0 text-xs bg-transparent px-2.5 py-2 text-ink placeholder:text-ink-faint outline-none"
       />
       {query && (
@@ -96,8 +98,8 @@ export default function AssignSearch({ entities, linked, busy, onAssign, onClose
           type="button"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => setQuery("")}
-          title="Suche leeren"
-          aria-label="Suche leeren"
+          title={t("entryList.clearSearch")}
+          aria-label={t("entryList.clearSearch")}
           className="shrink-0 mr-1.5 p-1 rounded text-ink-faint hover:text-ink hover:bg-surface-2"
         >
           <X size={13} />
@@ -105,7 +107,7 @@ export default function AssignSearch({ entities, linked, busy, onAssign, onClose
       )}
       </div>
       {results.length === 0 ? (
-        <div className="flex-1 px-2.5 py-2 text-xs text-ink-muted">Kein passender Eintrag.</div>
+        <div className="flex-1 px-2.5 py-2 text-xs text-ink-muted">{t("imageAssign.noResults")}</div>
       ) : (
         <ul ref={listRef} className="flex-1 min-h-0 overflow-auto py-1">
           {results.map((entity, index) => {
@@ -127,7 +129,7 @@ export default function AssignSearch({ entities, linked, busy, onAssign, onClose
                 >
                   <Icon size={13} className={`shrink-0 ${meta?.color ?? "text-ink-secondary"}`} />
                   <span className="truncate">{entity.title || entity.id}</span>
-                  <span className="shrink-0 text-xs text-ink-faint">{meta?.singular ?? "Story"}</span>
+                  <span className="shrink-0 text-xs text-ink-faint">{t(entity.type === "story" ? "nav.story" : `entity.${entity.type}`, { defaultValue: entity.type })}</span>
                   {done && <Check size={13} className="ml-auto shrink-0 text-ink-muted" />}
                 </button>
               </li>
