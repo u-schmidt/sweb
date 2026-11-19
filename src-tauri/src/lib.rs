@@ -1139,9 +1139,14 @@ fn rename_scene(state: State<'_, AppState>, path: String, scene_id: String, new_
 // Teilt eine Szene an einer Trennlinie ihrer Ausformulierung in zwei
 // (siehe writer::split_scene).
 #[tauri::command]
-fn split_scene(state: State<'_, AppState>, path: String, scene_id: String, version_id: String, marker: usize, new_id: String, title: String, focus: String) -> Result<(), WriteError> {
+fn split_scene(
+    state: State<'_, AppState>, path: String, scene_id: String, version_id: String,
+    marker: usize, expected_revision: String, new_id: String, title: String, focus: String,
+) -> Result<(), WriteError> {
     let root = PathBuf::from(&path);
-    let result = sweb::writer::split_scene(&root, &scene_id, &version_id, marker, &new_id, &title, &focus);
+    let result = sweb::writer::split_scene(
+        &root, &scene_id, &version_id, marker, &expected_revision, &new_id, &title, &focus,
+    );
     match &result {
         Ok(touched) => patch_entity_cache(&state, &root, touched),
         Err(_) => invalidate_entity_cache(&state),

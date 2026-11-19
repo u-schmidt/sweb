@@ -266,6 +266,7 @@
     "saveTip": "Save now (Ctrl/⌘+S)",
     "reloadTip": "Reload, for example after the agent changes the file",
     "splitFailed": "Could not save the text. The scene was not split.",
+    "splitSourceChanged": "The scene version has changed. Reload the story if needed and select the divider again.",
     "splitCheckpointFailed": "Could not save a checkpoint. The scene was not split. {{detail}}",
     "splitHint": "The text from this line onward becomes a new scene immediately after this one ({{words}} up to the next marker). Notes stay here.",
     "focus": "Focus",

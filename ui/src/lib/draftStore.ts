@@ -68,6 +68,10 @@ export class EditorDraft {
   }
 
   snapshot = (): DraftSnapshot => this.state;
+  savedRevisionFor(body: string): string | null {
+    return this.state.status === "saved" && this.state.body === body ? this.savedRevision : null;
+  }
+
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };

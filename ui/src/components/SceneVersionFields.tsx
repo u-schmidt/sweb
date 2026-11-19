@@ -31,7 +31,7 @@ interface Props {
   // Kopiert den Text als alte Fassung in die Notizen und zeigt sie daneben.
   onRewrite?: () => void;
   // Teilen an einer Trennlinie der Ausformulierung (siehe EditorView).
-  onSplitMarker?: (index: number, wordsAfter: number) => void;
+  onSplitMarker?: (index: number, wordsAfter: number, prose: string) => void;
 }
 
 const BOX_CLASS = "border border-line rounded-md overflow-hidden";

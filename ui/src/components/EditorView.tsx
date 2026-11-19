@@ -25,7 +25,7 @@ import { AlertCircle, Check, Eye, Loader2, StickyNote, Pencil, RefreshCw, Scisso
 import { renderMarkdown } from "../lib/markdown";
 import { editorDraftStore, type DraftStatus } from "../lib/draftStore";
 import { editorDraftKey } from "../lib/editorDraft";
-import { draftErrorMessage } from "../lib/commandError";
+import { CommandError, draftErrorMessage } from "../lib/commandError";
 import { resolveEditorEntity } from "../lib/editorEntity";
 import { editableSceneVersionParts, editableSceneVersionLineOffsets, replaceSceneVersionField } from "../lib/sceneVersion";
 import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from "./CodeMirrorEditor";
@@ -107,7 +107,10 @@ function BoundEditorView({
   const [refreshing, setRefreshing] = useState(false);
   const plainEditorRef = useRef<CodeMirrorEditorHandle>(null);
   // Offenes "Szene teilen" an einer Trennlinie (siehe startSplit/confirmSplit).
-  const [split, setSplit] = useState<{ marker: number; words: number; title: string; focus: string; busy: boolean; error: string | null } | null>(null);
+  const [split, setSplit] = useState<{
+    marker: number; words: number; sourceBody: string; revision: string | null;
+    title: string; focus: string; busy: boolean; error: string | null;
+  } | null>(null);
 
   useEffect(() => {
     const update = () => setSnapshot(draft.snapshot());
@@ -208,8 +211,13 @@ function BoundEditorView({
   const parentScene = entity?.type === "scene-version" ? entities.find((e) => e.type === "scene" && e.id === entity.scene) : undefined;
   const characters = entities.filter((e) => e.type === "character");
 
-  function startSplit(marker: number, words: number) {
-    setSplit({ marker, words, title: "", focus: parentScene?.focus ?? "", busy: false, error: null });
+  function startSplit(marker: number, words: number, prose: string) {
+    if (split?.busy || draft.snapshot().body !== body
+        || sceneVersionParts?.prose.replace(/\r\n?/g, "\n") !== prose) return;
+    setSplit({
+      marker, words, sourceBody: body, revision: draft.savedRevisionFor(body),
+      title: "", focus: parentScene?.focus ?? "", busy: false, error: null,
+    });
   }
 
   // Teilen ersetzt Dateien: erst den Text sichern, dann einen Sicherungspunkt;
@@ -218,18 +226,30 @@ function BoundEditorView({
     if (!split || !entity || !parentScene || !split.title.trim() || split.busy) return;
     setSplit({ ...split, busy: true, error: null });
     try {
+      if (draft.snapshot().body !== split.sourceBody) throw new Error(t("editor.splitSourceChanged"));
       if (!await draft.flush()) throw new Error(t("editor.splitFailed"));
+      const expectedRevision = draft.savedRevisionFor(split.sourceBody);
+      if (!expectedRevision || (split.revision !== null && split.revision !== expectedRevision)) {
+        throw new Error(t("editor.splitSourceChanged"));
+      }
       try {
         await invoke("git_checkpoint", { path: storyPath, message: `Vor dem Teilen der Szene „${parentScene.title}“` });
       } catch (e) {
         throw new Error(t("editor.splitCheckpointFailed", { detail: String(e) }));
       }
+      if (draft.savedRevisionFor(split.sourceBody) !== expectedRevision) throw new Error(t("editor.splitSourceChanged"));
       const newId = splitSceneId(parentScene.id, split.title, entities.map((e) => e.id));
-      await invoke("split_scene", { path: storyPath, sceneId: parentScene.id, versionId: entity.id, marker: split.marker, newId, title: split.title.trim(), focus: split.focus });
+      await invoke("split_scene", {
+        path: storyPath, sceneId: parentScene.id, versionId: entity.id, marker: split.marker,
+        expectedRevision, newId, title: split.title.trim(), focus: split.focus,
+      });
       setSplit(null);
       await onReload();
     } catch (e) {
-      setSplit((current) => current && { ...current, busy: false, error: String(e instanceof Error ? e.message : e) });
+      const error = e instanceof CommandError && e.failure.code === "file_changed"
+        ? t("editor.splitSourceChanged")
+        : e instanceof Error ? e.message : String(e);
+      setSplit((current) => current && { ...current, busy: false, error });
     }
   }
 
@@ -310,7 +330,8 @@ function BoundEditorView({
             autoFocus
             value={split.title}
             onChange={(e) => setSplit({ ...split, title: e.target.value })}
-            onKeyDown={(e) => { if (e.key === "Escape") setSplit(null); }}
+            onKeyDown={(e) => { if (e.key === "Escape" && !split.busy) setSplit(null); }}
+            disabled={split.busy}
             placeholder={t("writing.newSceneTitle")}
             aria-label={t("writing.newSceneTitle")}
             className="min-w-48 flex-1 rounded border border-line bg-surface-0 px-2 py-1 text-ink"
@@ -319,6 +340,7 @@ function BoundEditorView({
             {t("editor.focus")}
             <select
               value={split.focus}
+              disabled={split.busy}
               onChange={(e) => setSplit({ ...split, focus: e.target.value })}
               className="rounded border border-line bg-surface-0 px-1 py-1 text-ink"
             >

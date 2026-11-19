@@ -266,6 +266,7 @@
     "saveTip": "Jetzt speichern (Strg/⌘+S)",
     "reloadTip": "Neu laden (z.B. wenn der Agent die Datei geändert hat)",
     "splitFailed": "Text konnte nicht gespeichert werden; nichts geteilt.",
+    "splitSourceChanged": "Die Szenenversion hat sich geändert. Lade die Story bei Bedarf neu und wähle die Trennlinie erneut.",
     "splitCheckpointFailed": "Sicherungspunkt fehlgeschlagen, nichts geteilt: {{detail}}",
     "splitHint": "Ab dieser Linie wird eine neue Szene direkt danach ({{words}} bis zur nächsten Linie). Notizen bleiben hier.",
     "focus": "Fokus",

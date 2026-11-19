@@ -899,13 +899,15 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
 
     case "split_scene": {
       // Vereinfachte Fassung von writer.rs::split_scene für die Browser-Vorschau.
-      const { sceneId, versionId, marker, newId, title, focus } = args;
+      const { sceneId, versionId, marker, expectedRevision, newId, title, focus } = args;
       if (!title.trim()) throw { code: "empty_scene_title" };
       ensureNewId(newId);
       const scene = requireEntity(sceneId, "scene");
-      if (!entities.some((e) => e.type === "scene-version" && e.id === versionId && e.scene === sceneId)) {
+      const version = entities.find((e) => e.type === "scene-version" && e.id === versionId && e.scene === sceneId);
+      if (!version) {
         throw { code: "entity_not_found", id: versionId };
       }
+      if (mockRevision(version) !== expectedRevision) throw { code: "file_changed" };
       const key = `${sceneId}::${versionId}`;
       const body: string = bodies[key] ?? "";
       const lines = body.split("\n");

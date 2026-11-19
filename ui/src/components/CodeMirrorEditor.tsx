@@ -72,7 +72,7 @@ interface Props {
   firstLineOffset?: number;
   // Nur für die Ausformulierung: an jeder Trennlinie (`---`) ein Knopf, der
   // die Szene dort teilen lässt (siehe lib/sceneSplit). Beim Mount festgelegt.
-  onSplitMarker?: (index: number, wordsAfter: number) => void;
+  onSplitMarker?: (index: number, wordsAfter: number, prose: string) => void;
 }
 
 const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function CodeMirrorEditor({
@@ -155,7 +155,7 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
         // zusätzlichen Leerraum in Höhe des aktuellen Inhalts anhängen.
         ...(autoHeight ? [] : [scrollPastEnd()]),
         ...(onSplitMarker ? [splitMarkerButtons(
-          (index, words) => onSplitMarkerRef.current?.(index, words),
+          (index, words, prose) => onSplitMarkerRef.current?.(index, words, prose),
           (count) => t("editor.splitHere", {
             words: t("story.words", { count, formatted: count.toLocaleString(i18n.resolvedLanguage) }),
           }),
@@ -344,23 +344,26 @@ class SplitMarkerWidget extends WidgetType {
     readonly words: number,
     readonly label: string,
     readonly title: string,
-    readonly onSplit: (index: number, words: number) => void,
+    readonly onSplit: (index: number, words: number, prose: string) => void,
   ) { super(); }
   eq(other: SplitMarkerWidget) { return other.index === this.index && other.words === this.words && other.label === this.label; }
-  toDOM() {
+  toDOM(view: EditorView) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "ml-3 px-1.5 rounded text-[11px] font-sans text-ink-faint hover:text-ink-secondary hover:bg-surface-1";
     button.textContent = this.label;
     button.title = this.title;
     button.addEventListener("mousedown", (e) => e.preventDefault());
-    button.addEventListener("click", (e) => { e.preventDefault(); this.onSplit(this.index, this.words); });
+    button.addEventListener("click", (e) => {
+      e.preventDefault();
+      this.onSplit(this.index, this.words, view.state.doc.toString());
+    });
     return button;
   }
   ignoreEvent() { return true; }
 }
 
-function splitMarkerButtons(onSplit: (index: number, words: number) => void, label: (words: number) => string, title: string) {
+function splitMarkerButtons(onSplit: (index: number, words: number, prose: string) => void, label: (words: number) => string, title: string) {
   const build = (view: EditorView): DecorationSet => {
     const builder = new RangeSetBuilder<Decoration>();
     for (const marker of splitMarkers(view.state.doc.toString())) {

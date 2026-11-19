@@ -1392,6 +1392,7 @@ pub fn split_scene(
     scene_id: &str,
     version_id: &str,
     marker: usize,
+    expected_revision: &str,
     new_id: &str,
     new_title: &str,
     new_focus: &str,
@@ -1405,6 +1406,9 @@ pub fn split_scene(
 
     // Die Versionsdatei an der Trennlinie zerlegen.
     let version_original = read_text(&version_entry.path)?;
+    if crate::revision::content_revision(version_original.as_bytes()) != expected_revision {
+        return Err(WriteError::FileChanged { path: version_entry.path.display().to_string() });
+    }
     let body_start = parser::body_offset(&version_original).ok_or_else(|| WriteError::InvalidFrontmatter { path: version_entry.path.display().to_string() })?;
     let mut offset = body_start;
     let mut beats_start = None;
@@ -2879,10 +2883,41 @@ mod tests {
         dir
     }
 
+    fn split_revision(dir: &Path) -> String {
+        let bytes = std::fs::read(dir.join("scene-gross_V1.md")).unwrap();
+        crate::revision::content_revision(&bytes)
+    }
+
+    #[test]
+    fn split_scene_verweigert_verschobene_trennlinie_aus_alter_revision() {
+        let dir = split_story("stale-marker");
+        let version_path = dir.join("scene-gross_V1.md");
+        let original = std::fs::read_to_string(&version_path).unwrap()
+            .replace("Teil drei.\n", "Teil drei.\n\n---\n\nTeil vier.\n");
+        std::fs::write(&version_path, &original).unwrap();
+        let selected_revision = split_revision(&dir);
+
+        // Die erste Linie fällt weg. Index 1 ist weiterhin gültig, zeigt aber vor Teil vier.
+        let edited = original.replacen("--- \n\n", "", 1);
+        std::fs::write(&version_path, &edited).unwrap();
+        let chapter_path = dir.join("k1.md");
+        let chapter_before = std::fs::read(&chapter_path).unwrap();
+
+        assert!(matches!(
+            split_scene(&dir, "scene-gross", "V1", 1, &selected_revision, "scene-neu", "Neu", ""),
+            Err(WriteError::FileChanged { path }) if path == version_path.display().to_string()
+        ));
+        assert_eq!(std::fs::read_to_string(version_path).unwrap(), edited);
+        assert_eq!(std::fs::read(chapter_path).unwrap(), chapter_before);
+        assert!(!dir.join("Scenes").exists());
+        assert!(!dir.join("Versions").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn split_scene_teilt_an_der_trennlinie_und_haengt_die_neue_szene_danach_ein() {
         let dir = split_story("full");
-        split_scene(&dir, "scene-gross", "V1", 0, "scene-garage", "Die Garage", "ben").unwrap();
+        split_scene(&dir, "scene-gross", "V1", 0, &split_revision(&dir), "scene-garage", "Die Garage", "ben").unwrap();
 
         let original = std::fs::read_to_string(dir.join("scene-gross_V1.md")).unwrap();
         assert!(original.contains("Teil eins.\n\n## Rejected Part\n\nWeg damit.\n\n---\n\nAuch weg.\n\n## Notizen\n\nNur hier.\n"), "{original}");
@@ -2907,13 +2942,13 @@ mod tests {
     #[test]
     fn split_scene_an_der_zweiten_trennlinie_ignoriert_linien_nach_einer_ueberschrift() {
         let dir = split_story("second");
-        split_scene(&dir, "scene-gross", "V1", 1, "scene-drei", "Drei", "").unwrap();
+        split_scene(&dir, "scene-gross", "V1", 1, &split_revision(&dir), "scene-drei", "Drei", "").unwrap();
         let original = std::fs::read_to_string(dir.join("scene-gross_V1.md")).unwrap();
         assert!(original.contains("Teil eins.\n\n--- \n\nTeil zwei.\n\n## Rejected Part"));
         let scene = std::fs::read_to_string(dir.join("Scenes/scene-drei.md")).unwrap();
         assert!(scene.contains("focus: mia"));
         // Die Linie im "Rejected Part" ist keine Szenengrenze.
-        assert!(split_scene(&dir, "scene-gross", "V1", 1, "scene-vier", "Vier", "").is_err());
+        assert!(split_scene(&dir, "scene-gross", "V1", 1, &split_revision(&dir), "scene-vier", "Vier", "").is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -2923,14 +2958,14 @@ mod tests {
         std::fs::write(dir.join("scene-gross_V1.md"), "---\ntype: scene-version\nid: V1\nscene: scene-gross\n---\n\n## Beats\n\n## Ausformulierung\n\n---\n\nNur danach.\n").unwrap();
         let before = std::fs::read_to_string(dir.join("scene-gross_V1.md")).unwrap();
         assert!(matches!(
-            split_scene(&dir, "scene-gross", "V1", 0, "scene-x", "X", ""),
+            split_scene(&dir, "scene-gross", "V1", 0, &split_revision(&dir), "scene-x", "X", ""),
             Err(WriteError::SplitTextBeforeMissing)
         ));
         assert!(matches!(
-            split_scene(&dir, "scene-gross", "V1", 1, "scene-x", "X", ""),
+            split_scene(&dir, "scene-gross", "V1", 1, &split_revision(&dir), "scene-x", "X", ""),
             Err(WriteError::SplitMarkerMissing)
         ));
-        assert!(split_scene(&dir, "scene-gross", "V1", 0, "scene-danach", "X", "").is_err());
+        assert!(split_scene(&dir, "scene-gross", "V1", 0, &split_revision(&dir), "scene-danach", "X", "").is_err());
         assert_eq!(std::fs::read_to_string(dir.join("scene-gross_V1.md")).unwrap(), before);
         assert!(!dir.join("Scenes").exists());
         std::fs::remove_dir_all(&dir).unwrap();

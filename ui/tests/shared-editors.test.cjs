@@ -26,6 +26,7 @@ const settle = async () => { for (let n = 0; n < 16; n++) await Promise.resolve(
 function harness(writeOverride) {
   let active, index, effects;
   const timers = new Map(), writes = [], recovery = new Map(), tabRequests = []; let nextTimer = 0, revision = 0;
+  const splitCommands = [];
   const store = new EditorDraftStore({
     storage: { getItem: key => recovery.get(key) ?? null, setItem: (key, value) => recovery.set(key, value), removeItem: key => recovery.delete(key) },
     schedule(fn) { const id = ++nextTimer; timers.set(id, fn); return id; }, cancel(id) { timers.delete(id); },
@@ -44,6 +45,10 @@ function harness(writeOverride) {
   };
   const jsx = (type, props, key) => ({ type, props, key });
   const ipc = { invoke: async (command, args) => {
+    if (command === 'git_checkpoint' || command === 'split_scene') {
+      splitCommands.push({ command, args });
+      return null;
+    }
     assert.equal(command, 'update_entity_body'); writes.push(args);
     if (writeOverride) return writeOverride(args);
     return { revision: `r${++revision}`, modified_at: '123' };
@@ -96,7 +101,7 @@ function harness(writeOverride) {
   const proseProps = (overrides = {}) => ({ index: 0, scene: { type: 'scene', id: 'scene', title: 'Scene' }, sceneVersions: [version], selectedVersion: version, effectiveVersion: version,
     isCollapsed: false, onToggleCollapsed: () => {}, focusName: null, rawBody: base, revision: 'r0', storyPath: '/story', onReload: async () => {}, ...overrides });
   const notesProps = (overrides = {}) => ({ entity: version, entityKey: 'scene::v1', body: base, revision: 'r0', storyPath: '/story', onReload: async () => {}, sceneVersion: true, ...overrides });
-  return { store, writes, recovery, tabRequests, mount, prose, notes, modal, structured, fullEditor, proseProps, notesProps,
+  return { store, writes, recovery, tabRequests, splitCommands, mount, prose, notes, modal, structured, fullEditor, proseProps, notesProps,
     async tick() { const pending = [...timers.values()]; timers.clear(); await Promise.all(pending.map(fn => fn())); await settle(); } };
 }
 
@@ -212,6 +217,58 @@ test('rewrite keeps the prose, puts an unchanged copy on top of the notes and sh
   assert.match(parts.notes, /^### Alte Fassung \(.+\)\n\nbase prose\n\nbase notes$/);
   assert.equal(parts.beats, '1. keep  ');
   assert.deepEqual(h.tabRequests, ['notes']);
+});
+
+function splitEditor(h, source) {
+  return h.mount(h.fullEditor, {
+    entities: [version, { type: 'scene', id: 'scene', title: 'Scene' }],
+    edges: [], bodies: { 'scene::v1': source }, revisions: { 'scene::v1': 'r0' },
+    frontmatterLines: {}, storyPath: '/story', entityId: 'scene::v1',
+    onReload: async () => {}, onContentSaved: () => {},
+  });
+}
+
+async function confirmSceneSplit(editor) {
+  editor.find(node => node.props['aria-label'] === 'writing.newSceneTitle')
+    .props.onChange({ target: { value: 'New scene' } });
+  editor.render();
+  editor.find(node => node.type === 'form').props.onSubmit({ preventDefault() {} });
+  await settle();
+  editor.render();
+}
+
+test('splitting a dirty scene pins the revision returned by saving the selected prose', async () => {
+  const h = harness(), editor = splitEditor(h, base);
+  const newProse = 'First part\n\n---\n\nSecond part';
+  const proseField = () => editor.find(node => node.type === 'SceneVersionFields').props;
+  proseField().onFieldChange('prose', newProse);
+  editor.render();
+  proseField().onSplitMarker(0, 2, newProse);
+  editor.render();
+
+  await confirmSceneSplit(editor);
+
+  assert.equal(h.writes.length, 1);
+  assert.equal(h.writes[0].expectedRevision, 'r0');
+  assert.equal(h.splitCommands.map(({ command }) => command).join(','), 'git_checkpoint,split_scene');
+  assert.equal(h.splitCommands[1].args.expectedRevision, 'r1');
+});
+
+test('changing the prose while the split form is open invalidates the chosen divider', async () => {
+  const h = harness();
+  const original = 'First part\n\n---\n\nSecond part\n\n---\n\nThird part';
+  const editor = splitEditor(h, base.replace('base prose', original));
+  const proseField = () => editor.find(node => node.type === 'SceneVersionFields').props;
+  proseField().onSplitMarker(0, 2, original);
+  editor.render();
+  proseField().onFieldChange('prose', original.replace('---\n\n', ''));
+  editor.render();
+
+  await confirmSceneSplit(editor);
+
+  assert.equal(h.writes.length, 0);
+  assert.equal(h.splitCommands.length, 0);
+  assert.equal(editor.find(node => node.props?.role === 'alert').props.children, 'editor.splitSourceChanged');
 });
 
 test('partial edits retain actual field line offsets for legacy separator layouts', () => {
