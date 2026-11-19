@@ -1,3 +1,4 @@
+import { Trans, useTranslation } from "react-i18next";
 /** GlossaryPage — eigene Sicht für das Glossar-Dokument (type: document,
  *  role: glossary). Anders als World-Lore/Guidelines (einmal geschrieben,
  *  selten angefasst) ist das Glossar ein "lebendes" Dokument — ständig neue
@@ -39,9 +40,9 @@ interface Props {
 // prefix-Werte, die Characters-/Locations-/ConceptsPage schon an EntityModal
 // übergeben), welche View zum Hinspringen nach dem Anlegen.
 const PROMOTE_TARGETS = {
-  character: { label: "Charakter", prefix: "char", view: "characters" },
-  location: { label: "Ort", prefix: "loc", view: "locations" },
-  concept: { label: "Konzept", prefix: "concept", view: "concepts" },
+  character: { prefix: "char", view: "characters" },
+  location: { prefix: "loc", view: "locations" },
+  concept: { prefix: "concept", view: "concepts" },
 } as const;
 type PromoteType = keyof typeof PROMOTE_TARGETS;
 
@@ -49,12 +50,13 @@ type PromoteType = keyof typeof PROMOTE_TARGETS;
 // Aufzählung) — der Picker im Modal erlaubt jederzeit, sie zu überschreiben.
 function defaultPromoteType(heading: string): PromoteType {
   const h = heading.toLowerCase();
-  if (h.includes("person")) return "character";
-  if (h.includes("ort")) return "location";
+  if (h.includes("person") || /\b(people|characters?)\b/.test(h)) return "character";
+  if (h.includes("ort") || /\b(places?|locations?)\b/.test(h)) return "location";
   return "concept";
 }
 
 export default function GlossaryPage({ entities, bodies, revisions, storyPath, storySlug, onReload, onNavigateToEntity }: Props) {
+  const { t } = useTranslation();
   const [creating, setCreating] = useState(false);
   const [rawEditOpen, setRawEditOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -72,9 +74,9 @@ export default function GlossaryPage({ entities, bodies, revisions, storyPath, s
   const parsed = useMemo(() => parseGlossary(snapshot.body), [snapshot.body]);
 
   async function persist(sections: GlossarySection[]) {
-    if (!doc) return;
+    if (!doc) return false;
     draft.edit(serializeGlossary(parsed.preamble, sections));
-    if (!await draft.flush()) throw new Error(draft.snapshot().error ?? "Entwurf erhalten — externen Konflikt zuerst lösen");
+    return draft.flush();
   }
 
   function addEntry(sectionIndex: number, name: string, description: string) {
@@ -128,7 +130,11 @@ export default function GlossaryPage({ entities, bodies, revisions, storyPath, s
     const sections = parsed.sections.map((s, i) =>
       i === sectionIndex ? { ...s, items: s.items.filter((_, j) => j !== itemIndex) } : s
     );
-    await persist(sections);
+    if (!await persist(sections)) {
+      throw new Error(draft.snapshot().error ?? t("glossary.saveConflict"));
+    }
+    // The target view needs the refreshed entry on its first render.
+    await onReload();
     setPromoting(null);
     onNavigateToEntity?.(PROMOTE_TARGETS[type].view, id);
   }
@@ -136,21 +142,20 @@ export default function GlossaryPage({ entities, bodies, revisions, storyPath, s
   if (!doc) {
     return (
       <div className="p-6 max-w-2xl">
-        <h1 className="text-lg font-semibold text-ink mb-1">Glossar</h1>
+        <h1 className="text-lg font-semibold text-ink mb-1">{t("nav.glossary")}</h1>
         <p className="text-sm text-ink-muted mb-4">
-          Ein Ort für kleine Namen und Begriffe, die keine eigene Charakter-/
-          Konzept-Datei brauchen — nur damit sie später wiederfindbar bleiben.
+          {t("glossary.intro")}
         </p>
         <button
           onClick={() => setCreating(true)}
           className="inline-flex items-center gap-1.5 text-sm border border-line-strong bg-surface-1/50 hover:bg-surface-2/50 rounded-lg px-3 py-2"
         >
           <Plus size={14} />
-          Glossar anlegen
+          {t("glossary.create")}
         </button>
         {creating && story && (
           <DocumentModal
-            title="Neues Glossar-Dokument"
+            title={t("glossary.newDocument")}
             role="glossary"
             storySlug={storySlug}
             storyPath={storyPath}
@@ -182,14 +187,14 @@ export default function GlossaryPage({ entities, bodies, revisions, storyPath, s
       <div className="flex items-center justify-between mb-1">
         <h1 className="text-lg font-semibold text-ink inline-flex items-center gap-2">
           <Globe size={18} className="text-ink-muted" />
-          Glossar
+          {t("nav.glossary")}
         </h1>
         <button
           onClick={() => setRawEditOpen(true)}
           className="text-[11px] text-ink-muted hover:text-ink-secondary inline-flex items-center gap-1"
         >
           <Pencil size={11} />
-          Rohtext bearbeiten
+          {t("glossary.editRaw")}
         </button>
       </div>
 
@@ -198,15 +203,14 @@ export default function GlossaryPage({ entities, bodies, revisions, storyPath, s
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Suchen…"
+          placeholder={t("picker.search")}
           className="w-full bg-surface-0 border border-line-strong rounded pl-8 pr-2 py-1.5 text-sm text-ink focus:border-ink-muted outline-none"
         />
       </div>
 
       {parsed.sections.length === 0 && (
         <p className="text-sm text-ink-faint">
-          Keine Kategorien gefunden — über "Rohtext bearbeiten" eine{" "}
-          <code className="bg-surface-2 rounded px-1">## Überschrift</code> anlegen.
+          <Trans i18nKey="glossary.noCategories" components={{ code: <code className="bg-surface-2 rounded px-1" /> }} />
         </p>
       )}
 
@@ -228,7 +232,7 @@ export default function GlossaryPage({ entities, bodies, revisions, storyPath, s
 
       {rawEditOpen && (
         <MarkdownEditor
-          title="Glossar — Dokument"
+          title={t("story.documentTitle", { title: t("nav.glossary") })}
           initialBody={body}
           entity={doc ?? null}
           entityKey={doc?.id ?? ""}
@@ -280,11 +284,12 @@ function GlossarySectionView({
 }: {
   section: GlossarySection;
   entries: { item: GlossarySection["items"][number]; itemIndex: number }[];
-  onAdd: (name: string, description: string) => Promise<void>;
-  onUpdate: (itemIndex: number, name: string, description: string) => Promise<void>;
-  onDelete: (itemIndex: number) => Promise<void>;
+  onAdd: (name: string, description: string) => Promise<boolean>;
+  onUpdate: (itemIndex: number, name: string, description: string) => Promise<boolean>;
+  onDelete: (itemIndex: number) => Promise<boolean>;
   onPromote: (itemIndex: number) => void;
 }) {
+  const { t } = useTranslation();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [saving, setSaving] = useState(false);
@@ -298,9 +303,10 @@ function GlossarySectionView({
     if (!name.trim() || saving) return;
     setSaving(true);
     try {
-      await onAdd(name.trim(), description.trim());
-      setName("");
-      setDescription("");
+      if (await onAdd(name.trim(), description.trim())) {
+        setName("");
+        setDescription("");
+      }
     } finally {
       setSaving(false);
     }
@@ -310,8 +316,7 @@ function GlossarySectionView({
     if (!editName.trim()) return;
     setBusyIndex(itemIndex);
     try {
-      await onUpdate(itemIndex, editName.trim(), editDescription.trim());
-      setEditingIndex(null);
+      if (await onUpdate(itemIndex, editName.trim(), editDescription.trim())) setEditingIndex(null);
     } finally {
       setBusyIndex(null);
     }
@@ -320,8 +325,7 @@ function GlossarySectionView({
   async function confirmDelete(itemIndex: number) {
     setBusyIndex(itemIndex);
     try {
-      await onDelete(itemIndex);
-      setConfirmDeleteIndex(null);
+      if (await onDelete(itemIndex)) setConfirmDeleteIndex(null);
     } finally {
       setBusyIndex(null);
     }
@@ -334,7 +338,7 @@ function GlossarySectionView({
       </h2>
       <div className="border border-line rounded-lg bg-surface-1/30 divide-y divide-line">
         {entries.length === 0 && (
-          <p className="p-3 text-xs text-ink-faint">Noch keine Einträge.</p>
+          <p className="p-3 text-xs text-ink-faint">{t("glossary.noEntries")}</p>
         )}
         {entries.map(({ item, itemIndex }) => {
           if (item.kind !== "entry") {
@@ -362,7 +366,7 @@ function GlossarySectionView({
                 <span className="text-sm text-ink-muted truncate">{item.name}</span>
                 <ConfirmDeleteInline
                   variant="text"
-                  prompt="Eintrag löschen?"
+                  prompt={t("glossary.deletePrompt")}
                   onConfirm={() => confirmDelete(itemIndex)}
                   onCancel={() => setConfirmDeleteIndex(null)}
                   saving={busyIndex === itemIndex}
@@ -379,24 +383,24 @@ function GlossarySectionView({
               <span className="shrink-0 flex items-center gap-1 opacity-0 group-hover:opacity-100">
                 <button
                   onClick={() => onPromote(itemIndex)}
-                  title="Zu Charakter/Ort/Konzept hochstufen"
-                  aria-label="Zu Charakter/Ort/Konzept hochstufen"
+                  title={t("glossary.promoteEntry")}
+                  aria-label={t("glossary.promoteEntry")}
                   className="text-ink-faint hover:text-ink-secondary p-1 rounded hover:bg-surface-2"
                 >
                   <ArrowUpRight size={12} />
                 </button>
                 <button
                   onClick={() => setEditingIndex(itemIndex)}
-                  title="Eintrag bearbeiten"
-                  aria-label="Eintrag bearbeiten"
+                  title={t("glossary.editEntry")}
+                  aria-label={t("glossary.editEntry")}
                   className="text-ink-faint hover:text-ink-secondary p-1 rounded hover:bg-surface-2"
                 >
                   <Pencil size={12} />
                 </button>
                 <button
                   onClick={() => setConfirmDeleteIndex(itemIndex)}
-                  title="Eintrag löschen"
-                  aria-label="Eintrag löschen"
+                  title={t("glossary.deleteEntry")}
+                  aria-label={t("glossary.deleteEntry")}
                   className="text-ink-faint hover:text-red-400 p-1 rounded hover:bg-surface-2"
                 >
                   <Trash2 size={12} />
@@ -407,23 +411,25 @@ function GlossarySectionView({
         })}
         <div className="p-2 flex items-center gap-2">
           <input
+            aria-label={t("glossary.name")}
             value={name}
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && submit()}
-            placeholder="Name…"
+            placeholder={t("glossary.namePlaceholder")}
             className="w-32 shrink-0 bg-surface-0 border border-line-strong rounded px-2 py-1 text-xs text-ink focus:border-ink-muted outline-none"
           />
           <input
+            aria-label={t("story.description")}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && submit()}
-            placeholder="Beschreibung…"
+            placeholder={t("glossary.descriptionPlaceholder")}
             className="flex-1 min-w-0 bg-surface-0 border border-line-strong rounded px-2 py-1 text-xs text-ink focus:border-ink-muted outline-none"
           />
           <button
             onClick={submit}
             disabled={!name.trim() || saving}
-            title="Eintrag hinzufügen"
+            title={t("glossary.addEntry")}
             className="shrink-0 text-ink-muted hover:text-ink disabled:opacity-40 p-1 rounded hover:bg-surface-2"
           >
             <Plus size={14} />
@@ -447,6 +453,7 @@ function GlossaryEntryEditRow({
   onSave: (name: string, description: string) => void;
   onCancel: () => void;
 }) {
+  const { t } = useTranslation();
   const [name, setName] = useState(initialName);
   const [description, setDescription] = useState(initialDescription);
 
@@ -458,6 +465,7 @@ function GlossaryEntryEditRow({
   return (
     <div className="p-2 flex items-center gap-2">
       <input
+        aria-label={t("glossary.name")}
         value={name}
         onChange={(e) => setName(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && submit()}
@@ -465,6 +473,7 @@ function GlossaryEntryEditRow({
         className="w-32 shrink-0 bg-surface-0 border border-line-strong rounded px-2 py-1 text-xs text-ink focus:border-ink-muted outline-none"
       />
       <input
+        aria-label={t("story.description")}
         value={description}
         onChange={(e) => setDescription(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && submit()}
@@ -473,7 +482,7 @@ function GlossaryEntryEditRow({
       <button
         onClick={submit}
         disabled={!name.trim() || busy}
-        title="Speichern"
+        title={t("settings.save")}
         className="shrink-0 text-ink-muted hover:text-ink disabled:opacity-40 p-1 rounded hover:bg-surface-2"
       >
         <Check size={14} />
@@ -481,7 +490,7 @@ function GlossaryEntryEditRow({
       <button
         onClick={onCancel}
         disabled={busy}
-        title="Abbrechen"
+        title={t("app.cancel")}
         className="shrink-0 text-ink-faint hover:text-ink-secondary disabled:opacity-40 p-1 rounded hover:bg-surface-2"
       >
         <X size={14} />
@@ -514,6 +523,7 @@ function PromoteEntryModal({
   onCancel: () => void;
   onPromote: (type: PromoteType, id: string, title: string, description: string) => Promise<void>;
 }) {
+  const { t } = useTranslation();
   const [type, setType] = useState<PromoteType>(defaultType);
   const [title, setTitle] = useState(name);
   const [rawId, setRawId] = useState(() => slugify(name));
@@ -548,26 +558,27 @@ function PromoteEntryModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-sm font-semibold text-ink">Zu Entität hochstufen</h2>
-          <button onClick={onCancel} className="text-ink-muted hover:text-ink">
+          <h2 className="text-sm font-semibold text-ink">{t("glossary.promoteTitle")}</h2>
+          <button onClick={onCancel} aria-label={t("app.close")} className="text-ink-muted hover:text-ink">
             <X size={16} />
           </button>
         </div>
 
         <div className="space-y-3">
           <div>
-            <label className="block text-xs text-ink-muted mb-1">Typ</label>
+            <label className="block text-xs text-ink-muted mb-1">{t("concepts.type")}</label>
             <EntityPickerField
               value={type}
-              options={Object.entries(PROMOTE_TARGETS).map(([id, t]) => ({ id, title: t.label }))}
+              options={Object.keys(PROMOTE_TARGETS).map((id) => ({ id, title: t(`entity.${id}`) }))}
               editing
               showClearOption={false}
               onChange={(id) => setType(id as PromoteType)}
             />
           </div>
           <div>
-            <label className="block text-xs text-ink-muted mb-1">Titel</label>
+            <label className="block text-xs text-ink-muted mb-1">{t("app.title")}</label>
             <input
+              aria-label={t("app.title")}
               value={title}
               onChange={(e) => onTitleChange(e.target.value)}
               autoFocus
@@ -575,17 +586,18 @@ function PromoteEntryModal({
             />
           </div>
           <div>
-            <label className="block text-xs text-ink-muted mb-1">ID (Slug)</label>
+            <label className="block text-xs text-ink-muted mb-1">{t("entryForm.slug")}</label>
             <input
+              aria-label={t("entryForm.slug")}
               value={rawId}
               onChange={(e) => setRawId(slugify(e.target.value))}
               className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:border-ink-muted outline-none"
             />
-            {finalId && <p className="text-xs text-ink-muted mt-1">Wird zu: {finalId}</p>}
-            {duplicate && <p className="text-xs text-red-400 mt-1">ID existiert bereits.</p>}
+            {finalId && <p className="text-xs text-ink-muted mt-1">{t("entryForm.resolvedId", { id: finalId })}</p>}
+            {duplicate && <p className="text-xs text-red-400 mt-1">{t("entryForm.duplicateId")}</p>}
           </div>
           <div>
-            <label className="block text-xs text-ink-muted mb-1">Beschreibung (wird zum Fließtext)</label>
+            <label className="block text-xs text-ink-muted mb-1">{t("glossary.promoteDescription")}</label>
             <textarea
               value={desc}
               onChange={(e) => setDesc(e.target.value)}
@@ -602,14 +614,14 @@ function PromoteEntryModal({
             onClick={onCancel}
             className="text-xs text-ink-muted hover:text-ink-secondary px-3 py-1.5 rounded"
           >
-            Abbrechen
+            {t("app.cancel")}
           </button>
           <button
             onClick={submit}
             disabled={saving || !title.trim() || !finalId || duplicate}
             className="text-xs bg-zinc-100 text-zinc-900 hover:bg-zinc-200 px-3 py-1.5 rounded font-medium disabled:opacity-50"
           >
-            {saving ? "Wird angelegt…" : "Hochstufen"}
+            {t(saving ? "app.creating" : "glossary.promote")}
           </button>
         </div>
       </div>

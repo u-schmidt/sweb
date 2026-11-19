@@ -456,5 +456,25 @@
     "choose": "Choose a concept.",
     "type": "Type",
     "typeExample": "e.g. species, technology, rule…"
+  },
+  "glossary": {
+    "intro": "Keep track of names and terms that don’t need their own character or concept file.",
+    "create": "Create glossary",
+    "newDocument": "New glossary document",
+    "editRaw": "Edit Markdown",
+    "noCategories": "No categories found. Choose “Edit Markdown” and add a heading such as <code>## Heading</code>.",
+    "saveConflict": "Draft retained. Resolve the external conflict first.",
+    "noEntries": "No entries yet.",
+    "deletePrompt": "Delete this entry?",
+    "deleteEntry": "Delete entry",
+    "editEntry": "Edit entry",
+    "addEntry": "Add entry",
+    "name": "Name",
+    "namePlaceholder": "Name…",
+    "descriptionPlaceholder": "Description…",
+    "promoteEntry": "Convert to a character, location, or concept",
+    "promoteTitle": "Convert glossary entry",
+    "promote": "Convert",
+    "promoteDescription": "Description (becomes the entry’s main text)"
   }
 }

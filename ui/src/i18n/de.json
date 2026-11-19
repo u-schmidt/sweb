@@ -456,5 +456,25 @@
     "choose": "Wähle ein Konzept.",
     "type": "Typ",
     "typeExample": "z. B. Spezies, Technologie, Regel…"
+  },
+  "glossary": {
+    "intro": "Ein Ort für kleine Namen und Begriffe, die keine eigene Charakter- oder Konzept-Datei brauchen.",
+    "create": "Glossar anlegen",
+    "newDocument": "Neues Glossar-Dokument",
+    "editRaw": "Rohtext bearbeiten",
+    "noCategories": "Keine Kategorien gefunden. Lege über „Rohtext bearbeiten“ eine Überschrift wie <code>## Überschrift</code> an.",
+    "saveConflict": "Entwurf erhalten — externen Konflikt zuerst lösen",
+    "noEntries": "Noch keine Einträge.",
+    "deletePrompt": "Eintrag löschen?",
+    "deleteEntry": "Eintrag löschen",
+    "editEntry": "Eintrag bearbeiten",
+    "addEntry": "Eintrag hinzufügen",
+    "name": "Name",
+    "namePlaceholder": "Name…",
+    "descriptionPlaceholder": "Beschreibung…",
+    "promoteEntry": "Zu Charakter/Ort/Konzept hochstufen",
+    "promoteTitle": "Zu Entität hochstufen",
+    "promote": "Hochstufen",
+    "promoteDescription": "Beschreibung (wird zum Fließtext)"
   }
 }
