@@ -8,6 +8,7 @@ import { ChevronDown } from "lucide-react";
 export interface DropdownOption {
   value: string;
   label: string;
+  lang?: string;
   icon?: React.ReactNode;   // z.B. Lucide-Icon, farbig
   colorClass?: string;      // z.B. "text-amber-400"
 }
@@ -18,18 +19,22 @@ interface Props {
   onChange: (value: string) => void;
   placeholder?: string;         // Text, wenn kein Wert gewählt
   className?: string;
+  id?: string;
+  disabled?: boolean;
   // Ob der "kein Wert"-Eintrag (der onChange("") aufruft) im Panel erscheint.
   // Für "Hinzufügen…"-Dropdowns auf false setzen, damit der Placeholder nicht
   // doppelt erscheint (als Trigger UND als erster Menüeintrag).
   showEmptyOption?: boolean;
 }
 
-export default function Dropdown({ value, options, onChange, placeholder = "Auswählen…", className = "", showEmptyOption = true }: Props) {
+export default function Dropdown({ value, options, onChange, placeholder = "Auswählen…", className = "", id, disabled = false, showEmptyOption = true }: Props) {
   const [open, setOpen] = useState(false);
   // Nach oben aufklappen, wenn unter dem Trigger kein Platz ist (z. B. die
   // unzugeordneten Szenen ganz unten in der Timeline).
   const [dropUp, setDropUp] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const expanded = open && !disabled;
 
   const selected = options.find((o) => o.value === value);
 
@@ -48,13 +53,27 @@ export default function Dropdown({ value, options, onChange, placeholder = "Ausw
   function select(option: DropdownOption) {
     onChange(option.value);
     setOpen(false);
+    triggerRef.current?.focus();
   }
 
   return (
-    <div ref={containerRef} className={`relative ${className}`}>
+    <div
+      ref={containerRef}
+      className={`relative ${className}`}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !expanded) return;
+        event.stopPropagation();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }}
+    >
       {/* Trigger */}
       <button
+        ref={triggerRef}
+        id={id}
         type="button"
+        disabled={disabled}
+        aria-expanded={expanded}
         onClick={() => {
           if (!open && containerRef.current) {
             const rect = containerRef.current.getBoundingClientRect();
@@ -63,7 +82,7 @@ export default function Dropdown({ value, options, onChange, placeholder = "Ausw
           }
           setOpen((o) => !o);
         }}
-        className={`w-full flex items-center justify-between gap-2 bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-left outline-none transition-colors ${
+        className={`w-full flex items-center justify-between gap-2 bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-left outline-none focus-visible:border-ink-muted disabled:opacity-50 transition-colors ${
           open ? "border-line-strong" : "hover:border-ink-muted"
         } ${selected ? "text-ink" : "text-ink-muted"}`}
       >
@@ -71,7 +90,7 @@ export default function Dropdown({ value, options, onChange, placeholder = "Ausw
           {selected ? (
             <>
               {selected.icon}
-              <span className={`truncate ${selected.colorClass || ""}`}>{selected.label}</span>
+              <span lang={selected.lang} className={`truncate ${selected.colorClass || ""}`}>{selected.label}</span>
             </>
           ) : (
             <span className="truncate">{placeholder}</span>
@@ -81,7 +100,7 @@ export default function Dropdown({ value, options, onChange, placeholder = "Ausw
       </button>
 
       {/* Panel */}
-      {open && (
+      {expanded && (
         <div className={`absolute left-0 right-0 ${dropUp ? "bottom-full mb-1" : "top-full mt-1"} z-50 max-h-64 overflow-auto border border-line-strong bg-surface-1 rounded-md shadow-xl`}>
           {/* "kein Wert" Option (nur wenn gewünscht) */}
           {showEmptyOption && (
@@ -106,7 +125,7 @@ export default function Dropdown({ value, options, onChange, placeholder = "Ausw
               }`}
             >
               {option.icon}
-              <span className={`truncate ${option.colorClass || ""}`}>{option.label}</span>
+              <span lang={option.lang} className={`truncate ${option.colorClass || ""}`}>{option.label}</span>
             </button>
           ))}
         </div>

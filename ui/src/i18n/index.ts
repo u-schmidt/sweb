@@ -14,6 +14,7 @@ export type LanguagePreference = "auto" | Language;
 export const languageOptions = Object.entries(languages).map(([value, { label }]) => ({
   value,
   label,
+  lang: value,
 }));
 
 function isLanguage(value: string): value is Language {

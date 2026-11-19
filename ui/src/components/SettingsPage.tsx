@@ -229,21 +229,23 @@ export default function SettingsPage() {
           </label>
           <div className="mt-3">
             <label htmlFor="ui-language" className="text-ink-muted text-xs">{t("settings.language")}</label>
-            <select
-              id="ui-language"
-              value={normalizeLanguage(draft.language)}
-              disabled={saving}
-              onChange={(event) => {
-                setDraft((current) => ({ ...current, language: normalizeLanguage(event.target.value) }));
-                setSaved(false);
-              }}
-              className="mt-1 block w-full bg-surface-1 border border-line-strong rounded px-2 py-1.5 text-sm text-ink"
-            >
-              <option value="auto">{t("settings.automaticLanguage")}</option>
-              {languageOptions.map(({ value, label }) => (
-                <option key={value} value={value} lang={value}>{label}</option>
-              ))}
-            </select>
+            <div className="mt-1">
+              <Dropdown
+                id="ui-language"
+                value={normalizeLanguage(draft.language)}
+                options={[
+                  { value: "auto", label: t("settings.automaticLanguage") },
+                  ...languageOptions,
+                ]}
+                disabled={saving}
+                showEmptyOption={false}
+                onChange={(value) => {
+                  setDraft((current) => ({ ...current, language: normalizeLanguage(value) }));
+                  setSaved(false);
+                }}
+                className="w-full"
+              />
+            </div>
           </div>
         </section>
 
