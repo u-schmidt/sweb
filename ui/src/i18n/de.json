@@ -449,5 +449,12 @@
     "noLinks": "Keine Verknüpfungen.",
     "childLocations": "Untergeordnete Orte:",
     "linkedScenes": "Szenen:"
+  },
+  "concepts": {
+    "new": "Neues Konzept",
+    "empty": "Noch keine Konzepte.",
+    "choose": "Wähle ein Konzept.",
+    "type": "Typ",
+    "typeExample": "z. B. Spezies, Technologie, Regel…"
   }
 }

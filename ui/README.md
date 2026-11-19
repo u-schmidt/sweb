@@ -63,4 +63,4 @@ Weitere Sprachen registrierst du mit Katalog und Eigenname in
 `src/i18n/index.ts`. Unter **Einstellungen → Darstellung → Sprache**
 wechselt die UI nach dem Speichern. Übersetzt sind die Navigation, die
 globale Suche, die Einstellungen, die Story-Übersicht, die Schreibansicht,
-die Timeline, die Charaktere-Ansicht und die Orte-Ansicht.
+die Timeline sowie die Ansichten für Charaktere, Orte und Konzepte.

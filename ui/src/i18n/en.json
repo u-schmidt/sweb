@@ -449,5 +449,12 @@
     "noLinks": "No linked locations or scenes.",
     "childLocations": "Child locations:",
     "linkedScenes": "Scenes:"
+  },
+  "concepts": {
+    "new": "New concept",
+    "empty": "No concepts yet.",
+    "choose": "Choose a concept.",
+    "type": "Type",
+    "typeExample": "e.g. species, technology, rule…"
   }
 }

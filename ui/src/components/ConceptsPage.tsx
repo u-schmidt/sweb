@@ -7,6 +7,7 @@
  *  LocationsPage/ChaptersPage). */
 
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Lightbulb, ExternalLink } from "lucide-react";
 import type { Entity } from "../types";
 import EntityModal from "./EntityModal";
@@ -44,12 +45,14 @@ function KindField({
   editing: boolean;
   onChange: (v: string) => void;
 }) {
+  const { t } = useTranslation();
+  const label = t("concepts.type");
   const [showSuggestions, setShowSuggestions] = useState(false);
 
   if (!editing) {
     return (
       <div className="flex items-center gap-2 text-sm">
-        <span className="text-ink-muted w-24 shrink-0">Typ:</span>
+        <span className="text-ink-muted w-24 shrink-0">{label}:</span>
         {value ? (
           <span className="text-xs text-amber-400 border border-amber-500/40 rounded px-1.5 py-0.5">
             {value}
@@ -67,9 +70,10 @@ function KindField({
 
   return (
     <div className="flex items-center gap-2 text-sm relative">
-      <span className="text-ink-muted w-24 shrink-0">Typ:</span>
+      <span className="text-ink-muted w-24 shrink-0">{label}:</span>
       <div className="flex-1 relative">
         <input
+          aria-label={label}
           value={value}
           onChange={(e) => {
             onChange(e.target.value);
@@ -77,7 +81,7 @@ function KindField({
           }}
           onFocus={() => setShowSuggestions(true)}
           onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
-          placeholder="z.B. species, technology, rule…"
+          placeholder={t("concepts.typeExample")}
           className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1 text-ink focus:border-ink-muted outline-none"
         />
         {showSuggestions && filtered.length > 0 && (
@@ -104,6 +108,7 @@ function KindField({
 }
 
 export default function ConceptsPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, onOpenEditor, initialSelectedId }: Props) {
+  const { t } = useTranslation();
   const {
     items: concepts,
     selected,
@@ -149,13 +154,13 @@ export default function ConceptsPage({ entities, bodies, storyPath, storySlug, i
     <div className="flex h-full">
       <EntityListColumn
         icon={<Lightbulb size={14} className="text-ink-muted" />}
-        label="Konzepte"
+        label={t("nav.concepts")}
         items={concepts}
         selectedId={selectedId}
         onSelect={select}
         onCreate={() => setCreateOpen(true)}
-        createTitle="Neues Konzept"
-        emptyText="Noch keine Konzepte."
+        createTitle={t("concepts.new")}
+        emptyText={t("concepts.empty")}
         renderSubtitle={(c) => c.kind ? <div className="text-xs text-amber-400/80 truncate">{c.kind}</div> : null}
         showSort
         showStatusFilter
@@ -165,7 +170,7 @@ export default function ConceptsPage({ entities, bodies, storyPath, storySlug, i
       {/* Rechte Spalte: Detail */}
       <div className="flex-1 overflow-auto p-6">
         {!selected ? (
-          <p className="text-ink-muted text-sm">Wähle ein Konzept.</p>
+          <p className="text-ink-muted text-sm">{t("concepts.choose")}</p>
         ) : (
           <div className="max-w-3xl">
             {/* Kopf: Cover/Galerie-Streifen + Titel/Aktionen/Metadaten */}
@@ -182,7 +187,7 @@ export default function ConceptsPage({ entities, bodies, storyPath, storySlug, i
               <div className="flex-1 min-w-0">
                 <EntityDetailHeader
                   title={selected.title}
-                  entityLabel="Konzept"
+                  entityLabel={t("entity.concept")}
                   editing={editing}
                   saving={saving}
                   confirmDelete={confirmDelete}
@@ -196,7 +201,7 @@ export default function ConceptsPage({ entities, bodies, storyPath, storySlug, i
 
                 {/* Metadaten (inline editierbar) */}
                 <div className="mt-3 space-y-1.5">
-                  <InlineField label="Titel" value={editing ? (drafts.title ?? selected.title) : selected.title} editing={editing} onChange={(v) => setDrafts((d) => ({ ...d, title: v }))} />
+                  <InlineField label={t("app.title")} value={editing ? (drafts.title ?? selected.title) : selected.title} editing={editing} onChange={(v) => setDrafts((d) => ({ ...d, title: v }))} />
                   <KindField
                     value={editing ? (drafts.kind ?? "") : (selected.kind ?? "")}
                     suggestions={knownKinds}
@@ -213,20 +218,20 @@ export default function ConceptsPage({ entities, bodies, storyPath, storySlug, i
                 Fließtext. */}
             <div className="mt-6">
               <div className="flex items-center gap-2 mb-2">
-                <h2 className="text-sm font-semibold text-ink-secondary">Beschreibung</h2>
+                <h2 className="text-sm font-semibold text-ink-secondary">{t("story.description")}</h2>
                 <button
                   onClick={() => onOpenEditor?.(selected.id)}
                   className="text-[11px] text-ink-muted hover:text-ink-secondary inline-flex items-center gap-1"
                 >
                   <ExternalLink size={11} />
-                  Im Editor öffnen
+                  {t("story.openInEditor")}
                 </button>
               </div>
               <div className="border border-line rounded-lg p-4 min-h-[8rem]">
                 {body.trim() ? (
                   renderMarkdown(body)
                 ) : (
-                  <p className="text-sm text-ink-faint">Keine Beschreibung.</p>
+                  <p className="text-sm text-ink-faint">{t("story.noDescription")}</p>
                 )}
               </div>
             </div>
@@ -237,7 +242,7 @@ export default function ConceptsPage({ entities, bodies, storyPath, storySlug, i
       {/* Neues-Konzept-Modal */}
       {createOpen && (
         <EntityModal
-          title="Neues Konzept"
+          title={t("concepts.new")}
           prefix="concept"
           type="concept"
           storySlug={storySlug}
