@@ -95,7 +95,8 @@
     "loadingStory": "Loading story…",
     "viewContext": "View: {{view}}",
     "textContext": "Text: {{title}}",
-    "selectionContext": "Selection: {{title}}"
+    "selectionContext": "Selection: {{title}}",
+    "close": "Close"
   },
   "search": {
     "placeholder": "Search story titles and text…",
@@ -122,5 +123,101 @@
     "draftFailed": "Could not save a draft. The commit was cancelled.",
     "saved": "Checkpoint saved ({{id}})",
     "noChanges": "There are no changes to commit."
+  },
+  "status": {
+    "new": "New",
+    "draft": "Draft",
+    "reviewed": "Reviewed",
+    "final": "Final"
+  },
+  "story": {
+    "genre": "Genre: {{genre}}",
+    "description": "Description",
+    "openInEditor": "Open in editor",
+    "noDescription": "No description.",
+    "overview": "Overview",
+    "allConnections": "All connections",
+    "manuscriptWords_one": "word in the manuscript",
+    "manuscriptWords_other": "words in the manuscript",
+    "statusCount": "{{status}}: {{countText}}",
+    "recent": "Recently edited",
+    "unknownDate": "Unknown",
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "justNow": "just now",
+    "words_one": "{{formatted}} word",
+    "words_other": "{{formatted}} words",
+    "worldLore": "World Lore",
+    "guidelines": "Guidelines",
+    "newWorldLore": "New world lore document",
+    "newGuidelines": "New guidelines document",
+    "documentTitle": "{{title}} — Document",
+    "editDocument": "Open and edit {{label}}",
+    "noDocumentContent": "No content yet.",
+    "createDocumentTip": "Create a new {{label}} document",
+    "createDocument": "Create {{label}}"
+  },
+  "document": {
+    "fileId": "ID (file name)",
+    "missingFields": "Enter a title and ID."
+  },
+  "markdownEditor": {
+    "searchTip": "Search (Ctrl/⌘+F)",
+    "edit": "Edit",
+    "preview": "Preview",
+    "emptyPreview": "Nothing to preview.",
+    "draftKept": "Draft retained",
+    "placeholder": "## Physical Appearance\n...\n\n## History\n..."
+  },
+  "draft": {
+    "saved": "Saved",
+    "saving": "Saving…",
+    "pending": "Changes pending",
+    "conflict": "File changed externally. Draft retained.",
+    "error": "Save failed. Draft retained.",
+    "retry": "Try again",
+    "saveNow": "Save now",
+    "paused": "Autosave is paused. Your choice applies to the entire text of this file.",
+    "viewExternal": "View the external version",
+    "emptyText": "(Empty text)",
+    "useExternalTip": "Replace the entire local draft with the external version",
+    "useExternal": "Use external version",
+    "keepLocalTip": "Save the entire local draft and preserve the current metadata",
+    "keepLocal": "Save local draft",
+    "recoveryError": "Could not create a local recovery copy. The draft will remain available in this session. {{detail}}"
+  },
+  "imagePicker": {
+    "loadingIndex": "Loading image index…",
+    "chooseFromPool": "Choose an image from the pool",
+    "done": "Done",
+    "attached": "Attached",
+    "loading": "Loading image pool…",
+    "loadError": "Could not load the image pool: {{detail}}",
+    "emptyPool": "No images in the pool. Add images to the selected folder and reopen the picker.",
+    "remove": "Remove",
+    "makeCover": "Set as cover",
+    "attach": "Attach",
+    "chooseCover": "Choose cover",
+    "removeImage": "Remove image",
+    "addImage": "Add image",
+    "choosePool": "Choose image pool",
+    "add": "Add",
+    "noImages": "No images attached.",
+    "moreImages": "View {{count}} more",
+    "imageCount": "Images ({{count}})",
+    "previousImage": "Previous image",
+    "nextImage": "Next image"
+  },
+  "imageBrowser": {
+    "selectImage": "Select an image to see a larger preview.",
+    "openFullScreen": "Open full screen",
+    "usedBy": "Used by",
+    "unused": "No entries yet.",
+    "coverTip": "The first image is the cover",
+    "openEntry": "Go to entry",
+    "setEntryCover": "Set as cover for this entry",
+    "detachFromEntry": "Detach from entry",
+    "usedCount_one": "Used once",
+    "usedCount_other": "Used {{count}} times"
   }
 }

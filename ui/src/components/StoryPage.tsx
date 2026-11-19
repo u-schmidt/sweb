@@ -7,7 +7,9 @@
  *  eine Kachel pro Typ, klickbar UND mit Anzahl. Darunter zuletzt bearbeitet
  *  (klickbar), World-Lore/Guidelines. */
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { invoke } from "../runtime/tauri";
 import { BookOpen, ArrowRight, ExternalLink, Globe, Network, Pencil, Plus, type LucideIcon } from "lucide-react";
 import type { Entity } from "../types";
@@ -18,8 +20,8 @@ import Dropdown from "./Dropdown";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
 import { parseGlossary } from "../lib/glossary";
 import { renderMarkdown } from "../lib/markdown";
-import { STATUS_DROPDOWN_OPTIONS, STATUS_STAGES, statusStage } from "../lib/statusMeta";
-import { extractProse, wordCount, formatWordCount } from "../lib/sceneVersion";
+import { STATUS_STAGES, statusStage } from "../lib/statusMeta";
+import { extractProse, wordCount } from "../lib/sceneVersion";
 import { buildManuscript } from "../lib/manuscriptChapter";
 
 interface Props {
@@ -42,15 +44,15 @@ const TYPE_META = ENTITY_TYPE_META;
 // Eine Kachel pro Sicht: `type` verknüpft sie mit einem Entitätstyp (zeigt
 // dessen Anzahl); `null` für Sichten ohne eigenen Entitätstyp (Graph) — die
 // zeigen stattdessen `subtitle`.
-const OVERVIEW_LINKS: { type: string | null; view: string; label: string; icon: LucideIcon; color: string; subtitle?: string }[] = [
-  { type: "event", view: "timeline", label: "Timeline", icon: TYPE_META.event.icon, color: TYPE_META.event.color },
-  { type: null, view: "graph", label: "Graph", icon: Network, color: "text-teal-400", subtitle: "Alle Verknüpfungen" },
-  { type: "scene", view: "scenes", label: "Szenen", icon: TYPE_META.scene.icon, color: TYPE_META.scene.color },
-  { type: "character", view: "characters", label: "Charaktere", icon: TYPE_META.character.icon, color: TYPE_META.character.color },
-  { type: "location", view: "locations", label: "Orte", icon: TYPE_META.location.icon, color: TYPE_META.location.color },
-  { type: "chapter", view: "chapters", label: "Kapitel", icon: TYPE_META.chapter.icon, color: TYPE_META.chapter.color },
-  { type: "concept", view: "concepts", label: "Konzepte", icon: TYPE_META.concept.icon, color: TYPE_META.concept.color },
-  { type: null, view: "glossary", label: "Glossar", icon: Globe, color: "text-sky-400" },
+const OVERVIEW_LINKS: { type: string | null; view: string; icon: LucideIcon; color: string; subtitleKey?: string }[] = [
+  { type: "event", view: "timeline", icon: TYPE_META.event.icon, color: TYPE_META.event.color },
+  { type: null, view: "graph", icon: Network, color: "text-teal-400", subtitleKey: "story.allConnections" },
+  { type: "scene", view: "scenes", icon: TYPE_META.scene.icon, color: TYPE_META.scene.color },
+  { type: "character", view: "characters", icon: TYPE_META.character.icon, color: TYPE_META.character.color },
+  { type: "location", view: "locations", icon: TYPE_META.location.icon, color: TYPE_META.location.color },
+  { type: "chapter", view: "chapters", icon: TYPE_META.chapter.icon, color: TYPE_META.chapter.color },
+  { type: "concept", view: "concepts", icon: TYPE_META.concept.icon, color: TYPE_META.concept.color },
+  { type: null, view: "glossary", icon: Globe, color: "text-sky-400" },
 ];
 
 function entityOverview(entities: Entity[]) {
@@ -61,38 +63,38 @@ function entityOverview(entities: Entity[]) {
   return counts;
 }
 
-function formatRelativeTime(unixSeconds: string): string {
+function formatRelativeTime(unixSeconds: string, format: Intl.RelativeTimeFormat, t: TFunction): string {
   const ts = parseInt(unixSeconds, 10);
-  if (Number.isNaN(ts)) return "unbekannt";
+  if (Number.isNaN(ts)) return t("story.unknownDate");
   const then = ts * 1000;
   const now = Date.now();
   const diff = Math.max(0, now - then);
   const minutes = Math.floor(diff / 60000);
-  if (minutes < 1) return "gerade eben";
-  if (minutes < 60) return `vor ${minutes} Min.`;
+  if (minutes < 1) return t("story.justNow");
+  if (minutes < 60) return format.format(-minutes, "minute");
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `vor ${hours} Std.`;
+  if (hours < 24) return format.format(-hours, "hour");
   const days = Math.floor(hours / 24);
-  if (days < 30) return `vor ${days} T.`;
+  if (days < 30) return format.format(-days, "day");
   const months = Math.floor(days / 30);
-  if (months < 12) return `vor ${months} Mon.`;
-  return `vor ${Math.floor(months / 12)} J.`;
+  if (months < 12) return format.format(-months, "month");
+  return format.format(-Math.floor(months / 12), "year");
 }
 
 // Tages-Label fürs Gruppieren der "Zuletzt bearbeitet"-Liste — "Heute"/
 // "Gestern" für die ersten beiden Tage (die häufigsten Fälle beim täglichen
 // Schreiben), sonst ein Datum. Vergleich über Kalendertage (nicht 24h-Diffs),
 // damit "Gestern" auch kurz nach Mitternacht noch stimmt.
-function formatDayLabel(unixSeconds: string): string {
+function formatDayLabel(unixSeconds: string, locale: string, t: TFunction): string {
   const ts = parseInt(unixSeconds, 10);
-  if (Number.isNaN(ts)) return "Unbekannt";
+  if (Number.isNaN(ts)) return t("story.unknownDate");
   const date = new Date(ts * 1000);
   const now = new Date();
   const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const diffDays = Math.round((startOfDay(now) - startOfDay(date)) / 86400000);
-  if (diffDays === 0) return "Heute";
-  if (diffDays === 1) return "Gestern";
-  return date.toLocaleDateString("de-DE", {
+  if (diffDays === 0) return t("story.today");
+  if (diffDays === 1) return t("story.yesterday");
+  return date.toLocaleDateString(locale, {
     day: "numeric",
     month: "long",
     year: date.getFullYear() !== now.getFullYear() ? "numeric" : undefined,
@@ -126,6 +128,14 @@ export default function StoryPage({
   onNavigateToEntity,
   onOpenEditor,
 }: Props) {
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage ?? i18n.language;
+  const number = useMemo(() => new Intl.NumberFormat(locale), [locale]);
+  const relativeTime = useMemo(() => new Intl.RelativeTimeFormat(locale, { style: "short" }), [locale]);
+  const statusStages = STATUS_STAGES.map((stage) => ({
+    ...stage,
+    label: t(`status.${stage.key || "new"}`),
+  }));
   const story = entities.find((e) => e.type === "story");
   const overview = entityOverview(entities);
 
@@ -224,14 +234,18 @@ export default function StoryPage({
         />
         <div className="absolute bottom-0 left-0 right-0 p-4 sm:p-6 pointer-events-none">
           <h1 className="text-2xl sm:text-3xl font-bold text-white drop-shadow">
-            {story?.title ?? "Story"}
+            {story?.title ?? t("nav.story")}
           </h1>
           <div className="text-ink-secondary text-sm mt-1 drop-shadow flex items-center gap-2">
-            {story?.genre && <span>Genre: {story.genre}</span>}
+            {story?.genre && <span>{t("story.genre", { genre: story.genre })}</span>}
             {story && (
               <Dropdown
-                value={story.status ?? ""}
-                options={STATUS_DROPDOWN_OPTIONS}
+                value={statusStage(story.status).key}
+                options={statusStages.map((stage) => ({
+                  value: stage.key,
+                  label: stage.label,
+                  icon: <span className={`w-2 h-2 rounded-full shrink-0 ${stage.dotClass}`} />,
+                }))}
                 onChange={saveStoryStatus}
                 showEmptyOption={false}
                 className="pointer-events-auto w-36"
@@ -246,20 +260,20 @@ export default function StoryPage({
           Characters/Locations/Concepts/Scenes). */}
       <section className="mt-6">
         <div className="flex items-center gap-2 mb-2">
-          <h2 className="text-sm font-semibold text-ink-secondary">Beschreibung</h2>
+          <h2 className="text-sm font-semibold text-ink-secondary">{t("story.description")}</h2>
           <button
             onClick={() => story && onOpenEditor?.(story.id)}
             className="text-[11px] text-ink-muted hover:text-ink-secondary inline-flex items-center gap-1"
           >
             <ExternalLink size={11} />
-            Im Editor öffnen
+            {t("story.openInEditor")}
           </button>
         </div>
         <div className="border border-line rounded-lg p-4 min-h-[8rem]">
           {story && (bodies[story.id] ?? "").trim() ? (
             renderMarkdown(bodies[story.id] ?? "")
           ) : (
-            <p className="text-sm text-ink-faint">Keine Beschreibung.</p>
+            <p className="text-sm text-ink-faint">{t("story.noDescription")}</p>
           )}
         </div>
       </section>
@@ -269,10 +283,11 @@ export default function StoryPage({
           Statistik-Karten für praktisch dieselben Typen). */}
       <section className="mt-6">
         <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide mb-3">
-          Übersicht
+          {t("story.overview")}
         </h2>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {OVERVIEW_LINKS.map(({ type, view, label, icon: Icon, color, subtitle }) => {
+          {OVERVIEW_LINKS.map(({ type, view, icon: Icon, color, subtitleKey }) => {
+            const label = t(`nav.${view}`);
             const count = type ? overview[type] || 0 : view === "glossary" ? glossaryCount : null;
             return (
               <button
@@ -284,11 +299,11 @@ export default function StoryPage({
                   <Icon size={18} className={color} />
                   <div>
                     {count !== null ? (
-                      <div className="text-lg font-semibold leading-none">{count}</div>
+                      <div className="text-lg font-semibold leading-none">{number.format(count)}</div>
                     ) : (
                       <div className="text-sm font-medium text-ink leading-none">{label}</div>
                     )}
-                    <div className="text-xs text-ink-muted mt-1">{count !== null ? label : subtitle}</div>
+                    <div className="text-xs text-ink-muted mt-1">{count !== null ? label : subtitleKey && t(subtitleKey)}</div>
                   </div>
                 </div>
                 <ArrowRight
@@ -308,24 +323,24 @@ export default function StoryPage({
       {manuscript.length > 0 && (
         <section className="mt-6">
           <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide mb-3">
-            Manuskript
+            {t("nav.manuscript")}
           </h2>
           <div className="border border-line rounded-lg bg-surface-1/30 p-4">
             <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-semibold text-ink">{formatWordCount(manuscriptWords)}</span>
+              <span className="text-2xl font-semibold text-ink">{number.format(manuscriptWords)}</span>
               <span className="text-sm text-ink-muted">
-                {manuscriptWords === 1 ? "Wort im Manuskript" : "Wörter im Manuskript"}
+                {t("story.manuscriptWords", { count: manuscriptWords })}
               </span>
             </div>
             <div className="flex h-2 rounded-full overflow-hidden bg-surface-2 mt-4">
-              {STATUS_STAGES.map((stage) => {
+              {statusStages.map((stage) => {
                 const count = statusCounts[stage.key] ?? 0;
                 if (count === 0) return null;
                 const pct = (count / manuscript.length) * 100;
                 return (
                   <div
                     key={stage.key}
-                    title={`${stage.label}: ${count}`}
+                    title={t("story.statusCount", { status: stage.label, countText: number.format(count) })}
                     className={stage.dotClass}
                     style={{ width: `${pct}%` }}
                   />
@@ -333,13 +348,13 @@ export default function StoryPage({
               })}
             </div>
             <div className="flex flex-wrap gap-x-4 gap-y-1 mt-3">
-              {STATUS_STAGES.map((stage) => {
+              {statusStages.map((stage) => {
                 const count = statusCounts[stage.key] ?? 0;
                 if (count === 0) return null;
                 return (
                   <div key={stage.key} className="flex items-center gap-1.5 text-xs text-ink-muted">
                     <span className={`w-2 h-2 rounded-full shrink-0 ${stage.dotClass}`} />
-                    {count} {stage.label}
+                    {number.format(count)} {stage.label}
                   </div>
                 );
               })}
@@ -355,7 +370,7 @@ export default function StoryPage({
           Aktivitäts-Verlauf (siehe docs/devlog.md). */}
       <section className="mt-6">
         <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide mb-3">
-          Zuletzt bearbeitet
+          {t("story.recent")}
         </h2>
         <div className="border border-line rounded-lg bg-surface-1/30 overflow-hidden">
           {(() => {
@@ -368,7 +383,7 @@ export default function StoryPage({
             // hintereinander — ein einfacher Lauf reicht.
             const groups: { label: string; items: typeof recent }[] = [];
             for (const e of recent) {
-              const label = formatDayLabel(modifiedAt[e.id]);
+              const label = formatDayLabel(modifiedAt[e.id], locale, t);
               const last = groups[groups.length - 1];
               if (last?.label === label) last.items.push(e);
               else groups.push({ label, items: [e] });
@@ -395,13 +410,13 @@ export default function StoryPage({
                               {e.title || e.id}
                             </div>
                             <div className="text-xs text-ink-muted">
-                              {meta?.label ?? e.type}
-                              {words > 0 && ` · ${formatWordCount(words)} Wörter`}
+                              {t(`entity.${e.type}`, { defaultValue: e.type })}
+                              {words > 0 && ` · ${t("story.words", { count: words, formatted: number.format(words) })}`}
                             </div>
                           </div>
                         </div>
                         <div className="text-xs text-ink-muted shrink-0">
-                          {formatRelativeTime(modifiedAt[e.id])}
+                          {formatRelativeTime(modifiedAt[e.id], relativeTime, t)}
                         </div>
                       </>
                     );
@@ -432,14 +447,14 @@ export default function StoryPage({
       {story && (
         <div className="mt-8 grid sm:grid-cols-2 gap-6">
           <DocSection
-            label="World-Lore"
+            label={t("story.worldLore")}
             doc={worldLoreDoc}
             body={worldLoreDoc ? bodies[worldLoreDoc.id] ?? "" : ""}
             onCreate={() => setCreateDocRole("world-lore")}
             onOpen={(doc) => setEditingDoc(doc)}
           />
           <DocSection
-            label="Guidelines"
+            label={t("story.guidelines")}
             doc={guidelinesDoc}
             body={guidelinesDoc ? bodies[guidelinesDoc.id] ?? "" : ""}
             onCreate={() => setCreateDocRole("guidelines")}
@@ -451,7 +466,7 @@ export default function StoryPage({
       {/* Markdown-Editor für das gewählte Dokument */}
       {editingDoc && (
         <MarkdownEditor
-          title={`${editingDoc.title} — Dokument`}
+          title={t("story.documentTitle", { title: editingDoc.title })}
           initialBody={bodies[editingDoc.id] ?? ""}
           entity={entities.find(e => e.type === "document" && e.id === editingDoc.id) ?? editingDoc}
           entityKey={editingDoc.id}
@@ -465,7 +480,7 @@ export default function StoryPage({
       {/* Neues-Dokument-Modal */}
       {createDocRole && story && (
         <DocumentModal
-          title={`Neues ${createDocRole === "world-lore" ? "World-Lore" : "Guidelines"}-Dokument`}
+          title={t(createDocRole === "world-lore" ? "story.newWorldLore" : "story.newGuidelines")}
           role={createDocRole}
           storySlug={story.slug ?? story.id}
           storyPath={storyPath}
@@ -496,6 +511,7 @@ function DocSection({
   onCreate: () => void;
   onOpen: (doc: Entity) => void;
 }) {
+  const { t } = useTranslation();
   return (
     <section>
       <h2 className="text-xs font-semibold text-ink-secondary uppercase tracking-wide mb-2">
@@ -509,10 +525,10 @@ function DocSection({
             </div>
             <button
               onClick={() => onOpen(doc)}
-              title={`${label} öffnen/bearbeiten`}
+              title={t("story.editDocument", { label })}
               className="inline-flex items-center gap-1 text-xs text-ink-muted hover:text-ink transition-colors shrink-0"
             >
-              <Pencil size={12} /> Öffnen
+              <Pencil size={12} /> {t("app.open")}
             </button>
           </div>
           {body ? (
@@ -520,16 +536,16 @@ function DocSection({
               {body.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 3).join(" ")}
             </p>
           ) : (
-            <p className="text-xs text-ink-faint mt-1">Noch kein Inhalt.</p>
+            <p className="text-xs text-ink-faint mt-1">{t("story.noDocumentContent")}</p>
           )}
         </div>
       ) : (
         <button
           onClick={onCreate}
-          title={`Neues ${label}-Dokument anlegen`}
+          title={t("story.createDocumentTip", { label })}
           className="w-full border border-dashed border-line-strong hover:border-ink-muted hover:bg-surface-2/40 rounded-lg p-3 text-left text-xs text-ink-secondary transition-colors flex items-center gap-2"
         >
-          <Plus size={14} /> {label} anlegen
+          <Plus size={14} /> {t("story.createDocument", { label })}
         </button>
       )}
     </section>

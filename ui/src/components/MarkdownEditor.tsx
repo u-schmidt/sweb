@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** MarkdownEditor — Vollbild-Modal zum Bearbeiten von langem Markdown-Inhalt.
  *
  *  Autosave, Obsidian-Stil: kein Speichern/Abbrechen-Unterschied — Änderungen
@@ -34,6 +35,7 @@ export default function MarkdownEditor(props: Props) {
 }
 
 function BoundMarkdownEditor({ title, initialBody, entity, entityKey, storyPath, revision, onReload, onClose }: Props) {
+  const { t } = useTranslation();
   const { draft, snapshot } = useEntityDraft({ storyPath, entityKey, entity, body: initialBody, revision, onReload });
   const body = snapshot.body;
   const [mode, setMode] = useState<"edit" | "preview">("edit");
@@ -53,14 +55,14 @@ function BoundMarkdownEditor({ title, initialBody, entity, entityKey, storyPath,
         <div className="flex items-center justify-between px-4 py-3 border-b border-line gap-3">
           <div className="min-w-0">
             <h2 className="text-sm font-semibold text-ink truncate">{title}</h2>
-            <span className="text-[11px] text-ink-muted">{snapshot.status === "saved" ? "Gespeichert" : "Entwurf erhalten"}</span>
+            <span className="text-[11px] text-ink-muted">{t(snapshot.status === "saved" ? "draft.saved" : "markdownEditor.draftKept")}</span>
           </div>
           <div className="flex items-center gap-1 shrink-0">
             {mode === "edit" && (
               <button
                 onClick={() => editorRef.current?.openSearch()}
-                title="Suchen (Strg/⌘+F)"
-                aria-label="Suchen"
+                title={t("markdownEditor.searchTip")}
+                aria-label={t("nav.search")}
                 className="w-7 h-7 rounded inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-2"
               >
                 <Search size={14} />
@@ -69,24 +71,24 @@ function BoundMarkdownEditor({ title, initialBody, entity, entityKey, storyPath,
             <div className="flex items-center border border-line-strong rounded overflow-hidden mr-1">
               <button
                 onClick={() => setMode("edit")}
-                title="Bearbeiten"
+                title={t("markdownEditor.edit")}
                 className={`px-2 py-1 text-xs inline-flex items-center gap-1 ${
                   mode === "edit" ? "bg-surface-2 text-ink" : "text-ink-muted hover:text-ink-secondary"
                 }`}
               >
-                <Pencil size={11} /> Bearbeiten
+                <Pencil size={11} /> {t("markdownEditor.edit")}
               </button>
               <button
                 onClick={() => setMode("preview")}
-                title="Vorschau"
+                title={t("markdownEditor.preview")}
                 className={`px-2 py-1 text-xs inline-flex items-center gap-1 ${
                   mode === "preview" ? "bg-surface-2 text-ink" : "text-ink-muted hover:text-ink-secondary"
                 }`}
               >
-                <Eye size={11} /> Vorschau
+                <Eye size={11} /> {t("markdownEditor.preview")}
               </button>
             </div>
-            <button onClick={requestClose} className="text-ink-muted hover:text-ink">
+            <button onClick={requestClose} aria-label={t("app.close")} className="text-ink-muted hover:text-ink">
               <X size={16} />
             </button>
           </div>
@@ -100,12 +102,12 @@ function BoundMarkdownEditor({ title, initialBody, entity, entityKey, storyPath,
             onChange={handleChange}
             autoFocus
             className="flex-1 w-full min-h-0 font-mono"
-            placeholder="## Physical Appearance&#10;...&#10;&#10;## History&#10;..."
+            placeholder={t("markdownEditor.placeholder")}
           />
         ) : (
           <div className="flex-1 w-full overflow-auto bg-surface-0 p-4 text-sm text-ink-secondary">
             {body.trim() ? renderMarkdown(body) : (
-              <p className="text-ink-faint">Nichts zu zeigen.</p>
+              <p className="text-ink-faint">{t("markdownEditor.emptyPreview")}</p>
             )}
           </div>
         )}

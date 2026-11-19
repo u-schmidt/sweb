@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** DocumentModal — Modal zum Anlegen eines neuen Verweisdokuments (world-lore /
  *  guidelines / glossary). Fragt Rolle + Titel ab; die ID wird aus der Rolle
  *  vorbelegt, ist aber editierbar. Ruft `create_document` auf, das die Datei
@@ -39,18 +40,19 @@ export default function DocumentModal({
   onSaved,
   onClose,
 }: Props) {
+  const { t } = useTranslation();
   // Titel + ID vorausgefüllt aus der Rolle (eine Datei pro Rolle/Story); der
   // Nutzer kann beides noch anpassen.
   const [docTitle, setDocTitle] = useState(ROLE_LABEL[role] ?? "");
   const [id, setId] = useState<string>(role);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ detail: string } | "missingFields" | null>(null);
 
   useEscapeKey(onClose);
 
   async function save() {
     if (!docTitle.trim() || !id.trim()) {
-      setError("Titel und ID dürfen nicht leer sein.");
+      setError("missingFields");
       return;
     }
     setSaving(true);
@@ -65,7 +67,7 @@ export default function DocumentModal({
       });
       await onSaved();
     } catch (e) {
-      setError(String(e));
+      setError({ detail: String(e) });
       setSaving(false);
     }
   }
@@ -78,14 +80,14 @@ export default function DocumentModal({
       >
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-sm font-semibold text-ink">{title}</h2>
-          <button onClick={onClose} className="text-ink-muted hover:text-ink">
+          <button onClick={onClose} aria-label={t("app.close")} className="text-ink-muted hover:text-ink">
             <X size={16} />
           </button>
         </div>
 
         <div className="space-y-3">
           <div>
-            <label className="block text-xs text-ink-muted mb-1">Titel</label>
+            <label className="block text-xs text-ink-muted mb-1">{t("app.title")}</label>
             <input
               value={docTitle}
               onChange={(e) => setDocTitle(e.target.value)}
@@ -94,7 +96,7 @@ export default function DocumentModal({
             />
           </div>
           <div>
-            <label className="block text-xs text-ink-muted mb-1">ID (Dateiname)</label>
+            <label className="block text-xs text-ink-muted mb-1">{t("document.fileId")}</label>
             <input
               value={id}
               onChange={(e) => setId(slugify(e.target.value))}
@@ -103,21 +105,23 @@ export default function DocumentModal({
           </div>
         </div>
 
-        {error && <p className="text-red-400 text-xs mt-2">{error}</p>}
+        {error && (
+          <p className="text-red-400 text-xs mt-2">{error === "missingFields" ? t("document.missingFields") : error.detail}</p>
+        )}
 
         <div className="flex items-center justify-end gap-2 mt-5">
           <button
             onClick={onClose}
             className="text-xs text-ink-muted hover:text-ink-secondary px-3 py-1.5 rounded"
           >
-            Abbrechen
+            {t("app.cancel")}
           </button>
           <button
             onClick={save}
             disabled={saving}
             className="text-xs bg-zinc-200 hover:bg-white text-zinc-900 px-3 py-1.5 rounded font-medium disabled:opacity-50"
           >
-            {saving ? "Anlegen…" : "Anlegen"}
+            {t(saving ? "app.creating" : "app.create")}
           </button>
         </div>
       </div>

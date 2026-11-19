@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { invoke, listen } from "../runtime/tauri";
 import type { PoolImage } from "../types";
+import { useTranslation } from "react-i18next";
 
 export interface ImagePoolState {
   pool: PoolImage[];
@@ -23,6 +24,7 @@ export interface ImagePoolState {
 }
 
 export function useImagePool(imagePoolPath: string, storyPath: string, onLoading?: (msg: string | null) => void): ImagePoolState {
+  const { i18n } = useTranslation();
   const [pool, setPool] = useState<PoolImage[]>([]);
   const [storyImages, setStoryImages] = useState<PoolImage[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -36,7 +38,7 @@ export function useImagePool(imagePoolPath: string, storyPath: string, onLoading
     }
     setLoaded(false);
     setError(null);
-    onLoading?.("Lade Bild-Index…");
+    onLoading?.(i18n.t("imagePicker.loadingIndex"));
     try {
       setPool(await invoke<PoolImage[]>("list_images", { poolPath: imagePoolPath }));
     } catch (e) {
@@ -45,7 +47,7 @@ export function useImagePool(imagePoolPath: string, storyPath: string, onLoading
       setLoaded(true);
       onLoading?.(null);
     }
-  }, [imagePoolPath, onLoading]);
+  }, [imagePoolPath, onLoading, i18n]);
 
   useEffect(() => {
     void loadPool();

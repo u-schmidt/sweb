@@ -95,7 +95,8 @@
     "loadingStory": "Lade Story…",
     "viewContext": "Ansicht: {{view}}",
     "textContext": "Text: {{title}}",
-    "selectionContext": "Auswahl: {{title}}"
+    "selectionContext": "Auswahl: {{title}}",
+    "close": "Schließen"
   },
   "search": {
     "placeholder": "Story durchsuchen — Titel und Text…",
@@ -122,5 +123,101 @@
     "draftFailed": "Ein Entwurf konnte nicht gespeichert werden — Commit abgebrochen.",
     "saved": "Gesichert ({{id}})",
     "noChanges": "Nichts zu sichern — alles ist schon committet."
+  },
+  "status": {
+    "new": "Neu",
+    "draft": "Entwurf",
+    "reviewed": "Geprüft",
+    "final": "Fertig"
+  },
+  "story": {
+    "genre": "Genre: {{genre}}",
+    "description": "Beschreibung",
+    "openInEditor": "Im Editor öffnen",
+    "noDescription": "Keine Beschreibung.",
+    "overview": "Übersicht",
+    "allConnections": "Alle Verknüpfungen",
+    "manuscriptWords_one": "Wort im Manuskript",
+    "manuscriptWords_other": "Wörter im Manuskript",
+    "statusCount": "{{status}}: {{countText}}",
+    "recent": "Zuletzt bearbeitet",
+    "unknownDate": "Unbekannt",
+    "today": "Heute",
+    "yesterday": "Gestern",
+    "justNow": "gerade eben",
+    "words_one": "{{formatted}} Wort",
+    "words_other": "{{formatted}} Wörter",
+    "worldLore": "World-Lore",
+    "guidelines": "Guidelines",
+    "newWorldLore": "Neues World-Lore-Dokument",
+    "newGuidelines": "Neues Guidelines-Dokument",
+    "documentTitle": "{{title}} — Dokument",
+    "editDocument": "{{label}} öffnen/bearbeiten",
+    "noDocumentContent": "Noch kein Inhalt.",
+    "createDocumentTip": "Neues {{label}}-Dokument anlegen",
+    "createDocument": "{{label}} anlegen"
+  },
+  "document": {
+    "fileId": "ID (Dateiname)",
+    "missingFields": "Titel und ID dürfen nicht leer sein."
+  },
+  "markdownEditor": {
+    "searchTip": "Suchen (Strg/⌘+F)",
+    "edit": "Bearbeiten",
+    "preview": "Vorschau",
+    "emptyPreview": "Nichts zu zeigen.",
+    "draftKept": "Entwurf erhalten",
+    "placeholder": "## Aussehen\n...\n\n## Hintergrund\n..."
+  },
+  "draft": {
+    "saved": "Gespeichert",
+    "saving": "Speichert…",
+    "pending": "Änderungen ausstehend",
+    "conflict": "Extern geändert — Entwurf erhalten",
+    "error": "Speichern fehlgeschlagen — Entwurf erhalten",
+    "retry": "Erneut versuchen",
+    "saveNow": "Jetzt speichern",
+    "paused": "Automatisches Speichern pausiert. Die Auswahl betrifft den gesamten Text dieser Datei.",
+    "viewExternal": "Externe Textversion ansehen",
+    "emptyText": "(Leerer Text)",
+    "useExternalTip": "Ersetzt den gesamten lokalen Entwurf durch die externe Version",
+    "useExternal": "Externe Version übernehmen",
+    "keepLocalTip": "Speichert den gesamten lokalen Text und bewahrt die aktuellen Metadaten",
+    "keepLocal": "Eigenen Text speichern",
+    "recoveryError": "Lokale Wiederherstellungskopie nicht verfügbar; der Entwurf bleibt in dieser Sitzung erhalten: {{detail}}"
+  },
+  "imagePicker": {
+    "loadingIndex": "Lade Bild-Index…",
+    "chooseFromPool": "Bild aus Pool wählen",
+    "done": "Fertig",
+    "attached": "Angehängt",
+    "loading": "Lade Pool…",
+    "loadError": "Pool konnte nicht geladen werden: {{detail}}",
+    "emptyPool": "Keine Bilder im Pool. Lege Bilder in den gewählten Ordner und öffne das Fenster neu.",
+    "remove": "Entfernen",
+    "makeCover": "Als Cover festlegen",
+    "attach": "Anhängen",
+    "chooseCover": "Cover wählen",
+    "removeImage": "Bild entfernen",
+    "addImage": "Bild hinzufügen",
+    "choosePool": "Bild-Pool wählen",
+    "add": "Hinzufügen",
+    "noImages": "Keine Bilder verknüpft.",
+    "moreImages": "{{count}} weitere ansehen",
+    "imageCount": "Bilder ({{count}})",
+    "previousImage": "Vorheriges Bild",
+    "nextImage": "Nächstes Bild"
+  },
+  "imageBrowser": {
+    "selectImage": "Bild auswählen, um es groß zu sehen.",
+    "openFullScreen": "Im Vollbild öffnen",
+    "usedBy": "Verwendet bei",
+    "unused": "Noch nirgends.",
+    "coverTip": "Erstes Bild = Cover",
+    "openEntry": "Zum Eintrag springen",
+    "setEntryCover": "Als Cover dieses Eintrags festlegen",
+    "detachFromEntry": "Vom Eintrag lösen",
+    "usedCount_one": "Einmal verwendet",
+    "usedCount_other": "{{count}}× verwendet"
   }
 }

@@ -49,7 +49,7 @@ function harness(writeOverride) {
     return { revision: `r${++revision}`, modified_at: '123' };
   } };
   const hooks = load('hooks/useEntityDraft.ts', { react, '../runtime/tauri': ipc, '../lib/draftStore': { editorDraftStore: store }, '../lib/sceneVersion': fields });
-  const common = { react, '../runtime/tauri': ipc, '../lib/draftStore': { editorDraftStore: store }, 'react/jsx-runtime': { jsx, jsxs: jsx }, '../hooks/useEntityDraft': hooks, '../../hooks/useEntityDraft': hooks,
+  const common = { react, 'react-i18next': { useTranslation: () => ({ t: key => key }) }, '../runtime/tauri': ipc, '../lib/draftStore': { editorDraftStore: store }, 'react/jsx-runtime': { jsx, jsxs: jsx }, '../hooks/useEntityDraft': hooks, '../../hooks/useEntityDraft': hooks,
     '../lib/sceneVersion': fields, '../../lib/sceneVersion': fields, '../lib/editorDraft': identity,
     '../lib/markdown': { renderMarkdown: value => value }, '../../lib/markdown': { renderMarkdown: value => value },
     '../lib/editorEntity': load('lib/editorEntity.ts'), './SceneContextRail': { useSceneContextRailTabs: () => [] },

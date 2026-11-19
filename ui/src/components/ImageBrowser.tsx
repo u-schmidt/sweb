@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** ImageBrowser — Raster links, große Vorschau rechts. Gemeinsam genutzt von
  *  der Bilder-Seite (ImagesPage) und dem Bild-Picker an einer Entität
  *  (ImagesSection): ein Klick wählt ein Bild nur aus und zeigt es groß, ohne
@@ -25,8 +26,6 @@ export function imageAppearance(img: PoolImage, gallery = false): string {
   }
   return gallery ? "object-contain" : "object-cover";
 }
-
-const DATE_FORMAT = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeStyle: "short" });
 
 interface Props {
   images: PoolImage[];
@@ -83,6 +82,7 @@ export default function ImageBrowser({
   initialScrollTop,
   onScrollChange,
 }: Props) {
+  const { t } = useTranslation();
   const gridRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrollRestored = useRef(false);
@@ -182,7 +182,7 @@ export default function ImageBrowser({
                   {uses > 0 && (
                     <span
                       className="absolute bottom-1 right-1 min-w-5 h-5 px-1 rounded-full bg-black/65 text-white text-[10px] font-medium inline-flex items-center justify-center"
-                      title={`${uses}× verwendet`}
+                      title={t("imageBrowser.usedCount", { count: uses })}
                     >
                       {uses}
                     </span>
@@ -213,7 +213,7 @@ export default function ImageBrowser({
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center gap-2 text-ink-faint text-sm p-6 text-center">
             <ImageIcon size={28} />
-            Bild auswählen, um es groß zu sehen.
+            {t("imageBrowser.selectImage")}
           </div>
         )}
       </aside>
@@ -244,6 +244,7 @@ function Preview({
   onDetachUse?: (use: ImageUse) => void;
   onMakeCoverUse?: (use: ImageUse) => void;
 }) {
+  const { t, i18n } = useTranslation();
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   useEffect(() => setSize(null), [img.hash]);
 
@@ -252,7 +253,7 @@ function Preview({
       <button
         type="button"
         onClick={onOpenLarge}
-        title="Im Vollbild öffnen"
+        title={t("imageBrowser.openFullScreen")}
         className={`group relative ${expanded ? "h-[32%] shrink-0" : "flex-1 min-h-0"} flex items-center justify-center bg-surface-1 p-3 cursor-zoom-in`}
       >
         <img
@@ -277,7 +278,7 @@ function Preview({
             {img.filename}
           </div>
           <div className="text-xs text-ink-muted">
-            {DATE_FORMAT.format(new Date(img.created_at * 1000))}
+            {new Date(img.created_at * 1000).toLocaleString(i18n.resolvedLanguage, { dateStyle: "medium", timeStyle: "short" })}
             {size ? ` · ${size.w} × ${size.h}` : ""}
           </div>
         </div>
@@ -291,9 +292,9 @@ function Preview({
         {expanded ? <div className="flex-1 min-h-0 flex flex-col">{extra}</div> : extra}
 
         <div className={expanded ? "shrink-0 h-28 overflow-auto" : ""}>
-          <div className="text-[11px] uppercase tracking-wide text-ink-faint mb-1.5">Verwendet bei</div>
+          <div className="text-[11px] uppercase tracking-wide text-ink-faint mb-1.5">{t("imageBrowser.usedBy")}</div>
           {uses.length === 0 ? (
-            <div className="text-sm text-ink-muted">Noch nirgends.</div>
+            <div className="text-sm text-ink-muted">{t("imageBrowser.unused")}</div>
           ) : (
             <ul className="space-y-0.5">
               {uses.map((use) => (
@@ -320,16 +321,17 @@ function UseRow({
   onDetach?: (use: ImageUse) => void;
   onMakeCover?: (use: ImageUse) => void;
 }) {
+  const { t } = useTranslation();
   const meta = ENTITY_TYPE_META[use.type];
   const Icon = meta?.icon ?? Home;
-  const typeLabel = meta?.singular ?? (use.type === "story" ? "Story" : use.type);
+  const typeLabel = t(use.type === "story" ? "nav.story" : `entity.${use.type}`, { defaultValue: use.type });
   const content = (
     <>
       <Icon size={13} className={`shrink-0 ${meta?.color ?? "text-ink-secondary"}`} />
       <span className="truncate text-ink">{use.title}</span>
       <span className="shrink-0 text-xs text-ink-faint">{typeLabel}</span>
       {use.cover && (
-        <span className="shrink-0 inline-flex items-center gap-0.5 text-[10px] uppercase text-amber-500" title="Erstes Bild = Cover">
+        <span className="shrink-0 inline-flex items-center gap-0.5 text-[10px] uppercase text-amber-500" title={t("imageBrowser.coverTip")}>
           <Star size={10} /> Cover
         </span>
       )}
@@ -342,7 +344,7 @@ function UseRow({
         <button
           type="button"
           onClick={() => onNavigate(use)}
-          title="Zum Eintrag springen"
+          title={t("imageBrowser.openEntry")}
           className="flex-1 min-w-0 flex items-center gap-2 text-sm text-left py-1 px-1.5"
         >
           {content}
@@ -351,12 +353,12 @@ function UseRow({
         <div className="flex-1 min-w-0 flex items-center gap-2 text-sm py-1 px-1.5">{content}</div>
       )}
       {onMakeCover && !use.cover && (
-        <button type="button" onClick={() => onMakeCover(use)} title="Als Cover dieses Eintrags festlegen" className={iconButton}>
+        <button type="button" onClick={() => onMakeCover(use)} title={t("imageBrowser.setEntryCover")} className={iconButton}>
           <Star size={13} />
         </button>
       )}
       {onDetach && (
-        <button type="button" onClick={() => onDetach(use)} title="Vom Eintrag lösen" className={`${iconButton} hover:text-red-400`}>
+        <button type="button" onClick={() => onDetach(use)} title={t("imageBrowser.detachFromEntry")} className={`${iconButton} hover:text-red-400`}>
           <X size={13} />
         </button>
       )}

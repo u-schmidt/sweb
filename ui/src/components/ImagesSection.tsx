@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 /** ImagesSection — zeigt verknüpfte Bilder einer Entität (über Content-Hashes in
  *  `images: []`), erlaubt das Hinzufügen aus dem Bild-Pool und das Entfernen.
  *  Wiederverwendbar für Character + Location + Story.
@@ -66,6 +67,7 @@ export default function ImagesSection({
   compact = false,
   hero = false,
 }: Props) {
+  const { t } = useTranslation();
   const { all, loaded, error, resolve, reloadStoryImages } = useImagePool(imagePoolPath, storyPath, onLoading);
   const usage = useImageUsage();
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -116,15 +118,15 @@ export default function ImagesSection({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="shrink-0 flex items-center justify-between px-4 h-11 border-b border-line">
-          <h3 className="text-sm font-semibold text-ink">Bild aus Pool wählen</h3>
+          <h3 className="text-sm font-semibold text-ink">{t("imagePicker.chooseFromPool")}</h3>
           <div className="flex items-center gap-2">
             <button
               onClick={() => setPickerOpen(false)}
               className="text-xs text-ink-secondary hover:text-ink px-3 py-1.5 rounded"
             >
-              Fertig
+              {t("imagePicker.done")}
             </button>
-            <button onClick={() => setPickerOpen(false)} className="text-ink-muted hover:text-ink" title="Schließen">
+            <button onClick={() => setPickerOpen(false)} className="text-ink-muted hover:text-ink" title={t("app.close")}>
               <X size={16} />
             </button>
           </div>
@@ -140,23 +142,23 @@ export default function ImagesSection({
               if (index >= 0) setPickerLargeIndex(index);
             }}
             isMarked={(img) => images.includes(img.hash)}
-            markLabel="Angehängt"
+            markLabel={t("imagePicker.attached")}
             emptyText={
               !loaded
-                ? "Lade Pool…"
+                ? t("imagePicker.loading")
                 : error
-                  ? `Pool konnte nicht geladen werden: ${error}`
-                  : "Keine Bilder im Pool. Lege Bilder in den gewählten Ordner und öffne das Fenster neu."
+                  ? t("imagePicker.loadError", { detail: error })
+                  : t("imagePicker.emptyPool")
             }
             actions={(img) =>
               images.includes(img.hash) ? (
                 <>
                   <button onClick={() => toggle(img.hash)} className={actionClass}>
-                    <X size={12} /> Entfernen
+                    <X size={12} /> {t("imagePicker.remove")}
                   </button>
                   {images[0] !== img.hash && (
                     <button onClick={() => makeCover(img.hash)} className={actionClass}>
-                      <Star size={12} /> Als Cover festlegen
+                      <Star size={12} /> {t("imagePicker.makeCover")}
                     </button>
                   )}
                 </>
@@ -165,7 +167,7 @@ export default function ImagesSection({
                   onClick={() => toggle(img.hash)}
                   className="text-xs bg-ink text-surface-0 hover:opacity-90 rounded px-2.5 py-1 inline-flex items-center gap-1.5 font-medium"
                 >
-                  <Plus size={12} /> Anhängen
+                  <Plus size={12} /> {t("imagePicker.attach")}
                 </button>
               )
             }
@@ -230,7 +232,7 @@ export default function ImagesSection({
             className="w-full h-full flex flex-col items-center justify-center gap-2 text-zinc-600 hover:text-zinc-400 transition-colors"
           >
             {imagePoolPath ? <Plus size={28} /> : <FolderOpen size={28} />}
-            <span className="text-sm">Cover wählen</span>
+            <span className="text-sm">{t("imagePicker.chooseCover")}</span>
           </button>
         )}
 
@@ -240,7 +242,7 @@ export default function ImagesSection({
             <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent pointer-events-none" />
             <button
               onClick={() => toggle(coverHash)}
-              title="Bild entfernen"
+              title={t("imagePicker.removeImage")}
               className="absolute top-2 right-2 bg-red-600 hover:bg-red-500 text-white rounded-full p-1.5 shadow opacity-0 group-hover:opacity-100 transition-opacity"
             >
               <X size={13} />
@@ -249,7 +251,7 @@ export default function ImagesSection({
               <button
                 type="button"
                 onClick={() => setPickerOpen(true)}
-                title="Bild hinzufügen"
+                title={t("imagePicker.addImage")}
                 className="absolute top-2 right-11 bg-zinc-700 hover:bg-zinc-500 text-white rounded-full p-1.5 shadow opacity-0 group-hover:opacity-100 transition-opacity"
               >
                 <Plus size={13} />
@@ -307,7 +309,7 @@ export default function ImagesSection({
               </span>
               <button
                 onClick={() => toggle(coverHash)}
-                title="Bild entfernen"
+                title={t("imagePicker.removeImage")}
                 className="absolute -top-1.5 -right-1.5 bg-red-600 hover:bg-red-500 text-white rounded-full p-1 shadow opacity-0 group-hover:opacity-100 transition-opacity"
               >
                 <X size={11} />
@@ -316,7 +318,7 @@ export default function ImagesSection({
                 <button
                   type="button"
                   onClick={() => setPickerOpen(true)}
-                  title="Bild hinzufügen"
+                  title={t("imagePicker.addImage")}
                   className="absolute -bottom-1.5 -right-1.5 bg-zinc-700 hover:bg-zinc-500 text-white rounded-full p-1.5 shadow transition-colors"
                 >
                   <Plus size={13} />
@@ -327,12 +329,12 @@ export default function ImagesSection({
             <button
               type="button"
               onClick={() => (imagePoolPath ? setPickerOpen(true) : onPickPool())}
-              title={imagePoolPath ? "Bild hinzufügen" : "Bild-Pool wählen"}
+              title={t(imagePoolPath ? "imagePicker.addImage" : "imagePicker.choosePool")}
               style={coverStyle}
               className="w-48 shrink-0 flex flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-line-strong hover:border-ink-muted text-ink-faint hover:text-ink-secondary transition-colors"
             >
               {imagePoolPath ? <Plus size={22} /> : <FolderOpen size={22} />}
-              <span className="text-xs">Cover wählen</span>
+              <span className="text-xs">{t("imagePicker.chooseCover")}</span>
             </button>
           )}
 
@@ -359,14 +361,14 @@ export default function ImagesSection({
                     )}
                     <button
                       onClick={() => toggle(hash)}
-                      title="Bild entfernen"
+                      title={t("imagePicker.removeImage")}
                       className="absolute -top-1.5 -right-1.5 bg-red-600 hover:bg-red-500 text-white rounded-full p-1 shadow opacity-0 group-hover:opacity-100 transition-opacity"
                     >
                       <X size={10} />
                     </button>
                     <button
                       onClick={() => makeCover(hash)}
-                      title="Als Cover festlegen"
+                      title={t("imagePicker.makeCover")}
                       className="absolute -bottom-1.5 -right-1.5 bg-zinc-700 hover:bg-zinc-500 text-white rounded-full p-1 shadow opacity-0 group-hover:opacity-100 transition-opacity"
                     >
                       <Star size={10} />
@@ -379,7 +381,7 @@ export default function ImagesSection({
                 <button
                   type="button"
                   onClick={() => setGalleryIndex(1 + realCount)}
-                  title={`${overflowCount} weitere ansehen`}
+                  title={t("imagePicker.moreImages", { count: overflowCount })}
                   className="h-16 w-16 flex items-center justify-center rounded-lg border border-line hover:border-ink-muted text-ink-muted hover:text-ink-secondary text-xs transition-colors"
                 >
                   +{overflowCount}
@@ -399,7 +401,7 @@ export default function ImagesSection({
     <div className="mt-6 relative z-10">
       <div className="flex items-center gap-2 mb-2">
         <h2 className="text-sm font-semibold text-ink-secondary uppercase tracking-wide">
-          Bilder ({images.length})
+          {t("imagePicker.imageCount", { count: images.length })}
         </h2>
         {!imagePoolPath ? (
           <button
@@ -407,7 +409,7 @@ export default function ImagesSection({
             className="text-[11px] text-ink-muted hover:text-ink-secondary inline-flex items-center gap-1"
           >
             <FolderOpen size={11} />
-            Bild-Pool wählen
+            {t("imagePicker.choosePool")}
           </button>
         ) : (
           <button
@@ -415,7 +417,7 @@ export default function ImagesSection({
             className="text-[11px] text-ink-muted hover:text-ink-secondary inline-flex items-center gap-1"
           >
             <Plus size={11} />
-            Hinzufügen
+            {t("imagePicker.add")}
           </button>
         )}
       </div>
@@ -423,7 +425,7 @@ export default function ImagesSection({
       {error && <p className="text-red-400 text-xs mb-2">{error}</p>}
 
       {images.length === 0 ? (
-        <p className="text-sm text-ink-faint">Keine Bilder verknüpft.</p>
+        <p className="text-sm text-ink-faint">{t("imagePicker.noImages")}</p>
       ) : (
         <div className="space-y-3">
           {coverHash && (
@@ -453,7 +455,7 @@ export default function ImagesSection({
               </div>
               <button
                 onClick={() => toggle(coverHash)}
-                title="Bild entfernen"
+                title={t("imagePicker.removeImage")}
                 className="absolute top-2 right-2 bg-red-600 hover:bg-red-500 text-white rounded-full p-1.5 shadow opacity-0 group-hover:opacity-100 transition-opacity"
               >
                 <X size={14} />
@@ -484,14 +486,14 @@ export default function ImagesSection({
                     )}
                     <button
                       onClick={() => toggle(hash)}
-                      title="Bild entfernen"
+                      title={t("imagePicker.removeImage")}
                       className="absolute -top-2 -right-2 bg-red-600 hover:bg-red-500 text-white rounded-full p-1 shadow opacity-0 group-hover:opacity-100 transition-opacity"
                     >
                       <X size={12} />
                     </button>
                     <button
                       onClick={() => makeCover(hash)}
-                      title="Als Cover festlegen"
+                      title={t("imagePicker.makeCover")}
                       className="absolute -bottom-2 -right-2 bg-zinc-700 hover:bg-zinc-500 text-white rounded-full p-1 shadow opacity-0 group-hover:opacity-100 transition-opacity"
                     >
                       <Star size={12} />
@@ -533,6 +535,7 @@ export function GalleryLightbox({
   onMakeCover?: (hash: string) => void;
   onIndexChange?: (index: number) => void;
 }) {
+  const { t } = useTranslation();
   const [index, setIndex] = useState(initialIndex);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -569,7 +572,7 @@ export function GalleryLightbox({
     >
       <button
         onClick={onClose}
-        title="Schließen"
+        title={t("app.close")}
         className="absolute top-4 right-4 text-zinc-400 hover:text-white"
       >
         <X size={24} />
@@ -581,7 +584,7 @@ export function GalleryLightbox({
             e.stopPropagation();
             setIndex((i) => (i - 1 + images.length) % images.length);
           }}
-          title="Vorheriges Bild"
+          title={t("imagePicker.previousImage")}
           className="absolute left-4 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white bg-black/40 hover:bg-black/60 rounded-full p-2"
         >
           <ChevronLeft size={22} />
@@ -617,7 +620,7 @@ export function GalleryLightbox({
           className="mt-2 text-xs border border-zinc-700 hover:border-zinc-500 text-zinc-300 hover:text-zinc-100 rounded px-2.5 py-1 inline-flex items-center gap-1.5"
         >
           <Star size={11} />
-          Als Cover festlegen
+          {t("imagePicker.makeCover")}
         </button>
       )}
 
@@ -627,7 +630,7 @@ export function GalleryLightbox({
             e.stopPropagation();
             setIndex((i) => (i + 1) % images.length);
           }}
-          title="Nächstes Bild"
+          title={t("imagePicker.nextImage")}
           className="absolute right-4 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white bg-black/40 hover:bg-black/60 rounded-full p-2"
         >
           <ChevronRight size={22} />
