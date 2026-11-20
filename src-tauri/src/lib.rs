@@ -58,6 +58,7 @@ struct AppState {
     // Historie) — genau die Art von leisem Datenverlust, die dieses
     // Sicherheitsnetz verhindern soll.
     git_lock: Mutex<()>,
+    git_status_cache: Mutex<sweb::versioning::StatusCache>,
     // Serialisiert list_chat_sessions/save_chat_session/delete_chat_session
     // gegen dieselbe chat-<hash>.json: ein Chat-Turn feuert mehrere
     // überlappende save_chat_session-Aufrufe (checkpoint_before, Streaming-
@@ -1470,7 +1471,9 @@ fn ensure_story_repo(root: &Path) -> Result<(), GitError> {
 // Sorgt dafür, dass `path` ein Git-Repo ist (idempotent, siehe
 // sweb::versioning::ensure_repo) — Aufruf einmal pro Story-Öffnen, im
 // Hintergrund (nicht await-et, blockiert das Öffnen der Story nicht).
-#[tauri::command]
+// All Git commands run off the UI thread: hashing includes images and can
+// take seconds in debug builds. Lock contention must not block the UI either.
+#[tauri::command(async)]
 fn git_init_story(path: String, app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), GitError> {
     let _guard = state.git_lock.lock().unwrap();
     if !git_versioning_enabled(app)? {
@@ -1491,7 +1494,7 @@ fn git_init_story(path: String, app: tauri::AppHandle, state: State<'_, AppState
 // checkpoint_before auf der Chat-Nachricht in den meisten Fällen leer, und
 // der Wiederherstellen-Button für sie erschiene nie — ein Commit, der den
 // aktuellen Stand repräsentiert, existiert aber so oder so bereits (HEAD).
-#[tauri::command]
+#[tauri::command(async)]
 fn git_checkpoint(
     path: String,
     message: String,
@@ -1517,7 +1520,7 @@ fn git_checkpoint(
 // git_checkpoint eine bewusste Nutzeraktion: Fehler statt stillem No-op, wenn
 // die Versionierung aus ist, und KEIN Rückfall auf HEAD — Ok(None) heißt
 // "es gab nichts zu sichern", damit die UI das ehrlich anzeigen kann.
-#[tauri::command]
+#[tauri::command(async)]
 fn git_commit_manual(
     path: String,
     message: String,
@@ -1536,7 +1539,7 @@ fn git_commit_manual(
 
 // Gibt es Änderungen seit dem letzten Commit? None = Versionierung aus (die
 // UI blendet die Anzeige dann aus).
-#[tauri::command]
+#[tauri::command(async)]
 fn git_has_changes(
     path: String,
     app: tauri::AppHandle,
@@ -1547,7 +1550,7 @@ fn git_has_changes(
         return Ok(None);
     }
     let root = PathBuf::from(&path);
-    sweb::versioning::has_uncommitted_changes(&root)
+    state.git_status_cache.lock().unwrap().has_changes(&root)
         .map(Some)
         .map_err(|detail| GitError::GitStatusFailed { detail })
 }
@@ -1558,7 +1561,7 @@ fn git_has_changes(
 // meldet dies einen Fehler statt still no-opzugehen, wenn Versionierung
 // deaktiviert ist: das ist eine bewusste Nutzeraktion, kein Hintergrund-Job,
 // ein stilles Nichtstun sähe für den Nutzer nach einem Bug aus.
-#[tauri::command]
+#[tauri::command(async)]
 fn git_restore(
     path: String,
     commit_id: String,
@@ -1589,7 +1592,7 @@ fn git_restore(
 // beide Commit-IDs sind zu diesem Zeitpunkt bereits vollständig geschriebene,
 // abgeschlossene Checkpoints (reines Lesen, HEAD/Index werden nie berührt),
 // kann also nicht mit deren Schreibzugriffen kollidieren.
-#[tauri::command]
+#[tauri::command(async)]
 fn git_diff_turn(
     path: String,
     before: String,
@@ -1628,6 +1631,7 @@ pub fn run() {
             image_watcher: Mutex::new(None),
             running: AtomicBool::new(true),
             git_lock: Mutex::new(()),
+            git_status_cache: Mutex::new(sweb::versioning::StatusCache::default()),
             chat_sessions_lock: Mutex::new(()),
             chat_running: AtomicBool::new(false),
             active_chat_run: Mutex::new(None),

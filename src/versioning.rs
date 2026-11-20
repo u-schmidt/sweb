@@ -1,4 +1,5 @@
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 // ============ Versioning ============
 // Unsichtbares Sicherheitsnetz: jede Story bekommt ein lokales Git-Repo mit
@@ -177,7 +178,65 @@ fn worktree_tree(repo: &gix::Repository, root: &Path) -> Result<gix::ObjectId, S
 
 // Vergleicht den Arbeitsstand mit HEAD für die Statusanzeige.
 // Ohne Repository oder ersten Commit gibt es noch keinen gesicherten Stand.
+/// Caches blob hashes, never the dirty flag: HEAD and the file list are checked
+/// again so commits, reverted edits, external changes and deletions remain visible.
+#[derive(Default)]
+pub struct StatusCache {
+    blobs: HashMap<PathBuf, (FileStamp, gix::ObjectId)>,
+    #[cfg(test)]
+    hashes: usize,
+}
+
+#[derive(PartialEq, Eq)]
+struct FileStamp {
+    len: u64,
+    modified: std::time::SystemTime,
+    #[cfg(unix)]
+    identity: (u64, u64, i64, i64),
+}
+
+impl FileStamp {
+    fn read(path: &Path) -> Result<Self, String> {
+        let meta = std::fs::metadata(path).map_err(|e| format!("Dateistatus konnte nicht gelesen werden: {e}"))?;
+        Ok(Self {
+            len: meta.len(),
+            modified: meta.modified().map_err(|e| format!("Änderungszeit konnte nicht gelesen werden: {e}"))?,
+            #[cfg(unix)]
+            identity: {
+                use std::os::unix::fs::MetadataExt;
+                (meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec())
+            },
+        })
+    }
+}
+
+impl StatusCache {
+    pub fn has_changes(&mut self, root: &Path) -> Result<bool, String> {
+        has_changes_cached(root, self)
+    }
+
+    fn blob(&mut self, repo: &gix::Repository, path: &Path) -> Result<gix::ObjectId, String> {
+        let before = FileStamp::read(path)?;
+        if let Some((stamp, id)) = self.blobs.get(path) {
+            if *stamp == before && id.kind() == repo.object_hash() { return Ok(*id); }
+        }
+        let bytes = std::fs::read(path).map_err(|e| format!("Datei konnte nicht gelesen werden: {e}"))?;
+        let id = gix::objs::compute_hash(repo.object_hash(), gix::objs::Kind::Blob, &bytes)
+            .map_err(|e| format!("Blob-Hash konnte nicht berechnet werden: {e}"))?;
+        #[cfg(test)]
+        { self.hashes += 1; }
+        // Never associate a hash with metadata from a concurrent replacement.
+        if FileStamp::read(path)? == before { self.blobs.insert(path.to_path_buf(), (before, id)); }
+        else { self.blobs.remove(path); }
+        Ok(id)
+    }
+}
+
 pub fn has_uncommitted_changes(root: &Path) -> Result<bool, String> {
+    StatusCache::default().has_changes(root)
+}
+
+fn has_changes_cached(root: &Path, cache: &mut StatusCache) -> Result<bool, String> {
     let repo = match gix::open(root) {
         Ok(repo) => repo,
         Err(gix::open::Error::NotARepository { .. })
@@ -200,10 +259,10 @@ pub fn has_uncommitted_changes(root: &Path) -> Result<bool, String> {
         .tree_id()
         .map_err(|e| format!("HEAD-Tree konnte nicht gelesen werden: {e}"))?
         .detach();
-    Ok(head_tree_id != hash_worktree(&repo, root)?)
+    Ok(head_tree_id != hash_worktree(&repo, root, cache)?)
 }
 
-fn hash_worktree(repo: &gix::Repository, root: &Path) -> Result<gix::ObjectId, String> {
+fn hash_worktree(repo: &gix::Repository, root: &Path, cache: &mut StatusCache) -> Result<gix::ObjectId, String> {
     use gix::object::tree::editor::ToComponents;
     use gix::objs::{compute_hash, Kind, WriteTo};
 
@@ -211,13 +270,18 @@ fn hash_worktree(repo: &gix::Repository, root: &Path) -> Result<gix::ObjectId, S
     let mut editor = repo.edit_tree(gix::ObjectId::empty_tree(hash_kind))
         .map_err(|e| format!("Tree-Editor konnte nicht erstellt werden: {e}"))?
         .detach();
-    visit_worktree_files(root, root, &mut |path, bytes| {
-        let blob = compute_hash(hash_kind, Kind::Blob, bytes)
-            .map_err(|e| format!("Blob-Hash konnte nicht berechnet werden: {e}"))?;
+    let mut seen = std::collections::HashSet::new();
+    visit_worktree_paths(root, root, &mut |path, full_path| {
+        seen.insert(full_path.to_path_buf());
+        let blob = cache.blob(repo, full_path)?;
         editor.upsert(path.to_components(), gix::objs::tree::EntryKind::Blob, blob)
             .map_err(|e| format!("Datei konnte nicht in den Tree eingefügt werden: {e}"))?;
         Ok(())
     })?;
+
+    // Only prune this story's entries: switching stories must not throw away
+    // the hashes of the one opened before.
+    cache.blobs.retain(|path, _| !path.starts_with(root) || seen.contains(path));
 
     // Der Editor serialisiert die Bäume von unten nach oben. Für den Vergleich
     // genügt jeweils ihre ID, daher schreibt dieser Callback keine Git-Objekte.
@@ -361,6 +425,17 @@ fn visit_worktree_files(
     dir: &Path,
     visit: &mut impl FnMut(&str, &[u8]) -> Result<(), String>,
 ) -> Result<(), String> {
+    visit_worktree_paths(root, dir, &mut |relative, path| {
+        let bytes = std::fs::read(path).map_err(|e| format!("Datei {} konnte nicht gelesen werden: {e}", path.display()))?;
+        visit(relative, &bytes)
+    })
+}
+
+fn visit_worktree_paths(
+    root: &Path,
+    dir: &Path,
+    visit: &mut impl FnMut(&str, &Path) -> Result<(), String>,
+) -> Result<(), String> {
     let entries =
         std::fs::read_dir(dir).map_err(|e| format!("Verzeichnis {} konnte nicht gelesen werden: {e}", dir.display()))?;
     for entry in entries {
@@ -377,14 +452,12 @@ fn visit_worktree_files(
             .file_type()
             .map_err(|e| format!("Dateityp konnte nicht gelesen werden: {e}"))?;
         if file_type.is_dir() {
-            visit_worktree_files(root, &path, visit)?;
+            visit_worktree_paths(root, &path, visit)?;
             continue;
         }
         if !file_type.is_file() {
             continue; // Symlinks u.ä. bewusst übersprungen — Story-Ordner enthalten normalerweise keine.
         }
-
-        let bytes = std::fs::read(&path).map_err(|e| format!("Datei {} konnte nicht gelesen werden: {e}", path.display()))?;
 
         let rel_path = path
             .strip_prefix(root)
@@ -392,7 +465,7 @@ fn visit_worktree_files(
             .to_string_lossy()
             .replace('\\', "/"); // Windows-Pfadtrenner -> Git-Tree-Konvention (immer '/')
 
-        visit(&rel_path, &bytes)?;
+        visit(&rel_path, &path)?;
     }
     Ok(())
 }
@@ -473,6 +546,77 @@ mod tests {
         assert_eq!(summary.id, expected);
 
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn status_cache_hashes_only_changed_files_and_tracks_head_and_deletions() {
+        let dir = temp_dir("status-cache");
+        std::fs::write(dir.join("scene.md"), "original").unwrap();
+        std::fs::write(dir.join("cover.png"), vec![42; 1024 * 1024]).unwrap();
+        ensure_repo(&dir).unwrap();
+        let mut cache = StatusCache::default();
+        assert!(!cache.has_changes(&dir).unwrap());
+        assert_eq!(cache.hashes, 3);
+        for _ in 0..5 { assert!(!cache.has_changes(&dir).unwrap()); }
+        assert_eq!(cache.hashes, 3, "Unchanged image and text must not be read/hashed again");
+
+        std::fs::write(dir.join("scene.md"), "edited").unwrap();
+        assert!(cache.has_changes(&dir).unwrap());
+        assert_eq!(cache.hashes, 4, "Only the edited document is hashed");
+        assert!(cache.has_changes(&dir).unwrap());
+        assert_eq!(cache.hashes, 4);
+        std::fs::write(dir.join("scene.md"), "original").unwrap();
+        assert!(!cache.has_changes(&dir).unwrap(), "Reverting text clears the dirty flag");
+        assert_eq!(cache.hashes, 5);
+
+        std::fs::write(dir.join("new.md"), "new document").unwrap();
+        assert!(cache.has_changes(&dir).unwrap());
+        assert_eq!(cache.hashes, 6);
+        commit_snapshot(&dir, "New document").unwrap();
+        assert!(!cache.has_changes(&dir).unwrap(), "HEAD must be observed independently of file changes");
+        assert_eq!(cache.hashes, 6);
+        std::fs::remove_file(dir.join("new.md")).unwrap();
+        assert!(cache.has_changes(&dir).unwrap());
+        assert_eq!(cache.hashes, 6);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn status_cache_detects_replacement_with_preserved_size_and_mtime() {
+        let dir = temp_dir("status-cache-replacement");
+        let file = dir.join("scene.md");
+        std::fs::write(&file, "aaaa").unwrap();
+        ensure_repo(&dir).unwrap();
+        let mut cache = StatusCache::default();
+        assert!(!cache.has_changes(&dir).unwrap());
+        let modified = std::fs::metadata(&file).unwrap().modified().unwrap();
+        let replacement = dir.join("replacement.tmp");
+        std::fs::write(&replacement, "bbbb").unwrap();
+        std::fs::File::options().write(true).open(&replacement).unwrap().set_modified(modified).unwrap();
+        std::fs::rename(replacement, file).unwrap();
+        assert!(cache.has_changes(&dir).unwrap());
+        assert_eq!(cache.hashes, 3);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn status_cache_keeps_story_roots_separate() {
+        let a = temp_dir("status-cache-a");
+        let b = temp_dir("status-cache-b");
+        std::fs::write(a.join("scene.md"), "story a").unwrap();
+        std::fs::write(b.join("scene.md"), "story b").unwrap();
+        ensure_repo(&a).unwrap(); ensure_repo(&b).unwrap();
+        let mut cache = StatusCache::default();
+        assert!(!cache.has_changes(&a).unwrap());
+        assert!(!cache.has_changes(&b).unwrap());
+        assert_eq!(cache.hashes, 4);
+        assert!(!cache.has_changes(&a).unwrap());
+        assert_eq!(cache.hashes, 4, "Switching back must reuse the hashes of story a");
+        std::fs::write(b.join("scene.md"), "story b edited").unwrap();
+        assert!(cache.has_changes(&b).unwrap());
+        assert!(!cache.has_changes(&a).unwrap(), "An edit in b must not affect a");
+        std::fs::remove_dir_all(a).unwrap(); std::fs::remove_dir_all(b).unwrap();
     }
 
     #[test]

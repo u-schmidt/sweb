@@ -68,6 +68,7 @@ The Foundation Review contains Problems A to C, which code comments refer to by 
 | 2026-09-15 | [Sidebar unification (Chat + Context-Rail) shipped](#sidebar-unification-chat--context-rail-shipped-2026-09-15) | Superseded |
 | 2026-09-15 | [Sidebar unification: dropped the stacked layout for a single tabbed column](#sidebar-unification-dropped-the-stacked-layout-for-a-single-tabbed-column-2026-09-15) | Shipped |
 | 2026-09-15 | [Glossary overview tile](#glossary-overview-tile-2026-09-15) | Shipped |
+| 2026-11-20 | [Typing lag from the Git status check; checkpoints still hash every file](#typing-lag-from-the-git-status-check-checkpoints-still-hash-every-file-2026-11-20) | Open |
 
 ---
 
@@ -3262,3 +3263,34 @@ alongside the other tiles, clicking it navigated to the Glossar view
 (same as every other tile). Created the glossary doc, quick-added one
 entry under "Personen", returned to Story — tile updated to 1 without
 a manual reload. `tsc --noEmit`/`npm run build` clean.
+
+## Typing lag from the Git status check; checkpoints still hash every file (2026-11-20)
+
+Typing in Schreiben became slow and laggy. Cause: the sidebar's
+`CommitButton` re-checks `git_has_changes` whenever the story reloads, which
+happens on every save while typing. The check ran as a synchronous Tauri
+command on the UI thread and read and hashed every file in the story,
+images included, which takes seconds in debug builds.
+
+Fixed:
+- All Git commands are `#[tauri::command(async)]`, so neither hashing nor
+  waiting for `git_lock` blocks the UI.
+- `versioning::StatusCache` keeps blob hashes per file, keyed by size,
+  mtime and (on Unix) inode/ctime. Only changed files are hashed again. The
+  dirty flag itself is never cached: the worktree tree is compared with HEAD
+  on every call, so commits, reverted edits and deletions stay visible.
+  Entries are pruned per story, so switching stories keeps the other
+  story's hashes.
+- `CommitButton` runs at most one check at a time plus one trailing check,
+  ignores results for a story that is no longer open, and hides the status
+  on a story switch until the new check is done.
+
+**Still open:** `commit_snapshot` → `worktree_tree` (chat checkpoints,
+manual commits, the safety checkpoint before split/delete) still reads and
+hashes every file. Since it no longer runs on the UI thread, typing is not
+affected, but large stories with many images make checkpoints slow and hold
+`git_lock` longer, so the status check waits behind them. Idea: pass the
+`StatusCache` into the commit path and skip reading and writing a file
+whose cached blob id already exists in the object database. Needs tests for
+the write path (new file, changed file, file reverted to an older blob).
+Worth doing once checkpoints feel slow in real use.

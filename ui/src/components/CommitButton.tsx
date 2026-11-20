@@ -34,21 +34,44 @@ export default function CommitButton({ storyPath, refreshKey }: Props) {
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const currentPath = useRef(storyPath);
+  currentPath.current = storyPath;
+  const checking = useRef(false);
+  const checkAgain = useRef(false);
+  const [checkRevision, setCheckRevision] = useState(0);
 
   const check = useCallback(async () => {
+    // A slow hash must not queue more hashes on every save/focus event.
+    // Remember one trailing refresh so changes during a check are still seen.
+    if (checking.current) {
+      checkAgain.current = true;
+      return;
+    }
     if (!storyPath) return setHasChanges(null);
+    checking.current = true;
     try {
-      setHasChanges(await invoke<boolean | null>("git_has_changes", { path: storyPath }));
+      const result = await invoke<boolean | null>("git_has_changes", { path: storyPath });
+      if (currentPath.current === storyPath) setHasChanges(result);
     } catch {
-      setHasChanges(null);
+      if (currentPath.current === storyPath) setHasChanges(null);
+    } finally {
+      checking.current = false;
+      if (checkAgain.current) {
+        checkAgain.current = false;
+        setCheckRevision((revision) => revision + 1);
+      }
     }
   }, [storyPath]);
+
+  // Beim Story-Wechsel gilt der alte Status nicht mehr: lieber kurz nichts
+  // anzeigen als den Stand der vorherigen Story.
+  useEffect(() => setHasChanges(null), [storyPath]);
 
   // Entprellt: beim Tippen/Speichern kommen Reloads in schneller Folge.
   useEffect(() => {
     const t = window.setTimeout(check, 600);
     return () => window.clearTimeout(t);
-  }, [check, refreshKey]);
+  }, [check, refreshKey, checkRevision]);
   useEffect(() => {
     window.addEventListener("focus", check);
     return () => window.removeEventListener("focus", check);
