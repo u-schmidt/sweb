@@ -8,7 +8,8 @@ import { useTranslation } from "react-i18next";
 
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronsUpDown, Plus, X } from "lucide-react";
+import { Check, ChevronsUpDown, X } from "lucide-react";
+import { usePickerExtras, type PickerExtrasProps } from "./pickerExtras";
 
 export interface PickerOption {
   id: string;
@@ -29,7 +30,7 @@ export interface PickerOption {
   icon?: ReactNode;
 }
 
-interface Props {
+interface Props extends PickerExtrasProps {
   // Optional: ohne Label wird kein "Label: Wert"-Feld gerendert, sondern nur
   // der bloße Auswahl-Button — für reine Aktions-Trigger (z.B. "Szene
   // hinzufügen…" in ChaptersPage) statt eines Formularfelds.
@@ -44,10 +45,6 @@ interface Props {
   // "Hinzufügen"-Triggern (value ist immer "") gibt es nichts zu leeren —
   // Default true erhält das bisherige Verhalten für Feld-Editier-Fälle.
   showClearOption?: boolean;
-  // Offers to create a new entity under the typed name when none matches it.
-  // Resolves to the new id; the field then selects it.
-  onCreate?: (title: string) => Promise<string>;
-  createLabel?: (title: string) => string;
 }
 
 export default function EntityPickerField({
@@ -58,15 +55,12 @@ export default function EntityPickerField({
   placeholder: placeholderProp,
   onChange,
   showClearOption = true,
-  onCreate,
-  createLabel,
+  ...extraProps
 }: Props) {
   const { t } = useTranslation();
   const placeholder = placeholderProp ?? t("picker.none");
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [creating, setCreating] = useState(false);
-  const [createError, setCreateError] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
   const selectedOption = options.find((o) => o.id === value);
@@ -89,23 +83,10 @@ export default function EntityPickerField({
   const filtered = options.filter((o) =>
     o.title.toLowerCase().includes(query.trim().toLowerCase())
   );
-  const newTitle = query.trim();
-  const canCreate = !!onCreate && newTitle !== "" && !options.some((o) => o.title.trim().toLowerCase() === newTitle.toLowerCase());
-
-  async function create() {
-    if (!onCreate || creating) return;
-    setCreating(true);
-    setCreateError(null);
-    try {
-      const id = await onCreate(newTitle);
-      onChange(id);
-      setOpen(false);
-    } catch (e) {
-      setCreateError(String(e));
-    } finally {
-      setCreating(false);
-    }
-  }
+  const extras = usePickerExtras(extraProps, query, options.map((o) => o.title), (id) => {
+    onChange(id);
+    setOpen(false);
+  });
 
   if (!editing) {
     return (
@@ -128,7 +109,7 @@ export default function EntityPickerField({
           onClick={() => {
             setOpen((o) => !o);
             setQuery("");
-            setCreateError(null);
+            extras.reset();
           }}
           className="w-full flex items-center justify-between gap-2 bg-surface-0 border border-line-strong rounded px-2 py-1 text-left text-ink hover:border-ink-muted focus:border-ink-muted outline-none"
         >
@@ -146,12 +127,9 @@ export default function EntityPickerField({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && canCreate && filtered.length === 0) {
-                  e.preventDefault();
-                  void create();
-                }
+                if (e.key === "Enter" && filtered.length === 0 && extras.onEnter()) e.preventDefault();
               }}
-              placeholder={t(onCreate ? "picker.searchOrCreate" : "picker.search")}
+              placeholder={t(extraProps.onCreate ? "picker.searchOrCreate" : "picker.search")}
               className="w-full bg-surface-0 border-b border-line px-2 py-1.5 text-xs text-ink placeholder:text-ink-faint outline-none"
             />
             <div className="max-h-48 overflow-auto">
@@ -168,7 +146,7 @@ export default function EntityPickerField({
                   {placeholder}
                 </button>
               )}
-              {filtered.length === 0 && !canCreate && (
+              {filtered.length === 0 && !extras.hasRows && (
                 <p className="px-2 py-1.5 text-xs text-ink-faint">{t("search.empty")}</p>
               )}
               {filtered.map((o) => (
@@ -198,18 +176,7 @@ export default function EntityPickerField({
                   </div>
                 </button>
               ))}
-              {canCreate && (
-                <button
-                  type="button"
-                  onClick={() => void create()}
-                  disabled={creating}
-                  className="w-full text-left px-2 py-1.5 text-xs text-ink hover:bg-surface-2 flex items-center gap-1.5 border-t border-line disabled:opacity-50"
-                >
-                  <Plus size={11} className="shrink-0" />
-                  <span className="truncate">{createLabel ? createLabel(newTitle) : newTitle}</span>
-                </button>
-              )}
-              {createError && <p className="px-2 py-1.5 text-[11px] text-red-400">{createError}</p>}
+              {extras.render()}
             </div>
           </div>
         )}

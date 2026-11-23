@@ -321,7 +321,9 @@
     "rolePlaceholder": "Rolle…",
     "addRole": "Rolle hinzufügen…",
     "createCharacter": "„{{title}}“ als neue Figur anlegen",
-    "createLocation": "„{{title}}“ als neuen Ort anlegen"
+    "createLocation": "„{{title}}“ als neuen Ort anlegen",
+    "fromGlossary": "Aus dem Glossar übernehmen",
+    "glossaryEntryGone": "Der Glossar-Eintrag hat sich geändert. Öffne die Auswahl noch einmal."
   },
   "characterPath": {
     "loading": "Lädt…",

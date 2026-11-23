@@ -13,7 +13,6 @@ import { Trans, useTranslation } from "react-i18next";
  *  (Umbenennen von Kategorien, neue Kategorien, Umsortieren). */
 
 import { useMemo, useState } from "react";
-import { invoke } from "../runtime/tauri";
 import { ArrowUpRight, Check, Globe, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import type { Entity } from "../types";
 import DocumentModal from "./DocumentModal";
@@ -21,6 +20,7 @@ import MarkdownEditor from "./MarkdownEditor";
 import ConfirmDeleteInline from "./shared/ConfirmDeleteInline";
 import EntityPickerField from "./shared/EntityPickerField";
 import { parseGlossary, serializeGlossary, type GlossarySection } from "../lib/glossary";
+import { createFromGlossary, PROMOTE_TARGETS, promoteTypeForHeading, type PromoteType } from "../lib/glossaryPromote";
 import { slugify } from "../lib/slugify";
 import { draftErrorMessage } from "../lib/commandError";
 
@@ -35,27 +35,6 @@ interface Props {
   storySlug: string;
   onReload: () => Promise<void>;
   onNavigateToEntity?: (view: string, id: string) => void;
-}
-
-// Promote-Ziele: welcher Entitätstyp, welches ID-Präfix (spiegelt die
-// prefix-Werte, die Characters-/Locations-/ConceptsPage schon an EntityModal
-// übergeben), welche View zum Hinspringen nach dem Anlegen.
-const PROMOTE_TARGETS = {
-  character: { prefix: "char", view: "characters" },
-  location: { prefix: "loc", view: "locations" },
-  concept: { prefix: "concept", view: "concepts" },
-} as const;
-type PromoteType = keyof typeof PROMOTE_TARGETS;
-
-// Nur eine Vorauswahl (die Kategorie-Überschrift ist Freitext, keine feste
-// Aufzählung) — der Picker im Modal erlaubt jederzeit, sie zu überschreiben.
-function defaultPromoteType(heading: string): PromoteType {
-  const h = heading.toLowerCase();
-  // Deutsche Komposita ("Nebenpersonen", "Handlungsorte") zählen, englische
-  // Wörter, die die Buchstaben nur enthalten ("Sports", "Personal"), nicht.
-  if (/personen|(^|[^\p{L}])(person|people|characters?)(?!\p{L})/u.test(h)) return "character";
-  if (/orte(?!\p{L})|(^|[^\p{L}])(ort(e|s\p{L}*|schaft\p{L}*)?|places?|locations?)(?!\p{L})/u.test(h)) return "location";
-  return "concept";
 }
 
 export default function GlossaryPage({ entities, bodies, revisions, storyPath, storySlug, onReload, onNavigateToEntity }: Props) {
@@ -118,18 +97,7 @@ export default function GlossaryPage({ entities, bodies, revisions, storyPath, s
     title: string,
     description: string
   ) {
-    await invoke("create_entity", {
-      path: storyPath,
-      entityType: type,
-      id,
-      story: storySlug,
-      title,
-    });
-    await invoke("update_entity", {
-      path: storyPath,
-      entity: { type, id, story: storySlug, title, images: [] },
-      body: description ? `\n# ${title}\n\n${description}\n` : `\n# ${title}\n`,
-    });
+    await createFromGlossary({ storyPath, storySlug, type, id, title, description });
     const sections = parsed.sections.map((s, i) =>
       i === sectionIndex ? { ...s, items: s.items.filter((_, j) => j !== itemIndex) } : s
     );
@@ -256,7 +224,7 @@ export default function GlossaryPage({ entities, bodies, revisions, storyPath, s
             <PromoteEntryModal
               name={item.name}
               description={item.description}
-              defaultType={defaultPromoteType(section.heading)}
+              defaultType={promoteTypeForHeading(section.heading)}
               entities={entities}
               onCancel={() => setPromoting(null)}
               onPromote={(type, id, title, description) =>

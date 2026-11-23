@@ -321,7 +321,9 @@
     "rolePlaceholder": "Role…",
     "addRole": "Add role…",
     "createCharacter": "Create “{{title}}” as a new character",
-    "createLocation": "Create “{{title}}” as a new place"
+    "createLocation": "Create “{{title}}” as a new place",
+    "fromGlossary": "Take over from the glossary",
+    "glossaryEntryGone": "The glossary entry has changed. Open the picker again."
   },
   "characterPath": {
     "loading": "Loading…",

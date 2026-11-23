@@ -45,6 +45,8 @@ import TagField from "./shared/TagField";
 import { tagsInUse } from "../lib/tags";
 import { slugify } from "../lib/slugify";
 import { uniqueId } from "../lib/outlineMove";
+import { parseGlossary } from "../lib/glossary";
+import { createFromGlossary, glossaryCandidates, glossaryDocument, glossaryWithout } from "../lib/glossaryPromote";
 
 const AUTOSAVE_DELAY_MS = 800;
 
@@ -161,6 +163,8 @@ export function useSceneContextRailTabs({
                 entities={entities}
                 body={bodies[scene.id] ?? ""}
                 revision={revisions[scene.id] ?? null}
+                bodies={bodies}
+                revisions={revisions}
                 storyPath={storyPath}
                 onReload={onReload}
               />
@@ -281,6 +285,9 @@ interface SceneCardProps {
   entities: Entity[];
   body: string;
   revision: string | null;
+  // For the glossary document, whose entries the pickers offer.
+  bodies: Record<string, string>;
+  revisions: Record<string, string>;
   storyPath: string;
   onReload: () => Promise<void>;
 }
@@ -293,9 +300,21 @@ function SceneCard(props: SceneCardProps) {
   return <BoundSceneCard key={JSON.stringify([props.storyPath, props.scene.id])} {...props} />;
 }
 
-function BoundSceneCard({ scene, entities, body, revision, storyPath, onReload }: SceneCardProps) {
+function BoundSceneCard({ scene, entities, body, revision, bodies, revisions, storyPath, onReload }: SceneCardProps) {
   const { t } = useTranslation();
   const { draft, snapshot } = useEntityDraft({ storyPath, entityKey: scene.id, entity: scene, body, revision, onReload });
+  // The glossary shares its draft with the Glossar page, so an entry taken
+  // over here leaves the glossary the same way, with the same conflict checks.
+  const glossaryDoc = glossaryDocument(entities);
+  const glossary = useEntityDraft({
+    storyPath,
+    entityKey: glossaryDoc?.id ?? "",
+    entity: glossaryDoc ?? null,
+    body: glossaryDoc ? bodies[glossaryDoc.id] ?? "" : "",
+    revision: glossaryDoc ? revisions[glossaryDoc.id] ?? null : null,
+    onReload,
+  });
+  const parsedGlossary = useMemo(() => parseGlossary(glossary.snapshot.body), [glossary.snapshot.body]);
   const [abstractEditing, setAbstractEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -313,6 +332,27 @@ function BoundSceneCard({ scene, entities, body, revision, storyPath, onReload }
     await onReload();
     return id;
   }
+  // Takes a glossary entry over as a character or place (as on the Glossar
+  // page: its description becomes the text, the entry leaves the glossary).
+  async function promoteLinked(type: "character" | "location", key: string): Promise<string> {
+    const entry = glossaryCandidates(parsedGlossary, type).find((c) => `${c.sectionIndex}:${c.itemIndex}` === key);
+    if (!entry || !glossaryDoc) throw new Error(t("sceneContext.glossaryEntryGone"));
+    if (!await draft.flush()) throw new Error(t("sceneContext.saveDraftFirst"));
+    if (!await glossary.draft.flush()) throw new Error(t("glossary.saveConflict"));
+    const prefix = type === "character" ? "char" : "loc";
+    const id = uniqueId(`${prefix}-${slugify(entry.name) || type}`, entities.map((e) => e.id));
+    const storySlug = entities.find((e) => e.type === "story")?.slug ?? scene.story ?? "";
+    await createFromGlossary({ storyPath, storySlug, type, id, title: entry.name, description: entry.description });
+    glossary.draft.edit(glossaryWithout(glossary.snapshot.body, entry.sectionIndex, entry.itemIndex));
+    if (!await glossary.draft.flush()) throw new Error(t("glossary.saveConflict"));
+    await onReload();
+    return id;
+  }
+  const suggestionsFor = (type: "character" | "location") =>
+    glossaryCandidates(parsedGlossary, type).map((c) => ({ key: `${c.sectionIndex}:${c.itemIndex}`, title: c.name, subtitle: c.description || undefined }));
+  const glossaryCharacters = { suggestions: suggestionsFor("character"), suggestionsHeading: t("sceneContext.fromGlossary"), onPickSuggestion: (key: string) => promoteLinked("character", key) };
+  const glossaryLocations = { suggestions: suggestionsFor("location"), suggestionsHeading: t("sceneContext.fromGlossary"), onPickSuggestion: (key: string) => promoteLinked("location", key) };
+
   const createCharacter = (title: string) => createLinked("character", title);
   const createLocation = (title: string) => createLinked("location", title);
   const createCharacterLabel = (title: string) => t("sceneContext.createCharacter", { title });
@@ -363,11 +403,11 @@ function BoundSceneCard({ scene, entities, body, revision, storyPath, onReload }
       </div>
 
       <div className="space-y-1.5 border-t border-line pt-2 [&_.w-24]:w-16 [&_.text-sm]:text-xs">
-        <EntityPickerField label={t("editor.focus")} value={scene.focus ?? ""} options={options("character")} editing placeholder={t("sceneContext.noFocus")} onChange={(id) => save({ focus: id || undefined })} onCreate={createCharacter} createLabel={createCharacterLabel} />
-        <EntityPickerField label={t("entity.location")} value={scene.location ?? ""} options={options("location")} editing placeholder={t("sceneContext.noLocation")} onChange={(id) => save({ location: id || undefined })} onCreate={createLocation} createLabel={createLocationLabel} />
+        <EntityPickerField label={t("editor.focus")} value={scene.focus ?? ""} options={options("character")} editing placeholder={t("sceneContext.noFocus")} onChange={(id) => save({ focus: id || undefined })} onCreate={createCharacter} createLabel={createCharacterLabel} {...glossaryCharacters} />
+        <EntityPickerField label={t("entity.location")} value={scene.location ?? ""} options={options("location")} editing placeholder={t("sceneContext.noLocation")} onChange={(id) => save({ location: id || undefined })} onCreate={createLocation} createLabel={createLocationLabel} {...glossaryLocations} />
         {/* Ein bisheriges "Nach" gehört zum alten Event und wird mit gelöscht — dieselbe Regel wie in ScenesView. */}
         <EntityPickerField label={t("entity.event")} value={scene.event ?? ""} options={options("event")} editing placeholder={t("sceneContext.noEvent")} onChange={(id) => { if ((id || undefined) !== (scene.event || undefined)) void save({ event: id || undefined, "timeline-after": undefined }); }} />
-        <MultiEntityPickerField label={t("sceneContext.present")} value={scene.characters ?? []} options={options("character")} onChange={(ids) => save({ characters: ids })} onCreate={createCharacter} createLabel={createCharacterLabel} />
+        <MultiEntityPickerField label={t("sceneContext.present")} value={scene.characters ?? []} options={options("character")} onChange={(ids) => save({ characters: ids })} onCreate={createCharacter} createLabel={createCharacterLabel} {...glossaryCharacters} />
         <div className="flex items-start gap-2 text-xs">
           <span className="text-ink-muted w-16 shrink-0 pt-0.5">{t("sceneContext.tags")}</span>
           <TagField value={scene.tags ?? []} known={tagsInUse(entities)} onChange={(tags) => save({ tags })} />
