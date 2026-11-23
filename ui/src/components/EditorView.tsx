@@ -102,6 +102,10 @@ function BoundEditorView({
   const [draft] = useState(() => editorDraftStore.open(storyPath, entityId, initialBody, initialRevision));
   const [snapshot, setSnapshot] = useState(() => draft.snapshot());
   const { body, status, error, externalChange, recoveryError } = snapshot;
+  // The blank line that conventionally follows the frontmatter is file layout,
+  // not text: the plain editor hides it and puts it back on every change, so
+  // documents don't open with an empty first line and the file stays as it was.
+  const hiddenLead = body.startsWith("\r\n") ? "\r\n" : body.startsWith("\n") ? "\n" : "";
   const structuredResetKey = snapshot.resetVersion;
   const [mode, setMode] = useState<"edit" | "preview">("edit");
   const [refreshing, setRefreshing] = useState(false);
@@ -424,8 +428,8 @@ function BoundEditorView({
               ) : (
                 <CodeMirrorEditor
                   ref={plainEditorRef}
-                  value={body}
-                  onChange={handleChange}
+                  value={body.slice(hiddenLead.length)}
+                  onChange={(value) => handleChange(hiddenLead + value)}
                   autoFocus
                   className="h-full w-full font-mono"
                   placeholder={t("markdownEditor.placeholder")}
@@ -433,7 +437,7 @@ function BoundEditorView({
                   onScrollAnchorChange={onScrollAnchorChange}
                   initialSelection={initialSelection}
                   onSelectionChange={onSelectionChange}
-                  firstLineOffset={entityFrontmatterLines}
+                  firstLineOffset={entityFrontmatterLines + (hiddenLead ? 1 : 0)}
                 />
               )}
             </div>
