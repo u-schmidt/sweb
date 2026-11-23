@@ -295,13 +295,7 @@ pub fn import_bytes_to_story(story_root: &Path, name: &str, bytes: &[u8], thumb_
     let dest_dir = story_root.join(STORY_IMAGES_DIR);
     std::fs::create_dir_all(&dest_dir)
         .map_err(|error| ImageError::ImageCopyFailed { detail: format!("{}: {error}", dest_dir.display()) })?;
-    // An existing copy under any image extension already holds these contents.
-    let existing = std::fs::read_dir(&dest_dir).ok().and_then(|entries| {
-        entries.flatten().map(|e| e.path()).find(|p| {
-            is_image_file(p) && p.file_stem().and_then(|s| s.to_str()) == Some(hash.as_str())
-        })
-    });
-    let dest = match existing {
+    let dest = match story_image_path(story_root, &hash) {
         Some(path) => path,
         None => {
             let dest = dest_dir.join(format!("{hash}.{ext}"));
@@ -311,6 +305,14 @@ pub fn import_bytes_to_story(story_root: &Path, name: &str, bytes: &[u8], thumb_
         }
     };
     Ok(story_image_entry(&dest, hash, thumb_dir))
+}
+
+// The story-local copy of an image, under any image extension. A file named
+// after the hash already holds exactly these contents.
+pub fn story_image_path(story_root: &Path, hash: &str) -> Option<std::path::PathBuf> {
+    std::fs::read_dir(story_root.join(STORY_IMAGES_DIR)).ok()?.flatten().map(|e| e.path()).find(|p| {
+        is_image_file(p) && p.file_stem().and_then(|s| s.to_str()) == Some(hash)
+    })
 }
 
 fn story_image_entry(path: &Path, hash: String, thumb_dir: Option<&Path>) -> PoolImage {
@@ -473,6 +475,16 @@ mod tests {
         assert_eq!(first.hash, second.hash);
         assert_eq!(first.path, second.path);
         assert_eq!(std::fs::read_dir(dir.join(STORY_IMAGES_DIR)).unwrap().count(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn finds_a_story_copy_by_hash_under_any_extension() {
+        let dir = test_dir("story_image_path");
+        assert!(story_image_path(&dir, "abc").is_none());
+        let img = import_bytes_to_story(&dir, "x.webp", b"webp-bytes", None).unwrap();
+        assert_eq!(story_image_path(&dir, &img.hash).unwrap().display().to_string(), img.path);
+        assert!(story_image_path(&dir, "000000000000").is_none());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

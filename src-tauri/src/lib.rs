@@ -1287,6 +1287,11 @@ async fn copy_image_to_story(
     hash: String,
     state: State<'_, AppState>,
 ) -> Result<(), ImageError> {
+    // Already in the story folder (copied earlier, or added from a file and
+    // never part of the pool): nothing to copy.
+    if sweb::images::story_image_path(&PathBuf::from(&story_path), &hash).is_some() {
+        return Ok(());
+    }
     let img = resolve_pool_image(&app, &pool_path, &hash, &state)?
         .ok_or_else(|| ImageError::ImageNotInPool { id: hash.clone() })?;
     sweb::images::copy_to_story(&PathBuf::from(&story_path), &PathBuf::from(&img.path), &hash)

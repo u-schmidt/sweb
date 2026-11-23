@@ -1074,6 +1074,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     case "resolve_image":
       return MOCK_POOL_IMAGES.find((img) => img.hash === args.hash) ?? null;
     case "copy_image_to_story":
+      if (importedImages.some((img) => img.hash === args.hash)) return null;
       if (!MOCK_POOL_IMAGES.some((img) => img.hash === args.hash)) throw { code: "image_not_in_pool", id: args.hash };
       if (!storyImageHashes.includes(args.hash)) storyImageHashes.push(args.hash);
       return null;
