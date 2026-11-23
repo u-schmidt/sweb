@@ -25,9 +25,11 @@ import { useTranslation } from "react-i18next";
  *  Scene-spezifisch, siehe docs/devlog.md (Problem 1). */
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ExternalLink, Eye, Layers, Pencil, Route } from "lucide-react";
+import { ArrowLeft, ArrowRight, Eye, Layers, Pencil, Route, SquareArrowOutUpLeft, Undo2 } from "lucide-react";
 import { invoke } from "../runtime/tauri";
 import { getSceneContext } from "../lib/sceneContext";
+import { entityLinkGroups, type LinkGroup } from "../lib/entityLinks";
+import { flattenTimeline } from "../lib/characterPath";
 import { useCharacterColors } from "../lib/characterColors";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
 import { STATUS_STAGES, statusStage } from "../lib/statusMeta";
@@ -49,6 +51,22 @@ import { parseGlossary } from "../lib/glossary";
 import { createFromGlossary, glossaryCandidates, glossaryDocument, glossaryWithout } from "../lib/glossaryPromote";
 
 const AUTOSAVE_DELAY_MS = 800;
+
+// What the Kontext panel shows (its own history) and which scene was open in
+// the main view meanwhile.
+interface PanelNavState {
+  items: string[];
+  pos: number;
+  openScene: string | null;
+}
+const panelNavMemory = new Map<string, PanelNavState>();
+
+// Without a jump the panel follows the open scene; after a jump it stays put.
+function followScene(n: PanelNavState | undefined, sceneId: string | null): PanelNavState {
+  if (!sceneId) return n ?? { items: [], pos: 0, openScene: null };
+  if (!n || n.items.length === 0 || n.items[n.pos] === n.openScene) return { items: [sceneId], pos: 0, openScene: sceneId };
+  return n.openScene === sceneId ? n : { ...n, openScene: sceneId };
+}
 
 interface RailArgs {
   // null = keine Scene-Version offen (z.B. Character/Location/Chapter-Body
@@ -79,6 +97,31 @@ export function useSceneContextRailTabs({
   // Anwesenden die Seitenleiste sofort auf).
   const [expandedOthers, setExpandedOthers] = useState<Set<string>>(new Set());
 
+  // The panel's own history: a click on a linked entry shows it here, while
+  // the main view stays where it is. Without such a jump the panel follows the
+  // open scene; after one it stays put until "back to the current scene".
+  // Kept per story outside this hook: Schreiben remounts the editor (and with
+  // it this hook) on every scene switch, which must not lose the trail.
+  const [nav, setNavState] = useState<PanelNavState>(() => followScene(panelNavMemory.get(storyPath), sceneId));
+  const setNav = (update: (n: PanelNavState) => PanelNavState) =>
+    setNavState((n) => {
+      const next = update(n);
+      panelNavMemory.set(storyPath, next);
+      return next;
+    });
+  useEffect(() => {
+    setNavState((n) => {
+      const next = followScene(n, sceneId);
+      panelNavMemory.set(storyPath, next);
+      return next;
+    });
+  }, [sceneId, storyPath]);
+  const viewId = nav.items[nav.pos] ?? sceneId;
+  const hop = (id: string) =>
+    setNav((n) => (n.items[n.pos] === id ? n : { ...n, items: [...n.items.slice(0, n.pos + 1), id], pos: n.pos + 1 }));
+  const goTo = (pos: number) => setNav((n) => ({ ...n, pos: Math.max(0, Math.min(n.items.length - 1, pos)) }));
+  const backToScene = () => { if (sceneId) setNav(() => ({ items: [sceneId], pos: 0, openScene: sceneId })); };
+
   // Tab B (siehe docs/devlog.md Problem 4): derselbe Rail, aber
   // statt der Bezugs-Karten ein vertikaler Pfad für EINEN Charakter. Subjekt
   // ist standardmäßig der Fokus-Charakter der offenen Szene (null = "nimm den
@@ -94,9 +137,11 @@ export function useSceneContextRailTabs({
 
   // Aufklapp-Zustand hängt an der Szene, nicht an der App-Lebensdauer.
   useEffect(() => {
-    setExpandedOthers(new Set());
     setPathSubjectId(null);
   }, [sceneId]);
+  useEffect(() => {
+    setExpandedOthers(new Set());
+  }, [viewId]);
 
   // Dieselbe Quelle wie CharactersPage (siehe lib/characterPath.ts) — ein
   // einziger full_timeline-Aufruf pro Story statt einer zweiten,
@@ -138,18 +183,39 @@ export function useSceneContextRailTabs({
     });
   }
 
-  const context = sceneId ? getSceneContext(sceneId, entities, edges) : null;
-  const sceneMatches = sceneId ? entities.filter((e) => e.type === "scene" && e.id === sceneId) : [];
+  const viewMatches = viewId ? entities.filter((e) => e.id === viewId) : [];
+  const viewEntity = viewMatches.length === 1 ? viewMatches[0] : null;
+  const viewIsScene = !!viewId && (viewEntity ? viewEntity.type === "scene" : viewId === sceneId);
+  const context = viewId && viewIsScene ? getSceneContext(viewId, entities, edges) : null;
+  const openContext = sceneId ? getSceneContext(sceneId, entities, edges) : null;
+  const sceneMatches = viewId && viewIsScene ? entities.filter((e) => e.type === "scene" && e.id === viewId) : [];
   // Ambiguous or missing identity: show the context read-only rather than edit the wrong file.
   const scene = sceneMatches.length === 1 ? sceneMatches[0] : null;
   const isEmpty = !context || (!context.focus && !context.location && context.others.length === 0);
   // Default-Subjekt für Tab B: der Fokus-Charakter, sonst der erste
   // Anwesende (nicht jede Szene hat einen Fokus) — überschreibbar per Klick
   // auf einen Begleiter-Chip im Pfad selbst (siehe pathSubjectId oben).
-  const pathSubjectIdEffective = pathSubjectId ?? context?.focus?.id ?? context?.others[0]?.id ?? null;
+  const pathSubjectIdEffective = pathSubjectId ?? openContext?.focus?.id ?? openContext?.others[0]?.id ?? null;
+
+  // Direct links of what the panel shows, scenes in timeline order. A scene
+  // shows focus, place and the people present as cards already.
+  const sceneOrder = useMemo(() => (timeline ? flattenTimeline(timeline) : []), [timeline]);
+  const linkGroups = useMemo(
+    () => (viewId ? entityLinkGroups(viewId, entities, edges, sceneOrder, viewIsScene ? ["focus", "present", "location"] : []) : []),
+    [viewId, entities, edges, sceneOrder, viewIsScene],
+  );
+  const trail = nav.items.map((id) => entities.find((e) => e.id === id)?.title ?? id);
+  const navBar = (
+    <PanelNav
+      trail={trail}
+      pos={nav.pos}
+      onGo={goTo}
+      onBackToScene={viewId !== sceneId ? backToScene : undefined}
+    />
+  );
 
   return useMemo(() => {
-    if (!sceneId || !context) return [];
+    if (!sceneId) return [];
     return [
       {
         id: "context",
@@ -157,7 +223,21 @@ export function useSceneContextRailTabs({
         icon: Layers,
         render: () => (
           <div className="flex-1 min-h-0 overflow-auto p-3 space-y-3">
-            {scene && (
+            {navBar}
+            {!viewIsScene && viewEntity && (
+              <>
+                <EntityQuickCard
+                  entity={viewEntity}
+                  body={bodies[viewEntity.id] ?? ""}
+                  revision={revisions[viewEntity.id] ?? null}
+                  storyPath={storyPath}
+                  onReload={onReload}
+                  onNavigateToEntity={onNavigateToEntity}
+                />
+                <LinkGroups groups={linkGroups} onHop={hop} />
+              </>
+            )}
+            {viewIsScene && scene && (
               <SceneCard
                 scene={scene}
                 entities={entities}
@@ -167,16 +247,17 @@ export function useSceneContextRailTabs({
                 revisions={revisions}
                 storyPath={storyPath}
                 onReload={onReload}
+                onOpen={scene.id !== sceneId ? onNavigateToEntity : undefined}
               />
             )}
 
-            {isEmpty && !scene && (
+            {viewIsScene && isEmpty && !scene && (
               <p className="text-xs text-ink-faint">
                 {t("sceneContext.empty")}
               </p>
             )}
 
-            {context.focus && (
+            {context?.focus && (
               <EntityQuickCard
                 entity={context.focus}
                 badge={t("editor.focus")}
@@ -185,10 +266,11 @@ export function useSceneContextRailTabs({
                 storyPath={storyPath}
                 onReload={onReload}
                 onNavigateToEntity={onNavigateToEntity}
+                onHop={hop}
               />
             )}
 
-            {context.location && (
+            {context?.location && (
               <EntityQuickCard
                 entity={context.location}
                 body={bodies[context.location.id] ?? ""}
@@ -196,10 +278,11 @@ export function useSceneContextRailTabs({
                 storyPath={storyPath}
                 onReload={onReload}
                 onNavigateToEntity={onNavigateToEntity}
+                onHop={hop}
               />
             )}
 
-            {context.others.length > 0 && (
+            {context && context.others.length > 0 && (
               <div className="space-y-2">
                 <h4 className="text-[11px] text-ink-muted uppercase tracking-wide px-0.5">
                   {t("sceneContext.others")}
@@ -226,14 +309,17 @@ export function useSceneContextRailTabs({
                       key={other.id}
                       entity={other}
                       body={bodies[other.id] ?? ""}
-                revision={revisions[other.id] ?? null}
+                      revision={revisions[other.id] ?? null}
                       storyPath={storyPath}
                       onReload={onReload}
                       onNavigateToEntity={onNavigateToEntity}
+                      onHop={hop}
                     />
                   ))}
               </div>
             )}
+
+            {viewIsScene && <LinkGroups groups={linkGroups} onHop={hop} />}
           </div>
         ),
       },
@@ -264,6 +350,11 @@ export function useSceneContextRailTabs({
     scene,
     isEmpty,
     expandedOthers,
+    nav,
+    viewId,
+    viewEntity,
+    viewIsScene,
+    linkGroups,
     bodies,
     revisions,
     storyPath,
@@ -278,6 +369,90 @@ export function useSceneContextRailTabs({
   ]);
 }
 
+// ───────────────────────── Panel navigation
+
+// Back/forward through what the panel showed, the trail of it, and the way
+// back to the scene that is open in the main view.
+function PanelNav({ trail, pos, onGo, onBackToScene }: {
+  trail: string[];
+  pos: number;
+  onGo: (pos: number) => void;
+  onBackToScene?: () => void;
+}) {
+  const { t } = useTranslation();
+  if (trail.length <= 1 && !onBackToScene) return null;
+  const arrow = "p-1 rounded text-ink-muted hover:text-ink hover:bg-surface-2 disabled:opacity-30 disabled:hover:bg-transparent";
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center gap-1">
+        <button type="button" onClick={() => onGo(pos - 1)} disabled={pos === 0} title={t("sceneContext.back")} aria-label={t("sceneContext.back")} className={arrow}>
+          <ArrowLeft size={13} />
+        </button>
+        <button type="button" onClick={() => onGo(pos + 1)} disabled={pos >= trail.length - 1} title={t("sceneContext.forward")} aria-label={t("sceneContext.forward")} className={arrow}>
+          <ArrowRight size={13} />
+        </button>
+        {onBackToScene && (
+          <button type="button" onClick={onBackToScene} className="ml-auto inline-flex items-center gap-1 text-[11px] text-ink-secondary hover:text-ink px-1.5 py-0.5 rounded border border-line hover:border-ink-muted">
+            <Undo2 size={11} /> {t("sceneContext.backToScene")}
+          </button>
+        )}
+      </div>
+      {trail.length > 1 && (
+        <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[11px] text-ink-faint">
+          {trail.map((title, i) => (
+            <span key={i} className="inline-flex items-center gap-1 min-w-0">
+              {i > 0 && <span aria-hidden="true">›</span>}
+              <button
+                type="button"
+                onClick={() => onGo(i)}
+                className={`truncate max-w-32 ${i === pos ? "text-ink font-medium" : "hover:text-ink-secondary"}`}
+              >
+                {title}
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// The direct links of what the panel shows; a click shows that entry here.
+function LinkGroups({ groups, onHop }: { groups: LinkGroup[]; onHop: (id: string) => void }) {
+  const { t } = useTranslation();
+  if (groups.length === 0) return null;
+  return (
+    <div className="space-y-3">
+      {groups.map((group) => (
+        <div key={group.key}>
+          <h4 className="text-[11px] text-ink-muted uppercase tracking-wide px-0.5 mb-1">
+            {t(`contextLinks.${group.key}`)} <span className="text-ink-faint">{group.items.length}</span>
+          </h4>
+          <ul>
+            {group.items.map(({ entity, note }) => {
+              const meta = ENTITY_TYPE_META[entity.type];
+              const Icon = meta?.icon;
+              return (
+                <li key={entity.id}>
+                  <button
+                    type="button"
+                    onClick={() => onHop(entity.id)}
+                    className="w-full flex items-center gap-1.5 px-1 py-1 rounded text-xs text-left text-ink-secondary hover:bg-surface-2 hover:text-ink"
+                  >
+                    {Icon && <Icon size={12} className={`shrink-0 ${meta.color}`} />}
+                    <span className="truncate">{entity.title}</span>
+                    {note && <span className="shrink-0 text-ink-faint truncate max-w-[45%]">{note}</span>}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // ───────────────────────── SceneCard
 
 interface SceneCardProps {
@@ -288,6 +463,8 @@ interface SceneCardProps {
   // For the glossary document, whose entries the pickers offer.
   bodies: Record<string, string>;
   revisions: Record<string, string>;
+  // Set while the panel shows a scene other than the open one.
+  onOpen?: (view: string, id: string) => void;
   storyPath: string;
   onReload: () => Promise<void>;
 }
@@ -300,7 +477,7 @@ function SceneCard(props: SceneCardProps) {
   return <BoundSceneCard key={JSON.stringify([props.storyPath, props.scene.id])} {...props} />;
 }
 
-function BoundSceneCard({ scene, entities, body, revision, bodies, revisions, storyPath, onReload }: SceneCardProps) {
+function BoundSceneCard({ scene, entities, body, revision, bodies, revisions, storyPath, onReload, onOpen }: SceneCardProps) {
   const { t } = useTranslation();
   const { draft, snapshot } = useEntityDraft({ storyPath, entityKey: scene.id, entity: scene, body, revision, onReload });
   // The glossary shares its draft with the Glossar page, so an entry taken
@@ -379,6 +556,17 @@ function BoundSceneCard({ scene, entities, body, revision, bodies, revisions, st
       <div className="flex items-center gap-1.5">
         <span className="text-sm font-medium text-ink truncate flex-1">{scene.title}</span>
         <span className="text-[9px] uppercase tracking-wide text-ink-muted shrink-0">{t("entity.scene")}</span>
+        {onOpen && (
+          <button
+            type="button"
+            onClick={() => onOpen(ENTITY_TYPE_META.scene?.view ?? "scenes", scene.id)}
+            title={t("sceneContext.openInMain")}
+            aria-label={t("sceneContext.openInMain")}
+            className="text-ink-faint hover:text-ink-secondary shrink-0"
+          >
+            <SquareArrowOutUpLeft size={12} />
+          </button>
+        )}
       </div>
 
       <div>
@@ -431,6 +619,8 @@ interface CardProps {
   storyPath: string;
   onReload: () => Promise<void>;
   onNavigateToEntity?: (view: string, id: string) => void;
+  // Shows this entity in the Kontext panel itself (its title becomes a link).
+  onHop?: (id: string) => void;
 }
 
 // Kompakte Karte für einen Charakter/Ort. Zweiter Anlauf nach Nutzer-Feedback
@@ -463,7 +653,7 @@ function EntityQuickCard(props: CardProps) {
   return <BoundEntityQuickCard key={JSON.stringify([props.storyPath, props.entity.id])} {...props} />;
 }
 
-function BoundEntityQuickCard({ entity, badge, body, revision, storyPath, onReload, onNavigateToEntity }: CardProps) {
+function BoundEntityQuickCard({ entity, badge, body, revision, storyPath, onReload, onNavigateToEntity, onHop }: CardProps) {
   const { t } = useTranslation();
   const { draft, snapshot } = useEntityDraft({ storyPath, entityKey: entity.id, entity, body, revision, onReload });
   const meta = ENTITY_TYPE_META[entity.type];
@@ -537,7 +727,18 @@ function BoundEntityQuickCard({ entity, badge, body, revision, storyPath, onRelo
     <div className="border border-line rounded-md p-2.5 space-y-1.5">
       <div className="flex items-center gap-1.5">
         {Icon && <Icon size={13} className={`shrink-0 ${meta.color}`} />}
-        <span className="text-sm font-medium text-ink truncate flex-1">{entity.title}</span>
+        {onHop ? (
+          <button
+            type="button"
+            onClick={() => onHop(entity.id)}
+            title={t("sceneContext.showHere")}
+            className="text-sm font-medium text-ink truncate flex-1 text-left hover:underline underline-offset-2"
+          >
+            {entity.title}
+          </button>
+        ) : (
+          <span className="text-sm font-medium text-ink truncate flex-1">{entity.title}</span>
+        )}
         {badge && <span className="text-[9px] uppercase tracking-wide text-amber-400 shrink-0">{badge}</span>}
 
         <div ref={statusRef} className="relative shrink-0">
@@ -567,10 +768,11 @@ function BoundEntityQuickCard({ entity, badge, body, revision, storyPath, onRelo
 
         <button
           onClick={() => onNavigateToEntity?.(meta?.view ?? entity.type, entity.id)}
-          title={t("sceneContext.openFull")}
+          title={t("sceneContext.openInMain")}
+          aria-label={t("sceneContext.openInMain")}
           className="text-ink-faint hover:text-ink-secondary shrink-0"
         >
-          <ExternalLink size={12} />
+          <SquareArrowOutUpLeft size={12} />
         </button>
       </div>
 

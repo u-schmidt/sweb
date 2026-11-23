@@ -317,13 +317,17 @@
     "present": "Anwesend",
     "tags": "Tags:",
     "saveDraftFirst": "Textentwurf zuerst speichern oder Konflikt lösen",
-    "openFull": "Vollständige Seite öffnen",
     "rolePlaceholder": "Rolle…",
     "addRole": "Rolle hinzufügen…",
     "createCharacter": "„{{title}}“ als neue Figur anlegen",
     "createLocation": "„{{title}}“ als neuen Ort anlegen",
     "fromGlossary": "Aus dem Glossar übernehmen",
-    "glossaryEntryGone": "Der Glossar-Eintrag hat sich geändert. Öffne die Auswahl noch einmal."
+    "glossaryEntryGone": "Der Glossar-Eintrag hat sich geändert. Öffne die Auswahl noch einmal.",
+    "showHere": "Hier im Kontext zeigen",
+    "openInMain": "In der Hauptansicht öffnen",
+    "back": "Zurück",
+    "forward": "Vor",
+    "backToScene": "Zur aktuellen Szene"
   },
   "characterPath": {
     "loading": "Lädt…",
@@ -842,5 +846,22 @@
     "copyPrompt": "Prompt kopieren",
     "promptCopied": "Kopiert",
     "copyFailed": "Kopieren fehlgeschlagen"
+  },
+  "contextLinks": {
+    "relationships": "Beziehungen",
+    "focus": "Fokus",
+    "present": "Anwesend",
+    "location": "Ort",
+    "event": "Event",
+    "chapter": "Kapitel",
+    "before": "Davor",
+    "after": "Danach",
+    "scenesAsFocus": "Szenen als Fokus",
+    "scenesAsPresent": "Szenen als anwesend",
+    "scenesHere": "Szenen hier",
+    "scenesOfEvent": "Szenen",
+    "scenesInChapter": "Szenen",
+    "parentLocation": "Liegt in",
+    "childLocations": "Orte darin"
   }
 }

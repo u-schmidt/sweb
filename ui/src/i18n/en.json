@@ -317,13 +317,17 @@
     "present": "Present",
     "tags": "Tags:",
     "saveDraftFirst": "Save the draft or resolve the conflict first",
-    "openFull": "Open full page",
     "rolePlaceholder": "Role…",
     "addRole": "Add role…",
     "createCharacter": "Create “{{title}}” as a new character",
     "createLocation": "Create “{{title}}” as a new place",
     "fromGlossary": "Take over from the glossary",
-    "glossaryEntryGone": "The glossary entry has changed. Open the picker again."
+    "glossaryEntryGone": "The glossary entry has changed. Open the picker again.",
+    "showHere": "Show here in Kontext",
+    "openInMain": "Open in the main view",
+    "back": "Back",
+    "forward": "Forward",
+    "backToScene": "Back to the current scene"
   },
   "characterPath": {
     "loading": "Loading…",
@@ -842,5 +846,22 @@
     "copyPrompt": "Copy prompt",
     "promptCopied": "Copied",
     "copyFailed": "Couldn't copy"
+  },
+  "contextLinks": {
+    "relationships": "Relationships",
+    "focus": "Focus",
+    "present": "Present",
+    "location": "Place",
+    "event": "Event",
+    "chapter": "Chapter",
+    "before": "Before",
+    "after": "After",
+    "scenesAsFocus": "Scenes as focus",
+    "scenesAsPresent": "Scenes present",
+    "scenesHere": "Scenes here",
+    "scenesOfEvent": "Scenes",
+    "scenesInChapter": "Scenes",
+    "parentLocation": "Part of",
+    "childLocations": "Places within"
   }
 }
