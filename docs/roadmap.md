@@ -24,6 +24,9 @@ Status words: **idea** (nothing decided), **open question** (needs a decision fi
 |---|---|---|
 | Merge scenes | idea | Splitting exists. Merge should keep everything from both scenes; the author prunes. |
 | Summary on hover | idea | Show a scene's Kurzfassung when hovering in the outline or selecting it in the timeline. |
+| Create from the Kontext card | built (2026-11-23) | Linking a place or character in the Kontext card offers to create a new one when the typed name doesn't exist yet. |
+| Glossary names in the Kontext card | built (2026-11-23) | Below the existing entries, set apart, the picker lists matching glossary entries from the fitting section ("Personen" for characters, "Orte" for places). Choosing one promotes it the same way the Glossar page does (it becomes a character or place with its description as text and leaves the glossary) and links it in one step. A glossary name also replaces "create new" for the same name, so no duplicate appears. |
+| Fixed glossary categories | idea | Today any `##` heading in the glossary is a category, and the type for promoting is guessed from its wording. Instead fixed, known categories (Personen, Begriffe, Orte, maybe Konzepte) with stable keys, shown translated in the interface. Open: how the file stores them (German headings as keys or neutral keys), what happens to other headings, and whether Begriffe and Konzepte are one category. |
 
 ## C. Images and web
 
@@ -40,6 +43,7 @@ Status words: **idea** (nothing decided), **open question** (needs a decision fi
 | cull: visual search | idea | Use cull's CLIP embeddings: describe an image in words and find matching ones, or "more like this" next to a character's cover. Needs cull running. |
 | cull: usage back in cull | idea | Assigning an image in Sweb marks it in cull (tag or collection per entity), so cull shows what the story uses. |
 | cull: generate from Sweb | idea | "New portrait for this character" from the entity's description through cull's prompt assist and Draw Things; the result lands in the pool and can be assigned. A stored look prompt per character could keep images consistent. |
+| Talk about an image in the chat | idea | The selected image (with its cull prompt, rating and grade) becomes chat context, e.g. to discuss or improve the prompt; cull can't do this yet. Step 1: prompt and metadata as text, works with any model. Step 2: let the agent see the image itself, either via its file path (the agent already gets mapped paths) or as an attachment if the Hermes endpoint and model support images. |
 | How Sweb talks to cull | open question | Read cull's database directly (simple, but tied to its schema) or go through cull's local API (needed anyway for visual search and generation). |
 
 ## D. Safety net and versions
@@ -59,8 +63,8 @@ Status words: **idea** (nothing decided), **open question** (needs a decision fi
 |---|---|---|
 | "Weitere Ansichten" | open question | Manuskript, Kapitel, Szenen, Graph: give each a clear role, move its functions elsewhere, or remove it. |
 | Graph | decided: remove | Stutters on load at the current story size; the big picture only shows "look how many nodes". What is worth keeping is the selection panel, which moves into the connections browser below. |
-| Connections browser | idea | Replaces the graph. Select an entity and see all its connections in a compact list, grouped and labeled; one click hops to a neighbor (character → scene → place), back and forward are just as quick. Starting point: the current entity or the Cmd+K search. Lives as a side panel tab, so it works next to the writing, with its own back/forward and a short trail; "open" switches the main view only on request. |
-| Better back navigation | open question | Back exists but feels weak. Unclear yet what exactly is missing (forward, keyboard and mouse buttons, a visible trail, a sidebar click clearing the history?). |
+| Connections browser | idea (reshaped 2026-11-23) | No new tab: the existing Kontext tab becomes the browser. (1) Clicking a linked card follows it inside the panel, with its own back/forward and a short trail, while the main view stays; "open" switches the main view only on request and needs a clearer icon or label. (2) Kontext for every entity type, not only scenes: for a character its relationships, scenes in timeline order, and derived links such as "was at these places" and "met". |
+| Better back navigation | idea | Today a sidebar click wipes the back history, and after 2–3 jumps you walk the chain back one by one. Browser-like history instead: back and forward that survive a sidebar click, plus keyboard shortcuts. |
 
 ## F. Preview and export
 
