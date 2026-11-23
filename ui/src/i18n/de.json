@@ -862,6 +862,19 @@
     "scenesOfEvent": "Szenen",
     "scenesInChapter": "Szenen",
     "parentLocation": "Liegt in",
-    "childLocations": "Orte darin"
+    "childLocations": "Orte darin",
+    "derivedHint": "Über gemeinsame Szenen",
+    "sharedScenes_one": "in {{count}} gemeinsamen Szene",
+    "sharedScenes_other": "in {{count}} gemeinsamen Szenen",
+    "visitedPlaces": "War an diesen Orten",
+    "met": "Ist begegnet",
+    "events": "Events",
+    "charactersHere": "Figuren hier",
+    "eventsHere": "Events hier",
+    "charactersInEvent": "Beteiligte Figuren",
+    "placesOfEvent": "Orte",
+    "showLess": "Weniger zeigen",
+    "showMore_one": "{{count}} weitere zeigen",
+    "showMore_other": "{{count}} weitere zeigen"
   }
 }

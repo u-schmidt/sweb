@@ -57,3 +57,27 @@ test('places, events and chapters list what points at them, without duplicates',
   assert.deepEqual(view(entityLinkGroups('ev', entities, edges)), [['scenesOfEvent', ['s2']]]);
   assert.deepEqual(view(entityLinkGroups('ch1', entities, edges)), [['scenesInChapter', ['s2']]]);
 });
+
+test('derived links: a character\'s places, the people met and events, counted per shared scene', () => {
+  const { derivedLinkGroups } = exports_;
+  const more = [
+    ...edges,
+    { from: 's1', to: 'camp', kind: 'located' }, { from: 's1', to: 'leon', kind: 'present' },
+    { from: 's2', to: 'leon', kind: 'present' }, { from: 's3', to: 'island', kind: 'located' },
+  ];
+  const counted = (groups) => JSON.parse(JSON.stringify(groups.map((g) => [g.key, g.items.map((i) => `${i.entity.id} ${i.count}`)])));
+  assert.deepEqual(counted(derivedLinkGroups('ada', entities, more)), [
+    ['visitedPlaces', ['camp 2', 'island 1']],
+    ['met', ['leon 2']],
+    ['events', ['ev 1']],
+  ]);
+  assert.deepEqual(counted(derivedLinkGroups('camp', entities, more)), [
+    ['charactersHere', ['ada 2', 'leon 2']],
+    ['eventsHere', ['ev 1']],
+  ]);
+  assert.deepEqual(counted(derivedLinkGroups('ev', entities, more)), [
+    ['charactersInEvent', ['ada 1', 'leon 1']],
+    ['placesOfEvent', ['camp 1']],
+  ]);
+  assert.deepEqual(counted(derivedLinkGroups('s1', entities, more)), []);
+});

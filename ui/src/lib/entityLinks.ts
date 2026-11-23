@@ -15,6 +15,7 @@ export type LinkGroupKey =
 export interface LinkItem {
   entity: Entity;
   note?: string; // e.g. the relationship label
+  count?: number; // derived links: in how many shared scenes
 }
 
 export interface LinkGroup {
@@ -84,4 +85,65 @@ export function entityLinkGroups(
     key,
     items: [...groups.get(key)!].sort((a, b) => order(a) - order(b) || a.entity.title.localeCompare(b.entity.title, "de")),
   }));
+}
+
+// ───────── Derived links: answered through the scenes, not stored anywhere.
+// "Where was Ada?" = the places of his scenes; "whom did he meet?" = the
+// people in his scenes. Counted per shared scene, most frequent first.
+
+export type DerivedGroupKey =
+  | "visitedPlaces" | "met" | "events"
+  | "charactersHere" | "eventsHere"
+  | "charactersInEvent" | "placesOfEvent";
+
+export interface DerivedGroup {
+  key: DerivedGroupKey;
+  items: LinkItem[];
+}
+
+const SCENE_PEOPLE = new Set(["focus", "present"]);
+
+export function derivedLinkGroups(entityId: string, entities: Entity[], edges: Edge[]): DerivedGroup[] {
+  const byId = new Map(entities.map((e) => [e.id, e]));
+  const self = byId.get(entityId);
+  if (!self) return [];
+
+  // The scenes this entity takes part in.
+  const scenes = new Set<string>();
+  for (const edge of edges) {
+    if (edge.to !== entityId) continue;
+    const fromScene = byId.get(edge.from)?.type === "scene";
+    if (!fromScene) continue;
+    if (self.type === "character" && SCENE_PEOPLE.has(edge.kind)) scenes.add(edge.from);
+    if (self.type === "location" && edge.kind === "located") scenes.add(edge.from);
+    if (self.type === "event" && edge.kind === "marks") scenes.add(edge.from);
+  }
+  if (scenes.size === 0) return [];
+
+  // What those scenes point to, counted once per scene.
+  const people = new Map<string, Set<string>>();
+  const places = new Map<string, Set<string>>();
+  const events = new Map<string, Set<string>>();
+  const count = (map: Map<string, Set<string>>, id: string, scene: string) => {
+    if (id === entityId || !byId.has(id)) return;
+    const set = map.get(id) ?? new Set<string>();
+    set.add(scene);
+    map.set(id, set);
+  };
+  for (const edge of edges) {
+    if (!scenes.has(edge.from)) continue;
+    if (SCENE_PEOPLE.has(edge.kind)) count(people, edge.to, edge.from);
+    else if (edge.kind === "located") count(places, edge.to, edge.from);
+    else if (edge.kind === "marks") count(events, edge.to, edge.from);
+  }
+  const items = (map: Map<string, Set<string>>): LinkItem[] =>
+    [...map].map(([id, set]) => ({ entity: byId.get(id)!, count: set.size }))
+      .sort((a, b) => b.count! - a.count! || a.entity.title.localeCompare(b.entity.title, "de"));
+
+  const groups: [DerivedGroupKey, LinkItem[]][] =
+    self.type === "character" ? [["visitedPlaces", items(places)], ["met", items(people)], ["events", items(events)]]
+    : self.type === "location" ? [["charactersHere", items(people)], ["eventsHere", items(events)]]
+    : self.type === "event" ? [["charactersInEvent", items(people)], ["placesOfEvent", items(places)]]
+    : [];
+  return groups.filter(([, list]) => list.length > 0).map(([key, list]) => ({ key, items: list }));
 }

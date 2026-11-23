@@ -28,7 +28,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Eye, Layers, Pencil, Route, SquareArrowOutUpLeft, Undo2 } from "lucide-react";
 import { invoke } from "../runtime/tauri";
 import { getSceneContext } from "../lib/sceneContext";
-import { entityLinkGroups, type LinkGroup } from "../lib/entityLinks";
+import { derivedLinkGroups, entityLinkGroups, type LinkItem } from "../lib/entityLinks";
 import { flattenTimeline } from "../lib/characterPath";
 import { useCharacterColors } from "../lib/characterColors";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
@@ -204,6 +204,10 @@ export function useSceneContextRailTabs({
     () => (viewId ? entityLinkGroups(viewId, entities, edges, sceneOrder, viewIsScene ? ["focus", "present", "location"] : []) : []),
     [viewId, entities, edges, sceneOrder, viewIsScene],
   );
+  const derivedGroups = useMemo(
+    () => (viewId && !viewIsScene ? derivedLinkGroups(viewId, entities, edges) : []),
+    [viewId, viewIsScene, entities, edges],
+  );
   const trail = nav.items.map((id) => entities.find((e) => e.id === id)?.title ?? id);
   const navBar = (
     <PanelNav
@@ -235,6 +239,12 @@ export function useSceneContextRailTabs({
                   onNavigateToEntity={onNavigateToEntity}
                 />
                 <LinkGroups groups={linkGroups} onHop={hop} />
+                {derivedGroups.length > 0 && (
+                  <div className="space-y-2 border-t border-line pt-3">
+                    <p className="text-[10px] text-ink-faint">{t("contextLinks.derivedHint")}</p>
+                    <LinkGroups groups={derivedGroups} onHop={hop} />
+                  </div>
+                )}
               </>
             )}
             {viewIsScene && scene && (
@@ -355,6 +365,7 @@ export function useSceneContextRailTabs({
     viewEntity,
     viewIsScene,
     linkGroups,
+    derivedGroups,
     bodies,
     revisions,
     storyPath,
@@ -418,8 +429,12 @@ function PanelNav({ trail, pos, onGo, onBackToScene }: {
 }
 
 // The direct links of what the panel shows; a click shows that entry here.
-function LinkGroups({ groups, onHop }: { groups: LinkGroup[]; onHop: (id: string) => void }) {
+// Long groups (Ada has 23 focus scenes) show their first entries and expand on request.
+const LINK_GROUP_PREVIEW = 8;
+
+function LinkGroups({ groups, onHop }: { groups: { key: string; items: LinkItem[] }[]; onHop: (id: string) => void }) {
   const { t } = useTranslation();
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   if (groups.length === 0) return null;
   return (
     <div className="space-y-3">
@@ -429,7 +444,7 @@ function LinkGroups({ groups, onHop }: { groups: LinkGroup[]; onHop: (id: string
             {t(`contextLinks.${group.key}`)} <span className="text-ink-faint">{group.items.length}</span>
           </h4>
           <ul>
-            {group.items.map(({ entity, note }) => {
+            {(expanded.has(group.key) ? group.items : group.items.slice(0, LINK_GROUP_PREVIEW)).map(({ entity, note, count }) => {
               const meta = ENTITY_TYPE_META[entity.type];
               const Icon = meta?.icon;
               return (
@@ -442,11 +457,30 @@ function LinkGroups({ groups, onHop }: { groups: LinkGroup[]; onHop: (id: string
                     {Icon && <Icon size={12} className={`shrink-0 ${meta.color}`} />}
                     <span className="truncate">{entity.title}</span>
                     {note && <span className="shrink-0 text-ink-faint truncate max-w-[45%]">{note}</span>}
+                    {count !== undefined && (
+                      <span className="ml-auto shrink-0 text-ink-faint tabular-nums" title={t("contextLinks.sharedScenes", { count })}>{count}×</span>
+                    )}
                   </button>
                 </li>
               );
             })}
           </ul>
+          {group.items.length > LINK_GROUP_PREVIEW && (
+            <button
+              type="button"
+              onClick={() => setExpanded((prev) => {
+                const next = new Set(prev);
+                if (next.has(group.key)) next.delete(group.key);
+                else next.add(group.key);
+                return next;
+              })}
+              className="px-1 py-0.5 text-[11px] text-ink-muted hover:text-ink"
+            >
+              {expanded.has(group.key)
+                ? t("contextLinks.showLess")
+                : t("contextLinks.showMore", { count: group.items.length - LINK_GROUP_PREVIEW })}
+            </button>
+          )}
         </div>
       ))}
     </div>
