@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
  *  Tastatur (Fokus im Raster): Pfeiltasten wählen, Enter/Leertaste öffnet die
  *  Vollbildansicht. */
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
 import { FolderSearch, Home, Image as ImageIcon, Maximize2, Star, X } from "lucide-react";
 import { convertFileSrc, invoke } from "../runtime/tauri";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
@@ -110,6 +110,60 @@ export default function ImageBrowser({
     tile?.scrollIntoView({ block: "nearest" });
   }, [selectedHash]);
 
+  // The tiles are rebuilt only when what they show changes, not on every
+  // render of the page around them (e.g. each keystroke in the search field).
+  const onSelectRef = useRef(onSelect);
+  onSelectRef.current = onSelect;
+  const onOpenLargeRef = useRef(onOpenLarge);
+  onOpenLargeRef.current = onOpenLarge;
+  const tiles = useMemo(
+    () =>
+    images.map((img) => {
+      const isSelected = img.hash === selectedHash;
+      const uses = usage.get(img.hash)?.length ?? 0;
+      const marked = isMarked?.(img) ?? false;
+      return (
+        <button
+          key={img.hash}
+          data-hash={img.hash}
+          type="button"
+          tabIndex={-1}
+          onClick={() => {
+            onSelectRef.current(img.hash);
+            gridRef.current?.focus({ preventScroll: true });
+          }}
+          onDoubleClick={() => onOpenLargeRef.current(img.hash)}
+          title={img.filename}
+          className={`relative aspect-square rounded-md overflow-hidden border-2 transition-colors ${
+            isSelected ? "border-ink" : marked ? "border-ink-muted" : "border-transparent hover:border-line-strong"
+          }`}
+        >
+          <img
+            src={convertFileSrc(img.thumb_path)}
+            alt={img.filename}
+            loading="lazy"
+            decoding="async"
+            className={`h-full w-full ${imageAppearance(img)}`}
+          />
+          {marked && markLabel && (
+            <span className="absolute top-1 left-1 text-[10px] uppercase bg-zinc-100 text-zinc-900 px-1.5 py-0.5 rounded font-medium">
+              {markLabel}
+            </span>
+          )}
+          {uses > 0 && (
+            <span
+              className="absolute bottom-1 right-1 min-w-5 h-5 px-1 rounded-full bg-black/65 text-white text-[10px] font-medium inline-flex items-center justify-center"
+              title={t("imageBrowser.usedCount", { count: uses })}
+            >
+              {uses}
+            </span>
+          )}
+        </button>
+      );
+    }),
+    [images, usage, selectedHash, isMarked, markLabel, t],
+  );
+
   function columns(): number {
     const grid = gridRef.current;
     if (!grid) return 1;
@@ -147,49 +201,7 @@ export default function ImageBrowser({
             className="grid gap-2 outline-none"
             style={{ gridTemplateColumns: "repeat(auto-fill, minmax(104px, 1fr))" }}
           >
-            {images.map((img) => {
-              const isSelected = img.hash === selectedHash;
-              const uses = usage.get(img.hash)?.length ?? 0;
-              const marked = isMarked?.(img) ?? false;
-              return (
-                <button
-                  key={img.hash}
-                  data-hash={img.hash}
-                  type="button"
-                  tabIndex={-1}
-                  onClick={() => {
-                    onSelect(img.hash);
-                    gridRef.current?.focus({ preventScroll: true });
-                  }}
-                  onDoubleClick={() => onOpenLarge(img.hash)}
-                  title={img.filename}
-                  className={`relative aspect-square rounded-md overflow-hidden border-2 transition-colors ${
-                    isSelected ? "border-ink" : marked ? "border-ink-muted" : "border-transparent hover:border-line-strong"
-                  }`}
-                >
-                  <img
-                    src={convertFileSrc(img.thumb_path)}
-                    alt={img.filename}
-                    loading="lazy"
-                    decoding="async"
-                    className={`h-full w-full ${imageAppearance(img)}`}
-                  />
-                  {marked && markLabel && (
-                    <span className="absolute top-1 left-1 text-[10px] uppercase bg-zinc-100 text-zinc-900 px-1.5 py-0.5 rounded font-medium">
-                      {markLabel}
-                    </span>
-                  )}
-                  {uses > 0 && (
-                    <span
-                      className="absolute bottom-1 right-1 min-w-5 h-5 px-1 rounded-full bg-black/65 text-white text-[10px] font-medium inline-flex items-center justify-center"
-                      title={t("imageBrowser.usedCount", { count: uses })}
-                    >
-                      {uses}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+            {tiles}
           </div>
         )}
       </div>

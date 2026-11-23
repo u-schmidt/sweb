@@ -24,12 +24,26 @@ function normalize(text: string): string {
   return text.toLocaleLowerCase("de").normalize("NFD").replace(/[̀-ͯ]/g, "");
 }
 
-// `extraText` adds searchable text per image, e.g. cull's prompt while cull is on.
+type ExtraText = (img: PoolImage) => string | null | undefined;
+
+function searchTextOf(img: PoolImage, usage: Map<string, ImageUse[]>, extraText?: ExtraText): string {
+  return normalize([img.filename, ...(usage.get(img.hash) ?? []).map((use) => use.title), extraText?.(img) ?? ""].join(" "));
+}
+
+// The searchable text of every image, prepared once (file name, titles of the
+// entries it hangs on, and `extraText` such as cull's prompt).
+export function buildSearchText(images: PoolImage[], usage: Map<string, ImageUse[]>, extraText?: ExtraText): Map<string, string> {
+  return new Map(images.map((img) => [img.hash, searchTextOf(img, usage, extraText)]));
+}
+
+// `extraText` adds searchable text per image, e.g. cull's prompt while cull is
+// on. `searchText` (from buildSearchText) saves preparing it on every call.
 export function filterImages(
   images: PoolImage[],
   usage: Map<string, ImageUse[]>,
   filter: ImageFilter,
-  extraText?: (img: PoolImage) => string | null | undefined,
+  extraText?: ExtraText,
+  searchText?: Map<string, string>,
 ): PoolImage[] {
   const words = normalize(filter.query).split(/\s+/).filter(Boolean);
   return images.filter((img) => {
@@ -38,7 +52,7 @@ export function filterImages(
     if (filter.scope === "unused" && uses.length > 0) return false;
     if (filter.types.length > 0 && !uses.some((use) => filter.types.includes(use.type))) return false;
     if (words.length === 0) return true;
-    const haystack = normalize([img.filename, ...uses.map((use) => use.title), extraText?.(img) ?? ""].join(" "));
+    const haystack = searchText?.get(img.hash) ?? searchTextOf(img, usage, extraText);
     return words.every((word) => haystack.includes(word));
   });
 }

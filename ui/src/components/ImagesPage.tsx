@@ -12,7 +12,7 @@ import { useTranslation } from "react-i18next";
  *  ausgewähltes Bild und Scrollposition überleben einen Seitenwechsel (bis
  *  zum Neuladen der App), je Story getrennt. */
 
-import { useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { Aperture, FolderOpen, Home, Plus, Search, X } from "lucide-react";
 import AssignSearch, { linkKey } from "./AssignSearch";
 import { invoke } from "../runtime/tauri";
@@ -27,7 +27,7 @@ import { useImagePool } from "../hooks/useImagePool";
 import { useImageUsage } from "../hooks/useImageUsage";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
 import type { ImageUse } from "../lib/imageUsage";
-import { countByType, filterImages, sortImages, type ImageScope, type ImageSort } from "../lib/imageFilter";
+import { buildSearchText, countByType, filterImages, sortImages, type ImageScope, type ImageSort } from "../lib/imageFilter";
 import { applyCullFilter, countCull, cullFilterActive, NO_CULL_FILTER, sortByCull, type CullFilter } from "../lib/cullFilter";
 import { useCull } from "../hooks/useCull";
 import CullFilterBar, { CullDetails } from "./CullFilterBar";
@@ -112,6 +112,9 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
   const memory = memoryFor(storyPath);
   const [types, setTypes] = useState<string[]>(memory.types);
   const [query, setQuery] = useState(memory.query);
+  // The field follows every keystroke at once; filtering and the raster catch
+  // up with the deferred value, so typing never waits for the grid.
+  const searchQuery = useDeferredValue(query);
   const [selectedHash, setSelectedHash] = useState<string | null>(memory.selectedHash);
   const [cullFilter, setCullFilter] = useState<CullFilter>(memory.cullFilter);
   useEffect(() => {
@@ -125,6 +128,8 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
     () => (cull.enabled ? (img: PoolImage) => cull.byHash.get(img.hash)?.prompt : undefined),
     [cull.enabled, cull.byHash],
   );
+  // Search text per image, prepared once instead of on every keystroke.
+  const searchText = useMemo(() => buildSearchText(all, usage, promptOf), [all, usage, promptOf]);
   const [largeIndex, setLargeIndex] = useState<number | null>(null);
   const [assignOpen, setAssignOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -156,14 +161,14 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
 
   const shown = useMemo(
     () => {
-      const filtered = applyCullFilter(filterImages(all, usage, { scope, types: activeTypes, query }, promptOf), cull.byHash, activeCullFilter);
+      const filtered = applyCullFilter(filterImages(all, usage, { scope, types: activeTypes, query: searchQuery }, promptOf, searchText), cull.byHash, activeCullFilter);
       const kept = keptHash && !filtered.some((img) => img.hash === keptHash) ? all.find((img) => img.hash === keptHash) : undefined;
       const list = kept ? [...filtered, kept] : filtered;
       return activeSort === "best" || activeSort === "grade" ? sortByCull(list, cull.byHash, activeSort) : sortImages(list, usage, activeSort);
     },
     // activeTypes ist pro Render neu; der Schlüssel hält das Memo stabil.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [all, usage, scope, activeTypes.join(","), query, activeSort, keptHash, cull.byHash, activeCullFilter, promptOf],
+    [all, usage, scope, activeTypes.join(","), searchQuery, activeSort, keptHash, cull.byHash, activeCullFilter, promptOf, searchText],
   );
 
   // Verknüpfte Hashes, zu denen weder im Pool noch im Story-Ordner eine Datei liegt.
@@ -180,9 +185,9 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
   // Counts in the cull dropdowns follow scope, types and search, not the cull
   // filters themselves (like the type chips).
   const cullCounts = useMemo(
-    () => countCull(filterImages(all, usage, { scope, types: activeTypes, query }, promptOf), cull.byHash),
+    () => countCull(filterImages(all, usage, { scope, types: activeTypes, query: searchQuery }, promptOf, searchText), cull.byHash),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [all, usage, scope, activeTypes.join(","), query, cull.byHash, promptOf],
+    [all, usage, scope, activeTypes.join(","), searchQuery, cull.byHash, promptOf, searchText],
   );
 
   const selectedCull = selectedHash ? cull.byHash.get(selectedHash) : undefined;
@@ -284,7 +289,7 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
     );
   }
 
-  const filtered = query.trim() !== "" || activeTypes.length > 0 || cullFilterActive(activeCullFilter);
+  const filtered = searchQuery.trim() !== "" || activeTypes.length > 0 || cullFilterActive(activeCullFilter);
   const emptyText = !loaded
     ? t("images.loading")
     : filtered

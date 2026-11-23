@@ -8,7 +8,7 @@ const exports_ = {};
 vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/lib/imageFilter.ts'), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 },
 }).outputText, { exports: exports_ });
-const { filterImages, sortImages, countByType } = exports_;
+const { filterImages, sortImages, countByType, buildSearchText } = exports_;
 
 const img = (hash, filename, created_at) => ({ hash, filename, created_at, path: hash, thumb_path: hash });
 const images = [img('a', 'ben-1.png', 30), img('b', 'dock.png', 10), img('c', 'skizze-10.png', 20), img('d', 'skizze-2.png', 40)];
@@ -60,4 +60,14 @@ test('extra text such as a cull prompt is searched too, combined with the other 
   assert.deepEqual(hashes(filterImages(images, usage, { scope: 'pool', types: [], query: 'skizze coat' }, promptOf)), ['c']);
   // Without the extra text the prompt is not searched.
   assert.deepEqual(hashes(filterImages(images, usage, { scope: 'pool', types: [], query: 'harbour' })), []);
+});
+
+test('prepared search text gives the same result as searching on the fly', () => {
+  const prompts = { b: 'Comic style harbour at night' };
+  const promptOf = (image) => prompts[image.hash];
+  const prepared = buildSearchText(images, usage, promptOf);
+  for (const query of ['harbour', 'ben dock', 'skizze', 'landúng', '']) {
+    const filter = { scope: 'pool', types: [], query };
+    assert.deepEqual(hashes(filterImages(images, usage, filter, promptOf, prepared)), hashes(filterImages(images, usage, filter, promptOf)));
+  }
 });
