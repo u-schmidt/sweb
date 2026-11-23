@@ -58,7 +58,6 @@
     "manuscript": "Manuscript",
     "chapters": "Chapters",
     "scenes": "Scenes",
-    "graph": "Graph",
     "settings": "Settings",
     "storyTip": "Story overview",
     "editorTip": "Write: outline and text",
@@ -66,7 +65,6 @@
     "manuscriptTip": "Read the manuscript",
     "chaptersTip": "Organize chapters and reading order",
     "scenesTip": "Manage scenes, versions, and metadata",
-    "graphTip": "Explore connections",
     "search": "Search",
     "searchTip": "Search ({{shortcut}})",
     "storyNav": "Story navigation",
@@ -144,7 +142,6 @@
     "openInEditor": "Open in editor",
     "noDescription": "No description.",
     "overview": "Overview",
-    "allConnections": "All connections",
     "manuscriptWords_one": "word in the manuscript",
     "manuscriptWords_other": "words in the manuscript",
     "statusCount": "{{status}}: {{countText}}",
@@ -542,25 +539,6 @@
     "placeholder": "Search for an entry, e.g. Ben",
     "search": "Search for an entry to assign the image to",
     "noResults": "No matching entries."
-  },
-  "graphEdge": {
-    "focus": "Focus",
-    "present": "Present",
-    "located": "Location",
-    "in_chapter": "Chapter",
-    "timeline_after": "After on timeline",
-    "marks": "Event",
-    "version_of": "Version of",
-    "child_of": "Parent location",
-    "orders": "Contains scene",
-    "relationship": "Relationship"
-  },
-  "graph": {
-    "reset": "Reset layout",
-    "empty": "No entries yet.",
-    "hidden": "All entry types are hidden.",
-    "connections": "Connections ({{count}})",
-    "noConnections": "No connections."
   },
   "chat": {
     "retryLoading": "Retry loading history",

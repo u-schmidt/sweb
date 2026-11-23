@@ -11,7 +11,7 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { invoke } from "../runtime/tauri";
-import { BookOpen, ArrowRight, ExternalLink, Globe, Network, Pencil, Plus, type LucideIcon } from "lucide-react";
+import { BookOpen, ArrowRight, ExternalLink, Globe, Pencil, Plus, type LucideIcon } from "lucide-react";
 import type { Entity } from "../types";
 import ImagesSection from "./ImagesSection";
 import MarkdownEditor from "./MarkdownEditor";
@@ -42,11 +42,9 @@ interface Props {
 const TYPE_META = ENTITY_TYPE_META;
 
 // Eine Kachel pro Sicht: `type` verknüpft sie mit einem Entitätstyp (zeigt
-// dessen Anzahl); `null` für Sichten ohne eigenen Entitätstyp (Graph) — die
-// zeigen stattdessen `subtitle`.
-const OVERVIEW_LINKS: { type: string | null; view: string; icon: LucideIcon; color: string; subtitleKey?: string }[] = [
+// dessen Anzahl); `null` für Sichten ohne eigenen Entitätstyp (Glossar).
+const OVERVIEW_LINKS: { type: string | null; view: string; icon: LucideIcon; color: string }[] = [
   { type: "event", view: "timeline", icon: TYPE_META.event.icon, color: TYPE_META.event.color },
-  { type: null, view: "graph", icon: Network, color: "text-teal-400", subtitleKey: "story.allConnections" },
   { type: "scene", view: "scenes", icon: TYPE_META.scene.icon, color: TYPE_META.scene.color },
   { type: "character", view: "characters", icon: TYPE_META.character.icon, color: TYPE_META.character.color },
   { type: "location", view: "locations", icon: TYPE_META.location.icon, color: TYPE_META.location.color },
@@ -286,7 +284,7 @@ export default function StoryPage({
           {t("story.overview")}
         </h2>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {OVERVIEW_LINKS.map(({ type, view, icon: Icon, color, subtitleKey }) => {
+          {OVERVIEW_LINKS.map(({ type, view, icon: Icon, color }) => {
             const label = t(`nav.${view}`);
             const count = type ? overview[type] || 0 : view === "glossary" ? glossaryCount : null;
             return (
@@ -303,7 +301,7 @@ export default function StoryPage({
                     ) : (
                       <div className="text-sm font-medium text-ink leading-none">{label}</div>
                     )}
-                    <div className="text-xs text-ink-muted mt-1">{count !== null ? label : subtitleKey && t(subtitleKey)}</div>
+                    <div className="text-xs text-ink-muted mt-1">{count !== null ? label : null}</div>
                   </div>
                 </div>
                 <ArrowRight

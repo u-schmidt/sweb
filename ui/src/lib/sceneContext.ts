@@ -1,7 +1,7 @@
 /** sceneContext — liest die Beziehungen einer Scene für den Kontext-Rail
  *  (siehe SceneContextRail) NICHT aus den rohen Scene-Feldern
  *  (focus/characters/location), sondern aus `story.edges` — die Kanten, die
- *  graph.rs für GraphView ohnehin schon berechnet. Damit funktioniert die
+ *  graph.rs ohnehin schon berechnet. Damit funktioniert die
  *  Abfrage typ-generisch (kein Sonderfall für Scene nötig) und dupliziert
  *  keine Referenz-Auflösung, die es an anderer Stelle schon gibt. */
 

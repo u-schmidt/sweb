@@ -1,6 +1,6 @@
 /** entityLinks — the direct connections of one entity, grouped for the
  *  Kontext panel ("Szenen als Fokus", "Beziehungen", "Ort" …). Built from the
- *  same edges as the old graph (see graph.rs), in both directions, so it
+ *  edges graph.rs builds, in both directions, so it
  *  works for every entity type. Scenes are listed in timeline order. */
 
 import type { Edge, Entity } from "../types";

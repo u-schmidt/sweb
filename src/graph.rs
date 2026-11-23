@@ -17,7 +17,7 @@ pub struct Edge {
     pub kind: EdgeKind,
     // Freitext-Beschriftung — bisher nur für `Relationship` gesetzt (z.B.
     // "Mentor von"); alle anderen Kantentypen haben feste, generische Labels
-    // in der UI (siehe EDGE_LABELS in GraphView.tsx) und brauchen das nicht.
+    // in der UI (i18n contextLinks) und brauchen das nicht.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     // Beschriftung aus Sicht von `to` statt `from` (nur `Relationship`,

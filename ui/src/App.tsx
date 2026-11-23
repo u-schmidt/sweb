@@ -21,7 +21,6 @@ import SettingsPage from "./components/SettingsPage";
 import ImagesPage from "./components/ImagesPage";
 import { ImageUsageContext } from "./hooks/useImageUsage";
 import { buildImageUsage } from "./lib/imageUsage";
-import GraphView from "./components/graph/GraphView";
 import EditorView from "./components/EditorView";
 import WritingDesk, { firstDeskTarget } from "./components/WritingDesk";
 import type { Selection } from "./components/CodeMirrorEditor";
@@ -55,7 +54,6 @@ const VIEW_LABELS: Record<string, string> = {
   scenes: "Szenen",
   manuscript: "Manuskript",
   timeline: "Timeline",
-  graph: "Graph",
   chapters: "Kapitel",
   locations: "Orte",
   characters: "Charaktere",
@@ -715,15 +713,6 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
             <TimelinePage {...entityViewProps} storySlug={storySlug} reloadSignal={reloadSignal} edges={story.edges} />
           )}
 
-          {story && currentView === "graph" && (
-            <GraphView
-              entities={story.entities}
-              edges={story.edges}
-              onNavigate={navigateToView}
-              onNavigateToEntity={goToEntity}
-            />
-          )}
-
           {story && currentView === "scenes" && entityViewProps && (
             <ScenesView {...entityViewProps} storySlug={storySlug} />
           )}
@@ -820,7 +809,7 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
 
           {currentView === "settings" && <SettingsPage />}
 
-          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "graph" && currentView !== "scenes" && currentView !== "manuscript" && currentView !== "characters" && currentView !== "locations" && currentView !== "chapters" && currentView !== "concepts" && currentView !== "glossary" && currentView !== "images" && currentView !== "settings" && currentView !== "editor" && (
+          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "scenes" && currentView !== "manuscript" && currentView !== "characters" && currentView !== "locations" && currentView !== "chapters" && currentView !== "concepts" && currentView !== "glossary" && currentView !== "images" && currentView !== "settings" && currentView !== "editor" && (
             <div className="p-6 text-ink-muted">
               {t("app.notImplemented", { view: currentView })}
             </div>

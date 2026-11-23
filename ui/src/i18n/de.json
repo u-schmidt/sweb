@@ -58,7 +58,6 @@
     "manuscript": "Manuskript",
     "chapters": "Kapitel",
     "scenes": "Szenen",
-    "graph": "Graph",
     "settings": "Einstellungen",
     "storyTip": "Story-Übersicht",
     "editorTip": "Schreiben: Gliederung und Text",
@@ -66,7 +65,6 @@
     "manuscriptTip": "Manuskript lesen",
     "chaptersTip": "Kapitel und Lesereihenfolge organisieren",
     "scenesTip": "Szenen, Versionen und Metadaten verwalten",
-    "graphTip": "Verbindungen erkunden",
     "search": "Suchen",
     "searchTip": "Suchen ({{shortcut}})",
     "storyNav": "Story-Navigation",
@@ -91,7 +89,7 @@
     "reloadTip": "Aktuelle Sicht neu laden (z.B. wenn der Agent im Hintergrund etwas geändert hat)",
     "sidePanel": "Seitenleiste",
     "error": "Fehler: {{detail}}",
-    "empty": "Wähle einen Story-Ordner, um den Graph zu sehen.",
+    "empty": "Wähle einen Story-Ordner, um loszulegen.",
     "notImplemented": "Sicht „{{view}}“ kommt noch.",
     "newStory": "Neue Story",
     "title": "Titel",
@@ -144,7 +142,6 @@
     "openInEditor": "Im Editor öffnen",
     "noDescription": "Keine Beschreibung.",
     "overview": "Übersicht",
-    "allConnections": "Alle Verknüpfungen",
     "manuscriptWords_one": "Wort im Manuskript",
     "manuscriptWords_other": "Wörter im Manuskript",
     "statusCount": "{{status}}: {{countText}}",
@@ -542,25 +539,6 @@
     "placeholder": "Eintrag suchen, z. B. Ben",
     "search": "Eintrag zum Zuordnen suchen",
     "noResults": "Kein passender Eintrag."
-  },
-  "graphEdge": {
-    "focus": "Fokus",
-    "present": "Anwesend",
-    "located": "Ort",
-    "in_chapter": "Kapitel",
-    "timeline_after": "Zeitlich nach",
-    "marks": "Event",
-    "version_of": "Version von",
-    "child_of": "Übergeordneter Ort",
-    "orders": "Enthält Szene",
-    "relationship": "Beziehung"
-  },
-  "graph": {
-    "reset": "Layout zurücksetzen",
-    "empty": "Noch keine Entitäten.",
-    "hidden": "Alle Typen ausgeblendet.",
-    "connections": "Verbindungen ({{count}})",
-    "noConnections": "Keine Verbindungen."
   },
   "chat": {
     "retryLoading": "Verlauf erneut laden",
