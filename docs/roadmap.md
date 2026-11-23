@@ -63,7 +63,7 @@ Status words: **idea** (nothing decided), **open question** (needs a decision fi
 |---|---|---|
 | "Weitere Ansichten" | open question | Manuskript, Kapitel, Szenen, Graph: give each a clear role, move its functions elsewhere, or remove it. |
 | Graph | decided: remove | Stutters on load at the current story size; the big picture only shows "look how many nodes". What is worth keeping is the selection panel, which moves into the connections browser below. |
-| Connections browser | idea (reshaped 2026-11-23) | No new tab: the existing Kontext tab becomes the browser. (1) Clicking a linked card follows it inside the panel, with its own back/forward and a short trail, while the main view stays; "open" switches the main view only on request and needs a clearer icon or label. (2) Kontext for every entity type, not only scenes: for a character its relationships, scenes in timeline order, and derived links such as "was at these places" and "met". |
+| Connections browser | step 1 built (2026-11-23) | The Kontext tab is the browser: a click on a card title or link shows it in the panel, with back/forward, a trail and "back to the current scene"; the main view stays. Characters, places and events show their card and direct links (scenes in timeline order). Still open: derived links ("was at these places", "met") and the Kontext tab on the character and place pages. |
 | Better back navigation | idea | Today a sidebar click wipes the back history, and after 2–3 jumps you walk the chain back one by one. Browser-like history instead: back and forward that survive a sidebar click, plus keyboard shortcuts. |
 
 ## F. Preview and export
