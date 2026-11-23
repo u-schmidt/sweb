@@ -35,6 +35,8 @@ Status words: **idea** (nothing decided), **open question** (needs a decision fi
 | Images page | started | Large preview, "used by", filters, assigning from the page. |
 | Images on the timeline | started | Portraits and event thumbnails done (compact variant). A storyboard variant with large event images is on hold. |
 | Add an image from a file | built (2026-11-23) | Pick any image file (or drop it from Finder) on the Bilder page or in the image picker. It is copied into the story's `images/` folder under its hash, so it works like any pool image, without touching cull. |
+| Image framing | built (2026-11-23) | A focus point per image (and a zoom for small circles), set in the image details by clicking into the image. Every cropped preview (timeline circles, covers, thumbnails) centers on it. Stored per hash in `<story>/images/image-meta.yaml`, one line per image. |
+| Notes per image | idea | Own metadata per image in the same `image-meta.yaml`, e.g. a note, a caption or what the image is for ("Kleidung", "Titelbild"), so images added from a file have something to say too, not only cull images. Open: which fields, and where to show and edit them. One file holds up well into thousands of images as long as entries stay short; long texts for many images would mean one file per image or SQLite. |
 | Scenes inherit images | idea | A collage of place and characters when a scene has no image of its own. |
 | Images travel along the web | partly built | Derived rows on entity pages such as "was here" or "met", answered through links instead of prose. Text version built in the Kontext tab (2026-11-23); images on these rows still open. |
 | Start page as a way in | idea | Rotating image plus a concrete next step; the story cover stays prominent. |
