@@ -31,14 +31,16 @@ const view = (groups) => JSON.parse(JSON.stringify(groups.map((g) => [g.key, g.i
 
 test('a character lists relationships and its scenes in timeline order, focus scenes once', () => {
   assert.deepEqual(view(entityLinkGroups('ada', entities, edges, ['s3', 's1', 's2'])), [
-    ['relationships', ['leon (Freund von)']],
+    ['relationships', ['leon (Freund von)', 'leon (Schwester von)']],
     ['scenesAsFocus', ['s3', 's1']],
     ['scenesAsPresent', ['s2']],
   ]);
 });
 
 test('relationships seen from the other side use the reverse label', () => {
-  assert.deepEqual(view(entityLinkGroups('leon', entities, edges)), [['relationships', ['ada (Freund von)']]]);
+  assert.deepEqual(view(entityLinkGroups('leon', entities, edges)), [['relationships', ['ada (Freund von)', 'ada (Bruder von)']]]);
+  const owners = JSON.parse(JSON.stringify(entityLinkGroups('leon', entities, edges)[0].items.map((i) => i.relation)));
+  assert.deepEqual(owners, [{ ownerId: 'ada', target: 'leon' }, { ownerId: 'leon', target: 'ada' }]);
 });
 
 test('a scene lists its event, place, chapter, people and neighbours; groups can be skipped', () => {

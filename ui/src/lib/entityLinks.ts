@@ -16,6 +16,8 @@ export interface LinkItem {
   entity: Entity;
   note?: string; // e.g. the relationship label
   count?: number; // derived links: in how many shared scenes
+  // Relationships: the character whose file holds it, and its target.
+  relation?: { ownerId: string; target: string };
 }
 
 export interface LinkGroup {
@@ -65,9 +67,17 @@ export function entityLinkGroups(
     const other = byId.get(outgoing ? edge.to : edge.from);
     if (!other || other.id === entityId) continue;
     const list = groups.get(key) ?? [];
+    if (key === "relationships") {
+      // Both characters can hold a relationship to each other; list each one.
+      const relation = { ownerId: edge.from, target: edge.to };
+      if (list.some((item) => item.relation?.ownerId === relation.ownerId && item.relation.target === relation.target)) continue;
+      const note = outgoing ? edge.label : edge.reverse_label || edge.label;
+      list.push(note ? { entity: other, note, relation } : { entity: other, relation });
+      groups.set(key, list);
+      continue;
+    }
     if (list.some((item) => item.entity.id === other.id)) continue;
-    const note = key === "relationships" ? (outgoing ? edge.label : edge.reverse_label ?? edge.label) : undefined;
-    list.push(note ? { entity: other, note } : { entity: other });
+    list.push({ entity: other });
     groups.set(key, list);
   }
   // The focus character is usually also listed as present; show it once, as

@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
  *  mit LocationsPage/ChaptersPage/ConceptsPage). */
 
 import { useEffect, useMemo, useState } from "react";
-import { Users, BookOpen, ExternalLink, Link2, Plus, Route, X } from "lucide-react";
+import { Users, ExternalLink, Route } from "lucide-react";
 import type { Entity, Edge, TimelineItem } from "../types";
 import { invoke } from "../runtime/tauri";
 import EntityModal from "./EntityModal";
@@ -13,18 +13,18 @@ import ImagesSection from "./ImagesSection";
 import InlineField from "./shared/InlineField";
 import EntityListColumn from "./shared/EntityListColumn";
 import EntityDetailHeader from "./shared/EntityDetailHeader";
-import EntityPickerField from "./shared/EntityPickerField";
-import RelationRow from "./shared/RelationRow";
 import { CharacterPathTab } from "./CharacterPathTab";
 import { useEntityCrud } from "../hooks/useEntityCrud";
 import { renderMarkdown } from "../lib/markdown";
 import { useCharacterColors } from "../lib/characterColors";
 import { usePublishSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
+import { useKontextTab } from "./SceneContextRail";
 
 interface Props {
   entities: Entity[];
   edges: Edge[];
   bodies: Record<string, string>;
+  revisions: Record<string, string>;
   storyPath: string;
   storySlug: string;
   imagePoolPath: string;
@@ -39,7 +39,7 @@ interface Props {
   initialSelectedId?: string | null;
 }
 
-export default function CharactersPage({ entities, edges, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, onNavigateToEntity, onOpenEditor, focusRequestId, onConsumeFocusRequest, initialSelectedId }: Props) {
+export default function CharactersPage({ entities, edges, bodies, revisions, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, onNavigateToEntity, onOpenEditor, focusRequestId, onConsumeFocusRequest, initialSelectedId }: Props) {
   const { t } = useTranslation();
   const {
     items: characters,
@@ -55,9 +55,7 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
     createOpen,
     setCreateOpen,
     error,
-    setError,
     saving,
-    setSaving,
     confirmDelete,
     setConfirmDelete,
     saveImages,
@@ -90,111 +88,6 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
   });
 
   // Alle Szenen, in denen der Charakter vorkommt (als Fokus ODER anwesend).
-  const scenes = selected
-    ? entities.filter(
-        (e) =>
-          e.type === "scene" &&
-          (e.focus === selected.id || e.characters?.includes(selected.id))
-      )
-    : [];
-
-  // "Beziehung hinzufügen"-Formular — bewusst außerhalb des Titel/Rolle/Art-
-  // Inline-Edit-Modus (wie ImagesSection/saveImages), damit man Beziehungen
-  // pflegen kann, ohne den Charakter insgesamt in den Edit-Modus zu schalten.
-  const [addingRelationship, setAddingRelationship] = useState(false);
-  const [newRelationTarget, setNewRelationTarget] = useState("");
-  const [newRelationLabel, setNewRelationLabel] = useState("");
-  const [newRelationReverseLabel, setNewRelationReverseLabel] = useState("");
-  useEffect(() => {
-    setAddingRelationship(false);
-    setNewRelationTarget("");
-    setNewRelationLabel("");
-    setNewRelationReverseLabel("");
-  }, [selectedId]);
-
-  // Beziehungen werden nur auf EINER Seite gespeichert (auf der Entität, an
-  // der sie angelegt wurden) — hier auf beide betroffenen Charakterseiten
-  // vereinheitlicht: eigene Einträge (relationships) + Einträge ANDERER
-  // Charaktere, die auf den gewählten Charakter zeigen (Backlink, analog zu
-  // den Szenen-Backlinks oben).
-  const relationshipEntries = selected
-    ? characters.flatMap((c) =>
-        (c.relationships ?? [])
-          .filter((r) => (c.id === selected.id) !== (r.target === selected.id)) // XOR: genau eine Seite ist der gewählte Charakter
-          .map((r) => {
-            // otherId/otherTitle sind für Anzeige + Navigation (die jeweils
-            // ANDERE Seite aus Sicht von `selected`); relationshipTarget ist
-            // IMMER r.target — das braucht removeRelationship, um den Eintrag
-            // im relationships-Array des Owners wiederzufinden. Bei einem
-            // Backlink (c ist Owner, nicht selected) sind das zwei
-            // verschiedene IDs: otherId zeigt auf den Owner (c), aber
-            // r.target zeigt auf `selected` selbst.
-            const otherId = c.id === selected.id ? r.target : c.id;
-            const otherTitle = characters.find((x) => x.id === otherId)?.title ?? otherId;
-            // Auf der eigenen Seite (c === selected, ich bin Besitzer) gilt
-            // `label` (meine Rolle in der Beziehung); beim Backlink gilt
-            // `reverse_label` — fällt auf `label` zurück, wenn die Beziehung
-            // symmetrisch ist (z.B. "Geschwister") und kein Gegenlabel gesetzt wurde.
-            const label = c.id === selected.id ? r.label : r.reverse_label || r.label;
-            return { ownerId: c.id, relationshipTarget: r.target, otherId, otherTitle, label };
-          })
-      )
-    : [];
-
-  // Entfernt eine Beziehung von der Entität, die sie tatsächlich besitzt
-  // (ownerId) — das kann der gewählte Charakter selbst sein ODER der andere,
-  // je nachdem, wer den Eintrag ursprünglich angelegt hat. `target` ist immer
-  // der rohe relationships[].target-Wert des zu entfernenden Eintrags.
-  async function removeRelationship(ownerId: string, target: string) {
-    const owner = entities.find((e) => e.id === ownerId);
-    if (!owner) return;
-    setSaving(true);
-    setError(null);
-    try {
-      await invoke("update_entity", {
-        path: storyPath,
-        entity: { ...owner, relationships: (owner.relationships ?? []).filter((r) => r.target !== target) },
-      });
-      await onReload();
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  // Neue Einträge werden immer auf dem gerade gewählten Charakter angelegt.
-  async function addRelationship() {
-    if (!selected || !newRelationTarget || !newRelationLabel.trim()) return;
-    setSaving(true);
-    setError(null);
-    try {
-      await invoke("update_entity", {
-        path: storyPath,
-        entity: {
-          ...selected,
-          relationships: [
-            ...(selected.relationships ?? []),
-            {
-              target: newRelationTarget,
-              label: newRelationLabel.trim(),
-              reverse_label: newRelationReverseLabel.trim() || undefined,
-            },
-          ],
-        },
-      });
-      setAddingRelationship(false);
-      setNewRelationTarget("");
-      setNewRelationLabel("");
-      setNewRelationReverseLabel("");
-      await onReload();
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setSaving(false);
-    }
-  }
-
   // Pfad-Tab (siehe CharacterPathTab.tsx) — derselbe vertikale Pfad wie im
   // Editor-Rail, hier für den gerade gewählten Charakter statt für den
   // Fokus-Charakter einer Szene. `full_timeline` wird nur geladen, wenn
@@ -233,129 +126,26 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
     };
   }, [storyPath, hasSelection, entities, edges]);
 
-  // Szenen und Beziehungen wandern in den globalen SidePanel (siehe
-  // lib/sidePanel.ts) statt fest im Hauptbereich zu stehen — derselbe Zug wie
-  // beim Editor-Kontext-Rail: die Beschreibung bleibt der Hauptinhalt, alles
-  // Verknüpfende ist einen Tab-Klick entfernt statt permanent Platz zu
-  // beanspruchen.
+  // Kontext (the character's links, browsable) and Pfad in the side panel;
+  // Kontext replaced the former Szenen and Beziehungen tabs, including adding
+  // and removing relationships.
+  const kontext = useKontextTab({
+    rootId: selected?.id ?? null,
+    owner: "characters",
+    timeline,
+    hideRootCard: true,
+    entities,
+    edges,
+    bodies,
+    revisions,
+    storyPath,
+    onReload,
+    onNavigateToEntity,
+  });
   const railTabs: SidePanelTab[] = useMemo(() => {
-    if (!selected) return [];
+    if (!selected || !kontext) return [];
     return [
-      {
-        id: "scenes",
-        label: t("nav.scenes"),
-        icon: BookOpen,
-        render: () => (
-          <div className="flex-1 min-h-0 overflow-auto p-3">
-            {scenes.length === 0 ? (
-              <p className="text-xs text-ink-faint">{t("characters.noScenes")}</p>
-            ) : (
-              <div className="flex flex-wrap gap-1.5">
-                {scenes.map((s) => {
-                  const locationTitle = s.location
-                    ? entities.find((e) => e.id === s.location)?.title ?? s.location
-                    : null;
-                  const chapterTitle = s.chapter
-                    ? entities.find((e) => e.id === s.chapter)?.title ?? s.chapter
-                    : null;
-                  const subtitle = [locationTitle, chapterTitle].filter(Boolean).join(" · ");
-                  return (
-                    <RelationRow
-                      key={s.id}
-                      icon={BookOpen}
-                      iconClassName="text-sky-400"
-                      title={s.title}
-                      subtitle={subtitle || undefined}
-                      badge={s.focus === selected.id ? t("editor.focus") : undefined}
-                      onClick={() => onNavigateToEntity?.("scenes", s.id)}
-                    />
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        ),
-      },
-      {
-        id: "relationships",
-        label: t("characters.relationships"),
-        icon: Link2,
-        render: () => (
-          <div className="flex-1 min-h-0 overflow-auto p-3 space-y-2">
-            <div className="flex flex-wrap gap-1.5">
-              {relationshipEntries.length === 0 && !addingRelationship && (
-                <span className="text-xs text-ink-faint">{t("characters.noRelationships")}</span>
-              )}
-              {relationshipEntries.map((r) => (
-                <span
-                  key={`${r.ownerId}-${r.otherId}`}
-                  className="text-xs pl-2 pr-1.5 py-1 rounded-full border border-line bg-surface-1 inline-flex items-center gap-1.5"
-                >
-                  <Link2 size={11} className="text-pink-400 shrink-0" />
-                  <button onClick={() => onNavigateToEntity?.("characters", r.otherId)} className="text-ink hover:underline">
-                    {r.otherTitle}
-                  </button>
-                  <span className="text-ink-muted">— {r.label}</span>
-                  <button onClick={() => removeRelationship(r.ownerId, r.relationshipTarget)} title={t("picker.remove")} className="text-ink-faint hover:opacity-70">
-                    <X size={11} />
-                  </button>
-                </span>
-              ))}
-              {!addingRelationship && (
-                <button
-                  onClick={() => setAddingRelationship(true)}
-                  className="text-xs px-2 py-1 rounded-full border border-dashed border-line-strong text-ink-secondary hover:border-ink-muted hover:text-ink inline-flex items-center gap-1"
-                >
-                  <Plus size={11} />
-                  {t("characters.addRelationship")}
-                </button>
-              )}
-            </div>
-
-            {addingRelationship && (
-              <div className="border border-line rounded-lg p-2.5 space-y-2">
-                <EntityPickerField
-                  label={t("entity.character")}
-                  value={newRelationTarget}
-                  editing
-                  options={characters.filter((c) => c.id !== selected.id).map((c) => ({ id: c.id, title: c.title }))}
-                  onChange={setNewRelationTarget}
-                />
-                <div className="space-y-1 text-xs">
-                  <span className="text-ink-muted">{t("characters.relationshipLabel")}</span>
-                  <input
-                    value={newRelationLabel}
-                    onChange={(e) => setNewRelationLabel(e.target.value)}
-                    placeholder={t("characters.labelExample")}
-                    className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1 text-xs text-ink placeholder:text-ink-faint outline-none focus:border-ink-muted"
-                  />
-                </div>
-                <div className="space-y-1 text-xs">
-                  <span className="text-ink-muted">{t("characters.reverseLabel")}</span>
-                  <input
-                    value={newRelationReverseLabel}
-                    onChange={(e) => setNewRelationReverseLabel(e.target.value)}
-                    placeholder={t("characters.reverseExample")}
-                    className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1 text-xs text-ink placeholder:text-ink-faint outline-none focus:border-ink-muted"
-                  />
-                </div>
-                <div className="flex items-center justify-end gap-2">
-                  <button onClick={() => setAddingRelationship(false)} className="text-xs text-ink-muted hover:text-ink px-2 py-1.5">
-                    {t("app.cancel")}
-                  </button>
-                  <button
-                    onClick={addRelationship}
-                    disabled={!newRelationTarget || !newRelationLabel.trim()}
-                    className="text-xs bg-zinc-200 hover:bg-white text-zinc-900 px-3 py-1.5 rounded font-medium disabled:opacity-50 shrink-0"
-                  >
-                    {t("characters.add")}
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        ),
-      },
+      kontext,
       {
         id: "path",
         label: t("sceneContext.path"),
@@ -374,25 +164,7 @@ export default function CharactersPage({ entities, edges, bodies, storyPath, sto
         ),
       },
     ];
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    t,
-    selected,
-    scenes,
-    entities,
-    edges,
-    onNavigateToEntity,
-    relationshipEntries,
-    addingRelationship,
-    newRelationTarget,
-    newRelationLabel,
-    newRelationReverseLabel,
-    characters,
-    timeline,
-    timelineError,
-    characterColors,
-    select,
-  ]);
+  }, [t, selected, kontext, timeline, timelineError, entities, edges, characterColors, select, onNavigateToEntity]);
   usePublishSidePanelTabs("characters-page", railTabs);
 
   return (

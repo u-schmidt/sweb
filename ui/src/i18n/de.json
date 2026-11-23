@@ -327,7 +327,9 @@
     "openInMain": "In der Hauptansicht öffnen",
     "back": "Zurück",
     "forward": "Vor",
-    "backToScene": "Zur aktuellen Szene"
+    "backToScene": "Zur aktuellen Szene",
+    "backToCharacter": "Zur aktuellen Figur",
+    "backToLocation": "Zum aktuellen Ort"
   },
   "characterPath": {
     "loading": "Lädt…",
@@ -875,6 +877,7 @@
     "placesOfEvent": "Orte",
     "showLess": "Weniger zeigen",
     "showMore_one": "{{count}} weitere zeigen",
-    "showMore_other": "{{count}} weitere zeigen"
+    "showMore_other": "{{count}} weitere zeigen",
+    "addRelationship": "Beziehung"
   }
 }

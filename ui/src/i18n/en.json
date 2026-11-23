@@ -327,7 +327,9 @@
     "openInMain": "Open in the main view",
     "back": "Back",
     "forward": "Forward",
-    "backToScene": "Back to the current scene"
+    "backToScene": "Back to the current scene",
+    "backToCharacter": "Back to the current character",
+    "backToLocation": "Back to the current place"
   },
   "characterPath": {
     "loading": "Loading…",
@@ -875,6 +877,7 @@
     "placesOfEvent": "Places",
     "showLess": "Show less",
     "showMore_one": "Show {{count}} more",
-    "showMore_other": "Show {{count}} more"
+    "showMore_other": "Show {{count}} more",
+    "addRelationship": "Relationship"
   }
 }

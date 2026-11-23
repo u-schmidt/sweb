@@ -742,7 +742,7 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
           )}
 
           {story && currentView === "locations" && entityViewProps && (
-            <LocationsPage {...entityViewProps} storySlug={storySlug} />
+            <LocationsPage {...entityViewProps} storySlug={storySlug} edges={story.edges} />
           )}
 
           {story && currentView === "concepts" && entityViewProps && (

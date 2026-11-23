@@ -5,7 +5,11 @@
 
 import { MapPin, BookOpen, FolderTree, ExternalLink, ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { Entity } from "../types";
+import { useEffect, useMemo, useState } from "react";
+import type { Edge, Entity, TimelineItem } from "../types";
+import { invoke } from "../runtime/tauri";
+import { usePublishSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
+import { useKontextTab } from "./SceneContextRail";
 import EntityModal from "./EntityModal";
 import ImagesSection from "./ImagesSection";
 import InlineField from "./shared/InlineField";
@@ -57,7 +61,9 @@ function descendantIds(locations: Entity[], rootId: string): Set<string> {
 
 interface Props {
   entities: Entity[];
+  edges: Edge[];
   bodies: Record<string, string>;
+  revisions: Record<string, string>;
   storyPath: string;
   storySlug: string;
   imagePoolPath: string;
@@ -72,7 +78,7 @@ interface Props {
   initialSelectedId?: string | null;
 }
 
-export default function LocationsPage({ entities, bodies, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, onNavigateToEntity, onOpenEditor, focusRequestId, onConsumeFocusRequest, initialSelectedId }: Props) {
+export default function LocationsPage({ entities, edges, bodies, revisions, storyPath, storySlug, imagePoolPath, onPickImagePool, onImagePoolLoading, onReload, onFocusChange, onNavigateToEntity, onOpenEditor, focusRequestId, onConsumeFocusRequest, initialSelectedId }: Props) {
   const { t } = useTranslation();
   const {
     items: locations,
@@ -111,6 +117,34 @@ export default function LocationsPage({ entities, bodies, storyPath, storySlug, 
       status: d.status ?? e.status ?? "",
     }),
   });
+
+  // Kontext tab: the place's scenes (in timeline order), the people and events
+  // there, browsable like in Schreiben. The timeline is reloaded with the story.
+  const [timeline, setTimeline] = useState<TimelineItem[] | null>(null);
+  const hasSelection = Boolean(selected);
+  useEffect(() => {
+    if (!hasSelection) return;
+    let cancelled = false;
+    invoke<TimelineItem[]>("full_timeline", { path: storyPath })
+      .then((items) => { if (!cancelled) setTimeline(items); })
+      .catch(() => { if (!cancelled) setTimeline(null); });
+    return () => { cancelled = true; };
+  }, [storyPath, hasSelection, entities, edges]);
+  const kontext = useKontextTab({
+    rootId: selected?.id ?? null,
+    owner: "locations",
+    timeline,
+    hideRootCard: true,
+    entities,
+    edges,
+    bodies,
+    revisions,
+    storyPath,
+    onReload,
+    onNavigateToEntity,
+  });
+  const railTabs = useMemo<SidePanelTab[]>(() => (kontext ? [kontext] : []), [kontext]);
+  usePublishSidePanelTabs("locations-page", railTabs);
 
   // Breadcrumb-Kette (Wurzel...direkter Elternteil) für den gewählten Ort.
   const ancestors = selected ? ancestorChain(locations, selected) : [];
