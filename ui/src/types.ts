@@ -142,6 +142,10 @@ export interface Settings {
   image_pool_path: string | null;
   default_story_folder: string | null;
   auto_copy_images: boolean;
+  // cull (optional image organizer): read-only ratings, projects, collections.
+  cull_enabled: boolean;
+  // cull's database; empty = next to the image pool, if it is there.
+  cull_db_path: string | null;
   theme: string;
   language: string | null;
   api_key: string | null;

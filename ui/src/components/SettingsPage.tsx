@@ -39,6 +39,8 @@ const EMPTY: Settings = {
   image_pool_path: null,
   default_story_folder: null,
   auto_copy_images: false,
+  cull_enabled: false,
+  cull_db_path: null,
   theme: "dark",
   language: null,
   api_key: null,
@@ -57,6 +59,20 @@ export default function SettingsPage() {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
+  // cull's database as found next to the image pool (shown as the default).
+  const [cullSuggestion, setCullSuggestion] = useState<string | null>(null);
+  useEffect(() => {
+    const pool = draft.image_pool_path?.trim();
+    if (!pool) {
+      setCullSuggestion(null);
+      return;
+    }
+    let current = true;
+    invoke<string | null>("suggest_cull_database", { poolPath: pool })
+      .then((found) => { if (current) setCullSuggestion(found); })
+      .catch(() => { if (current) setCullSuggestion(null); });
+    return () => { current = false; };
+  }, [draft.image_pool_path]);
 
   // Beim Mount die gespeicherten Settings laden.
   useEffect(() => {
@@ -201,6 +217,39 @@ export default function SettingsPage() {
                 {t("settings.autoCopyImages")}
               </span>
             </label>
+
+            <div className="pt-2 space-y-2">
+              <label className="flex items-start gap-3 text-sm cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={draft.cull_enabled}
+                  onChange={(e) => setDraft((d) => ({ ...d, cull_enabled: e.target.checked }))}
+                  className="accent-ink-secondary mt-1"
+                />
+                <span>
+                  <span className="text-ink-secondary">{t("settings.cullEnabled")}</span>
+                  <span className="block text-xs text-ink-muted">{t("settings.cullHint")}</span>
+                </span>
+              </label>
+              {draft.cull_enabled && (
+                <label className="block text-sm pl-7">
+                  <span className="text-ink-muted text-xs">{t("settings.cullDatabase")}</span>
+                  <input
+                    value={draft.cull_db_path ?? ""}
+                    onChange={(e) => setDraft((d) => ({ ...d, cull_db_path: e.target.value || null }))}
+                    placeholder={cullSuggestion ?? t("settings.cullDatabasePlaceholder")}
+                    className="mt-1 w-full bg-surface-1 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:outline-none focus:border-ink-muted"
+                  />
+                  <span className="block mt-1 text-xs text-ink-muted">
+                    {draft.cull_db_path?.trim()
+                      ? t("settings.cullDatabaseCustom")
+                      : cullSuggestion
+                        ? t("settings.cullDatabaseFound")
+                        : t("settings.cullDatabaseMissing")}
+                  </span>
+                </label>
+              )}
+            </div>
           </div>
         </section>
 

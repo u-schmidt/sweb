@@ -139,6 +139,13 @@ struct Settings {
     // Bilder beim Import automatisch in den Story-Ordner kopieren.
     #[serde(default)]
     auto_copy_images: bool,
+    // cull (optional image organizer): read its ratings, projects and
+    // collections for the Bilder page. Off by default; Sweb never needs it.
+    #[serde(default)]
+    cull_enabled: bool,
+    // cull's database (cull.db). Empty = next to the image pool, if it is there.
+    #[serde(default)]
+    cull_db_path: Option<String>,
     // Darstellung; aktuell nur "dark" (Sweb ist dunkel), als Feld vorbereitet.
     #[serde(default)]
     theme: String,
@@ -1297,6 +1304,19 @@ async fn copy_image_to_story(
     sweb::images::copy_to_story(&PathBuf::from(&story_path), &PathBuf::from(&img.path), &hash)
 }
 
+// Reads cull's data (read-only) for the Bilder page.
+#[tauri::command]
+async fn load_cull_data(db_path: String) -> Result<sweb::cull::CullData, sweb::cull::CullError> {
+    sweb::cull::load(&PathBuf::from(db_path))
+}
+
+// cull keeps its database next to its image folder; when the image pool is
+// that folder, this finds the database without asking.
+#[tauri::command]
+fn suggest_cull_database(pool_path: String) -> Option<String> {
+    sweb::cull::database_for_pool(&PathBuf::from(pool_path)).map(|p| p.display().to_string())
+}
+
 // Opens the file dialog for one image from anywhere and imports it into the
 // story's images folder. None when the dialog is cancelled.
 #[tauri::command]
@@ -1705,6 +1725,8 @@ pub fn run() {
             resolve_image,
             copy_image_to_story,
             pick_and_import_image,
+            load_cull_data,
+            suggest_cull_database,
             import_image_bytes,
             list_story_images,
             pick_image_pool,

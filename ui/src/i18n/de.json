@@ -37,7 +37,14 @@
     "mappingWarning": "Kein Mapping passt auf den aktuellen Story-Pfad ({{path}}). Der Agent bekäme diesen Pfad unverändert — prüfe Groß-/Kleinschreibung und Präfix.",
     "versioning": "Sicherheitsnetz",
     "enableGit": "Git-Verlauf für Storys aktivieren",
-    "gitHelp": "Legt pro Story unsichtbar ein lokales Git-Repo an und macht vor/nach jeder Chat-Anfrage einen Checkpoint-Commit — ein Fallback, falls der Agent etwas Ungewolltes ändert. Wiederherstellen geht aktuell nur extern über die Git-CLI oder einen GUI-Client im Story-Ordner, es gibt noch keine Verlaufs-Ansicht in Sweb."
+    "gitHelp": "Legt pro Story unsichtbar ein lokales Git-Repo an und macht vor/nach jeder Chat-Anfrage einen Checkpoint-Commit — ein Fallback, falls der Agent etwas Ungewolltes ändert. Wiederherstellen geht aktuell nur extern über die Git-CLI oder einen GUI-Client im Story-Ordner, es gibt noch keine Verlaufs-Ansicht in Sweb.",
+    "cullEnabled": "cull verwenden",
+    "cullHint": "Zeigt Projekte, Sammlungen, Sterne und KI-Noten aus cull auf der Bilder-Seite. sweb liest nur und ändert in cull nichts.",
+    "cullDatabase": "cull-Datenbank (cull.db)",
+    "cullDatabasePlaceholder": "Pfad zu cull.db",
+    "cullDatabaseFound": "Neben dem Bild-Pool gefunden. Leer lassen, um sie zu verwenden.",
+    "cullDatabaseMissing": "Neben dem Bild-Pool liegt keine cull.db. Trag den Pfad ein.",
+    "cullDatabaseCustom": "Dieser Pfad wird statt der automatischen Suche verwendet."
   },
   "nav": {
     "story": "Story",
@@ -489,7 +496,9 @@
     "newest": "Neueste zuerst",
     "oldest": "Älteste zuerst",
     "name": "Dateiname",
-    "uses": "Am häufigsten verwendet"
+    "uses": "Am häufigsten verwendet",
+    "best": "Beste zuerst (Sterne, dann KI-Note)",
+    "grade": "Höchste KI-Note zuerst"
   },
   "images": {
     "copyWarning": "Lokale Kopie: {{detail}}",
@@ -786,7 +795,8 @@
     "no_save_target": "Für diesen Entwurf ist kein Speicherziel verfügbar.",
     "image_not_supported": "„{{name}}“ ist keine unterstützte Bilddatei (PNG, JPG, GIF, WebP oder SVG).",
     "image_read_failed": "„{{name}}“ konnte nicht gelesen werden.",
-    "image_dialog_failed": "Die Bildauswahl konnte nicht abgeschlossen werden."
+    "image_dialog_failed": "Die Bildauswahl konnte nicht abgeschlossen werden.",
+    "cull_unreadable": "Die cull-Datenbank konnte nicht gelesen werden: {{path}}"
   },
   "imageImport": {
     "button": "Bild aus Datei …",
@@ -795,5 +805,31 @@
     "importing": "Bilder werden hinzugefügt …",
     "skipped_one": "Keine Bilddatei, übersprungen: {{names}}",
     "skipped_other": "Keine Bilddateien, übersprungen: {{names}}"
+  },
+  "cull": {
+    "project": "Projekt",
+    "collection": "Sammlung",
+    "collections": "Sammlungen",
+    "stars": "Sterne",
+    "grade": "KI-Note",
+    "model": "Modell",
+    "prompt": "Prompt",
+    "all": "{{label}}: alle",
+    "allOption": "Alle",
+    "severalSelected_one": "{{label}}: {{count}} gewählt",
+    "severalSelected_other": "{{label}}: {{count}} gewählt",
+    "noCollections": "In cull gibt es noch keine Sammlungen.",
+    "starsAll": "Sterne: alle",
+    "starsAtLeast": "mind. {{stars}}",
+    "starsExactly": "{{stars}}",
+    "gradeAll": "KI-Note: alle",
+    "gradeAtLeast": "mind. {{grade}}",
+    "reset": "cull-Filter zurücksetzen",
+    "refresh": "cull-Daten neu lesen",
+    "noDatabase": "Keine cull-Datenbank gefunden. Trag den Pfad in den Einstellungen ein.",
+    "selectImage": "Wähle ein Bild, um seine cull-Angaben zu sehen.",
+    "notInCull": "Dieses Bild kennt cull nicht, zum Beispiel weil es aus einer Datei hinzugefügt wurde.",
+    "none": "keine",
+    "unrated": "unbewertet"
   }
 }

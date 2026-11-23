@@ -37,7 +37,14 @@
     "mappingWarning": "No mapping matches the current story path ({{path}}). The agent will receive the original path. Check the prefix and capitalization.",
     "versioning": "Version history",
     "enableGit": "Enable Git history for stories",
-    "gitHelp": "Creates a local Git repository for each story and saves a checkpoint before and after every chat request. To restore a checkpoint, open the story folder in a Git client or use the Git command line."
+    "gitHelp": "Creates a local Git repository for each story and saves a checkpoint before and after every chat request. To restore a checkpoint, open the story folder in a Git client or use the Git command line.",
+    "cullEnabled": "Use cull",
+    "cullHint": "Shows projects, collections, stars and AI grades from cull on the Bilder page. Sweb only reads and never changes anything in cull.",
+    "cullDatabase": "cull database (cull.db)",
+    "cullDatabasePlaceholder": "Path to cull.db",
+    "cullDatabaseFound": "Found next to the image pool. Leave empty to use it.",
+    "cullDatabaseMissing": "There's no cull.db next to the image pool. Enter its path.",
+    "cullDatabaseCustom": "This path is used instead of the automatic lookup."
   },
   "nav": {
     "story": "Story",
@@ -489,7 +496,9 @@
     "newest": "Newest first",
     "oldest": "Oldest first",
     "name": "File name",
-    "uses": "Most used"
+    "uses": "Most used",
+    "best": "Best first (stars, then AI grade)",
+    "grade": "Highest AI grade first"
   },
   "images": {
     "copyWarning": "Local copy: {{detail}}",
@@ -786,7 +795,8 @@
     "no_save_target": "There is no file to save this draft to.",
     "image_not_supported": "“{{name}}” is not a supported image file (PNG, JPG, GIF, WebP or SVG).",
     "image_read_failed": "“{{name}}” could not be read.",
-    "image_dialog_failed": "The image could not be chosen."
+    "image_dialog_failed": "The image could not be chosen.",
+    "cull_unreadable": "The cull database could not be read: {{path}}"
   },
   "imageImport": {
     "button": "Image from file …",
@@ -795,5 +805,31 @@
     "importing": "Adding images …",
     "skipped_one": "Not an image file, skipped: {{names}}",
     "skipped_other": "Not image files, skipped: {{names}}"
+  },
+  "cull": {
+    "project": "Project",
+    "collection": "Collection",
+    "collections": "Collections",
+    "stars": "Stars",
+    "grade": "AI grade",
+    "model": "Model",
+    "prompt": "Prompt",
+    "all": "{{label}}: all",
+    "allOption": "All",
+    "severalSelected_one": "{{label}}: {{count}} selected",
+    "severalSelected_other": "{{label}}: {{count}} selected",
+    "noCollections": "cull has no collections yet.",
+    "starsAll": "Stars: all",
+    "starsAtLeast": "at least {{stars}}",
+    "starsExactly": "{{stars}}",
+    "gradeAll": "AI grade: all",
+    "gradeAtLeast": "at least {{grade}}",
+    "reset": "Reset cull filters",
+    "refresh": "Read cull data again",
+    "noDatabase": "No cull database found. Enter its path in the settings.",
+    "selectImage": "Select an image to see its cull details.",
+    "notInCull": "cull doesn't know this image, for example because it was added from a file.",
+    "none": "none",
+    "unrated": "unrated"
   }
 }

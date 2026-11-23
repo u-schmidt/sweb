@@ -7,6 +7,7 @@
 // als CLI-Einstiegspunkt erhalten (cargo run), nutzt aber jetzt diese Lib.
 
 pub mod cache;
+pub mod cull;
 pub mod diff;
 pub mod graph;
 pub mod images;

@@ -139,6 +139,8 @@ let settings: Record<string, any> = {
   image_pool_path: "/mock/pool",
   default_story_folder: null,
   auto_copy_images: false,
+  cull_enabled: false,
+  cull_db_path: null,
   git_versioning_enabled: true,
   theme: "dark",
   api_key: null,
@@ -214,6 +216,24 @@ const MOCK_POOL_IMAGES = [
   const path = `data:image/svg+xml,${encodeURIComponent(svg)}`;
   return { hash, filename, path: path, thumb_path: path, created_at: 1_760_000_000 + i * 3600 };
 });
+
+// cull data for most of the mock pool (cull is optional; switch it on in the
+// settings to see the filter row). The two sketches are not in cull.
+const MOCK_CULL = {
+  projects: ["Demo 01", "Comic", "Examples"],
+  collections: ["Favourites", "sweb"],
+  images: ([
+    ["a1b2c3d4e5f6", "Demo 01", 4, 7, ["sweb"], "portrait of a young man, blue coat"],
+    ["a1b2c3d4e5f7", "Demo 01", null, 8, [], "portrait of a young man, blue coat, variant"],
+    ["b2c3d4e5f6a7", "Comic", 3, 6, ["sweb", "Favourites"], "comic style portrait, ink lines"],
+    ["c3d4e5f6a7b8", "Comic", 5, 9, [], "harbour bar at night, comic style"],
+    ["d4e5f6a7b8c9", "Demo 01", 2, 5, [], "harbour, warehouse district"],
+    ["e5f6a7b8c9d0", "Examples", null, 4, [], "market festival, lanterns"],
+    ["f6a7b8c9d0e1", "Comic", 4, 6, ["Favourites"], "book cover, bold title"],
+  ] as const).map(([hash, project, rating, grade, collections, prompt], i) => ({
+    hash, cull_id: i + 1, project, rating, grade, collections: [...collections], prompt, model: project === "Comic" ? "flux-dev" : "sdxl",
+  })),
+};
 
 // Hashes, die per "copy_image_to_story" story-lokal "kopiert" wurden (Mock
 // simuliert nur die Verknüpfung, kein echtes Dateisystem).
@@ -1089,6 +1109,11 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
         })),
         ...importedImages.map((img) => ({ ...img })),
       ];
+    case "suggest_cull_database":
+      return args.poolPath === "/mock/pool" ? "/mock/cull.db" : null;
+    case "load_cull_data":
+      if (args.dbPath !== "/mock/cull.db") throw { code: "cull_unreadable", path: args.dbPath, detail: "not found" };
+      return structuredClone(MOCK_CULL);
     case "import_image_bytes":
       return importMockImage(args.name, Uint8Array.from(args.data as number[]));
     case "pick_and_import_image":

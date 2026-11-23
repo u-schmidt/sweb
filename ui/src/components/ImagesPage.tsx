@@ -13,7 +13,7 @@ import { useTranslation } from "react-i18next";
  *  zum Neuladen der App), je Story getrennt. */
 
 import { useEffect, useMemo, useState } from "react";
-import { FolderOpen, Home, Plus, Search, X } from "lucide-react";
+import { Aperture, FolderOpen, Home, Plus, Search, X } from "lucide-react";
 import AssignSearch, { linkKey } from "./AssignSearch";
 import { invoke } from "../runtime/tauri";
 import { attachImage, detachImage, makeCoverImage } from "../lib/imageAssign";
@@ -28,11 +28,18 @@ import { useImageUsage } from "../hooks/useImageUsage";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
 import type { ImageUse } from "../lib/imageUsage";
 import { countByType, filterImages, sortImages, type ImageScope, type ImageSort } from "../lib/imageFilter";
+import { applyCullFilter, countCull, cullFilterActive, NO_CULL_FILTER, sortByCull, type CullFilter } from "../lib/cullFilter";
+import { useCull } from "../hooks/useCull";
+import CullFilterBar, { CullDetails } from "./CullFilterBar";
+import { usePublishSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
 
 const SCOPE_KEY = "sweb.imagesPageScope";
 const SORT_KEY = "sweb.imagesPageSort";
 
+// "best" and "grade" use cull's ratings and are only offered while cull is on.
+type PageSort = ImageSort | "best" | "grade";
 const SORT_ORDER: readonly ImageSort[] = ["newest", "oldest", "name", "uses"];
+const CULL_SORT_ORDER: readonly PageSort[] = ["best", "grade"];
 const SCOPE_ORDER: readonly ImageScope[] = ["story", "unused", "pool"];
 
 // Reihenfolge der Typ-Schalter.
@@ -70,13 +77,14 @@ interface PageMemory {
   query: string;
   selectedHash: string | null;
   scrollTop: number;
+  cullFilter: CullFilter;
 }
 const pageMemory = new Map<string, PageMemory>();
 
 function memoryFor(storyPath: string): PageMemory {
   let memory = pageMemory.get(storyPath);
   if (!memory) {
-    memory = { types: [], query: "", selectedHash: null, scrollTop: 0 };
+    memory = { types: [], query: "", selectedHash: null, scrollTop: 0, cullFilter: NO_CULL_FILTER };
     pageMemory.set(storyPath, memory);
   }
   return memory;
@@ -98,15 +106,20 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
   const number = useMemo(() => new Intl.NumberFormat(i18n.resolvedLanguage), [i18n.resolvedLanguage]);
   const { all, loaded, error, reloadStoryImages } = useImagePool(imagePoolPath, storyPath, onImagePoolLoading);
   const usage = useImageUsage();
+  const cull = useCull(imagePoolPath);
   const [scope, setScope] = useState<ImageScope>(() => readStored(SCOPE_KEY, SCOPE_ORDER, "story"));
-  const [sort, setSort] = useState<ImageSort>(() => readStored(SORT_KEY, SORT_ORDER, "newest"));
+  const [sort, setSort] = useState<PageSort>(() => readStored<PageSort>(SORT_KEY, [...SORT_ORDER, ...CULL_SORT_ORDER], "newest"));
   const memory = memoryFor(storyPath);
   const [types, setTypes] = useState<string[]>(memory.types);
   const [query, setQuery] = useState(memory.query);
   const [selectedHash, setSelectedHash] = useState<string | null>(memory.selectedHash);
+  const [cullFilter, setCullFilter] = useState<CullFilter>(memory.cullFilter);
   useEffect(() => {
-    Object.assign(memoryFor(storyPath), { types, query, selectedHash });
-  }, [storyPath, types, query, selectedHash]);
+    Object.assign(memoryFor(storyPath), { types, query, selectedHash, cullFilter });
+  }, [storyPath, types, query, selectedHash, cullFilter]);
+  // With cull off, its filters and sort orders don't exist.
+  const activeCullFilter = cull.enabled ? cullFilter : NO_CULL_FILTER;
+  const activeSort: PageSort = cull.enabled || !CULL_SORT_ORDER.includes(sort) ? sort : "newest";
   const [largeIndex, setLargeIndex] = useState<number | null>(null);
   const [assignOpen, setAssignOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -138,13 +151,14 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
 
   const shown = useMemo(
     () => {
-      const filtered = filterImages(all, usage, { scope, types: activeTypes, query });
+      const filtered = applyCullFilter(filterImages(all, usage, { scope, types: activeTypes, query }), cull.byHash, activeCullFilter);
       const kept = keptHash && !filtered.some((img) => img.hash === keptHash) ? all.find((img) => img.hash === keptHash) : undefined;
-      return sortImages(kept ? [...filtered, kept] : filtered, usage, sort);
+      const list = kept ? [...filtered, kept] : filtered;
+      return activeSort === "best" || activeSort === "grade" ? sortByCull(list, cull.byHash, activeSort) : sortImages(list, usage, activeSort);
     },
     // activeTypes ist pro Render neu; der Schlüssel hält das Memo stabil.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [all, usage, scope, activeTypes.join(","), query, sort, keptHash],
+    [all, usage, scope, activeTypes.join(","), query, activeSort, keptHash, cull.byHash, activeCullFilter],
   );
 
   // Verknüpfte Hashes, zu denen weder im Pool noch im Story-Ordner eine Datei liegt.
@@ -158,7 +172,22 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
     store(SCOPE_KEY, next);
   }
 
-  function changeSort(next: ImageSort) {
+  // Counts in the cull dropdowns follow scope, types and search, not the cull
+  // filters themselves (like the type chips).
+  const cullCounts = useMemo(
+    () => countCull(filterImages(all, usage, { scope, types: activeTypes, query }), cull.byHash),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [all, usage, scope, activeTypes.join(","), query, cull.byHash],
+  );
+
+  const selectedCull = selectedHash ? cull.byHash.get(selectedHash) : undefined;
+  const cullTabs = useMemo<SidePanelTab[]>(
+    () => cull.enabled ? [{ id: "cull", label: "cull", icon: Aperture, render: () => <CullDetails info={selectedCull} hasSelection={!!selectedHash} /> }] : [],
+    [cull.enabled, selectedCull, selectedHash],
+  );
+  usePublishSidePanelTabs("images-page", cullTabs);
+
+  function changeSort(next: PageSort) {
     setSort(next);
     store(SORT_KEY, next);
   }
@@ -250,7 +279,7 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
     );
   }
 
-  const filtered = query.trim() !== "" || activeTypes.length > 0;
+  const filtered = query.trim() !== "" || activeTypes.length > 0 || cullFilterActive(activeCullFilter);
   const emptyText = !loaded
     ? t("images.loading")
     : filtered
@@ -310,10 +339,10 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
           </label>
 
           <Dropdown
-            value={sort}
-            options={SORT_ORDER.map((value) => ({ value, label: t(`imageSort.${value}`) }))}
-            onChange={(value) => changeSort(value as ImageSort)}
-            aria-label={t("entryList.sortBy", { order: t(`imageSort.${sort}`) })}
+            value={activeSort}
+            options={[...SORT_ORDER, ...(cull.enabled ? CULL_SORT_ORDER : [])].map((value) => ({ value, label: t(`imageSort.${value}`) }))}
+            onChange={(value) => changeSort(value as PageSort)}
+            aria-label={t("entryList.sortBy", { order: t(`imageSort.${activeSort}`) })}
             showEmptyOption={false}
             className="w-52 max-w-full"
           />
@@ -330,6 +359,20 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
           {saveError && <span className="text-xs text-red-400 truncate" title={saveError}>{t("images.saveError", { detail: saveError })}</span>}
           {importError && <span role="status" className="text-xs text-red-400 truncate" title={importError}>{importError}</span>}
         </div>
+
+        {cull.enabled && (
+          <CullFilterBar
+            projects={cull.data?.projects ?? []}
+            collections={cull.data?.collections ?? []}
+            projectCounts={cullCounts.projects}
+            collectionCounts={cullCounts.collections}
+            filter={cullFilter}
+            onChange={setCullFilter}
+            onRefresh={() => void cull.reload()}
+            loading={cull.loading}
+            error={cull.error}
+          />
+        )}
 
         {/* Zweite Zeile ist immer da (auch ohne Typ-Schalter), damit die
             Trefferzahl rechts einen festen Platz hat und beim Filtern nichts
