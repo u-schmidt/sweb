@@ -201,7 +201,7 @@ export function CullDetails({ info, hasSelection }: { info: CullImage | undefine
     ["cull.gradeGuidance", info.grade_guidance],
   ] as const).filter(([, value]) => value !== null && value !== undefined);
   return (
-    <div className="p-4 space-y-1">
+    <div className="flex-1 min-h-0 overflow-auto p-4 space-y-1">
       {row(t("cull.project"), info.project ?? none(t("cull.none")))}
       {row(t("cull.stars"), info.rating
         ? <span className="inline-flex items-center gap-0.5 text-amber-500">{Array.from({ length: 5 }, (_, i) => <Star key={i} size={13} fill={i < info.rating! ? "currentColor" : "none"} className={i < info.rating! ? "" : "text-ink-faint"} />)}</span>

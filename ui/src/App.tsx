@@ -557,7 +557,7 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
   ].filter(Boolean).join(" | ");
 
   return (
-    <div className="h-screen flex flex-col bg-surface-0 text-ink">
+    <div className="h-screen overflow-hidden flex flex-col bg-surface-0 text-ink">
       {/* Kopfzeile — eine einzige, schlanke Reihe (macOS: Traffic-Lights
           schweben darüber, siehe trafficLightPosition in tauri.conf.json;
           data-tauri-drag-region macht sie ziehbar). Zeigt nur den Story-Titel
