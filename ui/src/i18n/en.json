@@ -319,7 +319,9 @@
     "saveDraftFirst": "Save the draft or resolve the conflict first",
     "openFull": "Open full page",
     "rolePlaceholder": "Role…",
-    "addRole": "Add role…"
+    "addRole": "Add role…",
+    "createCharacter": "Create “{{title}}” as a new character",
+    "createLocation": "Create “{{title}}” as a new place"
   },
   "characterPath": {
     "loading": "Loading…",
@@ -344,7 +346,8 @@
     "allSelected": "All entries are already selected.",
     "tag": "Tag…",
     "addTag": "Add tag",
-    "removeTag": "Remove tag “{{tag}}”"
+    "removeTag": "Remove tag “{{tag}}”",
+    "searchOrCreate": "Search or create…"
   },
   "event": {
     "edit": "Edit event",

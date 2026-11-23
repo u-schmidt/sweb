@@ -22,6 +22,10 @@ interface Props {
   onChange: (ids: string[]) => void;
   placeholder?: string; // Text auf dem "+"-Trigger
   chipClassName?: string; // Akzentfarbe der ausgewählten Chips
+  // Offers to create a new entity under the typed name when none matches it.
+  // Resolves to the new id, which is then added.
+  onCreate?: (title: string) => Promise<string>;
+  createLabel?: (title: string) => string;
 }
 
 export default function MultiEntityPickerField({
@@ -31,11 +35,15 @@ export default function MultiEntityPickerField({
   onChange,
   placeholder: placeholderProp,
   chipClassName = "bg-zinc-200 text-zinc-900 border-zinc-200",
+  onCreate,
+  createLabel,
 }: Props) {
   const { t } = useTranslation();
   const placeholder = placeholderProp ?? t("picker.add");
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -69,6 +77,21 @@ export default function MultiEntityPickerField({
   const filtered = available.filter((o) =>
     o.title.toLowerCase().includes(query.trim().toLowerCase())
   );
+  const newTitle = query.trim();
+  const canCreate = !!onCreate && newTitle !== "" && !options.some((o) => o.title.trim().toLowerCase() === newTitle.toLowerCase());
+
+  async function create() {
+    if (!onCreate || creating) return;
+    setCreating(true);
+    setCreateError(null);
+    try {
+      add(await onCreate(newTitle));
+    } catch (e) {
+      setCreateError(String(e));
+    } finally {
+      setCreating(false);
+    }
+  }
 
   return (
     <div className="flex items-start gap-2 text-sm" ref={rootRef}>
@@ -124,14 +147,22 @@ export default function MultiEntityPickerField({
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={t("picker.search")}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && canCreate && filtered.length === 0) {
+                  e.preventDefault();
+                  void create();
+                }
+              }}
+              placeholder={t(onCreate ? "picker.searchOrCreate" : "picker.search")}
               className="w-full bg-surface-0 border-b border-line px-2 py-1.5 text-xs text-ink placeholder:text-ink-faint outline-none"
             />
             <div className="max-h-48 overflow-auto">
               {filtered.length === 0 ? (
-                <p className="px-2 py-1.5 text-xs text-ink-faint">
-                  {t(available.length === 0 ? "picker.allSelected" : "search.empty")}
-                </p>
+                !canCreate && (
+                  <p className="px-2 py-1.5 text-xs text-ink-faint">
+                    {t(available.length === 0 ? "picker.allSelected" : "search.empty")}
+                  </p>
+                )
               ) : (
                 filtered.map((o) => (
                   <button
@@ -144,6 +175,18 @@ export default function MultiEntityPickerField({
                   </button>
                 ))
               )}
+              {canCreate && (
+                <button
+                  type="button"
+                  onClick={() => void create()}
+                  disabled={creating}
+                  className="w-full text-left px-2 py-1.5 text-xs text-ink hover:bg-surface-2 flex items-center gap-1.5 border-t border-line disabled:opacity-50"
+                >
+                  <Plus size={11} className="shrink-0" />
+                  <span className="truncate">{createLabel ? createLabel(newTitle) : newTitle}</span>
+                </button>
+              )}
+              {createError && <p className="px-2 py-1.5 text-[11px] text-red-400">{createError}</p>}
             </div>
           </div>
         )}

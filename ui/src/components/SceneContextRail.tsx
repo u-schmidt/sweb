@@ -43,6 +43,8 @@ import EntityPickerField from "./shared/EntityPickerField";
 import MultiEntityPickerField from "./shared/MultiEntityPickerField";
 import TagField from "./shared/TagField";
 import { tagsInUse } from "../lib/tags";
+import { slugify } from "../lib/slugify";
+import { uniqueId } from "../lib/outlineMove";
 
 const AUTOSAVE_DELAY_MS = 800;
 
@@ -299,6 +301,22 @@ function BoundSceneCard({ scene, entities, body, revision, storyPath, onReload }
   const [error, setError] = useState<string | null>(null);
 
   const options = (type: string) => entities.filter((e) => e.type === type).map((e) => ({ id: e.id, title: e.title }));
+
+  // Creates a character or place under the typed name, with the same kind of
+  // id as on its own page ("char-…", "loc-…"), and reloads so it can be linked.
+  async function createLinked(type: "character" | "location", title: string): Promise<string> {
+    if (!await draft.flush()) throw new Error(t("sceneContext.saveDraftFirst"));
+    const prefix = type === "character" ? "char" : "loc";
+    const id = uniqueId(`${prefix}-${slugify(title) || type}`, entities.map((e) => e.id));
+    const story = entities.find((e) => e.type === "story")?.slug ?? scene.story ?? "";
+    await invoke("create_entity", { path: storyPath, entityType: type, id, story, title });
+    await onReload();
+    return id;
+  }
+  const createCharacter = (title: string) => createLinked("character", title);
+  const createLocation = (title: string) => createLinked("location", title);
+  const createCharacterLabel = (title: string) => t("sceneContext.createCharacter", { title });
+  const createLocationLabel = (title: string) => t("sceneContext.createLocation", { title });
   // The file repeats the scene title as its first heading; the card already names the scene.
   const abstract = snapshot.body.replace(/^\s*# .*(\r?\n)*/, "");
 
@@ -345,11 +363,11 @@ function BoundSceneCard({ scene, entities, body, revision, storyPath, onReload }
       </div>
 
       <div className="space-y-1.5 border-t border-line pt-2 [&_.w-24]:w-16 [&_.text-sm]:text-xs">
-        <EntityPickerField label={t("editor.focus")} value={scene.focus ?? ""} options={options("character")} editing placeholder={t("sceneContext.noFocus")} onChange={(id) => save({ focus: id || undefined })} />
-        <EntityPickerField label={t("entity.location")} value={scene.location ?? ""} options={options("location")} editing placeholder={t("sceneContext.noLocation")} onChange={(id) => save({ location: id || undefined })} />
+        <EntityPickerField label={t("editor.focus")} value={scene.focus ?? ""} options={options("character")} editing placeholder={t("sceneContext.noFocus")} onChange={(id) => save({ focus: id || undefined })} onCreate={createCharacter} createLabel={createCharacterLabel} />
+        <EntityPickerField label={t("entity.location")} value={scene.location ?? ""} options={options("location")} editing placeholder={t("sceneContext.noLocation")} onChange={(id) => save({ location: id || undefined })} onCreate={createLocation} createLabel={createLocationLabel} />
         {/* Ein bisheriges "Nach" gehört zum alten Event und wird mit gelöscht — dieselbe Regel wie in ScenesView. */}
         <EntityPickerField label={t("entity.event")} value={scene.event ?? ""} options={options("event")} editing placeholder={t("sceneContext.noEvent")} onChange={(id) => { if ((id || undefined) !== (scene.event || undefined)) void save({ event: id || undefined, "timeline-after": undefined }); }} />
-        <MultiEntityPickerField label={t("sceneContext.present")} value={scene.characters ?? []} options={options("character")} onChange={(ids) => save({ characters: ids })} />
+        <MultiEntityPickerField label={t("sceneContext.present")} value={scene.characters ?? []} options={options("character")} onChange={(ids) => save({ characters: ids })} onCreate={createCharacter} createLabel={createCharacterLabel} />
         <div className="flex items-start gap-2 text-xs">
           <span className="text-ink-muted w-16 shrink-0 pt-0.5">{t("sceneContext.tags")}</span>
           <TagField value={scene.tags ?? []} known={tagsInUse(entities)} onChange={(tags) => save({ tags })} />

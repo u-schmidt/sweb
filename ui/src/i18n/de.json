@@ -319,7 +319,9 @@
     "saveDraftFirst": "Textentwurf zuerst speichern oder Konflikt lösen",
     "openFull": "Vollständige Seite öffnen",
     "rolePlaceholder": "Rolle…",
-    "addRole": "Rolle hinzufügen…"
+    "addRole": "Rolle hinzufügen…",
+    "createCharacter": "„{{title}}“ als neue Figur anlegen",
+    "createLocation": "„{{title}}“ als neuen Ort anlegen"
   },
   "characterPath": {
     "loading": "Lädt…",
@@ -344,7 +346,8 @@
     "allSelected": "Alle bereits ausgewählt.",
     "tag": "Tag…",
     "addTag": "Tag hinzufügen",
-    "removeTag": "Tag „{{tag}}“ entfernen"
+    "removeTag": "Tag „{{tag}}“ entfernen",
+    "searchOrCreate": "Suchen oder neu anlegen…"
   },
   "event": {
     "edit": "Event bearbeiten",
