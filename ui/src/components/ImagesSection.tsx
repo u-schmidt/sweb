@@ -26,6 +26,7 @@ import { copyImageToStoryIfEnabled } from "../lib/imageCopy";
 import { useImageUsage } from "../hooks/useImageUsage";
 import { ImageDropArea, ImportImageButton } from "./ImageImport";
 import ImageBrowser, { imageAppearance } from "./ImageBrowser";
+import { FramedImage } from "./ImageFrame";
 
 interface Props {
   images: string[];
@@ -229,7 +230,8 @@ export default function ImagesSection({
           (() => {
             const img = resolve(coverHash);
             return img ? (
-              <img
+              <FramedImage
+                hash={img.hash}
                 src={convertFileSrc(img.path)}
                 alt={img.filename}
                 onClick={() => setGalleryIndex(0)}
@@ -306,7 +308,8 @@ export default function ImagesSection({
               {(() => {
                 const img = resolve(coverHash);
                 return img ? (
-                  <img
+                  <FramedImage
+                    hash={img.hash}
                     src={convertFileSrc(img.path)}
                     alt={img.filename}
                     onClick={() => setGalleryIndex(0)}
@@ -364,7 +367,8 @@ export default function ImagesSection({
                 return (
                   <div key={hash} className="relative group">
                     {img ? (
-                      <img
+                      <FramedImage
+                        hash={img.hash}
                         src={convertFileSrc(img.thumb_path)}
                         alt={img.filename}
                         onClick={() => setGalleryIndex(1 + i)}
@@ -452,7 +456,8 @@ export default function ImagesSection({
               {(() => {
                 const img = resolve(coverHash);
                 return img ? (
-                  <img
+                  <FramedImage
+                    hash={img.hash}
                     src={convertFileSrc(img.path)}
                     alt={img.filename}
                     onClick={() => setGalleryIndex(0)}
@@ -489,7 +494,8 @@ export default function ImagesSection({
                 return (
                   <div key={hash} className="relative group">
                     {img ? (
-                      <img
+                      <FramedImage
+                        hash={img.hash}
                         src={convertFileSrc(img.thumb_path)}
                         alt={img.filename}
                         onClick={() => setGalleryIndex(1 + i)}

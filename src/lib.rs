@@ -10,6 +10,7 @@ pub mod cache;
 pub mod cull;
 pub mod diff;
 pub mod graph;
+pub mod image_frames;
 pub mod images;
 pub mod model;
 pub mod parser;

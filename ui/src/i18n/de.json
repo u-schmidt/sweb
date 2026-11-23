@@ -788,7 +788,9 @@
     "image_read_failed": "„{{name}}“ konnte nicht gelesen werden.",
     "image_dialog_failed": "Die Bildauswahl konnte nicht abgeschlossen werden.",
     "cull_unreadable": "Die cull-Datenbank konnte nicht gelesen werden: {{path}}",
-    "image_reveal_failed": "Das Bild konnte nicht im Finder gezeigt werden: {{path}}"
+    "image_reveal_failed": "Das Bild konnte nicht im Finder gezeigt werden: {{path}}",
+    "image_frames_unreadable": "Die Bildausschnitte konnten nicht gelesen werden: {{path}}",
+    "image_frames_write_failed": "Der Bildausschnitt konnte nicht gespeichert werden: {{path}}"
   },
   "imageImport": {
     "button": "Bild aus Datei …",
@@ -865,5 +867,20 @@
     "showMore_one": "{{count}} weitere zeigen",
     "showMore_other": "{{count}} weitere zeigen",
     "addRelationship": "Beziehung"
+  },
+  "imageFrame": {
+    "toggle": "Bildausschnitt festlegen",
+    "title": "Ausschnitt",
+    "hint": "Klick ins Bild setzt den Fokus. Alle zugeschnittenen Vorschauen richten sich danach aus.",
+    "clickToSetFocus": "Klicken, um den Fokus zu setzen",
+    "reset": "Zurücksetzen",
+    "zoom": "Zoom (Kreise)",
+    "preview": {
+      "timeline": "Timeline",
+      "circle": "Kreis",
+      "square": "1:1",
+      "landscape": "3:2",
+      "portrait": "2:3"
+    }
   }
 }

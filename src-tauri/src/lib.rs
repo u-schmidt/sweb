@@ -1304,6 +1304,22 @@ async fn copy_image_to_story(
     sweb::images::copy_to_story(&PathBuf::from(&story_path), &PathBuf::from(&img.path), &hash)
 }
 
+// Image framing (focus point and zoom per image, see sweb::image_frames).
+#[tauri::command]
+fn load_image_frames(story_path: String) -> Result<std::collections::BTreeMap<String, sweb::image_frames::ImageFrame>, sweb::image_frames::ImageFrameError> {
+    sweb::image_frames::load(&PathBuf::from(story_path))
+}
+
+// `frame: None` resets the image to the middle.
+#[tauri::command]
+fn set_image_frame(
+    story_path: String,
+    hash: String,
+    frame: Option<sweb::image_frames::ImageFrame>,
+) -> Result<std::collections::BTreeMap<String, sweb::image_frames::ImageFrame>, sweb::image_frames::ImageFrameError> {
+    sweb::image_frames::set(&PathBuf::from(story_path), &hash, frame)
+}
+
 // "Show in Finder" for the image shown in the preview.
 #[tauri::command]
 fn reveal_image(path: String) -> Result<(), ImageError> {
@@ -1733,6 +1749,8 @@ pub fn run() {
             pick_and_import_image,
             load_cull_data,
             reveal_image,
+            load_image_frames,
+            set_image_frame,
             suggest_cull_database,
             import_image_bytes,
             list_story_images,

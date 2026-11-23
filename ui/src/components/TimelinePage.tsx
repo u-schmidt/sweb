@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { sceneWritingTarget } from "../lib/writingTarget";
 import { invoke, convertFileSrc } from "../runtime/tauri";
 import { useImagePool } from "../hooks/useImagePool";
+import { FramedImage } from "./ImageFrame";
 import { coverOf, eventImage } from "../lib/storyImages";
 import {
   BookOpen,
@@ -130,8 +131,14 @@ interface Props {
 const SHOW_IMAGES_KEY = "sweb.timelineImages";
 
 // Ein Bild in der Timeline: aufgelöste Thumbnail-URL + ob es geerbt ist.
+// A shown image: its URL and hash (the hash picks the image's framing).
+interface ThumbImage {
+  src: string;
+  hash: string;
+}
+
 interface Thumb {
-  srcs: string[];
+  srcs: ThumbImage[];
   inherited: boolean;
 }
 
@@ -199,14 +206,14 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
   const thumbSrc = useCallback(
     (hash: string | null) => {
       const img = hash ? resolveImage(hash) : undefined;
-      return img ? convertFileSrc(img.thumb_path) : null;
+      return img ? { src: convertFileSrc(img.thumb_path), hash: img.hash } : null;
     },
     [resolveImage],
   );
   const toThumb = useCallback(
     (image: { hashes: string[]; inherited: boolean } | null): Thumb | null => {
       if (!showImages || !image) return null;
-      const srcs = image.hashes.map(thumbSrc).filter((src): src is string => src !== null);
+      const srcs = image.hashes.map(thumbSrc).filter((src): src is ThumbImage => src !== null);
       return srcs.length > 0 ? { srcs, inherited: image.inherited } : null;
     },
     [showImages, thumbSrc],
@@ -1293,15 +1300,15 @@ function EventThumb({ thumb }: { thumb: Thumb | null }) {
   const { t } = useTranslation();
   if (!thumb) return null;
   if (!thumb.inherited) {
-    return <img src={thumb.srcs[0]} alt="" loading="lazy" className="shrink-0 w-16 h-11 rounded object-cover" />;
+    return <FramedImage hash={thumb.srcs[0].hash} src={thumb.srcs[0].src} loading="lazy" className="shrink-0 w-16 h-11 rounded object-cover" />;
   }
   return (
     <span
       title={t("timeline.inheritedImages")}
       className="shrink-0 w-16 h-11 rounded overflow-hidden flex gap-px outline outline-1 outline-dashed outline-offset-2 outline-line-strong"
     >
-      {thumb.srcs.map((src) => (
-        <img key={src} src={src} alt="" loading="lazy" className="flex-1 min-w-0 h-full object-cover" />
+      {thumb.srcs.map((image) => (
+        <FramedImage key={image.src} hash={image.hash} src={image.src} loading="lazy" className="flex-1 min-w-0 h-full object-cover" />
       ))}
     </span>
   );
@@ -1323,7 +1330,7 @@ function SceneRow({
   focusColorClass: string;
   // Porträt der Fokusfigur (Thumbnail-URL) — vor dem Farb-Chip, mit einem
   // Rand in der Figurenfarbe, damit das Farbmuster der Timeline erhalten bleibt.
-  portrait?: string | null;
+  portrait?: ThumbImage | null;
   statusKey: string;
   statusLabel: string;
   statusBadgeClass: string;
@@ -1346,7 +1353,7 @@ function SceneRow({
           {portrait && (
             // Der getönte Hintergrund der Figurenfarbe bildet den Rand ums Porträt.
             <span className={`shrink-0 rounded-full p-0.5 ${focusColorClass}`}>
-              <img src={portrait} alt="" loading="lazy" className="block w-8 h-8 rounded-full object-cover" />
+              <FramedImage hash={portrait.hash} src={portrait.src} loading="lazy" zoomed className="w-8 h-8 rounded-full" />
             </span>
           )}
           <span className={`shrink-0 text-[9px] font-medium uppercase tracking-wide rounded px-1.5 py-0.5 ${focusColorClass}`}>

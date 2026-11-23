@@ -9,12 +9,15 @@ import { useTranslation } from "react-i18next";
  *  Tastatur (Fokus im Raster): Pfeiltasten wählen, Enter/Leertaste öffnet die
  *  Vollbildansicht. */
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
-import { FolderSearch, Home, Image as ImageIcon, Maximize2, Star, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { Crop, FolderSearch, Home, Image as ImageIcon, Maximize2, Star, X } from "lucide-react";
 import { convertFileSrc, invoke } from "../runtime/tauri";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
 import type { ImageUse } from "../lib/imageUsage";
 import type { PoolImage } from "../types";
+import { useImageFrames } from "../hooks/useImageFrames";
+import { DEFAULT_FRAME, focusFromClick } from "../lib/imageFrames";
+import { FrameEditor } from "./ImageFrame";
 
 // Diagramme vollständig zeigen; Weiß hält dunkle Linien und transparente
 // Flächen auch im dunklen Theme lesbar. Rasterbilder behalten ihren Beschnitt.
@@ -264,6 +267,33 @@ function Preview({
     setRevealError(null);
   }, [img.hash]);
 
+  // Framing: while on, a click into the image sets its focus point instead of
+  // opening the full-screen view. Stays on while browsing to the next image.
+  const { frames, setFrame } = useImageFrames();
+  const isSvg = img.path.toLowerCase().endsWith(".svg");
+  const canFrame = setFrame !== null && !isSvg;
+  const [framing, setFraming] = useState(false);
+  const frame = frames.get(img.hash) ?? DEFAULT_FRAME;
+  const imgRef = useRef<HTMLImageElement>(null);
+  // Where the image sits inside the preview, for the focus marker.
+  const [box, setBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = imgRef.current;
+    if (!el || !framing) return;
+    const measure = () => setBox({ left: el.offsetLeft, top: el.offsetTop, width: el.offsetWidth, height: el.offsetHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [framing, img.hash, size]);
+
+  function setFocusAt(e: ReactMouseEvent<HTMLImageElement>) {
+    if (!setFrame) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const focus = focusFromClick(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height);
+    setFrame(img.hash, { focus, zoom: frame.zoom }).catch((error) => setRevealError(String(error)));
+  }
+
   async function reveal() {
     setRevealError(null);
     try {
@@ -277,20 +307,31 @@ function Preview({
     <>
       <button
         type="button"
-        onClick={onOpenLarge}
-        title={t("imageBrowser.openFullScreen")}
-        className={`group relative ${expanded ? "h-[32%] shrink-0" : "flex-1 min-h-0"} flex items-center justify-center bg-surface-1 p-3 cursor-zoom-in`}
+        onClick={framing && canFrame ? undefined : onOpenLarge}
+        title={framing && canFrame ? t("imageFrame.clickToSetFocus") : t("imageBrowser.openFullScreen")}
+        className={`group relative ${expanded ? "h-[32%] shrink-0" : "flex-1 min-h-0"} flex items-center justify-center bg-surface-1 p-3 ${framing && canFrame ? "cursor-crosshair" : "cursor-zoom-in"}`}
       >
         <img
           key={img.hash}
+          ref={imgRef}
           src={convertFileSrc(img.path)}
           alt={img.filename}
           onLoad={(e) => setSize({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
-          className={`max-w-full max-h-full object-contain rounded ${img.path.toLowerCase().endsWith(".svg") ? "bg-white w-full h-full" : ""}`}
+          onClick={framing && canFrame ? setFocusAt : undefined}
+          className={`max-w-full max-h-full object-contain rounded ${isSvg ? "bg-white w-full h-full" : ""}`}
         />
-        <span className="absolute top-2 right-2 rounded bg-black/50 text-white p-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
-          <Maximize2 size={14} />
-        </span>
+        {framing && canFrame && box && (
+          <span
+            aria-hidden
+            className="absolute w-5 h-5 -ml-2.5 -mt-2.5 rounded-full border-2 border-white ring-1 ring-black/70 pointer-events-none"
+            style={{ left: box.left + (box.width * frame.focus[0]) / 100, top: box.top + (box.height * frame.focus[1]) / 100 }}
+          />
+        )}
+        {!(framing && canFrame) && (
+          <span className="absolute top-2 right-2 rounded bg-black/50 text-white p-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+            <Maximize2 size={14} />
+          </span>
+        )}
       </button>
 
       <div
@@ -312,6 +353,18 @@ function Preview({
             >
               <FolderSearch size={13} />
             </button>
+            {canFrame && (
+              <button
+                type="button"
+                onClick={() => setFraming((on) => !on)}
+                title={t("imageFrame.toggle")}
+                aria-label={t("imageFrame.toggle")}
+                aria-pressed={framing}
+                className={`shrink-0 p-1 rounded hover:bg-surface-2 ${framing ? "text-sky-400" : frames.has(img.hash) ? "text-ink-secondary" : "text-ink-faint hover:text-ink"}`}
+              >
+                <Crop size={13} />
+              </button>
+            )}
           </div>
           {revealError && <div role="status" className="text-xs text-red-400 truncate" title={revealError}>{revealError}</div>}
           <div className="text-xs text-ink-muted">
@@ -319,6 +372,8 @@ function Preview({
             {size ? ` · ${size.w} × ${size.h}` : ""}
           </div>
         </div>
+
+        {framing && canFrame && <FrameEditor hash={img.hash} src={convertFileSrc(img.thumb_path)} />}
 
         {actions && (
           <div className="shrink-0 flex flex-wrap gap-2" onClick={onActionDone}>

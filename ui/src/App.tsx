@@ -20,6 +20,7 @@ import GlossaryPage from "./components/GlossaryPage";
 import SettingsPage from "./components/SettingsPage";
 import ImagesPage from "./components/ImagesPage";
 import { ImageUsageContext } from "./hooks/useImageUsage";
+import { ImageFramesContext, useStoryImageFrames } from "./hooks/useImageFrames";
 import { buildImageUsage } from "./lib/imageUsage";
 import EditorView from "./components/EditorView";
 import WritingDesk, { firstDeskTarget } from "./components/WritingDesk";
@@ -480,6 +481,7 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
   // (siehe hooks/useImageUsage.ts).
   const storyEntities = story?.entities;
   const imageUsage = useMemo(() => buildImageUsage(storyEntities ?? []), [storyEntities]);
+  const imageFrames = useStoryImageFrames(storyPath, reloadSignal);
   const storySlug = storyEntity?.slug ?? "";
   const entityViewProps = story
     ? {
@@ -683,6 +685,7 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
         />
 
         <ImageUsageContext.Provider value={imageUsage}>
+        <ImageFramesContext.Provider value={imageFrames}>
         <div className="flex-1 min-w-0 min-h-0 overflow-auto">
           {error && <p className="text-red-400 text-sm p-6">{t("app.error", { detail: error })}</p>}
 
@@ -815,6 +818,7 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
             </div>
           )}
         </div>
+        </ImageFramesContext.Provider>
         </ImageUsageContext.Provider>
 
         {/* Globale Seitenleiste (siehe SidePanel.tsx) — eine Spalte, zeigt

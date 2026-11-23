@@ -4,8 +4,27 @@
     {
       "name": "sweb-ui-dev",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["--prefix", "ui", "run", "dev"],
+      "runtimeArgs": [
+        "--prefix",
+        "ui",
+        "run",
+        "dev"
+      ],
       "port": 1420
+    },
+    {
+      "name": "sweb-ui-preview-alt",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "ui",
+        "run",
+        "dev",
+        "--",
+        "--port",
+        "1430"
+      ],
+      "port": 1430
     }
   ]
 }

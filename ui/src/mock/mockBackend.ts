@@ -219,6 +219,9 @@ const MOCK_POOL_IMAGES = [
 
 // cull data for most of the mock pool (cull is optional; switch it on in the
 // settings to see the filter row). The two sketches are not in cull.
+// Image framing of the mock story (image-meta.yaml), kept in memory.
+const mockImageFrames: Record<string, { focus: [number, number]; zoom: number }> = {};
+
 const MOCK_CULL = {
   projects: ["Demo 01", "Comic", "Examples"],
   collections: ["Favourites", "sweb"],
@@ -1117,6 +1120,15 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     case "reveal_image":
       // No file manager in the browser preview.
       return null;
+    case "load_image_frames":
+      return { ...mockImageFrames };
+    case "set_image_frame": {
+      const hash = String(args.hash);
+      const frame = args.frame as { focus: [number, number]; zoom: number } | null;
+      if (frame && !(frame.focus[0] === 50 && frame.focus[1] === 50 && frame.zoom <= 1)) mockImageFrames[hash] = frame;
+      else delete mockImageFrames[hash];
+      return { ...mockImageFrames };
+    }
     case "suggest_cull_database":
       return args.poolPath === "/mock/pool" ? "/mock/cull.db" : null;
     case "load_cull_data":

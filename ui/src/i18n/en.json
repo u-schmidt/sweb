@@ -788,7 +788,9 @@
     "image_read_failed": "“{{name}}” could not be read.",
     "image_dialog_failed": "The image could not be chosen.",
     "cull_unreadable": "The cull database could not be read: {{path}}",
-    "image_reveal_failed": "The image couldn't be shown in the Finder: {{path}}"
+    "image_reveal_failed": "The image couldn't be shown in the Finder: {{path}}",
+    "image_frames_unreadable": "The image framing couldn't be read: {{path}}",
+    "image_frames_write_failed": "The image framing couldn't be saved: {{path}}"
   },
   "imageImport": {
     "button": "Image from file …",
@@ -865,5 +867,20 @@
     "showMore_one": "Show {{count}} more",
     "showMore_other": "Show {{count}} more",
     "addRelationship": "Relationship"
+  },
+  "imageFrame": {
+    "toggle": "Set image framing",
+    "title": "Framing",
+    "hint": "Click into the image to set the focus. Every cropped preview centers on it.",
+    "clickToSetFocus": "Click to set the focus",
+    "reset": "Reset",
+    "zoom": "Zoom (circles)",
+    "preview": {
+      "timeline": "Timeline",
+      "circle": "Circle",
+      "square": "1:1",
+      "landscape": "3:2",
+      "portrait": "2:3"
+    }
   }
 }
