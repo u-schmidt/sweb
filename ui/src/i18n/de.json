@@ -847,7 +847,15 @@
     "unrated": "unbewertet",
     "copyPrompt": "Prompt kopieren",
     "promptCopied": "Kopiert",
-    "copyFailed": "Kopieren fehlgeschlagen"
+    "copyFailed": "Kopieren fehlgeschlagen",
+    "evaluation": "KI-Bewertung",
+    "gradePrompt": "Prompt-Treue",
+    "gradeQuality": "Qualität",
+    "gradeCoherence": "Stimmigkeit",
+    "gradeGuidance": "Hinweis umgesetzt",
+    "copyEvaluation": "Bewertung kopieren",
+    "showMore": "Mehr zeigen",
+    "showLess": "Weniger zeigen"
   },
   "contextLinks": {
     "relationships": "Beziehungen",

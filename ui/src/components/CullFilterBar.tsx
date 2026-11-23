@@ -183,12 +183,6 @@ async function copyText(text: string): Promise<boolean> {
 // Content of the "cull" side panel tab.
 export function CullDetails({ info, hasSelection }: { info: CullImage | undefined; hasSelection: boolean }) {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState<"done" | "failed" | null>(null);
-  useEffect(() => setCopied(null), [info?.hash]);
-  async function copyPrompt(prompt: string) {
-    setCopied(await copyText(prompt) ? "done" : "failed");
-    window.setTimeout(() => setCopied(null), 1600);
-  }
   if (!hasSelection) return <p className="p-4 text-sm text-ink-muted">{t("cull.selectImage")}</p>;
   if (!info) return <p className="p-4 text-sm text-ink-muted">{t("cull.notInCull")}</p>;
   const row = (label: string, value: React.ReactNode) => (
@@ -198,6 +192,14 @@ export function CullDetails({ info, hasSelection }: { info: CullImage | undefine
     </div>
   );
   const none = (text: string) => <span className="text-ink-faint">{text}</span>;
+  // The aspects cull's AI grade is made of; the edit hint only exists for
+  // images generated from one.
+  const aspects = ([
+    ["cull.gradePrompt", info.grade_prompt],
+    ["cull.gradeQuality", info.grade_quality],
+    ["cull.gradeCoherence", info.grade_coherence],
+    ["cull.gradeGuidance", info.grade_guidance],
+  ] as const).filter(([, value]) => value !== null && value !== undefined);
   return (
     <div className="p-4 space-y-1">
       {row(t("cull.project"), info.project ?? none(t("cull.none")))}
@@ -207,24 +209,73 @@ export function CullDetails({ info, hasSelection }: { info: CullImage | undefine
       {row(t("cull.grade"), info.grade ? `${info.grade} / 10` : none(t("cull.none")))}
       {row(t("cull.collections"), info.collections.length ? info.collections.join(", ") : none(t("cull.none")))}
       {row(t("cull.model"), info.model ?? none(t("cull.none")))}
-      <div className="pt-3">
-        <div className="flex items-center gap-2 mb-1">
-          <span className="text-[11px] uppercase tracking-wide text-ink-faint">{t("cull.prompt")}</span>
-          {info.prompt && (
-            <button
-              type="button"
-              onClick={() => void copyPrompt(info.prompt!)}
-              title={t("cull.copyPrompt")}
-              aria-label={t("cull.copyPrompt")}
-              className="p-1 rounded text-ink-faint hover:text-ink hover:bg-surface-2"
-            >
-              {copied === "done" ? <Check size={13} /> : <Copy size={13} />}
+      <TextSection key={`p-${info.hash}`} label={t("cull.prompt")} text={info.prompt} copyLabel={t("cull.copyPrompt")} emptyText={t("cull.none")} />
+      {(aspects.length > 0 || info.critique) && (
+        <TextSection key={`c-${info.hash}`} label={t("cull.evaluation")} text={info.critique} copyLabel={t("cull.copyEvaluation")} emptyText="" collapsible>
+          {aspects.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 mb-1.5">
+              {aspects.map(([key, value]) => (
+                <span key={key} className="inline-flex items-center gap-1 text-xs rounded border border-line px-1.5 py-0.5">
+                  <span className="text-ink-muted">{t(key)}</span>
+                  <span className="text-ink tabular-nums">{value}</span>
+                </span>
+              ))}
+            </div>
+          )}
+        </TextSection>
+      )}
+    </div>
+  );
+}
+
+// A text block with a copy button; long texts can start folded to a few lines.
+function TextSection({ label, text, copyLabel, emptyText, collapsible = false, children }: {
+  label: string;
+  text: string | null;
+  copyLabel: string;
+  emptyText: string;
+  collapsible?: boolean;
+  // Shown between the heading and the text (e.g. the AI's per-aspect scores).
+  children?: React.ReactNode;
+}) {
+  const { t } = useTranslation();
+  const [copied, setCopied] = useState<"done" | "failed" | null>(null);
+  const [open, setOpen] = useState(false);
+  async function copy(value: string) {
+    setCopied(await copyText(value) ? "done" : "failed");
+    window.setTimeout(() => setCopied(null), 1600);
+  }
+  const long = collapsible && !!text && text.length > 280;
+  return (
+    <div className="pt-3">
+      <div className="flex items-center gap-2 mb-1">
+        <span className="text-[11px] uppercase tracking-wide text-ink-faint">{label}</span>
+        {text && (
+          <button
+            type="button"
+            onClick={() => void copy(text)}
+            title={copyLabel}
+            aria-label={copyLabel}
+            className="p-1 rounded text-ink-faint hover:text-ink hover:bg-surface-2"
+          >
+            {copied === "done" ? <Check size={13} /> : <Copy size={13} />}
+          </button>
+        )}
+        {copied && <span role="status" className={`text-xs ${copied === "done" ? "text-ink-muted" : "text-red-400"}`}>{t(copied === "done" ? "cull.promptCopied" : "cull.copyFailed")}</span>}
+      </div>
+      {children}
+      {text ? (
+        <>
+          <p className={`text-sm text-ink-secondary whitespace-pre-wrap break-words select-text ${long && !open ? "line-clamp-5" : ""}`}>{text}</p>
+          {long && (
+            <button type="button" onClick={() => setOpen((o) => !o)} className="mt-0.5 text-xs text-ink-muted hover:text-ink">
+              {t(open ? "cull.showLess" : "cull.showMore")}
             </button>
           )}
-          {copied && <span role="status" className={`text-xs ${copied === "done" ? "text-ink-muted" : "text-red-400"}`}>{t(copied === "done" ? "cull.promptCopied" : "cull.copyFailed")}</span>}
-        </div>
-        <p className="text-sm text-ink-secondary whitespace-pre-wrap break-words select-text">{info.prompt ?? none(t("cull.none"))}</p>
-      </div>
+        </>
+      ) : emptyText ? (
+        <p className="text-sm text-ink-faint">{emptyText}</p>
+      ) : null}
     </div>
   );
 }

@@ -847,7 +847,15 @@
     "unrated": "unrated",
     "copyPrompt": "Copy prompt",
     "promptCopied": "Copied",
-    "copyFailed": "Couldn't copy"
+    "copyFailed": "Couldn't copy",
+    "evaluation": "AI evaluation",
+    "gradePrompt": "Prompt match",
+    "gradeQuality": "Quality",
+    "gradeCoherence": "Coherence",
+    "gradeGuidance": "Hint applied",
+    "copyEvaluation": "Copy evaluation",
+    "showMore": "Show more",
+    "showLess": "Show less"
   },
   "contextLinks": {
     "relationships": "Relationships",

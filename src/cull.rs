@@ -26,6 +26,14 @@ pub struct CullImage {
     pub collections: Vec<String>,
     pub prompt: Option<String>,
     pub model: Option<String>,
+    // cull's AI evaluation behind `grade`: the critique text and the scores
+    // per aspect (1–10). `grade_guidance` only exists for images made from an
+    // edit hint.
+    pub critique: Option<String>,
+    pub grade_prompt: Option<u8>,
+    pub grade_quality: Option<u8>,
+    pub grade_coherence: Option<u8>,
+    pub grade_guidance: Option<u8>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -45,6 +53,11 @@ pub enum CullError {
 pub fn database_for_pool(pool_dir: &Path) -> Option<PathBuf> {
     let db = pool_dir.parent()?.join("cull.db");
     db.is_file().then_some(db)
+}
+
+// A 1–10 score column; anything else counts as missing.
+fn grade_at(row: &rusqlite::Row<'_>, index: usize) -> rusqlite::Result<Option<u8>> {
+    Ok(row.get::<_, Option<i64>>(index)?.and_then(|s| u8::try_from(s).ok()).filter(|s| (1..=10).contains(s)))
 }
 
 pub fn load(db_path: &Path) -> Result<CullData, CullError> {
@@ -69,13 +82,15 @@ pub fn load(db_path: &Path) -> Result<CullData, CullError> {
         }
     }
 
-    // One rating and one grade per image in practice; the newest wins if not.
+    // One rating and one grading per image in practice; the newest wins if not.
     let mut stmt = conn
         .prepare(
             "SELECT i.id, i.file_hash, p.name, i.prompt, i.model,
                     (SELECT r.score FROM ratings r WHERE r.image_id = i.id ORDER BY r.id DESC LIMIT 1),
-                    (SELECT g.score FROM ai_gradings g WHERE g.image_id = i.id ORDER BY g.id DESC LIMIT 1)
-             FROM images i LEFT JOIN projects p ON p.id = i.project_id
+                    g.score, g.critique, g.score_prompt, g.score_quality, g.score_coherence, g.score_guidance
+             FROM images i
+             LEFT JOIN projects p ON p.id = i.project_id
+             LEFT JOIN ai_gradings g ON g.id = (SELECT MAX(g2.id) FROM ai_gradings g2 WHERE g2.image_id = i.id)
              WHERE i.file_hash IS NOT NULL AND length(i.file_hash) >= 12",
         )
         .map_err(unreadable)?;
@@ -90,7 +105,12 @@ pub fn load(db_path: &Path) -> Result<CullData, CullError> {
                 prompt: row.get::<_, Option<String>>(3)?.filter(|p| !p.trim().is_empty()),
                 model: row.get::<_, Option<String>>(4)?.filter(|m| !m.trim().is_empty()),
                 rating: row.get::<_, Option<i64>>(5)?.and_then(|s| u8::try_from(s).ok()).filter(|s| (1..=5).contains(s)),
-                grade: row.get::<_, Option<i64>>(6)?.and_then(|s| u8::try_from(s).ok()).filter(|s| (1..=10).contains(s)),
+                grade: grade_at(row, 6)?,
+                critique: row.get::<_, Option<String>>(7)?.map(|c| c.trim().to_string()).filter(|c| !c.is_empty()),
+                grade_prompt: grade_at(row, 8)?,
+                grade_quality: grade_at(row, 9)?,
+                grade_coherence: grade_at(row, 10)?,
+                grade_guidance: grade_at(row, 11)?,
                 collections: Vec::new(),
             })
         })
@@ -128,7 +148,8 @@ mod tests {
             "CREATE TABLE projects (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
              CREATE TABLE images (id INTEGER PRIMARY KEY, file_hash TEXT, project_id INTEGER, prompt TEXT, model TEXT);
              CREATE TABLE ratings (id INTEGER PRIMARY KEY, image_id INTEGER, score INTEGER);
-             CREATE TABLE ai_gradings (id INTEGER PRIMARY KEY, image_id INTEGER, score INTEGER);
+             CREATE TABLE ai_gradings (id INTEGER PRIMARY KEY, image_id INTEGER, score INTEGER, critique TEXT,
+                                       score_prompt INTEGER, score_quality INTEGER, score_coherence INTEGER, score_guidance INTEGER);
              CREATE TABLE collections (id INTEGER PRIMARY KEY, name TEXT);
              CREATE TABLE image_collections (image_id INTEGER, collection_id INTEGER);
              INSERT INTO projects VALUES (1, 'Demo 01'), (2, 'Examples');
@@ -136,7 +157,7 @@ mod tests {
                                        (2, '0123456789abffff', 2, '  ', NULL),
                                        (3, NULL, 1, 'no hash', NULL);
              INSERT INTO ratings VALUES (1, 1, 3), (2, 1, 4);
-             INSERT INTO ai_gradings VALUES (1, 2, 7);
+             INSERT INTO ai_gradings VALUES (1, 2, 5, 'old', 1, 1, 1, NULL), (2, 2, 7, '  Prompt match: good.  ', 8, 6, 0, NULL);
              INSERT INTO collections VALUES (1, 'Favourites');
              INSERT INTO image_collections VALUES (1, 1);",
         )
@@ -162,6 +183,10 @@ mod tests {
         assert_eq!(first.prompt.as_deref(), Some("a portrait"));
         let second = data.images.iter().find(|i| i.cull_id == 2).unwrap();
         assert_eq!((second.rating, second.grade, second.prompt.as_deref()), (None, Some(7), None));
+        // The newest grading wins; out-of-range scores count as missing.
+        assert_eq!(second.critique.as_deref(), Some("Prompt match: good."));
+        assert_eq!((second.grade_prompt, second.grade_quality, second.grade_coherence, second.grade_guidance), (Some(8), Some(6), None, None));
+        assert_eq!((first.critique.as_deref(), first.grade_prompt), (None, None));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

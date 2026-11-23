@@ -232,6 +232,11 @@ const MOCK_CULL = {
     ["f6a7b8c9d0e1", "Comic", 4, 6, ["Favourites"], "book cover, bold title"],
   ] as const).map(([hash, project, rating, grade, collections, prompt], i) => ({
     hash, cull_id: i + 1, project, rating, grade, collections: [...collections], prompt, model: project === "Comic" ? "flux-dev" : "sdxl",
+    critique: i % 3 === 2 ? null : `Prompt match: the key elements are there (${prompt}), but the framing is tighter than asked and one detail is missing. Image quality: clean lines and consistent lighting, slight noise in the shadows. Physical coherence: hands and posture read correctly; the background perspective drifts a little on the left edge, which is noticeable at full size. Overall a usable image that would benefit from a second pass on the composition.`,
+    grade_prompt: i % 3 === 2 ? null : Math.max(1, grade - 1),
+    grade_quality: i % 3 === 2 ? null : grade,
+    grade_coherence: i % 3 === 2 ? null : Math.min(10, grade + 1),
+    grade_guidance: i === 0 ? 6 : null,
   })),
 };
 

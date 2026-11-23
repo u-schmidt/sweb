@@ -14,6 +14,12 @@ export interface CullImage {
   collections: string[];
   prompt: string | null;
   model: string | null;
+  // cull's AI evaluation behind `grade`: critique text and scores per aspect.
+  critique: string | null;
+  grade_prompt: number | null;
+  grade_quality: number | null;
+  grade_coherence: number | null;
+  grade_guidance: number | null; // only for images made from an edit hint
 }
 
 export interface CullData {
