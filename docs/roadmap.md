@@ -36,7 +36,7 @@ Status words: **idea** (nothing decided), **open question** (needs a decision fi
 | Images on the timeline | started | Portraits and event thumbnails done (compact variant). A storyboard variant with large event images is on hold. |
 | Add an image from a file | built (2026-11-23) | Pick any image file (or drop it from Finder) on the Bilder page or in the image picker. It is copied into the story's `images/` folder under its hash, so it works like any pool image, without touching cull. |
 | Scenes inherit images | idea | A collage of place and characters when a scene has no image of its own. |
-| Images travel along the web | idea | Derived rows on entity pages such as "was here" or "met", answered through links instead of prose. |
+| Images travel along the web | partly built | Derived rows on entity pages such as "was here" or "met", answered through links instead of prose. Text version built in the Kontext tab (2026-11-23); images on these rows still open. |
 | Start page as a way in | idea | Rotating image plus a concrete next step; the story cover stays prominent. |
 | cull connection | idea | A large topic of its own, broken down below. Both tools hash images with SHA-256 over the file contents, so a Sweb image hash is simply the start of cull's `file_hash`: images can be matched without any import step. |
 | cull: show and filter by cull data | built (2026-11-23) | Show prompt, rating, project and tags for an image; narrow the pool (about 2,400 images) to a cull project, a minimum rating or a tag. |
@@ -63,7 +63,7 @@ Status words: **idea** (nothing decided), **open question** (needs a decision fi
 |---|---|---|
 | "Weitere Ansichten" | open question | Manuskript, Kapitel, Szenen, Graph: give each a clear role, move its functions elsewhere, or remove it. |
 | Graph | decided: remove | Stutters on load at the current story size; the big picture only shows "look how many nodes". What is worth keeping is the selection panel, which moves into the connections browser below. |
-| Connections browser | step 1 built (2026-11-23) | The Kontext tab is the browser: a click on a card title or link shows it in the panel, with back/forward, a trail and "back to the current scene"; the main view stays. Characters, places and events show their card and direct links (scenes in timeline order). Still open: derived links ("was at these places", "met") and the Kontext tab on the character and place pages. |
+| Connections browser | steps 1–2 built (2026-11-23) | The Kontext tab is the browser: a click on a card title or link shows it in the panel, with back/forward, a trail and "back to the current scene"; the main view stays. Characters, places and events show their card, direct links (scenes in timeline order) and links through shared scenes ("was at these places", "met", counted). Still open: the Kontext tab on the character and place pages. |
 | Better back navigation | idea | Today a sidebar click wipes the back history, and after 2–3 jumps you walk the chain back one by one. Browser-like history instead: back and forward that survive a sidebar click, plus keyboard shortcuts. |
 
 ## F. Preview and export
