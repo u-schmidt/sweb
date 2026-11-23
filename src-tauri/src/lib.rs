@@ -1304,6 +1304,12 @@ async fn copy_image_to_story(
     sweb::images::copy_to_story(&PathBuf::from(&story_path), &PathBuf::from(&img.path), &hash)
 }
 
+// "Show in Finder" for the image shown in the preview.
+#[tauri::command]
+fn reveal_image(path: String) -> Result<(), ImageError> {
+    sweb::images::reveal_in_file_manager(&PathBuf::from(path))
+}
+
 // Reads cull's data (read-only) for the Bilder page.
 #[tauri::command]
 async fn load_cull_data(db_path: String) -> Result<sweb::cull::CullData, sweb::cull::CullError> {
@@ -1726,6 +1732,7 @@ pub fn run() {
             copy_image_to_story,
             pick_and_import_image,
             load_cull_data,
+            reveal_image,
             suggest_cull_database,
             import_image_bytes,
             list_story_images,

@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, ChevronDown, FilterX, RefreshCw, Star } from "lucide-react";
+import { Check, ChevronDown, Copy, FilterX, RefreshCw, Star } from "lucide-react";
 import Dropdown from "./Dropdown";
 import { cullFilterActive, NO_CULL_FILTER, type CullFilter, type CullImage } from "../lib/cullFilter";
 
@@ -156,9 +156,39 @@ function MultiSelect({ label, options, counts, selected, onChange, emptyText }: 
   );
 }
 
+// The clipboard API can be refused by the webview; the older copy command via
+// a hidden text field still works there.
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const field = document.createElement("textarea");
+    field.value = text;
+    field.setAttribute("readonly", "");
+    field.style.position = "fixed";
+    field.style.opacity = "0";
+    document.body.appendChild(field);
+    field.select();
+    try {
+      return document.execCommand("copy");
+    } catch {
+      return false;
+    } finally {
+      field.remove();
+    }
+  }
+}
+
 // Content of the "cull" side panel tab.
 export function CullDetails({ info, hasSelection }: { info: CullImage | undefined; hasSelection: boolean }) {
   const { t } = useTranslation();
+  const [copied, setCopied] = useState<"done" | "failed" | null>(null);
+  useEffect(() => setCopied(null), [info?.hash]);
+  async function copyPrompt(prompt: string) {
+    setCopied(await copyText(prompt) ? "done" : "failed");
+    window.setTimeout(() => setCopied(null), 1600);
+  }
   if (!hasSelection) return <p className="p-4 text-sm text-ink-muted">{t("cull.selectImage")}</p>;
   if (!info) return <p className="p-4 text-sm text-ink-muted">{t("cull.notInCull")}</p>;
   const row = (label: string, value: React.ReactNode) => (
@@ -178,7 +208,21 @@ export function CullDetails({ info, hasSelection }: { info: CullImage | undefine
       {row(t("cull.collections"), info.collections.length ? info.collections.join(", ") : none(t("cull.none")))}
       {row(t("cull.model"), info.model ?? none(t("cull.none")))}
       <div className="pt-3">
-        <div className="text-[11px] uppercase tracking-wide text-ink-faint mb-1">{t("cull.prompt")}</div>
+        <div className="flex items-center gap-2 mb-1">
+          <span className="text-[11px] uppercase tracking-wide text-ink-faint">{t("cull.prompt")}</span>
+          {info.prompt && (
+            <button
+              type="button"
+              onClick={() => void copyPrompt(info.prompt!)}
+              title={t("cull.copyPrompt")}
+              aria-label={t("cull.copyPrompt")}
+              className="p-1 rounded text-ink-faint hover:text-ink hover:bg-surface-2"
+            >
+              {copied === "done" ? <Check size={13} /> : <Copy size={13} />}
+            </button>
+          )}
+          {copied && <span role="status" className={`text-xs ${copied === "done" ? "text-ink-muted" : "text-red-400"}`}>{t(copied === "done" ? "cull.promptCopied" : "cull.copyFailed")}</span>}
+        </div>
         <p className="text-sm text-ink-secondary whitespace-pre-wrap break-words select-text">{info.prompt ?? none(t("cull.none"))}</p>
       </div>
     </div>

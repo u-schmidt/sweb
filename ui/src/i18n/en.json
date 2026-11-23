@@ -226,7 +226,8 @@
     "setEntryCover": "Set as cover for this entry",
     "detachFromEntry": "Detach from entry",
     "usedCount_one": "Used once",
-    "usedCount_other": "Used {{count}} times"
+    "usedCount_other": "Used {{count}} times",
+    "revealInFinder": "Show in Finder"
   },
   "writing": {
     "order": "Outline order",
@@ -523,7 +524,8 @@
     "filteredCount_other": "{{shown}} of {{total}} images",
     "scopeCount": "{{label}} · {{formatted}}",
     "assign": "Assign to…",
-    "doneAssigning": "Done assigning"
+    "doneAssigning": "Done assigning",
+    "searchPlaceholderCull": "File name, entry or prompt"
   },
   "imageAssign": {
     "placeholder": "Search for an entry, e.g. Ben",
@@ -796,7 +798,8 @@
     "image_not_supported": "“{{name}}” is not a supported image file (PNG, JPG, GIF, WebP or SVG).",
     "image_read_failed": "“{{name}}” could not be read.",
     "image_dialog_failed": "The image could not be chosen.",
-    "cull_unreadable": "The cull database could not be read: {{path}}"
+    "cull_unreadable": "The cull database could not be read: {{path}}",
+    "image_reveal_failed": "The image couldn't be shown in the Finder: {{path}}"
   },
   "imageImport": {
     "button": "Image from file …",
@@ -830,6 +833,9 @@
     "selectImage": "Select an image to see its cull details.",
     "notInCull": "cull doesn't know this image, for example because it was added from a file.",
     "none": "none",
-    "unrated": "unrated"
+    "unrated": "unrated",
+    "copyPrompt": "Copy prompt",
+    "promptCopied": "Copied",
+    "copyFailed": "Couldn't copy"
   }
 }

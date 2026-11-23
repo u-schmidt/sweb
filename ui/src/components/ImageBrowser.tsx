@@ -10,8 +10,8 @@ import { useTranslation } from "react-i18next";
  *  Vollbildansicht. */
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
-import { Home, Image as ImageIcon, Maximize2, Star, X } from "lucide-react";
-import { convertFileSrc } from "../runtime/tauri";
+import { FolderSearch, Home, Image as ImageIcon, Maximize2, Star, X } from "lucide-react";
+import { convertFileSrc, invoke } from "../runtime/tauri";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
 import type { ImageUse } from "../lib/imageUsage";
 import type { PoolImage } from "../types";
@@ -246,7 +246,20 @@ function Preview({
 }) {
   const { t, i18n } = useTranslation();
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
-  useEffect(() => setSize(null), [img.hash]);
+  const [revealError, setRevealError] = useState<string | null>(null);
+  useEffect(() => {
+    setSize(null);
+    setRevealError(null);
+  }, [img.hash]);
+
+  async function reveal() {
+    setRevealError(null);
+    try {
+      await invoke("reveal_image", { path: img.path });
+    } catch (error) {
+      setRevealError(String(error));
+    }
+  }
 
   return (
     <>
@@ -274,9 +287,21 @@ function Preview({
         }`}
       >
         <div className="shrink-0">
-          <div className="text-sm text-ink truncate" title={img.filename}>
-            {img.filename}
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="text-sm text-ink truncate" title={img.filename}>
+              {img.filename}
+            </span>
+            <button
+              type="button"
+              onClick={() => void reveal()}
+              title={t("imageBrowser.revealInFinder")}
+              aria-label={t("imageBrowser.revealInFinder")}
+              className="shrink-0 p-1 rounded text-ink-faint hover:text-ink hover:bg-surface-2"
+            >
+              <FolderSearch size={13} />
+            </button>
           </div>
+          {revealError && <div role="status" className="text-xs text-red-400 truncate" title={revealError}>{revealError}</div>}
           <div className="text-xs text-ink-muted">
             {new Date(img.created_at * 1000).toLocaleString(i18n.resolvedLanguage, { dateStyle: "medium", timeStyle: "short" })}
             {size ? ` · ${size.w} × ${size.h}` : ""}

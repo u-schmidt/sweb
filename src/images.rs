@@ -46,6 +46,7 @@ pub enum ImageError {
     ImageNotSupported { name: String },
     ImageReadFailed { name: String, detail: String },
     ImageDialogFailed { detail: String },
+    ImageRevealFailed { path: String, detail: String },
 }
 
 // Der In-Memory-Index: Hash -> Bild-Metadaten.
@@ -260,6 +261,31 @@ pub fn copy_to_story(story_root: &Path, src_path: &Path, hash: &str) -> Result<(
     std::fs::copy(src_path, &dest)
         .map_err(|error| ImageError::ImageCopyFailed { detail: format!("{} → {}: {error}", src_path.display(), dest.display()) })?;
     Ok(())
+}
+
+// Shows an image file in the system file manager, selected (Finder on macOS,
+// Explorer on Windows; elsewhere the containing folder opens).
+pub fn reveal_in_file_manager(path: &Path) -> Result<(), ImageError> {
+    let failed = |detail: String| ImageError::ImageRevealFailed { path: path.display().to_string(), detail };
+    if !path.exists() {
+        return Err(failed("file not found".to_string()));
+    }
+    let mut command = if cfg!(target_os = "macos") {
+        let mut c = std::process::Command::new("open");
+        c.arg("-R").arg(path);
+        c
+    } else if cfg!(target_os = "windows") {
+        let mut c = std::process::Command::new("explorer");
+        c.arg(format!("/select,{}", path.display()));
+        c
+    } else {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(path.parent().unwrap_or(path));
+        c
+    };
+    // Explorer reports exit code 1 even when it worked, so only a failure to
+    // start the program counts.
+    command.spawn().map(|_| ()).map_err(|error| failed(error.to_string()))
 }
 
 // ============ Images from outside the pool ============

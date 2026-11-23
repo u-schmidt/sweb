@@ -1109,6 +1109,9 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
         })),
         ...importedImages.map((img) => ({ ...img })),
       ];
+    case "reveal_image":
+      // No file manager in the browser preview.
+      return null;
     case "suggest_cull_database":
       return args.poolPath === "/mock/pool" ? "/mock/cull.db" : null;
     case "load_cull_data":

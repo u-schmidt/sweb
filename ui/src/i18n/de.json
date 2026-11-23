@@ -226,7 +226,8 @@
     "setEntryCover": "Als Cover dieses Eintrags festlegen",
     "detachFromEntry": "Vom Eintrag lösen",
     "usedCount_one": "Einmal verwendet",
-    "usedCount_other": "{{count}}× verwendet"
+    "usedCount_other": "{{count}}× verwendet",
+    "revealInFinder": "Im Finder zeigen"
   },
   "writing": {
     "order": "Reihenfolge der Gliederung",
@@ -523,7 +524,8 @@
     "filteredCount_other": "{{shown}} von {{total}} Bildern",
     "scopeCount": "{{label}} · {{formatted}}",
     "assign": "Zuordnen zu …",
-    "doneAssigning": "Zuordnen beenden"
+    "doneAssigning": "Zuordnen beenden",
+    "searchPlaceholderCull": "Name, Eintrag oder Prompt"
   },
   "imageAssign": {
     "placeholder": "Eintrag suchen, z. B. Ben",
@@ -796,7 +798,8 @@
     "image_not_supported": "„{{name}}“ ist keine unterstützte Bilddatei (PNG, JPG, GIF, WebP oder SVG).",
     "image_read_failed": "„{{name}}“ konnte nicht gelesen werden.",
     "image_dialog_failed": "Die Bildauswahl konnte nicht abgeschlossen werden.",
-    "cull_unreadable": "Die cull-Datenbank konnte nicht gelesen werden: {{path}}"
+    "cull_unreadable": "Die cull-Datenbank konnte nicht gelesen werden: {{path}}",
+    "image_reveal_failed": "Das Bild konnte nicht im Finder gezeigt werden: {{path}}"
   },
   "imageImport": {
     "button": "Bild aus Datei …",
@@ -830,6 +833,9 @@
     "selectImage": "Wähle ein Bild, um seine cull-Angaben zu sehen.",
     "notInCull": "Dieses Bild kennt cull nicht, zum Beispiel weil es aus einer Datei hinzugefügt wurde.",
     "none": "keine",
-    "unrated": "unbewertet"
+    "unrated": "unbewertet",
+    "copyPrompt": "Prompt kopieren",
+    "promptCopied": "Kopiert",
+    "copyFailed": "Kopieren fehlgeschlagen"
   }
 }

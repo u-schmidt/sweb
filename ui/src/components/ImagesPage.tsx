@@ -120,6 +120,11 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
   // With cull off, its filters and sort orders don't exist.
   const activeCullFilter = cull.enabled ? cullFilter : NO_CULL_FILTER;
   const activeSort: PageSort = cull.enabled || !CULL_SORT_ORDER.includes(sort) ? sort : "newest";
+  // While cull is on, the search also looks at each image's prompt.
+  const promptOf = useMemo(
+    () => (cull.enabled ? (img: PoolImage) => cull.byHash.get(img.hash)?.prompt : undefined),
+    [cull.enabled, cull.byHash],
+  );
   const [largeIndex, setLargeIndex] = useState<number | null>(null);
   const [assignOpen, setAssignOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -151,14 +156,14 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
 
   const shown = useMemo(
     () => {
-      const filtered = applyCullFilter(filterImages(all, usage, { scope, types: activeTypes, query }), cull.byHash, activeCullFilter);
+      const filtered = applyCullFilter(filterImages(all, usage, { scope, types: activeTypes, query }, promptOf), cull.byHash, activeCullFilter);
       const kept = keptHash && !filtered.some((img) => img.hash === keptHash) ? all.find((img) => img.hash === keptHash) : undefined;
       const list = kept ? [...filtered, kept] : filtered;
       return activeSort === "best" || activeSort === "grade" ? sortByCull(list, cull.byHash, activeSort) : sortImages(list, usage, activeSort);
     },
     // activeTypes ist pro Render neu; der Schlüssel hält das Memo stabil.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [all, usage, scope, activeTypes.join(","), query, activeSort, keptHash, cull.byHash, activeCullFilter],
+    [all, usage, scope, activeTypes.join(","), query, activeSort, keptHash, cull.byHash, activeCullFilter, promptOf],
   );
 
   // Verknüpfte Hashes, zu denen weder im Pool noch im Story-Ordner eine Datei liegt.
@@ -175,9 +180,9 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
   // Counts in the cull dropdowns follow scope, types and search, not the cull
   // filters themselves (like the type chips).
   const cullCounts = useMemo(
-    () => countCull(filterImages(all, usage, { scope, types: activeTypes, query }), cull.byHash),
+    () => countCull(filterImages(all, usage, { scope, types: activeTypes, query }, promptOf), cull.byHash),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [all, usage, scope, activeTypes.join(","), query, cull.byHash],
+    [all, usage, scope, activeTypes.join(","), query, cull.byHash, promptOf],
   );
 
   const selectedCull = selectedHash ? cull.byHash.get(selectedHash) : undefined;
@@ -323,7 +328,7 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
                   setQuery("");
                 }
               }}
-              placeholder={t("images.searchPlaceholder")}
+              placeholder={t(cull.enabled ? "images.searchPlaceholderCull" : "images.searchPlaceholder")}
               aria-label={t("images.search")}
               className="w-full text-xs bg-surface-1 border border-line rounded pl-7 pr-7 py-1.5 text-ink placeholder:text-ink-faint outline-none focus:border-line-strong"
             />

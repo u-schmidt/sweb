@@ -24,7 +24,13 @@ function normalize(text: string): string {
   return text.toLocaleLowerCase("de").normalize("NFD").replace(/[̀-ͯ]/g, "");
 }
 
-export function filterImages(images: PoolImage[], usage: Map<string, ImageUse[]>, filter: ImageFilter): PoolImage[] {
+// `extraText` adds searchable text per image, e.g. cull's prompt while cull is on.
+export function filterImages(
+  images: PoolImage[],
+  usage: Map<string, ImageUse[]>,
+  filter: ImageFilter,
+  extraText?: (img: PoolImage) => string | null | undefined,
+): PoolImage[] {
   const words = normalize(filter.query).split(/\s+/).filter(Boolean);
   return images.filter((img) => {
     const uses = usage.get(img.hash) ?? [];
@@ -32,7 +38,7 @@ export function filterImages(images: PoolImage[], usage: Map<string, ImageUse[]>
     if (filter.scope === "unused" && uses.length > 0) return false;
     if (filter.types.length > 0 && !uses.some((use) => filter.types.includes(use.type))) return false;
     if (words.length === 0) return true;
-    const haystack = normalize([img.filename, ...uses.map((use) => use.title)].join(" "));
+    const haystack = normalize([img.filename, ...uses.map((use) => use.title), extraText?.(img) ?? ""].join(" "));
     return words.every((word) => haystack.includes(word));
   });
 }

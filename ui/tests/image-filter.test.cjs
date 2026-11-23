@@ -52,3 +52,12 @@ test('a name sorts before the same name with a suffix', () => {
 test('type counts count each image once per type', () => {
   assert.deepEqual(plain([...countByType(images, usage)].sort()), [['character', 2], ['location', 1], ['scene', 1]]);
 });
+
+test('extra text such as a cull prompt is searched too, combined with the other words', () => {
+  const prompts = { b: 'Comic style harbour at night', c: 'blue coat, brick workshop' };
+  const promptOf = (image) => prompts[image.hash];
+  assert.deepEqual(hashes(filterImages(images, usage, { scope: 'pool', types: [], query: 'harbour' }, promptOf)), ['b']);
+  assert.deepEqual(hashes(filterImages(images, usage, { scope: 'pool', types: [], query: 'skizze coat' }, promptOf)), ['c']);
+  // Without the extra text the prompt is not searched.
+  assert.deepEqual(hashes(filterImages(images, usage, { scope: 'pool', types: [], query: 'harbour' })), []);
+});
