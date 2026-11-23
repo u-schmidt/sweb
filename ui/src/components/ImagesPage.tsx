@@ -21,6 +21,7 @@ import { copyImageToStoryIfEnabled } from "../lib/imageCopy";
 import type { Entity, PoolImage } from "../types";
 import Dropdown from "./Dropdown";
 import ImageBrowser from "./ImageBrowser";
+import { ImageDropArea, ImportImageButton } from "./ImageImport";
 import { GalleryLightbox } from "./ImagesSection";
 import { useImagePool } from "../hooks/useImagePool";
 import { useImageUsage } from "../hooks/useImageUsage";
@@ -111,6 +112,7 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [copyError, setCopyError] = useState<string | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
   // Ein Bild, das man gerade zuordnet oder löst, bleibt sichtbar, auch wenn es
   // dadurch aus dem Filter fällt (z.B. unter "Nicht verwendet") — sonst wäre
   // es nach dem ersten Zuordnen sofort weg. Gilt, bis ein anderes Bild
@@ -202,6 +204,15 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
     }
   }
 
+  // A freshly added image is selected and stays visible, even under a scope
+  // it does not belong to (it is unused until it gets assigned).
+  async function showImported(imported: PoolImage[]) {
+    await reloadStoryImages();
+    const last = imported[imported.length - 1];
+    setSelectedHash(last.hash);
+    setKeptHash(last.hash);
+  }
+
   function entityOf(use: ImageUse): Entity | undefined {
     return entities.find((e) => e.type === use.type && e.id === use.entityId);
   }
@@ -231,6 +242,10 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
         >
           <FolderOpen size={14} /> {t("images.choosePoolFolder")}
         </button>
+        <div>
+          <ImportImageButton storyPath={storyPath} onImported={showImported} onError={setImportError} />
+        </div>
+        {importError && <p className="text-xs text-red-400">{importError}</p>}
       </div>
     );
   }
@@ -303,6 +318,8 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
             className="w-52 max-w-full"
           />
 
+          <ImportImageButton storyPath={storyPath} onImported={showImported} onError={setImportError} />
+
           {loaded && !error && missing > 0 && (
             <span className="text-xs text-amber-500" title={t("images.missingTip")}>
               {t("images.missing", { count: missing, formatted: number.format(missing) })}
@@ -311,6 +328,7 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
           {error && <span className="text-xs text-red-400 truncate">{error}</span>}
           {copyError && <span role="status" className="text-xs text-red-400 truncate" title={copyError}>{t("images.copyWarning", { detail: copyError })}</span>}
           {saveError && <span className="text-xs text-red-400 truncate" title={saveError}>{t("images.saveError", { detail: saveError })}</span>}
+          {importError && <span role="status" className="text-xs text-red-400 truncate" title={importError}>{importError}</span>}
         </div>
 
         {/* Zweite Zeile ist immer da (auch ohne Typ-Schalter), damit die
@@ -346,6 +364,7 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
       </div>
 
       <div className="flex-1 min-h-0">
+        <ImageDropArea storyPath={storyPath} onImported={showImported} onError={setImportError}>
         <ImageBrowser
           images={shown}
           usage={usage}
@@ -394,6 +413,7 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
             memoryFor(storyPath).scrollTop = top;
           }}
         />
+        </ImageDropArea>
       </div>
 
       {largeIndex !== null && (

@@ -219,6 +219,47 @@ const MOCK_POOL_IMAGES = [
 // simuliert nur die Verknüpfung, kein echtes Dateisystem).
 let storyImageHashes: string[] = [];
 
+// Images added from outside the pool (file dialog, Finder drop). The mock keeps
+// them as data URLs, since it has no file system to copy them into.
+const importedImages: { hash: string; path: string; thumb_path: string; filename: string; created_at: number }[] = [];
+
+async function importMockImage(name: string, bytes: Uint8Array<ArrayBuffer>) {
+  const ext = name.toLowerCase().match(/\.(png|jpe?g|gif|webp|svg)$/)?.[1];
+  if (!ext) throw { code: "image_not_supported", name };
+  if (bytes.length === 0) throw { code: "image_read_failed", name, detail: "empty file" };
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  const hash = Array.from(digest.slice(0, 6), (b) => b.toString(16).padStart(2, "0")).join("");
+  const existing = importedImages.find((img) => img.hash === hash);
+  if (existing) return { ...existing };
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  const mime = ext === "svg" ? "image/svg+xml" : ext === "jpg" ? "image/jpeg" : `image/${ext}`;
+  const path = `data:${mime};base64,${btoa(binary)}`;
+  const img = { hash, path, thumb_path: path, filename: `${hash}.${ext}`, created_at: Math.floor(Date.now() / 1000) };
+  importedImages.push(img);
+  return { ...img };
+}
+
+// The browser stands in for the native dialog with a file input.
+function pickMockImage(): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    input.addEventListener("change", async () => {
+      const file = input.files?.[0];
+      if (!file) return resolve(null);
+      try {
+        resolve(await importMockImage(file.name, new Uint8Array(await file.arrayBuffer())));
+      } catch (error) {
+        reject(error);
+      }
+    });
+    input.addEventListener("cancel", () => resolve(null));
+    input.click();
+  });
+}
+
 function bodyKey(e: AnyEntity): string {
   return e.type === "scene-version" ? `${e.scene}::${e.id}` : e.id;
 }
@@ -1037,13 +1078,20 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       if (!storyImageHashes.includes(args.hash)) storyImageHashes.push(args.hash);
       return null;
     case "list_story_images":
-      return storyImageHashes.map((hash) => ({
-        hash,
-        path: `/mock/story/images/${hash}.jpg`,
-        thumb_path: `/mock/story/images/${hash}.jpg`,
-        filename: `${hash}.jpg`,
-        created_at: Math.floor(Date.now() / 1000),
-      }));
+      return [
+        ...storyImageHashes.map((hash) => ({
+          hash,
+          path: `/mock/story/images/${hash}.jpg`,
+          thumb_path: `/mock/story/images/${hash}.jpg`,
+          filename: `${hash}.jpg`,
+          created_at: Math.floor(Date.now() / 1000),
+        })),
+        ...importedImages.map((img) => ({ ...img })),
+      ];
+    case "import_image_bytes":
+      return importMockImage(args.name, Uint8Array.from(args.data as number[]));
+    case "pick_and_import_image":
+      return pickMockImage();
 
     case "pick_folder":
     case "pick_image_pool":

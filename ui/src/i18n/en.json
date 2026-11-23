@@ -783,6 +783,17 @@
     "duplicate_batch_entry": "“{{id}}” is included more than once in this save operation.",
     "write_failed": "The change could not be saved. Technical details are available in the console.",
     "revision_missing": "The file revision is missing. Reload the story.",
-    "no_save_target": "There is no file to save this draft to."
+    "no_save_target": "There is no file to save this draft to.",
+    "image_not_supported": "“{{name}}” is not a supported image file (PNG, JPG, GIF, WebP or SVG).",
+    "image_read_failed": "“{{name}}” could not be read.",
+    "image_dialog_failed": "The image could not be chosen."
+  },
+  "imageImport": {
+    "button": "Image from file …",
+    "buttonTip": "Add an image from anywhere on your Mac. It is copied into the story's images folder. You can also drag images here from the Finder.",
+    "dropHere": "Drop images here",
+    "importing": "Adding images …",
+    "skipped_one": "Not an image file, skipped: {{names}}",
+    "skipped_other": "Not image files, skipped: {{names}}"
   }
 }

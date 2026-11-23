@@ -1292,6 +1292,42 @@ async fn copy_image_to_story(
     sweb::images::copy_to_story(&PathBuf::from(&story_path), &PathBuf::from(&img.path), &hash)
 }
 
+// Opens the file dialog for one image from anywhere and imports it into the
+// story's images folder. None when the dialog is cancelled.
+#[tauri::command]
+async fn pick_and_import_image(
+    app: tauri::AppHandle,
+    story_path: String,
+) -> Result<Option<sweb::images::PoolImage>, ImageError> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let (tx, rx) = tokio::sync::oneshot::channel::<Option<PathBuf>>();
+    app.dialog()
+        .file()
+        .add_filter("Bilder", &["png", "jpg", "jpeg", "gif", "webp", "svg"])
+        .pick_file(move |picked| {
+            let _ = tx.send(picked.and_then(|p| p.into_path().ok()));
+        });
+    let picked = rx.await.map_err(|error| ImageError::ImageDialogFailed { detail: error.to_string() })?;
+    let Some(src) = picked else { return Ok(None) };
+    let thumb_dir = thumbnail_dir_path(&app);
+    sweb::images::import_file_to_story(&PathBuf::from(&story_path), &src, thumb_dir.as_deref()).map(Some)
+}
+
+// Imports image contents dropped onto the window. The webview hands over the
+// bytes but not the original path (native drag and drop is off, see
+// tauri.conf.json), so the name only supplies the extension.
+#[tauri::command]
+async fn import_image_bytes(
+    app: tauri::AppHandle,
+    story_path: String,
+    name: String,
+    data: Vec<u8>,
+) -> Result<sweb::images::PoolImage, ImageError> {
+    let thumb_dir = thumbnail_dir_path(&app);
+    sweb::images::import_bytes_to_story(&PathBuf::from(&story_path), &name, &data, thumb_dir.as_deref())
+}
+
 // Listet story-lokal kopierte Bilder (siehe copy_image_to_story). Der Hash
 // steht bereits im Dateinamen -> kein erneutes Hashen nötig, anders als beim
 // Pool-Scan.
@@ -1663,6 +1699,8 @@ pub fn run() {
             list_images,
             resolve_image,
             copy_image_to_story,
+            pick_and_import_image,
+            import_image_bytes,
             list_story_images,
             pick_image_pool,
             pick_folder,

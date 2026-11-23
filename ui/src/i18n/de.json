@@ -783,6 +783,17 @@
     "duplicate_batch_entry": "„{{id}}“ ist in diesem Speichervorgang mehrfach enthalten.",
     "write_failed": "Die Änderung konnte nicht gespeichert werden. Technische Details stehen in der Konsole.",
     "revision_missing": "Die Dateirevision fehlt. Lade die Story neu.",
-    "no_save_target": "Für diesen Entwurf ist kein Speicherziel verfügbar."
+    "no_save_target": "Für diesen Entwurf ist kein Speicherziel verfügbar.",
+    "image_not_supported": "„{{name}}“ ist keine unterstützte Bilddatei (PNG, JPG, GIF, WebP oder SVG).",
+    "image_read_failed": "„{{name}}“ konnte nicht gelesen werden.",
+    "image_dialog_failed": "Die Bildauswahl konnte nicht abgeschlossen werden."
+  },
+  "imageImport": {
+    "button": "Bild aus Datei …",
+    "buttonTip": "Ein Bild von irgendwo auf dem Mac hinzufügen. Es wird in den Ordner „images“ der Story kopiert. Du kannst Bilder auch aus dem Finder hierher ziehen.",
+    "dropHere": "Bilder hier ablegen",
+    "importing": "Bilder werden hinzugefügt …",
+    "skipped_one": "Keine Bilddatei, übersprungen: {{names}}",
+    "skipped_other": "Keine Bilddateien, übersprungen: {{names}}"
   }
 }

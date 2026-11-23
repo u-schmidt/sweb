@@ -24,6 +24,7 @@ import { useEscapeKey } from "../hooks/useEscapeKey";
 import { useImagePool } from "../hooks/useImagePool";
 import { copyImageToStoryIfEnabled } from "../lib/imageCopy";
 import { useImageUsage } from "../hooks/useImageUsage";
+import { ImageDropArea, ImportImageButton } from "./ImageImport";
 import ImageBrowser, { imageAppearance } from "./ImageBrowser";
 
 interface Props {
@@ -71,6 +72,7 @@ export default function ImagesSection({
   const { all, loaded, error: loadError, resolve, reloadStoryImages } = useImagePool(imagePoolPath, storyPath, onLoading);
   const usage = useImageUsage();
   const [copyError, setCopyError] = useState<string | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
   const error = copyError ? t("images.copyWarning", { detail: copyError }) : loadError;
   const [pickerOpen, setPickerOpen] = useState(false);
   // Im Picker ausgewähltes Bild (nur Vorschau, noch nicht angehängt).
@@ -101,6 +103,12 @@ export default function ImagesSection({
     }
   }
 
+  // A freshly added image is selected in the picker, ready to attach.
+  async function showImported(imported: PoolImage[]) {
+    await reloadStoryImages();
+    setPickerHash(imported[imported.length - 1].hash);
+  }
+
   function makeCover(hash: string) {
     if (images[0] === hash) return;
     const rest = images.filter((h) => h !== hash);
@@ -126,7 +134,9 @@ export default function ImagesSection({
       >
         <div className="shrink-0 flex items-center justify-between px-4 h-11 border-b border-line">
           <h3 className="text-sm font-semibold text-ink">{t("imagePicker.chooseFromPool")}</h3>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            {importError && <span role="status" className="text-xs text-red-400 truncate" title={importError}>{importError}</span>}
+            <ImportImageButton storyPath={storyPath} onImported={showImported} onError={setImportError} />
             <button
               onClick={() => setPickerOpen(false)}
               className="text-xs text-ink-secondary hover:text-ink px-3 py-1.5 rounded"
@@ -139,6 +149,7 @@ export default function ImagesSection({
           </div>
         </div>
         <div className="flex-1 min-h-0">
+          <ImageDropArea storyPath={storyPath} onImported={showImported} onError={setImportError}>
           <ImageBrowser
             images={all}
             usage={usage}
@@ -180,6 +191,7 @@ export default function ImagesSection({
             }
             autoFocus
           />
+          </ImageDropArea>
         </div>
       </div>
     </div>

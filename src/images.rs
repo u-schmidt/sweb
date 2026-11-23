@@ -43,6 +43,9 @@ pub enum ImageError {
     StoryImagesUnavailable { path: String, detail: String },
     ImageNotInPool { id: String },
     ImageCopyFailed { detail: String },
+    ImageNotSupported { name: String },
+    ImageReadFailed { name: String, detail: String },
+    ImageDialogFailed { detail: String },
 }
 
 // Der In-Memory-Index: Hash -> Bild-Metadaten.
@@ -259,6 +262,74 @@ pub fn copy_to_story(story_root: &Path, src_path: &Path, hash: &str) -> Result<(
     Ok(())
 }
 
+// ============ Images from outside the pool ============
+// An image file from anywhere (a Finder file, a drop) becomes a story-local
+// image: it is stored as <story>/images/<hash>.<ext> and from then on behaves
+// like any other story image. The pool itself is never written to, because it
+// may belong to another tool (cull keeps its own database about its folder).
+
+// Imports an image file from disk into the story's images folder.
+pub fn import_file_to_story(story_root: &Path, src: &Path, thumb_dir: Option<&Path>) -> Result<PoolImage, ImageError> {
+    let name = src
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| src.display().to_string());
+    if !is_image_file(src) {
+        return Err(ImageError::ImageNotSupported { name });
+    }
+    let bytes = std::fs::read(src).map_err(|error| ImageError::ImageReadFailed { name: name.clone(), detail: error.to_string() })?;
+    import_bytes_to_story(story_root, &name, &bytes, thumb_dir)
+}
+
+// Imports image contents under a file name that only supplies the extension
+// (a drop delivers the bytes, not a path). Importing the same contents twice
+// keeps the existing file.
+pub fn import_bytes_to_story(story_root: &Path, name: &str, bytes: &[u8], thumb_dir: Option<&Path>) -> Result<PoolImage, ImageError> {
+    let Some(ext) = extension_lower(Path::new(name)).filter(|_| is_image_file(Path::new(name))) else {
+        return Err(ImageError::ImageNotSupported { name: name.to_string() });
+    };
+    if bytes.is_empty() {
+        return Err(ImageError::ImageReadFailed { name: name.to_string(), detail: "empty file".to_string() });
+    }
+    let hash = hex_prefix(&Sha256::digest(bytes));
+    let dest_dir = story_root.join(STORY_IMAGES_DIR);
+    std::fs::create_dir_all(&dest_dir)
+        .map_err(|error| ImageError::ImageCopyFailed { detail: format!("{}: {error}", dest_dir.display()) })?;
+    // An existing copy under any image extension already holds these contents.
+    let existing = std::fs::read_dir(&dest_dir).ok().and_then(|entries| {
+        entries.flatten().map(|e| e.path()).find(|p| {
+            is_image_file(p) && p.file_stem().and_then(|s| s.to_str()) == Some(hash.as_str())
+        })
+    });
+    let dest = match existing {
+        Some(path) => path,
+        None => {
+            let dest = dest_dir.join(format!("{hash}.{ext}"));
+            std::fs::write(&dest, bytes)
+                .map_err(|error| ImageError::ImageCopyFailed { detail: format!("{}: {error}", dest.display()) })?;
+            dest
+        }
+    };
+    Ok(story_image_entry(&dest, hash, thumb_dir))
+}
+
+fn story_image_entry(path: &Path, hash: String, thumb_dir: Option<&Path>) -> PoolImage {
+    let meta = std::fs::metadata(path).ok();
+    let mtime = meta.as_ref().and_then(|m| unix_secs(m.modified())).unwrap_or(0);
+    let created_at = meta.as_ref().and_then(|m| unix_secs(m.created())).unwrap_or(mtime);
+    let thumb_path = ensure_thumbnail(path, &hash, thumb_dir);
+    PoolImage {
+        hash,
+        path: path.display().to_string(),
+        filename: path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default(),
+        created_at,
+        thumb_path,
+    }
+}
+
 // Listet alle story-lokal kopierten Bilder. `thumb_dir` wie bei `ImagePool` —
 // dasselbe hash-adressierte Thumbnail-Verzeichnis wird wiederverwendet (ein
 // Bild, das sowohl im Pool als auch story-lokal liegt, teilt sich EIN
@@ -282,21 +353,7 @@ pub fn list_story_images(story_root: &Path, thumb_dir: Option<&Path>) -> Result<
         let Some(hash) = path.file_stem().and_then(|s| s.to_str()) else {
             continue;
         };
-        let hash = hash.to_string();
-        let meta = std::fs::metadata(&path).ok();
-        let mtime = meta.as_ref().and_then(|m| unix_secs(m.modified())).unwrap_or(0);
-        let created_at = meta.as_ref().and_then(|m| unix_secs(m.created())).unwrap_or(mtime);
-        let thumb_path = ensure_thumbnail(&path, &hash, thumb_dir);
-        out.push(PoolImage {
-            hash,
-            path: path.display().to_string(),
-            filename: path
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_default(),
-            created_at,
-            thumb_path,
-        });
+        out.push(story_image_entry(&path, hash.to_string(), thumb_dir));
     }
     Ok(out)
 }
@@ -385,6 +442,55 @@ mod tests {
         assert!(h1.chars().all(|c| c.is_ascii_hexdigit()));
 
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn imports_an_outside_file_into_the_story_images() {
+        let dir = test_dir("import_file");
+        let story = dir.join("story");
+        std::fs::create_dir_all(&story).unwrap();
+        let src = dir.join("Portrait.JPG");
+        std::fs::write(&src, b"jpeg-bytes").unwrap();
+
+        let img = import_file_to_story(&story, &src, None).unwrap();
+        assert_eq!(img.hash, content_hash(&src).unwrap());
+        let dest = story.join(STORY_IMAGES_DIR).join(format!("{}.jpg", img.hash));
+        assert_eq!(std::fs::read(&dest).unwrap(), b"jpeg-bytes");
+        assert_eq!(img.path, dest.display().to_string());
+        // The story listing picks it up like any copied image.
+        let listed = list_story_images(&story, None).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].hash, img.hash);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn importing_the_same_contents_again_keeps_the_existing_copy() {
+        let dir = test_dir("import_twice");
+        let first = import_bytes_to_story(&dir, "a.png", b"same", None).unwrap();
+        // Same bytes under another extension: no second file.
+        let second = import_bytes_to_story(&dir, "b.jpeg", b"same", None).unwrap();
+        assert_eq!(first.hash, second.hash);
+        assert_eq!(first.path, second.path);
+        assert_eq!(std::fs::read_dir(dir.join(STORY_IMAGES_DIR)).unwrap().count(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn refuses_files_that_are_not_images() {
+        let dir = test_dir("import_refused");
+        let src = dir.join("notes.txt");
+        std::fs::write(&src, b"text").unwrap();
+        assert!(matches!(
+            import_file_to_story(&dir, &src, None),
+            Err(ImageError::ImageNotSupported { name }) if name == "notes.txt"
+        ));
+        assert!(matches!(
+            import_bytes_to_story(&dir, "empty.png", b"", None),
+            Err(ImageError::ImageReadFailed { .. })
+        ));
+        assert!(!dir.join(STORY_IMAGES_DIR).exists());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
