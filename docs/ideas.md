@@ -1,6 +1,6 @@
 # Ideas and open points
 
-Ideas that are not built yet, with enough context to pick them up later. Decisions that were made live in [decisions.md](decisions.md); current behavior in [architecture.md](architecture.md).
+Ideas that are not built yet, with enough context to pick them up later. The overview of all planned work is [roadmap.md](roadmap.md). Decisions that were made live in [decisions.md](decisions.md); current behavior in [architecture.md](architecture.md).
 
 ## From the October 2026 save-safety branch
 
@@ -40,3 +40,18 @@ Useful rules from that planner, regardless of whether a review screen comes back
 ### Smaller point from review
 
 If undo comes back: when the newest record's file was deleted, offer nothing instead of showing an error. (The other review finding, refusing saves to a file with no closing `---`, is already handled on `main` in `writer.rs`.)
+
+## cull as an optional image source (agreed 2026-11-23)
+
+cull is a separate image organizer (prompts, star ratings, projects, collections, AI grades). Sweb can use its data, but must work fully without it.
+
+- **Optional.** Settings get a cull section: on/off and the path to cull's database, proposed automatically when the image pool sits in cull's folder. Without cull, nothing of the below appears.
+- **Read only.** Sweb opens cull's database read-only and never writes ratings or anything else back. It works while cull is not running. If cull's schema no longer fits, Sweb says so and shows no cull data.
+- **Matching.** Both hash the file contents with SHA-256; Sweb's short hash is the start of cull's `file_hash`.
+- **Filter row on the Bilder page.** One compact row, only when cull is on: dropdowns for project and collection (default "all", open to tick several), minimum stars (all, at least 1 … 5) and minimum AI grade, plus reset and refresh buttons. The filters apply on top of the existing scope, type chips and search, so they combine everywhere ("in the story" + "Demo 01" works). An image that cull does not know drops out while a cull filter is active.
+- **Stars before AI grade.** cull makes many variants and grades them all; the author's stars overrule the AI grade for images they personally like. Hence two separate filters: "at least N stars" (only rated images) and "AI grade at least N"; the sort order "best first" uses stars, then the AI grade.
+- **Several at once.** Projects and collections can be ticked several at a time; within a group they combine with "or".
+- **cull tab in the side panel.** On the Bilder page, a side panel tab shows the cull details of the selected image (project, stars, AI grade, collections, prompt, model), or says that the image is not from cull.
+- **Freshness.** Read when the Bilder page opens, plus a refresh button.
+- **Typical uses.** "A portrait for Ada from the comic project, at least 3 stars." Or sorting radically in cull first: a collection such as "sweb" or "reference" for single images from any project that should end up in the story.
+- **Later.** The same filters in the image picker at an entity; visual search through cull's API.
