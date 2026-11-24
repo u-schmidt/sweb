@@ -311,8 +311,6 @@
     "context": "Context",
     "path": "Path",
     "empty": "This scene has no linked characters or locations yet.",
-    "others": "Other characters present",
-    "summary": "Summary",
     "editSummary": "Edit summary",
     "noSummary": "No summary yet.",
     "noFocus": "No focus",
@@ -333,7 +331,13 @@
     "forward": "Forward",
     "backToScene": "Back to the current scene",
     "backToCharacter": "Back to the current character",
-    "backToLocation": "Back to the current place"
+    "backToLocation": "Back to the current place",
+    "status": "Status",
+    "role": "Role",
+    "kind": "Kind",
+    "kindPlaceholder": "e.g. species, technology",
+    "partOf": "Part of",
+    "noParent": "nowhere"
   },
   "characterPath": {
     "loading": "Loading…",
@@ -359,7 +363,8 @@
     "tag": "Tag…",
     "addTag": "Add tag",
     "removeTag": "Remove tag “{{tag}}”",
-    "searchOrCreate": "Search or create…"
+    "searchOrCreate": "Search or create…",
+    "change": "Change"
   },
   "event": {
     "edit": "Edit event",

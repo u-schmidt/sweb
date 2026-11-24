@@ -36,6 +36,8 @@ import { STATUS_STAGES, statusStage } from "../lib/statusMeta";
 import { renderMarkdown } from "../lib/markdown";
 import type { SidePanelTab } from "../lib/sidePanel";
 import CodeMirrorEditor from "./CodeMirrorEditor";
+import ImagesSection from "./ImagesSection";
+import { useImagePoolSettings } from "../hooks/imagePoolContext";
 import { CharacterPathTab } from "./CharacterPathTab";
 import type { Entity, Edge, TimelineItem } from "../types";
 
@@ -50,7 +52,6 @@ import { uniqueId } from "../lib/outlineMove";
 import { parseGlossary } from "../lib/glossary";
 import { createFromGlossary, glossaryCandidates, glossaryDocument, glossaryWithout } from "../lib/glossaryPromote";
 
-const AUTOSAVE_DELAY_MS = 800;
 
 // What the Kontext panel shows (its own history) and which entity is the
 // panel's root meanwhile (the open scene, the selected character …).
@@ -103,8 +104,6 @@ export function useKontextTab({
   onNavigateToEntity,
 }: KontextArgs): SidePanelTab | null {
   const { t } = useTranslation();
-  // Welche "weiteren Anwesenden" gerade zur vollen Karte aufgeklappt sind.
-  const [expandedOthers, setExpandedOthers] = useState<Set<string>>(new Set());
 
   // Kept per story and page outside this hook: Schreiben remounts the editor
   // (and with it this hook) on every scene switch, which must not lose the trail.
@@ -129,18 +128,6 @@ export function useKontextTab({
   const goTo = (pos: number) => setNav((n) => ({ ...n, pos: Math.max(0, Math.min(n.items.length - 1, pos)) }));
   const backToRoot = () => { if (rootId) setNav(() => ({ items: [rootId], pos: 0, openScene: rootId })); };
 
-  useEffect(() => {
-    setExpandedOthers(new Set());
-  }, [viewId]);
-
-  function toggleOther(id: string) {
-    setExpandedOthers((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
 
   const rootEntity = rootId ? entities.find((e) => e.id === rootId) : undefined;
   const viewMatches = viewId ? entities.filter((e) => e.id === viewId) : [];
@@ -151,13 +138,14 @@ export function useKontextTab({
   // Ambiguous or missing identity: show the context read-only rather than edit the wrong file.
   const scene = sceneMatches.length === 1 ? sceneMatches[0] : null;
   const isEmpty = !context || (!context.focus && !context.location && context.others.length === 0);
+  const characterColors = useCharacterColors(entities, edges);
   const showViewCard = !(hideRootCard && viewId === rootId);
 
   // Direct links of what the panel shows, scenes in timeline order. A scene
   // shows focus, place and the people present as cards already.
   const sceneOrder = useMemo(() => (timeline ? flattenTimeline(timeline) : []), [timeline]);
   const linkGroups = useMemo(
-    () => (viewId ? entityLinkGroups(viewId, entities, edges, sceneOrder, viewIsScene ? ["focus", "present", "location"] : []) : []),
+    () => (viewId ? entityLinkGroups(viewId, entities, edges, sceneOrder, viewIsScene ? ["focus", "present", "location", "event"] : []) : []),
     [viewId, entities, edges, sceneOrder, viewIsScene],
   );
   const derivedGroups = useMemo(
@@ -212,21 +200,24 @@ export function useKontextTab({
         label: t("sceneContext.context"),
         icon: Layers,
         render: () => (
-          <div className="flex-1 min-h-0 overflow-auto p-3 space-y-3">
+          <div className="flex-1 min-h-0 overflow-auto px-3 pb-3 pt-2">
             {navBar}
             {!viewIsScene && viewEntity && (
               <>
-                {showViewCard && <EntityQuickCard
+                {showViewCard && <PanelSection label={t(`entity.${viewEntity.type}`, { defaultValue: viewEntity.type })}><EntityQuickCard
                   entity={viewEntity}
+                  entities={entities}
+                  onHop={hop}
+                  colorClass={characterColors.get(viewEntity.id)}
                   body={bodies[viewEntity.id] ?? ""}
                   revision={revisions[viewEntity.id] ?? null}
                   storyPath={storyPath}
                   onReload={onReload}
                   onNavigateToEntity={onNavigateToEntity}
-                />}
+                /></PanelSection>}
                 <LinkGroups groups={linkGroups} onHop={hop} entities={entities} relationships={relationshipEditor} />
                 {derivedGroups.length > 0 && (
-                  <div className="space-y-2 border-t border-line pt-3">
+                  <div className={SECTION}>
                     <p className="text-[10px] text-ink-faint">{t("contextLinks.derivedHint")}</p>
                     <LinkGroups groups={derivedGroups} onHop={hop} entities={entities} />
                   </div>
@@ -244,6 +235,8 @@ export function useKontextTab({
                 storyPath={storyPath}
                 onReload={onReload}
                 onOpen={scene.id !== rootId ? onNavigateToEntity : undefined}
+                onHop={hop}
+                characterColors={characterColors}
               />
             )}
 
@@ -251,68 +244,6 @@ export function useKontextTab({
               <p className="text-xs text-ink-faint">
                 {t("sceneContext.empty")}
               </p>
-            )}
-
-            {context?.focus && (
-              <EntityQuickCard
-                entity={context.focus}
-                badge={t("editor.focus")}
-                body={bodies[context.focus.id] ?? ""}
-                revision={revisions[context.focus.id] ?? null}
-                storyPath={storyPath}
-                onReload={onReload}
-                onNavigateToEntity={onNavigateToEntity}
-                onHop={hop}
-              />
-            )}
-
-            {context?.location && (
-              <EntityQuickCard
-                entity={context.location}
-                body={bodies[context.location.id] ?? ""}
-                revision={revisions[context.location.id] ?? null}
-                storyPath={storyPath}
-                onReload={onReload}
-                onNavigateToEntity={onNavigateToEntity}
-                onHop={hop}
-              />
-            )}
-
-            {context && context.others.length > 0 && (
-              <div className="space-y-2">
-                <h4 className="text-[11px] text-ink-muted uppercase tracking-wide px-0.5">
-                  {t("sceneContext.others")}
-                </h4>
-                <div className="flex flex-wrap gap-1.5">
-                  {context.others.map((other) => (
-                    <button
-                      key={other.id}
-                      onClick={() => toggleOther(other.id)}
-                      className={`text-xs px-2 py-1 rounded-full border transition-colors ${
-                        expandedOthers.has(other.id)
-                          ? "border-ink-muted bg-surface-2 text-ink"
-                          : "border-line bg-surface-1 text-ink-secondary hover:border-ink-muted"
-                      }`}
-                    >
-                      {other.title}
-                    </button>
-                  ))}
-                </div>
-                {context.others
-                  .filter((other) => expandedOthers.has(other.id))
-                  .map((other) => (
-                    <EntityQuickCard
-                      key={other.id}
-                      entity={other}
-                      body={bodies[other.id] ?? ""}
-                      revision={revisions[other.id] ?? null}
-                      storyPath={storyPath}
-                      onReload={onReload}
-                      onNavigateToEntity={onNavigateToEntity}
-                      onHop={hop}
-                    />
-                  ))}
-              </div>
             )}
 
             {viewIsScene && <LinkGroups groups={linkGroups} onHop={hop} entities={entities} />}
@@ -324,9 +255,9 @@ export function useKontextTab({
     t,
     rootId,
     context,
+    characterColors,
     scene,
     isEmpty,
-    expandedOthers,
     nav,
     viewId,
     viewEntity,
@@ -481,6 +412,49 @@ function PanelNav({ trail, pos, onGo, onBackToScene, backLabel }: {
 
 // The direct links of what the panel shows; a click shows that entry here.
 // Long groups (Ada has 23 focus scenes) show their first entries and expand on request.
+// The panel is one column of sections, each with the same small label and a
+// hairline above it, so where one part ends and the next begins is plain.
+const SECTION = "border-t border-line pt-3 mt-3 first:border-t-0 first:pt-1 first:mt-0";
+
+function SectionLabel({ label, count, action }: { label: string; count?: number; action?: ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-2 px-0.5 mb-1.5">
+      <h4 className="text-[11px] text-ink-muted uppercase tracking-wide">
+        {label}
+        {count !== undefined && <span className="ml-1.5 text-ink-faint">{count}</span>}
+      </h4>
+      {action}
+    </div>
+  );
+}
+
+function PanelSection({ label, count, action, children }: { label: string; count?: number; action?: ReactNode; children: ReactNode }) {
+  return (
+    <section className={SECTION}>
+      <SectionLabel label={label} count={count} action={action} />
+      {children}
+    </section>
+  );
+}
+
+// Markdown in the narrow panel: shown in full (more about an entry is one
+// click away, see the links), with the file's headings shrunk to fit.
+function PanelMarkdown({ text, empty }: { text: string; empty: string }) {
+  if (!text.trim()) return <p className="text-xs text-ink-faint">{empty}</p>;
+  return (
+    <div className="text-xs text-ink-secondary leading-relaxed [&_h1]:text-[13px] [&_h1]:font-semibold [&_h1]:mt-2 [&_h1]:mb-1 [&_h2]:text-xs [&_h2]:font-semibold [&_h2]:mt-2 [&_h2]:mb-1 [&_h3]:text-xs [&_h3]:mt-1.5 [&_h3]:mb-0.5">
+      {renderMarkdown(text)}
+    </div>
+  );
+}
+
+// A file usually starts with its own title as "# Title"; the panel already
+// names the entry, so that heading is left out there.
+function withoutTitleHeading(body: string, title: string): string {
+  const m = body.match(/^\s*#\s+(.*?)\s*(\r?\n|$)/);
+  return m && m[1].trim().toLowerCase() === title.trim().toLowerCase() ? body.slice(m[0].length).replace(/^\s*\n/, "") : body;
+}
+
 const LINK_GROUP_PREVIEW = 8;
 
 interface RelationshipActions {
@@ -506,14 +480,12 @@ function LinkGroups({ groups, onHop, entities, relationships }: {
   if (shown.length === 0) return null;
   const titleOf = (id?: string) => (id ? entities.find((e) => e.id === id)?.title ?? id : null);
   return (
-    <div className="space-y-3">
+    <>
       {shown.map((group) => {
         const editable = group.key === "relationships" && relationships;
         return (
-          <div key={group.key}>
-            <h4 className="text-[11px] text-ink-muted uppercase tracking-wide px-0.5 mb-1">
-              {t(`contextLinks.${group.key}`)} <span className="text-ink-faint">{group.items.length}</span>
-            </h4>
+          <div key={group.key} className={SECTION}>
+            <SectionLabel label={t(`contextLinks.${group.key}`)} count={group.items.length} />
             <ul>
               {(expanded.has(group.key) ? group.items : group.items.slice(0, LINK_GROUP_PREVIEW)).map(({ entity, note, count, relation }) => {
                 const meta = ENTITY_TYPE_META[entity.type];
@@ -579,7 +551,7 @@ function LinkGroups({ groups, onHop, entities, relationships }: {
           </div>
         );
       })}
-    </div>
+    </>
   );
 }
 
@@ -651,6 +623,9 @@ interface SceneCardProps {
   revisions: Record<string, string>;
   // Set while the panel shows a scene other than the open one.
   onOpen?: (view: string, id: string) => void;
+  // Shows a linked character, place or event in the panel.
+  onHop: (id: string) => void;
+  characterColors: Map<string, string>;
   storyPath: string;
   onReload: () => Promise<void>;
 }
@@ -663,9 +638,10 @@ function SceneCard(props: SceneCardProps) {
   return <BoundSceneCard key={JSON.stringify([props.storyPath, props.scene.id])} {...props} />;
 }
 
-function BoundSceneCard({ scene, entities, body, revision, bodies, revisions, storyPath, onReload, onOpen }: SceneCardProps) {
+function BoundSceneCard({ scene, entities, body, revision, bodies, revisions, storyPath, onReload, onOpen, onHop, characterColors }: SceneCardProps) {
   const { t } = useTranslation();
   const { draft, snapshot } = useEntityDraft({ storyPath, entityKey: scene.id, entity: scene, body, revision, onReload });
+  const pool = useImagePoolSettings();
   // The glossary shares its draft with the Glossar page, so an entry taken
   // over here leaves the glossary the same way, with the same conflict checks.
   const glossaryDoc = glossaryDocument(entities);
@@ -682,7 +658,13 @@ function BoundSceneCard({ scene, entities, body, revision, bodies, revisions, st
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const options = (type: string) => entities.filter((e) => e.type === type).map((e) => ({ id: e.id, title: e.title }));
+  // Characters carry their timeline colour on their icon, as in the outline.
+  const options = (type: string) => entities.filter((e) => e.type === type).map((e) => {
+    const meta = ENTITY_TYPE_META[e.type];
+    const Icon = meta?.icon;
+    const color = (type === "character" ? characterColors.get(e.id)?.split(" ").find((c) => c.startsWith("text-")) : undefined) ?? meta?.color ?? "";
+    return { id: e.id, title: e.title, icon: Icon ? <Icon size={11} className={`shrink-0 ${color}`} /> : undefined };
+  });
 
   // Creates a character or place under the typed name, with the same kind of
   // id as on its own page ("char-…", "loc-…"), and reloads so it can be linked.
@@ -738,60 +720,74 @@ function BoundSceneCard({ scene, entities, body, revision, bodies, revisions, st
   }
 
   return (
-    <div className="border border-line rounded-md p-2.5 space-y-2">
-      <div className="flex items-center gap-1.5">
-        <span className="text-sm font-medium text-ink truncate flex-1">{scene.title}</span>
-        <span className="text-[9px] uppercase tracking-wide text-ink-muted shrink-0">{t("entity.scene")}</span>
-        {onOpen && (
-          <button
-            type="button"
-            onClick={() => onOpen(ENTITY_TYPE_META.scene?.view ?? "scenes", scene.id)}
-            title={t("sceneContext.openInMain")}
-            aria-label={t("sceneContext.openInMain")}
-            className="text-ink-faint hover:text-ink-secondary shrink-0"
-          >
-            <SquareArrowOutUpLeft size={12} />
-          </button>
-        )}
-      </div>
+    <section className={`${SECTION} space-y-2.5`}>
+      <SectionLabel
+        label={t("entity.scene")}
+        action={
+          <span className="flex items-center gap-1">
+            <button
+              onClick={() => { if (abstractEditing) void draft.flush(); setAbstractEditing((e) => !e); }}
+              title={t(abstractEditing ? "markdownEditor.preview" : "sceneContext.editSummary")}
+              aria-label={t(abstractEditing ? "markdownEditor.preview" : "sceneContext.editSummary")}
+              className="text-ink-faint hover:text-ink-muted p-0.5"
+            >
+              {abstractEditing ? <Eye size={11} /> : <Pencil size={11} />}
+            </button>
+            {onOpen && (
+              <button
+                type="button"
+                onClick={() => onOpen(ENTITY_TYPE_META.scene?.view ?? "scenes", scene.id)}
+                title={t("sceneContext.openInMain")}
+                aria-label={t("sceneContext.openInMain")}
+                className="text-ink-faint hover:text-ink-secondary p-0.5"
+              >
+                <SquareArrowOutUpLeft size={12} />
+              </button>
+            )}
+          </span>
+        }
+      />
+      {/* The same order as every entry here: images, name, fields, text. */}
+      <ImagesSection
+        panel="wide"
+        images={scene.images ?? []}
+        imagePoolPath={pool.imagePoolPath}
+        storyPath={storyPath}
+        onChange={(images) => save({ images })}
+        onPickPool={pool.onPickPool}
+        onLoading={pool.onLoading}
+      />
 
-      <div>
-        <div className="flex items-center justify-between">
-          <span className="text-[10px] text-ink-faint">{t("sceneContext.summary")}</span>
-          <button
-            onClick={() => { if (abstractEditing) void draft.flush(); setAbstractEditing((e) => !e); }}
-            title={t(abstractEditing ? "markdownEditor.preview" : "sceneContext.editSummary")}
-            aria-label={t(abstractEditing ? "markdownEditor.preview" : "sceneContext.editSummary")}
-            className="text-ink-faint hover:text-ink-muted p-0.5"
-          >
-            {abstractEditing ? <Eye size={11} /> : <Pencil size={11} />}
-          </button>
-        </div>
-        {abstractEditing ? (
-          <CodeMirrorEditor compact value={snapshot.body} onChange={(value) => draft.edit(value)} autoFocus className="h-32 w-full text-xs" />
-        ) : (
-          <div className="max-h-40 overflow-auto pt-0.5 text-xs text-ink-secondary leading-relaxed">
-            {abstract.trim() ? renderMarkdown(abstract) : <p className="text-ink-faint">{t("sceneContext.noSummary")}</p>}
-          </div>
-        )}
-      </div>
+      {/* The open scene's title stands above the editor already; only a
+          scene reached from here (another one) is named. */}
+      {onOpen && <p className="text-[13px] font-medium text-ink truncate">{scene.title}</p>}
 
-      <div className="space-y-1.5 border-t border-line pt-2 [&_.w-24]:w-16 [&_.text-sm]:text-xs">
-        <EntityPickerField label={t("editor.focus")} value={scene.focus ?? ""} options={options("character")} editing placeholder={t("sceneContext.noFocus")} onChange={(id) => save({ focus: id || undefined })} onCreate={createCharacter} createLabel={createCharacterLabel} {...glossaryCharacters} />
-        <EntityPickerField label={t("entity.location")} value={scene.location ?? ""} options={options("location")} editing placeholder={t("sceneContext.noLocation")} onChange={(id) => save({ location: id || undefined })} onCreate={createLocation} createLabel={createLocationLabel} {...glossaryLocations} />
+      {/* Plain "label: value" rows. A name is a link that shows it here in the
+          panel; changing it is the small button that appears on hover. */}
+      <div className="space-y-0.5 [&_.w-24]:w-16 [&_.text-sm]:text-xs">
+        <StatusField value={scene.status} onChange={(status) => save({ status })} />
+        <EntityPickerField quiet onOpenValue={onHop} label={t("editor.focus")} value={scene.focus ?? ""} options={options("character")} editing placeholder={t("sceneContext.noFocus")} onChange={(id) => save({ focus: id || undefined })} onCreate={createCharacter} createLabel={createCharacterLabel} {...glossaryCharacters} />
+        <EntityPickerField quiet onOpenValue={onHop} label={t("entity.location")} value={scene.location ?? ""} options={options("location")} editing placeholder={t("sceneContext.noLocation")} onChange={(id) => save({ location: id || undefined })} onCreate={createLocation} createLabel={createLocationLabel} {...glossaryLocations} />
         {/* Ein bisheriges "Nach" gehört zum alten Event und wird mit gelöscht — dieselbe Regel wie in ScenesView. */}
-        <EntityPickerField label={t("entity.event")} value={scene.event ?? ""} options={options("event")} editing placeholder={t("sceneContext.noEvent")} onChange={(id) => { if ((id || undefined) !== (scene.event || undefined)) void save({ event: id || undefined, "timeline-after": undefined }); }} />
-        <MultiEntityPickerField label={t("sceneContext.present")} value={scene.characters ?? []} options={options("character")} onChange={(ids) => save({ characters: ids })} onCreate={createCharacter} createLabel={createCharacterLabel} {...glossaryCharacters} />
+        <EntityPickerField quiet onOpenValue={onHop} label={t("entity.event")} value={scene.event ?? ""} options={options("event")} editing placeholder={t("sceneContext.noEvent")} onChange={(id) => { if ((id || undefined) !== (scene.event || undefined)) void save({ event: id || undefined, "timeline-after": undefined }); }} />
+        <MultiEntityPickerField quiet onOpenValue={onHop} label={t("sceneContext.present")} value={scene.characters ?? []} options={options("character")} onChange={(ids) => save({ characters: ids })} onCreate={createCharacter} createLabel={createCharacterLabel} {...glossaryCharacters} />
         <div className="flex items-start gap-2 text-xs">
           <span className="text-ink-muted w-16 shrink-0 pt-0.5">{t("sceneContext.tags")}</span>
           <TagField value={scene.tags ?? []} known={tagsInUse(entities)} onChange={(tags) => save({ tags })} />
         </div>
       </div>
 
+      {/* Its text: the scene's summary (the text of the scene file). */}
+      {abstractEditing ? (
+        <CodeMirrorEditor compact value={snapshot.body} onChange={(value) => draft.edit(value)} autoFocus className="h-32 w-full text-xs" />
+      ) : (
+        <PanelMarkdown text={abstract} empty={t("sceneContext.noSummary")} />
+      )}
+
       <DraftFeedback draft={draft} snapshot={snapshot} showSaved={abstractEditing} />
       {saving && <p className="text-[10px] text-ink-faint">{t("draft.saving")}</p>}
       {error && <p className="text-[10px] text-red-400">{error}</p>}
-    </div>
+    </section>
   );
 }
 
@@ -799,6 +795,8 @@ function BoundSceneCard({ scene, entities, body, revision, bodies, revisions, st
 
 interface CardProps {
   entity: Entity;
+  // For pickers in the fields (the place a place is part of).
+  entities: Entity[];
   badge?: string;
   body: string;
   revision: string | null;
@@ -807,6 +805,8 @@ interface CardProps {
   onNavigateToEntity?: (view: string, id: string) => void;
   // Shows this entity in the Kontext panel itself (its title becomes a link).
   onHop?: (id: string) => void;
+  // A character's colour (as on the timeline), for its icon.
+  colorClass?: string;
 }
 
 // Kompakte Karte für einen Charakter/Ort. Zweiter Anlauf nach Nutzer-Feedback
@@ -839,58 +839,28 @@ function EntityQuickCard(props: CardProps) {
   return <BoundEntityQuickCard key={JSON.stringify([props.storyPath, props.entity.id])} {...props} />;
 }
 
-function BoundEntityQuickCard({ entity, badge, body, revision, storyPath, onReload, onNavigateToEntity, onHop }: CardProps) {
+function BoundEntityQuickCard({ entity, entities, body, revision, storyPath, onReload, onNavigateToEntity, onHop, colorClass }: CardProps) {
   const { t } = useTranslation();
   const { draft, snapshot } = useEntityDraft({ storyPath, entityKey: entity.id, entity, body, revision, onReload });
+  const pool = useImagePoolSettings();
   const meta = ENTITY_TYPE_META[entity.type];
   const Icon = meta?.icon;
-  const isCharacter = entity.type === "character";
-
-  const [role, setRole] = useState(entity.role ?? "");
-  const [roleEditing, setRoleEditing] = useState(false);
   const bodyDraft = snapshot.body;
-  // Gerenderte Markdown-Ansicht (Default) vs. roher CodeMirror-Editor —
-  // dasselbe Edit/Vorschau-Muster wie EditorView, nur kompakt. Strukturierte
-  // Notizen (Bullet-Listen wie "Alter: 28, Wohnort: USA, ...") sind als
-  // Rohtext kaum lesbar; siehe Komponenten-Kommentar unten. Kein zusätzlicher
-  // eingeklappter Zustand mehr (früher: 3-zeiliger Rohtext-Ausschnitt) — der
-  // hat nur einen dritten, schlechter lesbaren Anblick hinzugefügt, ohne
-  // gegenüber der gerenderten Ansicht Platz zu sparen, der wirklich zählt.
   const [bodyEditing, setBodyEditing] = useState(false);
-  const [statusOpen, setStatusOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const statusRef = useRef<HTMLDivElement>(null);
 
-  // Nur bei Entitätswechsel reseeden (nicht bei jedem Tastendruck/Reload) —
-  // dasselbe Muster wie EditorView/SceneVersionFields.
   useEffect(() => {
-    setRole(entity.role ?? "");
-    setRoleEditing(false);
     setBodyEditing(false);
     setError(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entity.id]);
-
-  useEffect(() => {
-    if (!statusOpen) return;
-    function onDocClick(e: MouseEvent) {
-      if (statusRef.current && !statusRef.current.contains(e.target as Node)) setStatusOpen(false);
-    }
-    document.addEventListener("mousedown", onDocClick);
-    return () => document.removeEventListener("mousedown", onDocClick);
-  }, [statusOpen]);
 
   async function save(patch: Partial<Entity>) {
     setSaving(true);
     setError(null);
     try {
       if (!await draft.flush()) throw new Error(t("sceneContext.saveDraftFirst"));
-      await invoke("update_entity", {
-        path: storyPath,
-        entity: { ...entity, ...patch },
-      });
+      await invoke("update_entity", { path: storyPath, entity: { ...entity, ...patch } });
       await onReload();
     } catch (e) {
       setError(String(e));
@@ -899,122 +869,181 @@ function BoundEntityQuickCard({ entity, badge, body, revision, storyPath, onRelo
     }
   }
 
-  function handleRoleChange(value: string) {
-    setRole(value);
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => save({ role: value }), AUTOSAVE_DELAY_MS);
-  }
+  const iconColor = colorClass?.split(" ").find((c) => c.startsWith("text-")) ?? meta?.color ?? "";
+  const description = withoutTitleHeading(bodyDraft, entity.title);
+  const places = entities
+    .filter((e) => e.type === "location" && e.id !== entity.id)
+    .map((e) => ({ id: e.id, title: e.title }));
 
-  function handleBodyChange(value: string) { draft.edit(value); }
-
-  const stage = statusStage(entity.status);
+  const headRow = (
+    <div className="flex items-center gap-1.5 min-w-0">
+      {Icon && <Icon size={13} className={`shrink-0 ${iconColor}`} />}
+      <span className="flex-1 min-w-0 text-[13px] font-medium text-ink truncate">{entity.title}</span>
+      <button
+        onClick={() => onNavigateToEntity?.(meta?.view ?? entity.type, entity.id)}
+        title={t("sceneContext.openInMain")}
+        aria-label={t("sceneContext.openInMain")}
+        className="text-ink-faint hover:text-ink-secondary shrink-0 p-0.5"
+      >
+        <SquareArrowOutUpLeft size={12} />
+      </button>
+    </div>
+  );
+  const fieldRows = (
+    <div className="space-y-0.5 [&_.w-24]:w-16 [&_.text-sm]:text-xs">
+      <StatusField value={entity.status} onChange={(status) => save({ status })} />
+      {entity.type === "character" && (
+        <TextField label={t("sceneContext.role")} value={entity.role ?? ""} placeholder={t("sceneContext.rolePlaceholder")} onSave={(role) => save({ role })} />
+      )}
+      {entity.type === "concept" && (
+        <TextField label={t("sceneContext.kind")} value={entity.kind ?? ""} placeholder={t("sceneContext.kindPlaceholder")} onSave={(kind) => save({ kind })} />
+      )}
+      {entity.type === "location" && (
+        <EntityPickerField
+          quiet
+          onOpenValue={onHop}
+          label={t("sceneContext.partOf")}
+          value={entity.parent ?? ""}
+          options={places}
+          editing
+          placeholder={t("sceneContext.noParent")}
+          onChange={(id) => save({ parent: id || undefined })}
+        />
+      )}
+    </div>
+  );
 
   return (
-    <div className="border border-line rounded-md p-2.5 space-y-1.5">
-      <div className="flex items-center gap-1.5">
-        {Icon && <Icon size={13} className={`shrink-0 ${meta.color}`} />}
-        {onHop ? (
-          <button
-            type="button"
-            onClick={() => onHop(entity.id)}
-            title={t("sceneContext.showHere")}
-            className="text-sm font-medium text-ink truncate flex-1 text-left hover:underline underline-offset-2"
-          >
-            {entity.title}
-          </button>
-        ) : (
-          <span className="text-sm font-medium text-ink truncate flex-1">{entity.title}</span>
-        )}
-        {badge && <span className="text-[9px] uppercase tracking-wide text-amber-400 shrink-0">{badge}</span>}
+    <div className="space-y-2.5">
+      {/* Images, name and fields. A character's portrait stands beside its
+          name and fields; everything else gets a wide cover above them. */}
+      <ImagesSection
+        panel={entity.type === "character" ? "portrait" : "wide"}
+        aside={entity.type === "character" ? <div className="space-y-2">{headRow}{fieldRows}</div> : undefined}
+        images={entity.images ?? []}
+        imagePoolPath={pool.imagePoolPath}
+        storyPath={storyPath}
+        onChange={(images) => save({ images })}
+        onPickPool={pool.onPickPool}
+        onLoading={pool.onLoading}
+      />
+      {entity.type !== "character" && headRow}
+      {entity.type !== "character" && fieldRows}
 
-        <div ref={statusRef} className="relative shrink-0">
-          <button onClick={() => setStatusOpen((o) => !o)} title={t(`status.${stage.key || "new"}`)} className="block p-0.5">
-            <span className={`block w-2 h-2 rounded-full ${stage.dotClass}`} />
-          </button>
-          {statusOpen && (
-            <div className="absolute right-0 top-full mt-1 z-20 border border-line-strong bg-surface-1 rounded shadow-xl overflow-hidden">
-              {STATUS_STAGES.map((s) => (
-                <button
-                  key={s.key}
-                  onClick={() => {
-                    setStatusOpen(false);
-                    save({ status: s.key });
-                  }}
-                  className={`w-full flex items-center gap-1.5 px-2 py-1 text-xs text-left whitespace-nowrap hover:bg-surface-2 ${
-                    s.key === (entity.status ?? "") ? "text-ink" : "text-ink-secondary"
-                  }`}
-                >
-                  <span className={`w-2 h-2 rounded-full shrink-0 ${s.dotClass}`} />
-                  {t(`status.${s.key || "new"}`)}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <button
-          onClick={() => onNavigateToEntity?.(meta?.view ?? entity.type, entity.id)}
-          title={t("sceneContext.openInMain")}
-          aria-label={t("sceneContext.openInMain")}
-          className="text-ink-faint hover:text-ink-secondary shrink-0"
-        >
-          <SquareArrowOutUpLeft size={12} />
-        </button>
-      </div>
-
-      {isCharacter && (
-        roleEditing ? (
-          <input
-            autoFocus
-            value={role}
-            onChange={(e) => handleRoleChange(e.target.value)}
-            onBlur={() => setRoleEditing(false)}
-            onKeyDown={(e) => e.key === "Enter" && setRoleEditing(false)}
-            placeholder={t("sceneContext.rolePlaceholder")}
-            className="w-full bg-surface-0 border border-line-strong rounded px-1.5 py-0.5 text-xs text-ink outline-none focus:border-ink-muted"
-          />
-        ) : (
-          <button
-            onClick={() => setRoleEditing(true)}
-            className="block w-full text-left text-xs text-ink-muted hover:text-ink-secondary truncate"
-          >
-            {role || t("sceneContext.addRole")}
-          </button>
-        )
-      )}
-
-      <div className="-mx-2.5 -mb-2.5 border-t border-line">
-        <div className="flex items-center justify-between px-2.5 pt-1.5">
-          <span className="text-[10px] text-ink-faint">{t("story.description")}</span>
+      {/* 4. Its text, in full. */}
+      <div>
+        <div className="flex justify-end -mb-1">
           <button
             onClick={() => { if (bodyEditing) void draft.flush(); setBodyEditing((e) => !e); }}
             title={t(bodyEditing ? "markdownEditor.preview" : "markdownEditor.edit")}
+            aria-label={t(bodyEditing ? "markdownEditor.preview" : "markdownEditor.edit")}
             className="text-ink-faint hover:text-ink-muted p-0.5"
           >
             {bodyEditing ? <Eye size={11} /> : <Pencil size={11} />}
           </button>
         </div>
         {bodyEditing ? (
-          <CodeMirrorEditor
-            compact
-            value={bodyDraft}
-            onChange={handleBodyChange}
-            autoFocus
-            className="h-56 w-full text-xs"
-          />
+          <CodeMirrorEditor compact value={bodyDraft} onChange={(value) => draft.edit(value)} autoFocus className="h-56 w-full text-xs" />
         ) : (
-          <div className="max-h-56 overflow-auto px-2.5 pb-2 pt-0.5 text-xs text-ink-secondary leading-relaxed">
-            {bodyDraft.trim() ? renderMarkdown(bodyDraft) : (
-              <p className="text-ink-faint">{t("story.noDescription")}</p>
-            )}
-          </div>
+          <PanelMarkdown text={description} empty={t("story.noDescription")} />
         )}
+        <DraftFeedback draft={draft} snapshot={snapshot} showSaved={bodyEditing} />
       </div>
 
-      <DraftFeedback draft={draft} snapshot={snapshot} showSaved={bodyEditing} />
       {saving && <p className="text-[10px] text-ink-faint">{t("draft.saving")}</p>}
       {error && <p className="text-[10px] text-red-400">{error}</p>}
     </div>
+  );
+}
+
+// ───────────────────────── Field rows (scene and entry profiles)
+
+// "Label: value" as a quiet row, the same shape as EntityPickerField's quiet one.
+function FieldRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex items-start gap-2 text-xs min-h-6">
+      <span className="text-ink-muted w-16 shrink-0 pt-0.5">{label}:</span>
+      <div className="flex-1 min-w-0">{children}</div>
+    </div>
+  );
+}
+
+// A short text value; becomes an input on click and saves when left.
+function TextField({ label, value, placeholder, onSave }: { label: string; value: string; placeholder: string; onSave: (value: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(value);
+  useEffect(() => { if (!editing) setText(value); }, [value, editing]);
+  const finish = () => {
+    setEditing(false);
+    if (text.trim() !== value.trim()) onSave(text.trim());
+  };
+  return (
+    <FieldRow label={label}>
+      {editing ? (
+        <input
+          autoFocus
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={finish}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") finish();
+            if (e.key === "Escape") { setText(value); setEditing(false); }
+          }}
+          placeholder={placeholder}
+          className="w-full bg-surface-0 border border-line-strong rounded px-1.5 py-0.5 text-xs text-ink outline-none focus:border-ink-muted"
+        />
+      ) : (
+        <button
+          type="button"
+          onClick={() => setEditing(true)}
+          className={`w-full break-words text-left rounded px-1.5 -mx-1.5 py-0.5 hover:bg-surface-2 ${value ? "text-ink" : "text-ink-faint"}`}
+        >
+          {value || placeholder}
+        </button>
+      )}
+    </FieldRow>
+  );
+}
+
+// The status as a row: its dot and name, a menu to change it.
+function StatusField({ value, onChange }: { value: string | undefined; onChange: (status: string) => void }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [open]);
+  const stage = statusStage(value);
+  return (
+    <FieldRow label={t("sceneContext.status")}>
+      <div ref={ref} className="relative">
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          className="flex items-center gap-1.5 rounded px-1.5 -mx-1.5 py-0.5 text-ink hover:bg-surface-2"
+        >
+          <span className={`w-2 h-2 rounded-full shrink-0 ${stage.dotClass}`} />
+          {t(`status.${stage.key || "new"}`)}
+        </button>
+        {open && (
+          <div className="absolute left-0 top-full mt-1 z-20 border border-line-strong bg-surface-1 rounded shadow-xl overflow-hidden">
+            {STATUS_STAGES.map((s) => (
+              <button
+                key={s.key}
+                onClick={() => { setOpen(false); onChange(s.key); }}
+                className={`w-full flex items-center gap-1.5 px-2 py-1 text-xs text-left whitespace-nowrap hover:bg-surface-2 ${s.key === (value ?? "") ? "text-ink" : "text-ink-secondary"}`}
+              >
+                <span className={`w-2 h-2 rounded-full shrink-0 ${s.dotClass}`} />
+                {t(`status.${s.key || "new"}`)}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </FieldRow>
   );
 }
 

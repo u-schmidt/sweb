@@ -23,6 +23,7 @@ import SettingsPage from "./components/SettingsPage";
 import ImagesPage from "./components/ImagesPage";
 import { ImageUsageContext } from "./hooks/useImageUsage";
 import { ImageFramesContext, useStoryImageFrames } from "./hooks/useImageFrames";
+import { ImagePoolContext } from "./hooks/imagePoolContext";
 import { buildImageUsage } from "./lib/imageUsage";
 import EditorView from "./components/EditorView";
 import WritingDesk, { firstDeskTarget } from "./components/WritingDesk";
@@ -525,6 +526,12 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
   const storyEntities = story?.entities;
   const imageUsage = useMemo(() => buildImageUsage(storyEntities ?? []), [storyEntities]);
   const imageFrames = useStoryImageFrames(storyPath, reloadSignal);
+  const imagePoolContext = useMemo(
+    () => ({ imagePoolPath, onPickPool: pickImagePool, onLoading: setImagePoolLoading }),
+    // pickImagePool is recreated every render but only reads current state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [imagePoolPath],
+  );
   // Tell cull which images this story uses (only while cull runs).
   const cullUsage = useCullUsageSync(story ? storyEntity?.title ?? null : null, imageUsage);
   const storySlug = storyEntity?.slug ?? "";
@@ -718,6 +725,7 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
 
         <ImageUsageContext.Provider value={imageUsage}>
         <ImageFramesContext.Provider value={imageFrames}>
+        <ImagePoolContext.Provider value={imagePoolContext}>
         <div className="flex-1 min-w-0 min-h-0 overflow-auto">
           {error && <p className="text-red-400 text-sm p-6">{t("app.error", { detail: error })}</p>}
 
@@ -852,10 +860,9 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
             </div>
           )}
         </div>
-        </ImageFramesContext.Provider>
-        </ImageUsageContext.Provider>
 
-        {/* Globale Seitenleiste (siehe SidePanel.tsx) — eine Spalte, zeigt
+        {/* Globale Seitenleiste (siehe SidePanel.tsx; innerhalb der
+            Bild-Kontexte, weil das Kontext-Panel Bilder zeigt) — eine Spalte, zeigt
             immer nur einen Tab (Chat oder einen von der aktiven Sicht
             beigesteuerten, siehe lib/sidePanel.ts), siehe
             docs/devlog.md Problem C #8. */}
@@ -869,6 +876,9 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
           chatContext={chatContext}
           chatStoryPath={storyPath ?? ""}
         />
+        </ImagePoolContext.Provider>
+        </ImageFramesContext.Provider>
+        </ImageUsageContext.Provider>
       </div>
 
       {/* Globale Suche (Cmd/Ctrl+K) — siehe CommandPalette.tsx */}

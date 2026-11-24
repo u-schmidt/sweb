@@ -23,6 +23,11 @@ interface Props extends PickerExtrasProps {
   onChange: (ids: string[]) => void;
   placeholder?: string; // Text auf dem "+"-Trigger
   chipClassName?: string; // Akzentfarbe der ausgewählten Chips
+  // Quiet: names as plain, light chips and a small "+" instead of a framed
+  // button (see EntityPickerField's quiet).
+  quiet?: boolean;
+  // Each name a link to that entry (see EntityPickerField's onOpenValue).
+  onOpenValue?: (id: string) => void;
 }
 
 export default function MultiEntityPickerField({
@@ -31,9 +36,12 @@ export default function MultiEntityPickerField({
   options,
   onChange,
   placeholder: placeholderProp,
-  chipClassName = "bg-zinc-200 text-zinc-900 border-zinc-200",
+  chipClassName: chipClassProp,
+  quiet = false,
+  onOpenValue,
   ...extraProps
 }: Props) {
+  const chipClassName = chipClassProp ?? (quiet ? "border-line text-ink-secondary" : "bg-zinc-200 text-zinc-900 border-zinc-200");
   const { t } = useTranslation();
   const placeholder = placeholderProp ?? t("picker.add");
   const [open, setOpen] = useState(false);
@@ -84,14 +92,18 @@ export default function MultiEntityPickerField({
             return (
               <span
                 key={id}
-                className={`text-xs px-2 py-1 rounded border inline-flex items-center gap-1 ${chipClassName}`}
+                className={`group/chip text-xs rounded border inline-flex items-center gap-1 ${quiet ? "px-1.5 py-0.5" : "px-2 py-1"} ${chipClassName}`}
               >
-                {opt.title}
+                {onOpenValue ? (
+                  <button type="button" onClick={() => onOpenValue(id)} className="hover:text-ink hover:underline underline-offset-2">
+                    {opt.title}
+                  </button>
+                ) : opt.title}
                 <button
                   type="button"
                   onClick={() => remove(id)}
                   title={t("picker.remove")}
-                  className="hover:opacity-70"
+                  className={quiet ? "text-ink-faint hover:text-ink opacity-0 group-hover/chip:opacity-100 focus:opacity-100" : "hover:opacity-70"}
                 >
                   <X size={11} />
                 </button>
@@ -113,10 +125,14 @@ export default function MultiEntityPickerField({
           <button
             type="button"
             onClick={() => setOpen((o) => !o)}
-            className="text-xs px-2 py-1 rounded border border-dashed border-line-strong text-ink-secondary hover:border-ink-muted hover:text-ink inline-flex items-center gap-1"
+            title={quiet ? placeholder : undefined}
+            aria-label={quiet ? placeholder : undefined}
+            className={quiet
+              ? "text-xs p-1 rounded text-ink-faint hover:text-ink hover:bg-surface-2 inline-flex items-center"
+              : "text-xs px-2 py-1 rounded border border-dashed border-line-strong text-ink-secondary hover:border-ink-muted hover:text-ink inline-flex items-center gap-1"}
           >
             <Plus size={11} />
-            {placeholder}
+            {!quiet && placeholder}
           </button>
         </div>
 

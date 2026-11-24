@@ -16,7 +16,7 @@ import { useTranslation } from "react-i18next";
  *  später verschoben/entfernt wird.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { convertFileSrc } from "../runtime/tauri";
 import { Image as ImageIcon, Plus, X, FolderOpen, Star, ChevronLeft, ChevronRight } from "lucide-react";
 import type { PoolImage } from "../types";
@@ -44,6 +44,13 @@ interface Props {
   // Titel-Overlay durch den Aufrufer) statt Raster daneben — für die
   // Story-Startseite. Schließt sich mit `compact` gegenseitig aus.
   hero?: boolean;
+  // Kontext-Panel: the cover framed by the image's focus point -- a portrait
+  // beside `aside` (a character's name and fields), or a wide strip for
+  // everything else -- then up to four small thumbnails and a "+" that opens
+  // the picker, where images are also removed or made the cover.
+  panel?: "portrait" | "wide";
+  // panel="portrait": shown to the right of the cover.
+  aside?: ReactNode;
 }
 
 // Kompaktes Thumbnail-Raster: 4 Reihen x 2 Spalten (8 Zellen). Das Cover
@@ -68,6 +75,8 @@ export default function ImagesSection({
   onLoading,
   compact = false,
   hero = false,
+  panel,
+  aside,
 }: Props) {
   const { t } = useTranslation();
   const { all, loaded, error: loadError, resolve, reloadStoryImages } = useImagePool(imagePoolPath, storyPath, onLoading);
@@ -284,6 +293,97 @@ export default function ImagesSection({
         {error && (
           <p className="absolute bottom-1 right-2 text-red-400 text-[10px]">{error}</p>
         )}
+        {pickerModal}
+        {galleryLightbox}
+      </div>
+    );
+  }
+
+  if (panel) {
+    const shown = restHashes.slice(0, 4);
+    const more = restHashes.length - shown.length;
+    const add = () => (imagePoolPath ? setPickerOpen(true) : onPickPool());
+    const addButton = (
+      <button
+        type="button"
+        onClick={add}
+        title={t(imagePoolPath ? "imagePicker.addImage" : "imagePicker.choosePool")}
+        aria-label={t(imagePoolPath ? "imagePicker.addImage" : "imagePicker.choosePool")}
+        className="h-8 w-8 shrink-0 flex items-center justify-center rounded-md border border-dashed border-line hover:border-ink-muted text-ink-faint hover:text-ink-secondary"
+      >
+        {imagePoolPath ? <Plus size={12} /> : <FolderOpen size={12} />}
+      </button>
+    );
+    const thumb = (hash: string, index: number) => {
+      const img = resolve(hash);
+      return img ? (
+        <FramedImage
+          key={hash}
+          hash={img.hash}
+          src={convertFileSrc(img.thumb_path)}
+          alt={img.filename}
+          onClick={() => setGalleryIndex(index)}
+          className={`h-8 w-8 shrink-0 ${imageAppearance(img)} rounded-md border border-line hover:border-ink-muted cursor-pointer`}
+        />
+      ) : (
+        <div key={hash} onClick={() => setGalleryIndex(index)} className="h-8 w-8 shrink-0 flex items-center justify-center rounded-md border border-line text-ink-faint cursor-pointer">
+          <ImageIcon size={11} />
+        </div>
+      );
+    };
+    const coverImg = coverHash ? resolve(coverHash) : undefined;
+    const cover = coverHash && (
+      coverImg ? (
+        panel === "portrait" ? (
+          <FramedImage
+            hash={coverImg.hash}
+            src={convertFileSrc(coverImg.path)}
+            alt={coverImg.filename}
+            onClick={() => setGalleryIndex(0)}
+            className="h-32 w-24 shrink-0 object-cover rounded-md border border-line hover:border-ink-muted cursor-pointer"
+          />
+        ) : (
+          <FramedImage
+            hash={coverImg.hash}
+            src={convertFileSrc(coverImg.path)}
+            alt={coverImg.filename}
+            onClick={() => setGalleryIndex(0)}
+            className="block h-28 w-full object-cover rounded-md border border-line hover:border-ink-muted cursor-pointer"
+          />
+        )
+      ) : (
+        <div onClick={() => setGalleryIndex(0)} className={`${panel === "portrait" ? "h-32 w-24" : "h-28 w-full"} rounded-md shrink-0 flex items-center justify-center border border-line text-ink-faint cursor-pointer`}>
+          <ImageIcon size={16} />
+        </div>
+      )
+    );
+    const row = (
+      <div className="flex items-center gap-1.5 flex-wrap">
+        {shown.map((hash, i) => thumb(hash, i + 1))}
+        {more > 0 && (
+          <button
+            type="button"
+            onClick={() => setGalleryIndex(1 + shown.length)}
+            title={t("imagePicker.moreImages", { count: more })}
+            className="h-8 px-1.5 shrink-0 rounded-md border border-line hover:border-ink-muted text-[11px] text-ink-muted hover:text-ink"
+          >
+            +{more}
+          </button>
+        )}
+        {addButton}
+      </div>
+    );
+    return (
+      <div className="space-y-1.5">
+        {panel === "wide" && cover}
+        {panel === "portrait" && (
+          <div className="flex items-start gap-3">
+            {cover}
+            <div className="flex-1 min-w-0">{aside}</div>
+          </div>
+        )}
+        {row}
+        {error && <p className="text-red-400 text-[10px] break-words">{error}</p>}
         {pickerModal}
         {galleryLightbox}
       </div>

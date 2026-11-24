@@ -45,6 +45,12 @@ interface Props extends PickerExtrasProps {
   // "Hinzufügen"-Triggern (value ist immer "") gibt es nichts zu leeren —
   // Default true erhält das bisherige Verhalten für Feld-Editier-Fälle.
   showClearOption?: boolean;
+  // Quiet: the value reads as plain text (no box) until hovered or clicked,
+  // for dense panels where a column of framed dropdowns is all noise.
+  quiet?: boolean;
+  // With quiet: the value is a link to it (e.g. shows the character in the
+  // Kontext panel); changing it moves to a small button shown on hover.
+  onOpenValue?: (id: string) => void;
 }
 
 export default function EntityPickerField({
@@ -55,6 +61,8 @@ export default function EntityPickerField({
   placeholder: placeholderProp,
   onChange,
   showClearOption = true,
+  quiet = false,
+  onOpenValue,
   ...extraProps
 }: Props) {
   const { t } = useTranslation();
@@ -103,7 +111,32 @@ export default function EntityPickerField({
   return (
     <div className={label ? "flex items-center gap-2 text-sm" : "text-sm"} ref={rootRef}>
       {label && <span className="text-ink-muted w-24 shrink-0">{label}:</span>}
-      <div className={label ? "flex-1 relative" : "relative"}>
+      <div className={label ? "flex-1 relative min-w-0" : "relative"}>
+        {quiet && onOpenValue && value ? (
+          <div className="group/pick flex items-center gap-1 min-w-0">
+            <button
+              type="button"
+              onClick={() => onOpenValue(value)}
+              className="min-w-0 flex items-center gap-1.5 rounded px-1.5 -mx-1.5 py-0.5 text-left text-ink hover:bg-surface-2 hover:underline underline-offset-2"
+            >
+              {selectedOption?.icon}
+              <span className="truncate">{selectedTitle}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setOpen((o) => !o);
+                setQuery("");
+                extras.reset();
+              }}
+              title={t("picker.change")}
+              aria-label={t("picker.change")}
+              className="shrink-0 p-0.5 rounded text-ink-faint hover:text-ink hover:bg-surface-2 opacity-0 group-hover/pick:opacity-100 focus:opacity-100"
+            >
+              <ChevronsUpDown size={12} />
+            </button>
+          </div>
+        ) : (
         <button
           type="button"
           onClick={() => {
@@ -111,14 +144,17 @@ export default function EntityPickerField({
             setQuery("");
             extras.reset();
           }}
-          className="w-full flex items-center justify-between gap-2 bg-surface-0 border border-line-strong rounded px-2 py-1 text-left text-ink hover:border-ink-muted focus:border-ink-muted outline-none"
+          className={quiet
+            ? "group/pick w-full flex items-center justify-between gap-2 rounded px-1.5 -mx-1.5 py-0.5 text-left text-ink hover:bg-surface-2 outline-none focus-visible:bg-surface-2"
+            : "w-full flex items-center justify-between gap-2 bg-surface-0 border border-line-strong rounded px-2 py-1 text-left text-ink hover:border-ink-muted focus:border-ink-muted outline-none"}
         >
           <span className={`flex items-center gap-1.5 min-w-0 ${selectedTitle ? "" : "text-ink-faint"}`}>
             {selectedOption?.icon}
             <span className="truncate">{selectedTitle || placeholder}</span>
           </span>
-          <ChevronsUpDown size={12} className="text-ink-faint shrink-0" />
+          <ChevronsUpDown size={12} className={`text-ink-faint shrink-0 ${quiet ? "opacity-0 group-hover/pick:opacity-100" : ""}`} />
         </button>
+        )}
 
         {open && (
           <div className="absolute z-20 mt-1 w-full bg-surface-1 border border-line-strong rounded shadow-xl overflow-hidden">

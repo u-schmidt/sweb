@@ -311,8 +311,6 @@
     "context": "Kontext",
     "path": "Pfad",
     "empty": "Diese Szene hat noch keine verknüpften Charaktere oder Orte.",
-    "others": "Weitere Anwesende",
-    "summary": "Kurzfassung",
     "editSummary": "Kurzfassung bearbeiten",
     "noSummary": "Noch keine Kurzfassung.",
     "noFocus": "Kein Fokus",
@@ -333,7 +331,13 @@
     "forward": "Vor",
     "backToScene": "Zur aktuellen Szene",
     "backToCharacter": "Zur aktuellen Figur",
-    "backToLocation": "Zum aktuellen Ort"
+    "backToLocation": "Zum aktuellen Ort",
+    "status": "Status",
+    "role": "Rolle",
+    "kind": "Art",
+    "kindPlaceholder": "z. B. Spezies, Technik",
+    "partOf": "Teil von",
+    "noParent": "nirgends"
   },
   "characterPath": {
     "loading": "Lädt…",
@@ -359,7 +363,8 @@
     "tag": "Tag…",
     "addTag": "Tag hinzufügen",
     "removeTag": "Tag „{{tag}}“ entfernen",
-    "searchOrCreate": "Suchen oder neu anlegen…"
+    "searchOrCreate": "Suchen oder neu anlegen…",
+    "change": "Ändern"
   },
   "event": {
     "edit": "Event bearbeiten",
