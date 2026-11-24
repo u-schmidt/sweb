@@ -32,6 +32,7 @@ import { applyCullFilter, countCull, cullFilterActive, NO_CULL_FILTER, sortByCul
 import { useCull } from "../hooks/useCull";
 import CullFilterBar, { CullDetails } from "./CullFilterBar";
 import { usePublishSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
+import type { ChatImage } from "../lib/chatImageContext";
 
 const SCOPE_KEY = "sweb.imagesPageScope";
 const SORT_KEY = "sweb.imagesPageSort";
@@ -99,9 +100,12 @@ interface Props {
   onNavigateToEntity: (view: string, id: string) => void;
   entities: Entity[];
   onReload: () => Promise<void>;
+  // The selected image as chat context (see lib/chatImageContext.ts); null
+  // when nothing is selected or the page closes.
+  onChatImageChange?: (image: ChatImage | null) => void;
 }
 
-export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, onImagePoolLoading, onNavigate, onNavigateToEntity, entities, onReload }: Props) {
+export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, onImagePoolLoading, onNavigate, onNavigateToEntity, entities, onReload, onChatImageChange }: Props) {
   const { t, i18n } = useTranslation();
   const number = useMemo(() => new Intl.NumberFormat(i18n.resolvedLanguage), [i18n.resolvedLanguage]);
   const { all, loaded, error, reloadStoryImages } = useImagePool(imagePoolPath, storyPath, onImagePoolLoading);
@@ -191,6 +195,35 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
   );
 
   const selectedCull = selectedHash ? cull.byHash.get(selectedHash) : undefined;
+
+  // Tell the chat which image is selected, with its file in the agent's view.
+  const selectedImage = selectedHash ? all.find((img) => img.hash === selectedHash) : undefined;
+  const selectedUses = selectedHash ? usage.get(selectedHash) : undefined;
+  useEffect(() => {
+    if (!onChatImageChange) return;
+    if (!selectedImage) {
+      onChatImageChange(null);
+      return;
+    }
+    let current = true;
+    const report = (resolved: { path: string; mapped: boolean } | null) => {
+      if (current) {
+        onChatImageChange({
+          hash: selectedImage.hash,
+          filename: selectedImage.filename,
+          agentPath: resolved?.path ?? null,
+          agentPathUnmapped: resolved ? !resolved.mapped : undefined,
+          uses: selectedUses ?? [],
+          cull: selectedCull,
+        });
+      }
+    };
+    invoke<{ path: string; mapped: boolean }>("resolve_agent_path", { path: selectedImage.path })
+      .then(report)
+      .catch(() => report(null));
+    return () => { current = false; };
+  }, [onChatImageChange, selectedImage, selectedUses, selectedCull]);
+  useEffect(() => () => onChatImageChange?.(null), [onChatImageChange]);
   const cullTabs = useMemo<SidePanelTab[]>(
     () => cull.enabled ? [{ id: "cull", label: "cull", icon: Aperture, render: () => <CullDetails info={selectedCull} hasSelection={!!selectedHash} /> }] : [],
     [cull.enabled, selectedCull, selectedHash],

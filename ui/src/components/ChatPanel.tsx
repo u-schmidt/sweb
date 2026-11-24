@@ -974,7 +974,7 @@ export default function ChatPanel({
           {contextSummary.map((line, index) => <p key={index} className="break-words">{line}</p>)}
           <details className="mt-1">
             <summary className="cursor-pointer text-ink-faint hover:text-ink-secondary">{t("chat.technical")}</summary>
-            <p className="mt-1 break-all">{contextDetails}</p>
+            <p className="mt-1 break-all whitespace-pre-wrap">{contextDetails}</p>
           </details>
         </div>
       )}

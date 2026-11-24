@@ -104,7 +104,8 @@
     "viewContext": "View: {{view}}",
     "textContext": "Text: {{title}}",
     "selectionContext": "Selection: {{title}}",
-    "close": "Close"
+    "close": "Close",
+    "imageContext": "Image: {{image}}"
   },
   "search": {
     "placeholder": "Search story titles and text…",

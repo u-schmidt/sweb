@@ -47,3 +47,14 @@ Ein Codeblock mit der Sprache `cull`, darin genau ein JSON-Objekt:
 - **Mehrere Varianten:** ein Block pro Variante, jeweils mit eigenem Prompt. Jeder Block bekommt eine eigene Karte.
 - **Erklärungen außerhalb des Blocks.** Im Block steht nur gültiges JSON: doppelte Anführungszeichen, keine Kommentare, kein abschließendes Komma.
 - Einen fertigen Prompt, den der Nutzer nur umformuliert haben will, ebenfalls als `cull`-Block zurückgeben, damit er ihn direkt senden kann.
+
+## Ausgewähltes Bild im Kontext
+
+Wählt der Nutzer auf der Bilder-Seite ein Bild aus, steht im Kontext ein Block „Ausgewähltes Bild (Bilder-Seite): …“. Darin stehen, soweit bekannt:
+- wo das Bild in der Story verwendet wird
+- was cull dazu weiß: Projekt, Collections, Sterne (vom Nutzer), KI-Note mit Teilnoten, der Prompt, das Modell und die KI-Kritik
+- der Pfad zur Bilddatei: `Bilddatei für dich: <Pfad>`, wenn ein Pfad-Mapping passt; sonst der Mac-Pfad mit dem Hinweis, dass du ihn vermutlich nicht erreichst. Dann einmal versuchen, und wenn die Datei fehlt, ohne Bild weiterarbeiten.
+
+Damit kannst du zum Beispiel:
+- **aus dem Bild eine Beschreibung schreiben** (Charakter, Ort, Kleidung). Wenn der Pfad da ist und du Bilder ansehen kannst, sieh dir das Bild selbst an. Sonst stütz dich auf Prompt und Kritik und sag dazu, dass du das Bild nicht gesehen hast.
+- **den Prompt verbessern**, mit der KI-Kritik als Hinweis, was nicht gepasst hat. Den neuen Prompt gibst du wieder als `cull`-Block aus, mit derselben Collection, wenn das Bild schon in einer ist.

@@ -26,6 +26,7 @@ import EditorView from "./components/EditorView";
 import WritingDesk, { firstDeskTarget } from "./components/WritingDesk";
 import type { Selection } from "./components/CodeMirrorEditor";
 import type { Settings, StoryData } from "./types";
+import { imageContextSummary, imageContextText, type ChatImage } from "./lib/chatImageContext";
 
 // Menschenlesbare Labels für den Chat-Kontext ("Ansicht: …") — die internen
 // View-Keys (siehe Sidebar.tsx NAV_ITEMS) sind für den Agenten-Kontext sonst
@@ -105,6 +106,8 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
   // konfigurierten agent_path_mappings umgerechnet). Wird bei jeder
   // storyPath-Änderung neu geladen; ohne Mappings = identisch zu storyPath.
   const [agentStoryPath, setAgentStoryPath] = useState<string | null>(null);
+  // The image selected on the Bilder page, reported by ImagesPage.
+  const [chatImage, setChatImage] = useState<ChatImage | null>(null);
   // Rechnet den Story-Pfad in den Agenten-Pfad um (Docker-Mount-Mapping).
   useEffect(() => {
     if (!storyPath) {
@@ -524,7 +527,10 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
         active: currentView === "editor" && id === activeEntityId,
       }))
     : [];
-  const chatContext = [
+  // The image selected on the Bilder page goes with every chat message while
+  // that page is open (see lib/chatImageContext.ts).
+  const shownChatImage = currentView === "images" ? chatImage : null;
+  const chatContextLine = [
     `Ansicht: ${VIEW_LABELS[currentView] ?? (currentView === "editor" ? "Schreiben" : currentView)}`,
     storyEntity ? `Story: ${storyEntity.title}` : null,
     // Der Story-Pfad, den der Agent sehen kann (Container-Pfad, über die
@@ -539,11 +545,13 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
   ]
     .filter(Boolean)
     .join(" | ");
+  const chatContext = shownChatImage ? `${chatContextLine}\n\n${imageContextText(shownChatImage)}` : chatContextLine;
 
   const chatContextSummary = [
     t("app.viewContext", { view: viewLabel(currentView) }),
     storyEntity ? `Story: ${storyEntity.title}` : null,
     editorEntity ? t("app.textContext", { title: editorResolution?.displayTitle }) : focused ? t("app.selectionContext", { title: focused.title }) : null,
+    shownChatImage ? t("app.imageContext", { image: imageContextSummary(shownChatImage) }) : null,
   ].filter((line): line is string => line !== null);
   const chatContextDetails = [
     t("app.viewContext", { view: viewLabel(currentView) }),
@@ -554,7 +562,7 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
       : focused
         ? t("chat.focusedEntry", { type: focused.type, title: focused.title, id: focused.id })
         : null,
-  ].filter(Boolean).join(" | ");
+  ].filter(Boolean).join(" | ") + (shownChatImage ? `\n\n${imageContextText(shownChatImage)}` : "");
 
   return (
     <div className="h-screen overflow-hidden flex flex-col bg-surface-0 text-ink">
@@ -807,6 +815,7 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
               onNavigateToEntity={goToEntity}
               entities={story.entities}
               onReload={() => loadStory(storyPath ?? "")}
+              onChatImageChange={setChatImage}
             />
           )}
 

@@ -277,11 +277,9 @@ fn save_settings(app: tauri::AppHandle, settings: Settings) -> Result<(), Settin
 // Docker-Container und kann mit /Users/name/...-Pfaden nichts anfangen — er
 // braucht den /workspace/...-Pfad. Ohne Mappings (leer) wird der Pfad
 // unverändert zurückgegeben (Agent läuft nativ / kein Mount nötig).
-#[tauri::command]
-fn resolve_agent_story_path(app: tauri::AppHandle, path: String) -> Result<String, SettingsError> {
-    let settings = load_settings(app)?;
-    let mappings = settings.agent_path_mappings.unwrap_or_default();
-    for m in &mappings {
+// Der Pfad in Container-Sicht, wenn ein Mapping auf ihn passt.
+fn map_agent_path(mappings: &[PathMapping], path: &str) -> Option<String> {
+    for m in mappings {
         if m.host.is_empty() {
             continue;
         }
@@ -289,12 +287,44 @@ fn resolve_agent_story_path(app: tauri::AppHandle, path: String) -> Result<Strin
         if path == m.host || path.starts_with(&format!("{}/", m.host.trim_end_matches('/'))) {
             let rest = path[m.host.len()..].trim_start_matches('/');
             let container_base = m.container.trim_end_matches('/');
-            return Ok(if rest.is_empty() {
+            return Some(if rest.is_empty() {
                 container_base.to_string()
             } else {
                 format!("{container_base}/{rest}")
             });
         }
+    }
+    None
+}
+
+// A file path (e.g. an image the chat talks about) in the agent's view.
+// `mapped` is false when mappings exist but none fits: then the Mac path is
+// passed on as it is, and the chat context says it may not be reachable.
+// Without any mappings the agent runs natively and the path simply fits.
+#[derive(Serialize)]
+struct AgentPath {
+    path: String,
+    mapped: bool,
+}
+
+#[tauri::command]
+fn resolve_agent_path(app: tauri::AppHandle, path: String) -> Result<AgentPath, SettingsError> {
+    let mappings = load_settings(app)?.agent_path_mappings.unwrap_or_default();
+    if mappings.iter().all(|m| m.host.is_empty()) {
+        return Ok(AgentPath { path, mapped: true });
+    }
+    Ok(match map_agent_path(&mappings, &path) {
+        Some(mapped) => AgentPath { path: mapped, mapped: true },
+        None => AgentPath { path, mapped: false },
+    })
+}
+
+#[tauri::command]
+fn resolve_agent_story_path(app: tauri::AppHandle, path: String) -> Result<String, SettingsError> {
+    let settings = load_settings(app)?;
+    let mappings = settings.agent_path_mappings.unwrap_or_default();
+    if let Some(mapped) = map_agent_path(&mappings, &path) {
+        return Ok(mapped);
     }
     // Mappings sind konfiguriert, aber keins hat gegriffen — der Agent
     // bekommt gleich den unveränderten Mac-Pfad, mit dem er im Container
@@ -1837,6 +1867,7 @@ pub fn run() {
             load_settings,
             save_settings,
             resolve_agent_story_path,
+            resolve_agent_path,
             list_chat_sessions,
             save_chat_session,
             delete_chat_session,
@@ -1990,6 +2021,21 @@ fn watcher_loop(handle: tauri::AppHandle) {
 #[cfg(test)]
 mod connection_error_tests {
     use super::*;
+
+    #[test]
+    fn maps_paths_by_prefix_only() {
+        let mappings = vec![
+            PathMapping { host: "".into(), container: "/x".into() },
+            PathMapping { host: "/Users/u/Documents/Programming".into(), container: "/workspace/programming/".into() },
+        ];
+        assert_eq!(
+            map_agent_path(&mappings, "/Users/u/Documents/Programming/cull/data/images/ab.png").as_deref(),
+            Some("/workspace/programming/cull/data/images/ab.png")
+        );
+        assert_eq!(map_agent_path(&mappings, "/Users/u/Documents/Programming").as_deref(), Some("/workspace/programming"));
+        assert_eq!(map_agent_path(&mappings, "/Users/u/Documents/ProgrammingOld/a.png"), None);
+        assert_eq!(map_agent_path(&mappings, "/Users/u/Pictures/a.png"), None);
+    }
 
     #[test]
     fn invalid_settings_do_not_expose_json_values() {

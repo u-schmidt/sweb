@@ -1137,6 +1137,15 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     case "load_cull_data":
       if (args.dbPath !== "/mock/cull.db") throw { code: "cull_unreadable", path: args.dbPath, detail: "not found" };
       return structuredClone(MOCK_CULL);
+    case "resolve_agent_story_path":
+      return args.path;
+    // As if only the mock folders were mounted for the agent, under /workspace.
+    case "resolve_agent_path":
+      // The mock pool's images are data URLs, not files.
+      if (String(args.path).startsWith("data:")) throw { code: "settings_directory_unavailable" };
+      return String(args.path).startsWith("/mock/")
+        ? { path: `/workspace${args.path}`, mapped: true }
+        : { path: args.path, mapped: false };
     case "load_cull_choices":
       if (args.dbPath !== "/mock/cull.db") throw { code: "cull_unreadable", path: args.dbPath, detail: "not found" };
       return { presets: ["Comic 01", "Anime"], projects: ["Demo 03", "Examples"], collections: ["AI Characters", "Favourites"] };
