@@ -114,7 +114,7 @@ export default function SceneVersionFields({
               value={parts.beats}
               onChange={(v) => onFieldChange("beats", v)}
               placeholder={"1. ..."}
-              className="h-full w-full font-mono text-sm"
+              className="h-full w-full text-sm"
               firstLineOffset={frontmatterLines + offsets.beats}
             />
           </div>
@@ -144,7 +144,7 @@ export default function SceneVersionFields({
             value={parts.prose}
             onChange={(v) => onFieldChange("prose", v)}
             autoFocus
-            className="h-full w-full font-mono"
+            className="h-full w-full"
             initialScrollAnchor={initialScrollAnchor}
             onScrollAnchorChange={onScrollAnchorChange}
             initialSelection={initialSelection}

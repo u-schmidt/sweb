@@ -7,6 +7,7 @@
 import { useEffect, useState, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { SETTINGS_SAVED_EVENT } from "../lib/settingsEvents";
+import { applyEditorFont, EDITOR_FONTS, normalizeEditorFont, type EditorFont } from "../lib/editorFont";
 import { applyLanguage, languageOptions, normalizeLanguage } from "../i18n";
 import { invoke } from "../runtime/tauri";
 import { applyTheme } from "../lib/theme";
@@ -44,6 +45,7 @@ const EMPTY: Settings = {
   cull_db_path: null,
   cull_url: null,
   theme: "dark",
+  editor_font: null,
   language: null,
   api_key: null,
   api_base_url: null,
@@ -327,6 +329,28 @@ export default function SettingsPage() {
               />
             </div>
           </label>
+          <div className="mt-3">
+            <label htmlFor="editor-font" className="text-ink-muted text-xs">{t("settings.editorFont")}</label>
+            <div className="mt-1">
+              <Dropdown
+                id="editor-font"
+                value={normalizeEditorFont(draft.editor_font)}
+                options={(Object.keys(EDITOR_FONTS) as EditorFont[]).map((font) => ({ value: font, label: t(`settings.editorFonts.${font}`) }))}
+                showEmptyOption={false}
+                onChange={(v) => {
+                  setDraft((d) => ({ ...d, editor_font: v }));
+                  applyEditorFont(v); // Live-Vorschau wie beim Farbschema
+                }}
+                className="w-full"
+              />
+            </div>
+            <p
+              className="mt-2 rounded border border-line bg-surface-1 px-3 py-2 text-sm text-ink leading-relaxed"
+              style={{ fontFamily: "var(--editor-font)" }}
+            >
+              {t("settings.editorFontSample")}
+            </p>
+          </div>
           <div className="mt-3">
             <label htmlFor="ui-language" className="text-ink-muted text-xs">{t("settings.language")}</label>
             <div className="mt-1">

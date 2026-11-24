@@ -184,7 +184,8 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
           },
           "&.cm-focused": { outline: "none" },
           ".cm-scroller": {
-            fontFamily: "inherit",
+            // The writing font from the settings (lib/editorFont.ts).
+            fontFamily: "var(--editor-font, ui-monospace, monospace)",
             lineHeight: "1.625",
             overflow: autoHeight ? "visible" : "auto",
           },

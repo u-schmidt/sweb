@@ -143,3 +143,9 @@ html, body {
     box-shadow: -12px 0 28px rgb(0 0 0 / 25%);
   }
 }
+
+/* The writing font (Settings → Darstellung, see lib/editorFont.ts), for
+   every multi-line text field. CodeMirror editors take it from their theme. */
+.font-editor {
+  font-family: var(--editor-font, ui-monospace, SFMono-Regular, Menlo, monospace);
+}

@@ -1149,7 +1149,7 @@ export default function ChatPanel({
             }}
             placeholder={t("chat.input")}
             rows={4}
-            className="w-full bg-transparent border-0 px-3 pt-2 pb-1 text-sm text-ink focus:outline-none resize-none"
+            className="font-editor w-full bg-transparent border-0 px-3 pt-2 pb-1 text-sm text-ink focus:outline-none resize-none"
           />
           <div className="flex items-center justify-between px-2 pb-1.5 pt-0.5">
             <span className="text-[10px] text-ink-faint truncate" title={model ?? undefined}>

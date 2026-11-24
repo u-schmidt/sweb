@@ -149,6 +149,8 @@ export interface Settings {
   // Where cull's server answers, for handing prompts over; empty = cull's default.
   cull_url: string | null;
   theme: string;
+  // Font of the multi-line text fields, see lib/editorFont.ts.
+  editor_font: string | null;
   language: string | null;
   api_key: string | null;
   api_base_url: string | null;

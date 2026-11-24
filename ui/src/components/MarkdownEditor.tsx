@@ -101,7 +101,7 @@ function BoundMarkdownEditor({ title, initialBody, entity, entityKey, storyPath,
             value={body}
             onChange={handleChange}
             autoFocus
-            className="flex-1 w-full min-h-0 font-mono"
+            className="flex-1 w-full min-h-0"
             placeholder={t("markdownEditor.placeholder")}
           />
         ) : (

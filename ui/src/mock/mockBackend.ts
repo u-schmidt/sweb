@@ -144,6 +144,7 @@ let settings: Record<string, any> = {
   cull_url: null,
   git_versioning_enabled: true,
   theme: "dark",
+  editor_font: null,
   api_key: null,
   api_base_url: null,
   chat_session_warning_threshold: 20,

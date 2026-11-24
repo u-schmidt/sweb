@@ -448,7 +448,7 @@ function BoundEditorView({
                   value={body.slice(hiddenLead.length)}
                   onChange={(value) => handleChange(hiddenLead + value)}
                   autoFocus
-                  className="h-full w-full font-mono"
+                  className="h-full w-full"
                   placeholder={t("markdownEditor.placeholder")}
                   initialScrollAnchor={initialScrollAnchor}
                   onScrollAnchorChange={onScrollAnchorChange}

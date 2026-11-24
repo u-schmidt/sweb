@@ -316,7 +316,7 @@ export default function EventModal({ storyPath, storySlug, items, scenes, editin
               onChange={(e) => setDescription(e.target.value)}
               rows={3}
               placeholder={t("event.descriptionPlaceholder")}
-              className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:border-ink-muted outline-none resize-none"
+              className="font-editor w-full bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:border-ink-muted outline-none resize-none"
             />
           </div>
 

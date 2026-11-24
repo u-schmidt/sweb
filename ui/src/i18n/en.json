@@ -48,7 +48,17 @@
     "cullUrl": "cull address",
     "cullUrlHint": "Where the chat sends prompts for cull. Empty = http://127.0.0.1:8280.",
     "unsaved": "Unsaved changes",
-    "saveShortcut": "Save (⌘S)"
+    "saveShortcut": "Save (⌘S)",
+    "editorFont": "Writing font",
+    "editorFontSample": "Two days. Two days in which the transit camp has settled into a kind of order.",
+    "editorFonts": {
+      "mono": "Monospace (as before)",
+      "system": "System font",
+      "newyork": "New York",
+      "charter": "Charter",
+      "iowan": "Iowan Old Style",
+      "georgia": "Georgia"
+    }
   },
   "nav": {
     "story": "Story",

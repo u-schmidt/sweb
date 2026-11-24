@@ -153,6 +153,10 @@ struct Settings {
     // Darstellung; aktuell nur "dark" (Sweb ist dunkel), als Feld vorbereitet.
     #[serde(default)]
     theme: String,
+    // Schrift der mehrzeiligen Textfelder (siehe ui/src/lib/editorFont.ts);
+    // leer = bisherige Monospace.
+    #[serde(default)]
+    editor_font: Option<String>,
     #[serde(default)]
     language: Option<String>,
     // API-Key für den Hermes-API-Server (Port 8643), den das Chat-Sidepanel

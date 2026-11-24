@@ -48,7 +48,17 @@
     "cullUrl": "cull-Adresse",
     "cullUrlHint": "Hierhin schickt der Chat Prompts für cull. Leer = http://127.0.0.1:8280.",
     "unsaved": "Ungespeicherte Änderungen",
-    "saveShortcut": "Speichern (⌘S)"
+    "saveShortcut": "Speichern (⌘S)",
+    "editorFont": "Schrift zum Schreiben",
+    "editorFontSample": "Zwei Tage. Zwei Tage, in denen sich das Übergangslager in eine Art Ordnung gefügt hat.",
+    "editorFonts": {
+      "mono": "Monospace (bisher)",
+      "system": "Systemschrift",
+      "newyork": "New York",
+      "charter": "Charter",
+      "iowan": "Iowan Old Style",
+      "georgia": "Georgia"
+    }
   },
   "nav": {
     "story": "Story",

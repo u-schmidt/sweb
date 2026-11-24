@@ -62,7 +62,7 @@ export default function SceneNotesTab({ draft, frontmatterLines }: { draft: Edit
             if (next !== null) draft.edit(next);
           }}
           placeholder={t("editor.notesPlaceholder")}
-          className="h-full w-full font-mono text-sm"
+          className="h-full w-full text-sm"
           firstLineOffset={frontmatterLines + (offsets?.notes ?? 0)}
           initialScrollAnchor={remembered.scrollAnchor}
           onScrollAnchorChange={(pos) => { remembered.scrollAnchor = pos; }}
