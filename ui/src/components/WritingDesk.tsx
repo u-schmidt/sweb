@@ -29,6 +29,7 @@ import { invoke } from "../runtime/tauri";
 import { ChevronDown, ChevronRight, Pencil, Plus, Trash2, Unlink, X } from "lucide-react";
 import type { Edge, Entity, TimelineItem } from "../types";
 import { buildManuscript, resolveChapterScenes, type ManuscriptEntry } from "../lib/manuscriptChapter";
+import { statusStage } from "../lib/statusMeta";
 import { planChapterMove, planSceneMove, renamedSceneId, uniqueId } from "../lib/outlineMove";
 import { editorDraftStore } from "../lib/draftStore";
 import ConfirmDeleteInline from "./shared/ConfirmDeleteInline";
@@ -47,6 +48,8 @@ interface Props {
   activeEntityId: string | null;
   // null closes the editor (e.g. after deleting the only scene).
   onOpen: (entityKey: string | null) => void;
+  // A chapter's name opens its overview (images, status, description, scenes).
+  onOpenChapter?: (chapterId: string) => void;
   onReload: () => Promise<void>;
   children: ReactNode;
 }
@@ -85,7 +88,7 @@ export function firstDeskTarget(entities: Entity[]): string | null {
   return null;
 }
 
-export default function WritingDesk({ entities, edges, bodies, storyPath, storySlug, activeEntityId, onOpen, onReload, children }: Props) {
+export default function WritingDesk({ entities, edges, bodies, storyPath, storySlug, activeEntityId, onOpen, onOpenChapter, onReload, children }: Props) {
   const { t, i18n } = useTranslation();
   const number = useMemo(() => new Intl.NumberFormat(i18n.resolvedLanguage), [i18n.resolvedLanguage]);
   const outline = useMemo(() => buildOutline(entities, bodies), [entities, bodies]);
@@ -503,16 +506,33 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
                   onDrop={(e) => { if (!chapterDragId) return; e.preventDefault(); e.stopPropagation(); dropChapter(chapter.id); }}
                   className={`group flex items-center pr-2 border-t-2 ${chapterDrop === chapter.id ? "border-ink-secondary" : "border-transparent"} ${chapterDragId === chapter.id ? "opacity-40" : ""}`}
                 >
+                  {/* The arrow folds the chapter; its name opens the chapter's
+                      overview (and unfolds it). */}
                   <button
                     onClick={() => toggleChapter(chapter.id)}
-                    onDoubleClick={() => { setTitle(chapter.title); setAdding({ kind: "rename", chapterId: chapter.id }); }}
                     aria-expanded={open}
-                    title={chapter.title}
-                    className="flex-1 min-w-0 flex items-center gap-1.5 pl-2 py-1.5 text-left text-xs font-semibold text-ink-secondary hover:text-ink cursor-pointer"
+                    aria-label={t(open ? "writing.collapseChapter" : "writing.expandChapter", { title: chapter.title })}
+                    className="shrink-0 pl-2 pr-0.5 py-1.5 text-ink-muted hover:text-ink"
                   >
-                    {open ? <ChevronDown size={12} className="shrink-0" /> : <ChevronRight size={12} className="shrink-0" />}
+                    {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                  </button>
+                  <button
+                    onClick={() => {
+                      if (!open) toggleChapter(chapter.id);
+                      if (onOpenChapter) onOpenChapter(chapter.id);
+                    }}
+                    onDoubleClick={() => { setTitle(chapter.title); setAdding({ kind: "rename", chapterId: chapter.id }); }}
+                    title={t("writing.openChapter", { title: chapter.title })}
+                    className={`flex-1 min-w-0 flex items-center gap-1.5 pl-1 py-1.5 text-left text-xs font-semibold cursor-pointer ${
+                      activeEntityId === chapter.id ? "text-ink" : "text-ink-secondary hover:text-ink"
+                    }`}
+                  >
                     <span className="text-ink-muted tabular-nums shrink-0">{index + 1}</span>
                     <span className="truncate">{chapter.title}</span>
+                    <span
+                      className={`shrink-0 w-1.5 h-1.5 rounded-full ${statusStage(chapter.status).dotClass}`}
+                      title={t(`status.${statusStage(chapter.status).key || "new"}`)}
+                    />
                   </button>
                   <button
                     onClick={() => { setTitle(chapter.title); setAdding({ kind: "rename", chapterId: chapter.id }); }}

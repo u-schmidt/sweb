@@ -271,7 +271,10 @@
     "undoMissing": "The scene or its original chapter no longer exists.",
     "undoReassigned": "The scene has been assigned to a chapter in the meantime.",
     "start": "Create a chapter on the left to start writing.",
-    "chooseScene": "Choose a scene on the left."
+    "chooseScene": "Choose a scene on the left.",
+    "openChapter": "Chapter overview: {{title}}",
+    "expandChapter": "Expand {{title}}",
+    "collapseChapter": "Collapse {{title}}"
   },
   "editor": {
     "missingNamedEntity": "Entry “{{id}}” not found.",
@@ -337,7 +340,8 @@
     "kind": "Kind",
     "kindPlaceholder": "e.g. species, technology",
     "partOf": "Part of",
-    "noParent": "nowhere"
+    "noParent": "nowhere",
+    "summaryHeading": "Summary"
   },
   "characterPath": {
     "loading": "Loading…",
@@ -936,5 +940,15 @@
     "newCollection": "There is no collection “{{name}}” yet; cull creates it.",
     "tags": "Tags",
     "tagsPlaceholder": "comma-separated"
+  },
+  "overview": {
+    "label": "Overview",
+    "tip": "Steckbrief: images, details, summary, notes, beats and text at a glance",
+    "beats": "Beats",
+    "noBeats": "No beats yet.",
+    "text": "Text",
+    "noText": "No text yet.",
+    "chapterScenes": "Scenes · {{count}} · {{words}} words",
+    "noScenes": "No scenes in this chapter yet."
   }
 }

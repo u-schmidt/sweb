@@ -21,7 +21,7 @@ import { useTranslation } from "react-i18next";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "../runtime/tauri";
-import { AlertCircle, Check, Eye, Loader2, StickyNote, Pencil, RefreshCw, Scissors, Search } from "lucide-react";
+import { AlertCircle, Check, Eye, Loader2, StickyNote, Pencil, RefreshCw, Scissors, Search, LayoutList } from "lucide-react";
 import { renderMarkdown } from "../lib/markdown";
 import { editorDraftStore, type DraftStatus } from "../lib/draftStore";
 import { editorDraftKey } from "../lib/editorDraft";
@@ -32,6 +32,8 @@ import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from ".
 import SceneVersionFields from "./SceneVersionFields";
 import { useSceneContextRailTabs } from "./SceneContextRail";
 import SceneNotesTab from "./SceneNotesTab";
+import EntityOverview from "./EntityOverview";
+import { storedEditorMode, storeEditorMode, type EditorMode } from "../lib/editorMode";
 import { splitSceneId } from "../lib/outlineMove";
 import { requestSidePanelTab, usePublishSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
 import type { Entity, Edge } from "../types";
@@ -107,7 +109,12 @@ function BoundEditorView({
   // documents don't open with an empty first line and the file stays as it was.
   const hiddenLead = body.startsWith("\r\n") ? "\r\n" : body.startsWith("\n") ? "\n" : "";
   const structuredResetKey = snapshot.resetVersion;
-  const [mode, setMode] = useState<"edit" | "preview">("edit");
+  // Remembered across texts (see lib/editorMode.ts).
+  const [mode, setModeState] = useState<EditorMode>(() => storedEditorMode());
+  const setMode = (next: EditorMode) => {
+    setModeState(next);
+    storeEditorMode(next);
+  };
   const [refreshing, setRefreshing] = useState(false);
   const plainEditorRef = useRef<CodeMirrorEditorHandle>(null);
   // Offenes "Szene teilen" an einer Trennlinie (siehe startSplit/confirmSplit).
@@ -311,6 +318,16 @@ function BoundEditorView({
           >
             <Eye size={11} /> {t("markdownEditor.preview")}
           </button>
+          <button
+            onClick={() => setMode("overview")}
+            title={t("overview.tip")}
+            aria-pressed={mode === "overview"}
+            className={`px-2 py-1 text-xs inline-flex items-center gap-1 ${
+              mode === "overview" ? "bg-surface-2 text-ink" : "text-ink-muted hover:text-ink-secondary"
+            }`}
+          >
+            <LayoutList size={11} /> {t("overview.label")}
+          </button>
         </div>
         <button
           onClick={manualRefresh}
@@ -441,6 +458,23 @@ function BoundEditorView({
                 />
               )}
             </div>
+          </div>
+        </div>
+      ) : mode === "overview" ? (
+        <div className="flex-1 w-full overflow-auto p-6">
+          <div className="max-w-3xl mx-auto">
+            <EntityOverview
+              entity={entity}
+              entities={entities}
+              edges={edges}
+              bodies={bodies}
+              revisions={revisions}
+              storyPath={storyPath}
+              onReload={onReload}
+              onNavigateToEntity={onNavigateToEntity}
+              versionBody={body}
+              versionParts={sceneVersionParts}
+            />
           </div>
         </div>
       ) : (

@@ -31,6 +31,7 @@ import type { Selection } from "./components/CodeMirrorEditor";
 import type { Settings, StoryData } from "./types";
 import { imageContextSummary, imageContextText, type ChatImage } from "./lib/chatImageContext";
 import { useCullUsageSync } from "./hooks/useCullUsageSync";
+import { storeEditorMode } from "./lib/editorMode";
 
 // Menschenlesbare Labels für den Chat-Kontext ("Ansicht: …") — die internen
 // View-Keys (siehe Sidebar.tsx NAV_ITEMS) sind für den Agenten-Kontext sonst
@@ -224,7 +225,26 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
     setNavHistory((h) => pushStation(h, here(), target));
   }
 
+  // Scenes and chapters are looked at in Schreiben now: a link to one opens
+  // its overview there (a scene through the text it shows, its selected
+  // version). Without such a text the old page still takes it.
+  function overviewKey(view: string, id: string): string | null {
+    if (!story) return null;
+    if (view === "chapters") return story.entities.some((e) => e.type === "chapter" && e.id === id) ? id : null;
+    if (view !== "scenes") return null;
+    const scene = story.entities.find((e) => e.type === "scene" && e.id === id);
+    const versions = story.entities.filter((e) => e.type === "scene-version" && e.scene === id);
+    const version = versions.find((v) => v.id === scene?.["selected-version"]) ?? versions[0];
+    return version ? `${id}::${version.id}` : null;
+  }
+
   function goToEntity(view: string, id: string) {
+    const overview = overviewKey(view, id);
+    if (overview) {
+      storeEditorMode("overview");
+      openEditor(overview);
+      return;
+    }
     recordJump({ view, entityId: id });
     setFocusRequest({ view, id });
     setCurrentView(view);
@@ -809,6 +829,7 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
               storySlug={storySlug}
               activeEntityId={activeEntityId}
               onOpen={switchDeskEntity}
+              onOpenChapter={(id) => { storeEditorMode("overview"); switchDeskEntity(id); }}
               onReload={() => loadStory(storyPath ?? "")}
             >
               {activeEntityId ? (

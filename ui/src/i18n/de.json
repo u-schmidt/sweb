@@ -271,7 +271,10 @@
     "undoMissing": "Szene oder ursprüngliches Kapitel ist nicht mehr vorhanden.",
     "undoReassigned": "Die Szene wurde inzwischen einem Kapitel zugeordnet.",
     "start": "Lege links ein Kapitel an, um mit dem Schreiben zu beginnen.",
-    "chooseScene": "Wähle links eine Szene."
+    "chooseScene": "Wähle links eine Szene.",
+    "openChapter": "Kapitelüberblick: {{title}}",
+    "expandChapter": "{{title}} aufklappen",
+    "collapseChapter": "{{title}} zuklappen"
   },
   "editor": {
     "missingNamedEntity": "Entität „{{id}}“ nicht gefunden.",
@@ -337,7 +340,8 @@
     "kind": "Art",
     "kindPlaceholder": "z. B. Spezies, Technik",
     "partOf": "Teil von",
-    "noParent": "nirgends"
+    "noParent": "nirgends",
+    "summaryHeading": "Zusammenfassung"
   },
   "characterPath": {
     "loading": "Lädt…",
@@ -936,5 +940,15 @@
     "newCollection": "Collection „{{name}}“ gibt es noch nicht, cull legt sie an.",
     "tags": "Tags",
     "tagsPlaceholder": "durch Kommas getrennt"
+  },
+  "overview": {
+    "label": "Überblick",
+    "tip": "Steckbrief: Bilder, Angaben, Zusammenfassung, Notizen, Beats und Text auf einen Blick",
+    "beats": "Beats",
+    "noBeats": "Noch keine Beats.",
+    "text": "Text",
+    "noText": "Noch kein Text.",
+    "chapterScenes": "Szenen · {{count}} · {{words}} Wörter",
+    "noScenes": "Noch keine Szenen in diesem Kapitel."
   }
 }

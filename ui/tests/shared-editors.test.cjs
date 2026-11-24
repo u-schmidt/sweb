@@ -58,7 +58,7 @@ function harness(writeOverride) {
     '../lib/sceneVersion': fields, '../../lib/sceneVersion': fields, '../lib/editorDraft': identity, '../lib/commandError': load('lib/commandError.ts'),
     '../lib/markdown': { renderMarkdown: value => value }, '../../lib/markdown': { renderMarkdown: value => value },
     '../lib/editorEntity': load('lib/editorEntity.ts'), './SceneContextRail': { useSceneContextRailTabs: () => [] },
-    '../lib/sidePanel': { usePublishSidePanelTabs: () => {}, requestSidePanelTab: id => tabRequests.push(id) }, './SceneNotesTab': { default: 'SceneNotesTab' }, '../lib/outlineMove': { splitSceneId: () => 'scene-new' }, './SceneVersionFields': { default: 'SceneVersionFields' },
+    '../lib/sidePanel': { usePublishSidePanelTabs: () => {}, requestSidePanelTab: id => tabRequests.push(id) }, './SceneNotesTab': { default: 'SceneNotesTab' }, './EntityOverview': { default: 'EntityOverview' }, '../lib/editorMode': { storedEditorMode: () => 'edit', storeEditorMode: () => {} }, '../lib/outlineMove': { splitSceneId: () => 'scene-new' }, './SceneVersionFields': { default: 'SceneVersionFields' },
     './shared/DraftFeedback': { default: 'DraftFeedback' }, './DraftFeedback': { default: 'DraftFeedback' },
     './CodeMirrorEditor': { default: 'CodeMirrorEditor' }, '../CodeMirrorEditor': { default: 'CodeMirrorEditor' },
     '../lib/statusMeta': { statusStage: () => ({ key: '' }) }, '../hooks/useEscapeKey': { useEscapeKey: () => {} },
