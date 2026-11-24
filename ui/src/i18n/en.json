@@ -486,7 +486,6 @@
     "create": "Create glossary",
     "newDocument": "New glossary document",
     "editRaw": "Edit Markdown",
-    "noCategories": "No categories found. Choose “Edit Markdown” and add a heading such as <code>## Heading</code>.",
     "saveConflict": "Draft retained. Resolve the external conflict first.",
     "noEntries": "No entries yet.",
     "deletePrompt": "Delete this entry?",
@@ -499,7 +498,13 @@
     "promoteEntry": "Convert to a character, location, or concept",
     "promoteTitle": "Convert glossary entry",
     "promote": "Convert",
-    "promoteDescription": "Description (becomes the entry’s main text)"
+    "promoteDescription": "Description (becomes the entry’s main text)",
+    "category": {
+      "people": "People",
+      "terms": "Terms",
+      "places": "Places"
+    },
+    "ownCategory": "own category"
   },
   "imageScope": {
     "story": "In this story",

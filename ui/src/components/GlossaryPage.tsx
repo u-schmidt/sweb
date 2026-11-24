@@ -1,4 +1,4 @@
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 /** GlossaryPage — eigene Sicht für das Glossar-Dokument (type: document,
  *  role: glossary). Anders als World-Lore/Guidelines (einmal geschrieben,
  *  selten angefasst) ist das Glossar ein "lebendes" Dokument — ständig neue
@@ -19,8 +19,8 @@ import DocumentModal from "./DocumentModal";
 import MarkdownEditor from "./MarkdownEditor";
 import ConfirmDeleteInline from "./shared/ConfirmDeleteInline";
 import EntityPickerField from "./shared/EntityPickerField";
-import { parseGlossary, serializeGlossary, type GlossarySection } from "../lib/glossary";
-import { createFromGlossary, PROMOTE_TARGETS, promoteTypeForHeading, type PromoteType } from "../lib/glossaryPromote";
+import { parseGlossary, serializeGlossary, shownSections, withCategorySection, type GlossarySection, type ShownSection } from "../lib/glossary";
+import { createFromGlossary, PROMOTE_TARGETS, promoteTypeForSection, type PromoteType } from "../lib/glossaryPromote";
 import { slugify } from "../lib/slugify";
 import { draftErrorMessage } from "../lib/commandError";
 
@@ -61,8 +61,18 @@ export default function GlossaryPage({ entities, bodies, revisions, storyPath, s
     return draft.flush();
   }
 
-  function addEntry(sectionIndex: number, name: string, description: string) {
-    const sections = parsed.sections.map((s, i) =>
+  // A fixed category the file doesn't have yet gets its heading with the
+  // first entry (see lib/glossary.ts).
+  function addEntry(shown: ShownSection, name: string, description: string) {
+    let base = parsed.sections;
+    let sectionIndex = shown.index;
+    if (sectionIndex === null) {
+      if (!shown.category) return Promise.resolve(false);
+      const added = withCategorySection(base, shown.category);
+      base = added.sections;
+      sectionIndex = added.index;
+    }
+    const sections = base.map((s, i) =>
       i === sectionIndex ? { ...s, items: [...s.items, { kind: "entry" as const, name, description }] } : s
     );
     return persist(sections);
@@ -143,10 +153,9 @@ export default function GlossaryPage({ entities, bodies, revisions, storyPath, s
   }
 
   const q = query.trim().toLowerCase();
-  const visibleSections = parsed.sections
-    .map((section, index) => ({
+  const visibleSections = shownSections(parsed)
+    .map((section) => ({
       section,
-      index,
       entries: section.items
         .map((item, itemIndex) => ({ item, itemIndex }))
         .filter(({ item }) => item.kind === "text" || matchesQuery(item, q))
@@ -180,24 +189,22 @@ export default function GlossaryPage({ entities, bodies, revisions, storyPath, s
         />
       </div>
 
-      {parsed.sections.length === 0 && (
-        <p className="text-sm text-ink-faint">
-          <Trans i18nKey="glossary.noCategories" components={{ code: <code className="bg-surface-2 rounded px-1" /> }} />
-        </p>
-      )}
-
       <div className="space-y-6">
-        {visibleSections.map(({ section, index, entries }) => (
-          <GlossarySectionView
-            key={`${section.heading}-${index}`}
-            section={section}
-            entries={entries}
-            onAdd={(name, description) => addEntry(index, name, description)}
-            onUpdate={(itemIndex, name, description) => updateEntry(index, itemIndex, name, description)}
-            onDelete={(itemIndex) => deleteEntry(index, itemIndex)}
-            onPromote={(itemIndex) => setPromoting({ sectionIndex: index, itemIndex })}
-          />
-        ))}
+        {visibleSections.map(({ section, entries }) => {
+          const index = section.index ?? -1;
+          return (
+            <GlossarySectionView
+              key={section.category ?? `${section.heading}-${index}`}
+              title={section.category ? t(`glossary.category.${section.category}`) : section.heading}
+              ownCategory={!section.category}
+              entries={entries}
+              onAdd={(name, description) => addEntry(section, name, description)}
+              onUpdate={(itemIndex, name, description) => updateEntry(index, itemIndex, name, description)}
+              onDelete={(itemIndex) => deleteEntry(index, itemIndex)}
+              onPromote={(itemIndex) => setPromoting({ sectionIndex: index, itemIndex })}
+            />
+          );
+        })}
       </div>
 
       <DraftFeedback draft={draft} snapshot={snapshot} />
@@ -224,7 +231,7 @@ export default function GlossaryPage({ entities, bodies, revisions, storyPath, s
             <PromoteEntryModal
               name={item.name}
               description={item.description}
-              defaultType={promoteTypeForHeading(section.heading)}
+              defaultType={promoteTypeForSection(section.heading)}
               entities={entities}
               onCancel={() => setPromoting(null)}
               onPromote={(type, id, title, description) =>
@@ -247,14 +254,17 @@ function sortKey(item: { kind: "entry"; name: string; description: string } | { 
 }
 
 function GlossarySectionView({
-  section,
+  title,
+  ownCategory,
   entries,
   onAdd,
   onUpdate,
   onDelete,
   onPromote,
 }: {
-  section: GlossarySection;
+  // The category's name as shown (fixed categories translated).
+  title: string;
+  ownCategory: boolean;
   entries: { item: GlossarySection["items"][number]; itemIndex: number }[];
   onAdd: (name: string, description: string) => Promise<boolean>;
   onUpdate: (itemIndex: number, name: string, description: string) => Promise<boolean>;
@@ -306,7 +316,8 @@ function GlossarySectionView({
   return (
     <section>
       <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide mb-2">
-        {section.heading}
+        {title}
+        {ownCategory && <span className="ml-2 normal-case tracking-normal font-normal text-ink-faint">{t("glossary.ownCategory")}</span>}
       </h2>
       <div className="border border-line rounded-lg bg-surface-1/30 divide-y divide-line">
         {entries.length === 0 && (

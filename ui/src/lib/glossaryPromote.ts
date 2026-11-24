@@ -4,7 +4,7 @@
  *  description as its text, then remove the entry from the glossary. */
 
 import { invoke } from "../runtime/tauri";
-import { parseGlossary, serializeGlossary, type ParsedGlossary } from "./glossary";
+import { categoryOfHeading, parseGlossary, serializeGlossary, type GlossaryCategory, type ParsedGlossary } from "./glossary";
 import type { Entity } from "../types";
 
 // Target type per promotion, with the id prefix the entity pages use and the
@@ -16,7 +16,21 @@ export const PROMOTE_TARGETS = {
 } as const;
 export type PromoteType = keyof typeof PROMOTE_TARGETS;
 
-// Only a guess (category headings are free text for now): German compounds
+// What an entry of each fixed category becomes (see glossary.ts).
+export const CATEGORY_PROMOTE_TYPE: Record<GlossaryCategory, PromoteType> = {
+  people: "character",
+  terms: "concept",
+  places: "location",
+};
+
+// The type an entry under this heading becomes: fixed by its category, and
+// only guessed for an own category (any other heading).
+export function promoteTypeForSection(heading: string): PromoteType {
+  const category = categoryOfHeading(heading);
+  return category ? CATEGORY_PROMOTE_TYPE[category] : promoteTypeForHeading(heading);
+}
+
+// For own categories only a guess, from the heading's wording: German compounds
 // ("Nebenpersonen", "Handlungsorte") count, English words that merely contain
 // the letters ("Sports", "Personal") don't.
 export function promoteTypeForHeading(heading: string): PromoteType {
@@ -45,7 +59,7 @@ export interface GlossaryCandidate {
 export function glossaryCandidates(parsed: ParsedGlossary, type: PromoteType): GlossaryCandidate[] {
   const out: GlossaryCandidate[] = [];
   parsed.sections.forEach((section, sectionIndex) => {
-    if (promoteTypeForHeading(section.heading) !== type) return;
+    if (promoteTypeForSection(section.heading) !== type) return;
     section.items.forEach((item, itemIndex) => {
       if (item.kind === "entry" && item.name.trim()) out.push({ sectionIndex, itemIndex, name: item.name.trim(), description: item.description.trim() });
     });

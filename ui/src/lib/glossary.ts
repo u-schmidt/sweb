@@ -74,3 +74,79 @@ export function serializeGlossary(preamble: string, sections: GlossarySection[])
   }
   return blocks.join("\n\n") + "\n";
 }
+
+// ── Fixed categories ──
+// Three known categories with stable keys. The file keeps plain headings
+// (new glossaries get "Personen", "Begriffe", "Orte", see writer.rs); these
+// and their usual German and English names are recognised on reading, so a
+// glossary written by hand or in Obsidian still fits. The page shows them
+// translated, always all three, and adding to one the file lacks creates its
+// heading. Other headings stay as they are: own categories, shown after them.
+
+export type GlossaryCategory = "people" | "terms" | "places";
+export const GLOSSARY_CATEGORIES: readonly GlossaryCategory[] = ["people", "terms", "places"];
+
+// The heading a category gets when Sweb adds it to the file.
+export const CATEGORY_HEADINGS: Record<GlossaryCategory, string> = {
+  people: "Personen",
+  terms: "Begriffe",
+  places: "Orte",
+};
+
+const CATEGORY_NAMES: Record<GlossaryCategory, string[]> = {
+  people: ["personen", "person", "figuren", "charaktere", "people", "persons", "characters"],
+  terms: ["begriffe", "begriff", "konzepte", "konzept", "terms", "term", "concepts", "concept"],
+  places: ["orte", "ort", "schauplätze", "places", "locations"],
+};
+
+export function categoryOfHeading(heading: string): GlossaryCategory | null {
+  const name = heading.trim().toLowerCase();
+  return GLOSSARY_CATEGORIES.find((c) => CATEGORY_NAMES[c].includes(name)) ?? null;
+}
+
+export interface ShownSection {
+  // null: an own category (any other heading).
+  category: GlossaryCategory | null;
+  // Position in parsed.sections; null while the file has no such heading yet.
+  index: number | null;
+  heading: string;
+  items: GlossaryItem[];
+}
+
+// The sections as the page shows them: the three categories first, in fixed
+// order (the first section of each; an empty one if the file has none), then
+// every other section in file order -- a second "Personen" included.
+export function shownSections(parsed: ParsedGlossary): ShownSection[] {
+  const first = new Map<GlossaryCategory, number>();
+  parsed.sections.forEach((section, index) => {
+    const category = categoryOfHeading(section.heading);
+    if (category && !first.has(category)) first.set(category, index);
+  });
+  const fixed: ShownSection[] = GLOSSARY_CATEGORIES.map((category) => {
+    const index = first.get(category);
+    return index === undefined
+      ? { category, index: null, heading: CATEGORY_HEADINGS[category], items: [] }
+      : { category, index, heading: parsed.sections[index].heading, items: parsed.sections[index].items };
+  });
+  const firstIndexes = new Set(first.values());
+  const others: ShownSection[] = parsed.sections
+    .map((section, index) => ({ section, index }))
+    .filter(({ index }) => !firstIndexes.has(index))
+    .map(({ section, index }) => ({ category: null, index, heading: section.heading, items: section.items }));
+  return [...fixed, ...others];
+}
+
+// Adds the heading of a category the file doesn't have yet, next to the other
+// categories in their fixed order. Returns the sections and the new index.
+export function withCategorySection(sections: GlossarySection[], category: GlossaryCategory): { sections: GlossarySection[]; index: number } {
+  const order = GLOSSARY_CATEGORIES.indexOf(category);
+  const placed = sections
+    .map((section, index) => ({ rank: categoryOfHeading(section.heading), index }))
+    .filter((s): s is { rank: GlossaryCategory; index: number } => s.rank !== null)
+    .map(({ rank, index }) => ({ order: GLOSSARY_CATEGORIES.indexOf(rank), index }));
+  const later = placed.find((p) => p.order > order);
+  const earlier = placed.filter((p) => p.order < order).pop();
+  const at = later ? later.index : earlier ? earlier.index + 1 : 0;
+  const next = [...sections.slice(0, at), { heading: CATEGORY_HEADINGS[category], items: [] }, ...sections.slice(at)];
+  return { sections: next, index: at };
+}

@@ -175,13 +175,13 @@ title: "World-Lore"
 
 Body = der eigentliche Inhalt (Markdown-Text). Welche Rolle eine `document`-Datei hat (World-Lore, Guidelines oder Glossar), sagt **nicht** der Typ, sondern die Referenz in der Story-Datei (`world-lore: [<id>]` / `guidelines: [<id>]` / `glossary: [<id>]`). Pro Story gibt es höchstens je eine Instanz jeder Rolle.
 
-**Glossar-Konvention:** freies Nachschlagewerk für Dinge, die zu klein für eine eigene Entitäts-Datei sind (Nebenfiguren, die nur einmal auftauchen; Ein-Zeiler-Begriffe). Body ist in `## Kategorie`-Abschnitte gegliedert (vorbelegt mit `Personen`/`Begriffe`/`Orte`, aber frei umbenennbar/erweiterbar — nichts im Code sucht explizit nach diesen drei Namen, jede `## Heading` wird als eigener Abschnitt erkannt). Einträge als Zeile im Muster:
+**Glossar-Konvention:** freies Nachschlagewerk für Dinge, die zu klein für eine eigene Entitäts-Datei sind (Nebenfiguren, die nur einmal auftauchen; Ein-Zeiler-Begriffe). Body ist in `## Kategorie`-Abschnitte gegliedert. Drei Kategorien sind fest: `## Personen`, `## Begriffe`, `## Orte` — genau diese Überschriften verwenden (Sweb erkennt auch People/Characters, Konzepte/Terms/Concepts, Places/Locations, schreibt aber selbst die deutschen). Sweb zeigt sie immer und weiß daraus, was ein Eintrag beim Hochziehen wird (Personen → Character, Orte → Location, Begriffe → Concept). Andere `## Überschriften` sind erlaubt und bleiben eigene Kategorien, sollten aber die Ausnahme sein. Einträge als Zeile im Muster:
 
 ```
 - **Anna "Anni" Vogt** - Paul Kellers aktuelle Freundin, hängt gern bei seinen Eltern ab.
 ```
 
-d.h. `- **Name** - Beschreibung` (Trennzeichen `-`, `–` oder `—` gehen alle). Einträge sind rein textuell auffindbar (Volltext/Suche in der UI) — sie werden NICHT über eine `id` referenziert wie andere Entitäten und tauchen nicht im Beziehungs-Graph auf. Wächst ein Glossar-Eintrag zu etwas Substantiellerem heran, wird er manuell zu einer echten Character-/Concept-Datei "hochgezogen" (kein automatisierter Promote-Weg).
+d.h. `- **Name** - Beschreibung` (Trennzeichen `-`, `–` oder `—` gehen alle). Einträge sind rein textuell auffindbar (Volltext/Suche in der UI) — sie werden NICHT über eine `id` referenziert wie andere Entitäten und tauchen nicht im Beziehungs-Graph auf. Wächst ein Glossar-Eintrag zu etwas Substantiellerem heran, zieht der Nutzer ihn in Sweb zu einer echten Character-/Location-/Concept-Datei hoch (Glossar-Seite oder Kontext-Karte); der Eintrag verschwindet dabei aus dem Glossar.
 
 ### Story (`type: story`) — genau EINE pro Story
 

@@ -486,7 +486,6 @@
     "create": "Glossar anlegen",
     "newDocument": "Neues Glossar-Dokument",
     "editRaw": "Rohtext bearbeiten",
-    "noCategories": "Keine Kategorien gefunden. Lege über „Rohtext bearbeiten“ eine Überschrift wie <code>## Überschrift</code> an.",
     "saveConflict": "Entwurf erhalten — externen Konflikt zuerst lösen",
     "noEntries": "Noch keine Einträge.",
     "deletePrompt": "Eintrag löschen?",
@@ -499,7 +498,13 @@
     "promoteEntry": "Zu Charakter/Ort/Konzept hochstufen",
     "promoteTitle": "Zu Entität hochstufen",
     "promote": "Hochstufen",
-    "promoteDescription": "Beschreibung (wird zum Fließtext)"
+    "promoteDescription": "Beschreibung (wird zum Fließtext)",
+    "category": {
+      "people": "Personen",
+      "terms": "Begriffe",
+      "places": "Orte"
+    },
+    "ownCategory": "eigene Kategorie"
   },
   "imageScope": {
     "story": "In der Story",
