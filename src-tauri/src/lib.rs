@@ -1761,8 +1761,72 @@ fn git_commit_manual(
     }
     let root = PathBuf::from(&path);
     ensure_story_repo(&root)?;
-    sweb::versioning::commit_snapshot(&root, &message)
+    sweb::versioning::commit_manual(&root, &message)
         .map_err(|detail| GitError::GitCheckpointFailed { detail })
+}
+
+// Sicherungspunkte für die Verlauf-Seite, neueste zuerst (siehe
+// sweb::versioning::log). `start` = None beginnt bei HEAD.
+#[tauri::command(async)]
+fn git_log(
+    path: String,
+    start: Option<String>,
+    limit: usize,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<sweb::versioning::LogEntry>, GitError> {
+    let _guard = state.git_lock.lock().unwrap();
+    if !git_versioning_enabled(app)? {
+        return Err(GitError::GitDisabled);
+    }
+    let root = PathBuf::from(&path);
+    ensure_story_repo(&root)?;
+    sweb::versioning::log(&root, start.as_deref(), limit.clamp(1, 500))
+        .map_err(|detail| GitError::GitStatusFailed { detail })
+}
+
+// Was ist seit dem letzten Sicherungspunkt ungesichert? (sweb::diff::diff_worktree)
+#[tauri::command(async)]
+fn git_diff_worktree(
+    path: String,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<sweb::diff::WorktreeDiff, GitError> {
+    let _guard = state.git_lock.lock().unwrap();
+    if !git_versioning_enabled(app)? {
+        return Err(GitError::GitDisabled);
+    }
+    let root = PathBuf::from(&path);
+    ensure_story_repo(&root)?;
+    let mut cache = state.git_status_cache.lock().unwrap();
+    sweb::diff::diff_worktree(&root, &mut cache)
+}
+
+// Holt einen einzelnen Eintrag auf einen früheren Stand zurück
+// (sweb::versioning::restore_entry) — wie git_restore eine bewusste
+// Nutzeraktion, also Fehler statt No-op und nicht während eines Chat-Turns.
+#[tauri::command(async)]
+fn git_restore_entry(
+    path: String,
+    commit_id: String,
+    file_path: String,
+    entity_id: String,
+    title: String,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<sweb::versioning::CommitSummary>, GitError> {
+    let _guard = state.git_lock.lock().unwrap();
+    if !git_versioning_enabled(app)? {
+        return Err(GitError::GitDisabled);
+    }
+    if state.chat_running.load(Ordering::Relaxed) {
+        return Err(GitError::GitRestoreChatRunning);
+    }
+    let root = PathBuf::from(&path);
+    ensure_story_repo(&root)?;
+    let result = sweb::versioning::restore_entry(&root, &commit_id, &file_path, &entity_id, &title);
+    invalidate_entity_cache(&state);
+    result
 }
 
 // Gibt es Änderungen seit dem letzten Commit? None = Versionierung aus (die
@@ -1918,7 +1982,10 @@ pub fn run() {
             git_commit_manual,
             git_has_changes,
             git_restore,
-            git_diff_turn
+            git_diff_turn,
+            git_log,
+            git_diff_worktree,
+            git_restore_entry
         ])
         // Beim Schließen wird der Prozess im `.run()`-Callback hart beendet.
         // Dort ist der AppHandle verfügbar, um das running-Flag zu setzen und

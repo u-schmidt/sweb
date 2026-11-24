@@ -7,7 +7,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Home, BookOpen, Map, MapPin, Users, Lightbulb, Globe, Images, Layers, NotebookText, Settings, Pencil, FileText, X, Search, ChevronDown, ChevronRight, LucideIcon } from "lucide-react";
 import { isMacTauriWindow } from "../runtime/tauri";
-import CommitButton from "./CommitButton";
+import HistoryNavItem from "./HistoryNavItem";
 
 type NavItem = {
   icon: LucideIcon;
@@ -54,7 +54,7 @@ interface Props {
   onCloseEntity: (id: string) => void;
   onOpenSearch: () => void;
   storyPath: string | null;
-  // Wechselt bei jedem Neuladen der Story (für den Sichern-Status).
+  // Wechselt bei jedem Neuladen der Story (für den Verlauf-Punkt).
   storyRefreshKey: unknown;
 }
 
@@ -154,7 +154,12 @@ export default function Sidebar({ currentView, onNavigate, openEntities, onSelec
           {t("nav.moreViews")}
         </button>
         {(legacyOpen || legacyActive) && LEGACY_ITEMS.map(renderItem)}
-        <CommitButton storyPath={storyPath} refreshKey={storyRefreshKey} />
+        <HistoryNavItem
+          active={currentView === "history"}
+          onOpen={() => onNavigate("history")}
+          storyPath={storyPath}
+          refreshKey={storyRefreshKey}
+        />
         {BOTTOM_ITEMS.map(renderItem)}
       </div>
     </aside>

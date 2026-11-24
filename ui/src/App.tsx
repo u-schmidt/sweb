@@ -20,6 +20,7 @@ import ManuscriptView from "./components/ManuscriptView";
 import ConceptsPage from "./components/ConceptsPage";
 import GlossaryPage from "./components/GlossaryPage";
 import SettingsPage from "./components/SettingsPage";
+import HistoryPage from "./components/HistoryPage";
 import ImagesPage from "./components/ImagesPage";
 import { ImageUsageContext } from "./hooks/useImageUsage";
 import { ImageFramesContext, useStoryImageFrames } from "./hooks/useImageFrames";
@@ -68,6 +69,7 @@ const VIEW_LABELS: Record<string, string> = {
   glossary: "Glossar",
   images: "Bilder",
   settings: "Einstellungen",
+  history: "Verlauf",
   editor: "Schreiben",
 };
 
@@ -875,7 +877,9 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
 
           {currentView === "settings" && <SettingsPage />}
 
-          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "scenes" && currentView !== "manuscript" && currentView !== "characters" && currentView !== "locations" && currentView !== "chapters" && currentView !== "concepts" && currentView !== "glossary" && currentView !== "images" && currentView !== "settings" && currentView !== "editor" && (
+          {story && storyPath && currentView === "history" && <HistoryPage storyPath={storyPath} refreshKey={story} />}
+
+          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "scenes" && currentView !== "manuscript" && currentView !== "characters" && currentView !== "locations" && currentView !== "chapters" && currentView !== "concepts" && currentView !== "glossary" && currentView !== "images" && currentView !== "settings" && currentView !== "history" && currentView !== "editor" && (
             <div className="p-6 text-ink-muted">
               {t("app.notImplemented", { view: currentView })}
             </div>

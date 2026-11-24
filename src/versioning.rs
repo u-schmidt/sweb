@@ -23,6 +23,12 @@ use std::path::{Path, PathBuf};
 const CHECKPOINT_AUTHOR_NAME: &str = "Sweb";
 const CHECKPOINT_AUTHOR_EMAIL: &str = "sweb-checkpoint@local";
 
+// Markiert einen vom Nutzer selbst gesetzten Sicherungspunkt (siehe
+// commit_manual). Ältere Repos haben ihn noch nicht — dort rät log anhand der
+// festen Texte der automatischen Punkte (AUTO_PREFIXES).
+const MANUAL_TRAILER: &str = "Sweb-Checkpoint: manual";
+const AUTO_PREFIXES: &[&str] = &["Vor ", "Nach ", "Initial-Checkpoint", "Wiederhergestellt", "Checkpoint"];
+
 // Dateien, die nie Teil eines Checkpoints werden — reiner Betriebssystem-Müll,
 // kein Story-Inhalt (Bilder unter `images/` sind echter Inhalt und werden
 // bewusst NICHT ausgeschlossen).
@@ -106,6 +112,17 @@ pub fn ensure_repo(root: &Path) -> Result<(), String> {
 // separater Status-Scan nötig), und meldet `Ok(None)`, wenn es nichts zu tun
 // gab.
 pub fn commit_snapshot(root: &Path, message: &str) -> Result<Option<CommitSummary>, String> {
+    commit_snapshot_as(root, message, false)
+}
+
+// Wie commit_snapshot, aber als bewusst gesetzter Sicherungspunkt markiert
+// (Trailer MANUAL_TRAILER) — der Verlauf hebt solche Punkte hervor und
+// klappt die automatischen zusammen (siehe log).
+pub fn commit_manual(root: &Path, message: &str) -> Result<Option<CommitSummary>, String> {
+    commit_snapshot_as(root, message, true)
+}
+
+fn commit_snapshot_as(root: &Path, message: &str, manual: bool) -> Result<Option<CommitSummary>, String> {
     let repo = gix::open(root).map_err(|e| format!("Git-Repo konnte nicht geöffnet werden: {e}"))?;
     let tree_id = worktree_tree(&repo, root)?;
 
@@ -138,22 +155,11 @@ pub fn commit_snapshot(root: &Path, message: &str) -> Result<Option<CommitSummar
         }
     }
 
-    let time_raw = gix::date::Time::now_local_or_utc().to_string();
-    let sig = gix::actor::SignatureRef {
-        name: CHECKPOINT_AUTHOR_NAME.into(),
-        email: CHECKPOINT_AUTHOR_EMAIL.into(),
-        time: &time_raw,
-    };
-    let message = sanitize_message(message);
-    let commit_id = repo
-        .commit_as(sig, sig, "HEAD", &message, tree_id, parent)
-        .map_err(|e| format!("Commit fehlgeschlagen: {e}"))?;
-
-    Ok(Some(CommitSummary {
-        id: commit_id.to_string(),
-        short_id: commit_id.to_hex_with_len(10).to_string(),
-        timestamp: now_ts(),
-    }))
+    let mut message = sanitize_message(message);
+    if manual {
+        message = format!("{message}\n\n{MANUAL_TRAILER}");
+    }
+    write_commit(&repo, tree_id, parent, &message)
 }
 
 // Baut den aktuellen Stand von `root` als Tree-Objekt (Blobs/Trees landen in
@@ -409,6 +415,260 @@ fn restore_tree(
 
     let short_target = &target_commit_id[..target_commit_id.len().min(10)];
     commit_snapshot(root, &format!("Wiederhergestellt auf {short_target}"))
+}
+
+// ============ Verlauf ============
+
+#[derive(Debug, serde::Serialize)]
+pub struct LogEntry {
+    pub id: String,
+    pub short_id: String,
+    // Erster Elternteil (None beim allerersten Punkt) — der Verlauf vergleicht
+    // jeden Punkt mit seinem Vorgänger (siehe diff::diff_commits).
+    pub parent: Option<String>,
+    pub message: String,
+    pub timestamp: i64,
+    // Vom Nutzer gesetzt (Sichern) statt automatisch (Chat, riskante Aktionen).
+    pub manual: bool,
+}
+
+// Liefert bis zu `limit` Sicherungspunkte, neueste zuerst, entlang der ersten
+// Eltern ab `start` (None = HEAD). Für "mehr laden" gibt der Aufrufer den
+// `parent` des letzten Eintrags als neuen `start` mit.
+pub fn log(root: &Path, start: Option<&str>, limit: usize) -> Result<Vec<LogEntry>, String> {
+    let repo = gix::open(root).map_err(|e| format!("Git-Repo konnte nicht geöffnet werden: {e}"))?;
+    let mut next = match start {
+        Some(id) => Some(
+            gix::ObjectId::from_hex(id.as_bytes()).map_err(|e| format!("Ungültige Commit-ID {id}: {e}"))?,
+        ),
+        None => repo.head_id().ok().map(|id| id.detach()),
+    };
+    let mut entries = Vec::new();
+    while let Some(id) = next {
+        if entries.len() >= limit {
+            break;
+        }
+        let commit = repo.find_commit(id).map_err(|e| format!("Commit {id} konnte nicht gelesen werden: {e}"))?;
+        let parent = commit.parent_ids().next().map(|p| p.detach());
+        let raw = commit.message_raw_sloppy().to_string();
+        let subject = raw.lines().next().unwrap_or("").trim().to_string();
+        let author_is_sweb = commit
+            .author()
+            .map(|a| a.email == CHECKPOINT_AUTHOR_EMAIL)
+            .unwrap_or(true);
+        let manual = raw.lines().any(|line| line.trim() == MANUAL_TRAILER)
+            || !author_is_sweb
+            || !AUTO_PREFIXES.iter().any(|prefix| subject.starts_with(prefix));
+        let timestamp = commit.time().map(|t| t.seconds).unwrap_or(0);
+        entries.push(LogEntry {
+            id: id.to_string(),
+            short_id: id.to_hex_with_len(10).to_string(),
+            parent: parent.map(|p| p.to_string()),
+            message: subject,
+            timestamp,
+            manual,
+        });
+        next = parent;
+    }
+    Ok(entries)
+}
+
+// Eine Datei, die sich zwischen HEAD und dem Ordner unterscheidet.
+pub struct WorktreeChange {
+    pub path: String,
+    pub head: Option<gix::ObjectId>,
+    pub exists_on_disk: bool,
+}
+
+// Was ist seit dem letzten Sicherungspunkt anders? Vergleicht die Blob-IDs aus
+// HEAD mit den Hashes der Dateien auf der Platte (über den StatusCache, ohne
+// Objekte zu schreiben) — die Inhalte liest der Aufrufer selbst (siehe
+// diff::diff_worktree).
+pub fn worktree_changes(
+    root: &Path,
+    cache: &mut StatusCache,
+) -> Result<(Option<String>, Vec<WorktreeChange>), String> {
+    let repo = gix::open(root).map_err(|e| format!("Git-Repo konnte nicht geöffnet werden: {e}"))?;
+    let mut head_files: HashMap<String, gix::ObjectId> = HashMap::new();
+    let head_id = repo.head_id().ok().map(|id| id.detach());
+    if let Some(head_id) = head_id {
+        let tree = repo
+            .find_commit(head_id)
+            .map_err(|e| format!("HEAD-Commit konnte nicht gelesen werden: {e}"))?
+            .tree()
+            .map_err(|e| format!("HEAD-Tree konnte nicht gelesen werden: {e}"))?;
+        let mut recorder = gix::traverse::tree::Recorder::default();
+        tree.traverse()
+            .breadthfirst(&mut recorder)
+            .map_err(|e| format!("HEAD-Tree konnte nicht gelesen werden: {e}"))?;
+        for entry in recorder.records {
+            if entry.mode.is_blob() {
+                head_files.insert(entry.filepath.to_string(), entry.oid);
+            }
+        }
+    }
+
+    let mut changes = Vec::new();
+    visit_worktree_paths(root, root, &mut |relative, full_path| {
+        let blob = cache.blob(&repo, full_path)?;
+        match head_files.remove(relative) {
+            Some(head) if head == blob => {}
+            head => changes.push(WorktreeChange {
+                path: relative.to_string(),
+                head,
+                exists_on_disk: true,
+            }),
+        }
+        Ok(())
+    })?;
+    for (path, head) in head_files {
+        changes.push(WorktreeChange { path, head: Some(head), exists_on_disk: false });
+    }
+    changes.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok((head_id.map(|id| id.to_string()), changes))
+}
+
+// Holt EINEN Eintrag auf den Stand von `commit_id` zurück, ohne den Rest der
+// Story anzufassen. `file_path` ist die Datei des Eintrags in jenem Stand bzw.
+// (wenn er dort noch nicht existierte) seine heutige Datei. Liegt der Eintrag
+// heute unter einem anderen Pfad (umbenannt), wird diese Datei entfernt, damit
+// er danach nicht doppelt existiert. Wie restore_snapshot vorher und nachher
+// mit Sicherungspunkt.
+pub fn restore_entry(
+    root: &Path,
+    commit_id: &str,
+    file_path: &str,
+    entity_id: &str,
+    title: &str,
+) -> Result<Option<CommitSummary>, GitError> {
+    let repo = gix::open(root).map_err(|e| GitError::GitRepositoryUnavailable { detail: e.to_string() })?;
+    let target_tree = checkpoint_tree(&repo, commit_id)?;
+    let target_blob = match target_tree
+        .lookup_entry_by_path(file_path)
+        .map_err(|e| GitError::GitRestoreFailed { detail: e.to_string() })?
+    {
+        Some(entry) if entry.mode().is_blob() => Some(
+            repo.find_blob(entry.object_id())
+                .map_err(|e| GitError::GitRestoreFailed { detail: e.to_string() })?
+                .data
+                .clone(),
+        ),
+        _ => None,
+    };
+    drop(target_tree);
+
+    let label = if title.is_empty() { entity_id } else { title };
+
+    // Wo liegt der Eintrag heute? (Kann nach Umbenennen eine andere Datei sein.)
+    let mut current = Vec::new();
+    visit_worktree_paths(root, root, &mut |relative, full_path| {
+        if relative.ends_with(".md") && file_holds_entity(full_path, entity_id) {
+            current.push(relative.to_string());
+        }
+        Ok(())
+    })
+    .map_err(|detail| GitError::GitRestoreFailed { detail })?;
+    let mut touched = current.clone();
+    if !touched.iter().any(|p| p == file_path) {
+        touched.push(file_path.to_string());
+    }
+
+    // Beide Sicherungspunkte enthalten NUR die Dateien dieses Eintrags: andere
+    // ungesicherte Änderungen bleiben ungesichert, statt beim Verwerfen einer
+    // einzelnen Änderung nebenbei mitgesichert zu werden.
+    commit_paths(root, &format!("Vor Wiederherstellung von „{label}“"), &touched)
+        .map_err(|detail| GitError::GitCheckpointFailed { detail })?;
+
+    let restore = || -> Result<(), String> {
+        for relative in current.iter().filter(|p| target_blob.is_none() || p.as_str() != file_path) {
+            std::fs::remove_file(root.join(relative))
+                .map_err(|e| format!("Datei {relative} konnte nicht gelöscht werden: {e}"))?;
+        }
+        if let Some(bytes) = &target_blob {
+            let dest = root.join(file_path);
+            if let Some(parent) = dest.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| format!("Verzeichnis {} konnte nicht angelegt werden: {e}", parent.display()))?;
+            }
+            std::fs::write(&dest, bytes)
+                .map_err(|e| format!("Datei {} konnte nicht geschrieben werden: {e}", dest.display()))?;
+        }
+        Ok(())
+    };
+    restore().map_err(|detail| GitError::GitRestoreFailed { detail })?;
+
+    let short = &commit_id[..commit_id.len().min(10)];
+    commit_paths(root, &format!("Wiederhergestellt: „{label}“ von {short}"), &touched)
+        .map_err(|detail| GitError::GitCheckpointFailed { detail })
+}
+
+// Committet nur `paths` (relativ zu root) im Stand der Platte — fehlende
+// Dateien werden aus dem Tree entfernt —, alles andere bleibt wie in HEAD.
+// Ok(None), wenn sich dadurch nichts ändert.
+fn commit_paths(root: &Path, message: &str, paths: &[String]) -> Result<Option<CommitSummary>, String> {
+    let repo = gix::open(root).map_err(|e| format!("Git-Repo konnte nicht geöffnet werden: {e}"))?;
+    let head_id = repo.head_id().map_err(|e| format!("HEAD konnte nicht gelesen werden: {e}"))?.detach();
+    let head_tree_id = repo
+        .find_commit(head_id)
+        .map_err(|e| format!("HEAD-Commit konnte nicht gelesen werden: {e}"))?
+        .tree_id()
+        .map_err(|e| format!("HEAD-Tree konnte nicht gelesen werden: {e}"))?
+        .detach();
+    let mut editor = repo
+        .edit_tree(head_tree_id)
+        .map_err(|e| format!("Tree-Editor konnte nicht erstellt werden: {e}"))?;
+    for relative in paths {
+        let full = root.join(relative);
+        if full.is_file() {
+            let bytes = std::fs::read(&full).map_err(|e| format!("Datei {relative} konnte nicht gelesen werden: {e}"))?;
+            let blob = repo.write_blob(&bytes).map_err(|e| format!("Blob konnte nicht geschrieben werden: {e}"))?;
+            editor
+                .upsert(relative.as_str(), gix::objs::tree::EntryKind::Blob, blob)
+                .map_err(|e| format!("Datei konnte nicht in den Tree eingefügt werden: {e}"))?;
+        } else {
+            editor
+                .remove(relative.as_str())
+                .map_err(|e| format!("Datei konnte nicht aus dem Tree entfernt werden: {e}"))?;
+        }
+    }
+    let tree_id = editor.write().map_err(|e| format!("Tree konnte nicht geschrieben werden: {e}"))?.detach();
+    if tree_id == head_tree_id {
+        return Ok(None);
+    }
+    repo.index_from_tree(&tree_id)
+        .map_err(|e| format!("Index konnte nicht aus dem Tree gebaut werden: {e}"))?
+        .write(gix::index::write::Options::default())
+        .map_err(|e| format!("Index konnte nicht geschrieben werden: {e}"))?;
+    write_commit(&repo, tree_id, Some(head_id), &sanitize_message(message))
+}
+
+fn write_commit(
+    repo: &gix::Repository,
+    tree_id: gix::ObjectId,
+    parent: Option<gix::ObjectId>,
+    message: &str,
+) -> Result<Option<CommitSummary>, String> {
+    let time_raw = gix::date::Time::now_local_or_utc().to_string();
+    let sig = gix::actor::SignatureRef {
+        name: CHECKPOINT_AUTHOR_NAME.into(),
+        email: CHECKPOINT_AUTHOR_EMAIL.into(),
+        time: &time_raw,
+    };
+    let commit_id = repo
+        .commit_as(sig, sig, "HEAD", message, tree_id, parent)
+        .map_err(|e| format!("Commit fehlgeschlagen: {e}"))?;
+    Ok(Some(CommitSummary {
+        id: commit_id.to_string(),
+        short_id: commit_id.to_hex_with_len(10).to_string(),
+        timestamp: now_ts(),
+    }))
+}
+
+fn file_holds_entity(path: &Path, entity_id: &str) -> bool {
+    let Ok(content) = std::fs::read_to_string(path) else { return false };
+    crate::parser::extract_frontmatter(&content)
+        .and_then(|frontmatter| crate::parser::parse_entity(&frontmatter).ok())
+        .is_some_and(|entity| entity.id() == entity_id)
 }
 
 // Unix-Sekunden seit Epoch — gleiches Muster wie now_ts() in src-tauri/src/lib.rs.
@@ -915,6 +1175,84 @@ mod tests {
 
         let result = restore_snapshot(&dir, &head).unwrap();
         assert!(result.is_none(), "Wiederherstellung auf den aktuellen Stand darf keinen neuen Commit erzeugen");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn log_listet_punkte_neueste_zuerst_und_erkennt_eigene() {
+        let dir = temp_dir("log");
+        std::fs::write(dir.join("a.md"), "1").unwrap();
+        ensure_repo(&dir).unwrap();
+        std::fs::write(dir.join("a.md"), "2").unwrap();
+        commit_snapshot(&dir, "Nach Agent-Antwort").unwrap().unwrap();
+        std::fs::write(dir.join("a.md"), "3").unwrap();
+        let manual = commit_manual(&dir, "Kapitel 2 fertig").unwrap().unwrap();
+
+        let entries = log(&dir, None, 10).unwrap();
+        let summary: Vec<(&str, bool)> = entries.iter().map(|e| (e.message.as_str(), e.manual)).collect();
+        assert_eq!(
+            summary,
+            vec![("Kapitel 2 fertig", true), ("Nach Agent-Antwort", false), ("Initial-Checkpoint", false)]
+        );
+        assert_eq!(entries[0].id, manual.id);
+        assert_eq!(entries[0].parent.as_deref(), Some(entries[1].id.as_str()));
+        assert!(entries[2].parent.is_none());
+
+        // Seitenweise: ab dem Elternteil des ersten weiter.
+        let rest = log(&dir, entries[0].parent.as_deref(), 1).unwrap();
+        assert_eq!(rest.len(), 1);
+        assert_eq!(rest[0].message, "Nach Agent-Antwort");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn restore_entry_holt_nur_diesen_eintrag_zurueck() {
+        let dir = temp_dir("restore_entry");
+        std::fs::write(dir.join("tom.md"), "---\ntype: character\nid: tom\ntitle: Tom\nrole: alt\n---\n").unwrap();
+        std::fs::write(dir.join("ida.md"), "---\ntype: character\nid: ida\ntitle: Ida\nrole: alt\n---\n").unwrap();
+        ensure_repo(&dir).unwrap();
+        let old = gix::open(&dir).unwrap().head_id().unwrap().to_string();
+
+        // Tom wird umbenannt (andere Datei) und geändert, Ida nur geändert.
+        std::fs::remove_file(dir.join("tom.md")).unwrap();
+        std::fs::write(dir.join("thomas.md"), "---\ntype: character\nid: tom\ntitle: Thomas\nrole: neu\n---\n").unwrap();
+        std::fs::write(dir.join("ida.md"), "---\ntype: character\nid: ida\ntitle: Ida\nrole: neu\n---\n").unwrap();
+
+        let result = restore_entry(&dir, &old, "tom.md", "tom", "Tom").unwrap();
+        assert!(result.is_some());
+        assert!(std::fs::read_to_string(dir.join("tom.md")).unwrap().contains("role: alt"));
+        assert!(!dir.join("thomas.md").exists(), "der umbenannte Eintrag darf nicht doppelt bleiben");
+        assert!(std::fs::read_to_string(dir.join("ida.md")).unwrap().contains("role: neu"), "Ida bleibt unberührt");
+        assert!(
+            has_uncommitted_changes(&dir).unwrap(),
+            "Idas Änderung bleibt ungesichert, statt beim Zurückholen von Tom mitgesichert zu werden"
+        );
+        let (_, open) = worktree_changes(&dir, &mut StatusCache::default()).unwrap();
+        let open: Vec<&str> = open.iter().map(|c| c.path.as_str()).collect();
+        assert_eq!(open, vec!["ida.md"], "Tom ist vollständig gesichert, nur Ida offen");
+
+        // Der ungesicherte Stand steckt im Sicherheitspunkt davor.
+        let entries = log(&dir, None, 10).unwrap();
+        assert!(entries[0].message.starts_with("Wiederhergestellt: „Tom“"));
+        assert_eq!(entries[1].message, "Vor Wiederherstellung von „Tom“");
+        assert!(!entries[0].manual && !entries[1].manual);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn restore_entry_entfernt_eintrag_der_damals_nicht_existierte() {
+        let dir = temp_dir("restore_entry_added");
+        std::fs::write(dir.join("story.md"), "x").unwrap();
+        ensure_repo(&dir).unwrap();
+        let old = gix::open(&dir).unwrap().head_id().unwrap().to_string();
+        std::fs::write(dir.join("max.md"), "---\ntype: character\nid: max\ntitle: Max\n---\n").unwrap();
+
+        restore_entry(&dir, &old, "max.md", "max", "Max").unwrap();
+        assert!(!dir.join("max.md").exists());
+        assert!(dir.join("story.md").exists());
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

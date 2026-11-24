@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const ts = require('typescript');
 
 function harness() {
-  let index = 0, effects = [], props = { storyPath: 'story-a', refreshKey: 0 };
+  let index = 0, effects = [], props = { active: false, onOpen() {}, storyPath: 'story-a', refreshKey: 0 };
   const slots = [], timers = new Map(), events = new Map(), calls = [];
   let timerId = 0;
   const equal = (a, b) => a && b && a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
@@ -36,7 +36,7 @@ function harness() {
   const dependencies = {
     react, 'react/jsx-runtime': { jsx, jsxs: jsx },
     'react-i18next': { useTranslation: () => ({ t: key => key }) },
-    'lucide-react': { GitCommitHorizontal: 'icon' },
+    'lucide-react': { History: 'icon' },
     '../lib/draftStore': { editorDraftStore: {} },
     '../runtime/tauri': { invoke(command, args) {
       assert.equal(command, 'git_has_changes');
@@ -44,7 +44,7 @@ function harness() {
     } },
   };
   const exports = {};
-  vm.runInNewContext(ts.transpileModule(fs.readFileSync(`${__dirname}/../src/components/CommitButton.tsx`, 'utf8'), {
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(`${__dirname}/../src/components/HistoryNavItem.tsx`, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2021 },
   }).outputText, { exports, require: name => dependencies[name], window: {
     setTimeout(fn) { const id = ++timerId; timers.set(id, fn); return id; },
@@ -67,7 +67,7 @@ test('slow Git status checks coalesce refreshes and recheck changes received in 
   const h = harness();
   const first = h.runTimer();
   await h.focus(); await h.focus();
-  h.render({ storyPath: 'story-a', refreshKey: 1 }); await h.runTimer();
+  h.render({ active: false, onOpen() {}, storyPath: 'story-a', refreshKey: 1 }); await h.runTimer();
   assert.equal(h.calls.length, 1);
   h.calls[0].resolve(false); await first;
   h.render();
@@ -80,7 +80,7 @@ test('slow Git status checks coalesce refreshes and recheck changes received in 
 test('a Git result from the previous story cannot set the current story status', async () => {
   const h = harness();
   const first = h.runTimer();
-  h.render({ storyPath: 'story-b', refreshKey: 1 }); await h.runTimer();
+  h.render({ active: false, onOpen() {}, storyPath: 'story-b', refreshKey: 1 }); await h.runTimer();
   h.calls[0].resolve(true); await first;
   assert.equal(h.render(), null);
   const trailing = h.runTimer();
@@ -105,10 +105,10 @@ test('switching stories hides the previous story status until the new check fini
   const first = h.runTimer();
   h.calls[0].resolve(true); await first;
   assert.ok(h.render(), 'story a shows its status');
-  h.render({ storyPath: 'story-b', refreshKey: 1 });
-  assert.equal(h.render({ storyPath: 'story-b', refreshKey: 1 }), null, 'no stale status from story a');
+  h.render({ active: false, onOpen() {}, storyPath: 'story-b', refreshKey: 1 });
+  assert.equal(h.render({ active: false, onOpen() {}, storyPath: 'story-b', refreshKey: 1 }), null, 'no stale status from story a');
   const check = h.runTimer();
   assert.equal(h.calls[1].args.path, 'story-b');
   h.calls[1].resolve(false); await check;
-  assert.ok(h.render({ storyPath: 'story-b', refreshKey: 1 }));
+  assert.ok(h.render({ active: false, onOpen() {}, storyPath: 'story-b', refreshKey: 1 }));
 });

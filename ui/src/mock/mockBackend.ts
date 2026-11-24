@@ -179,11 +179,10 @@ const checkpoints = new Map<
   { entities: AnyEntity[]; bodies: Record<string, string>; modifiedAt: Record<string, string> }
 >();
 
-// Mock-Stand für "ungesicherte Änderungen": jedes Schreiben macht schmutzig,
-// nur der manuelle Commit räumt auf (reicht für die Sichern-Anzeige).
-let mockDirty = true;
+// Verlauf (git_log) als einfache Liste, neueste zuletzt.
+const mockLog: { id: string; parent: string | null; message: string; timestamp: number; manual: boolean }[] = [];
 
-function mockCheckpoint() {
+function mockCheckpoint(message = "Checkpoint", manual = false, at?: number) {
   checkpointCounter += 1;
   const id = checkpointCounter.toString(16).padStart(7, "0").padEnd(40, "f");
   checkpoints.set(id, {
@@ -191,7 +190,40 @@ function mockCheckpoint() {
     bodies: { ...bodies },
     modifiedAt: { ...modifiedAt },
   });
-  return { id, short_id: id.slice(0, 10), timestamp: Math.floor(Date.now() / 1000) };
+  const timestamp = at ?? Math.floor(Date.now() / 1000);
+  mockLog.push({ id, parent: mockLog[mockLog.length - 1]?.id ?? null, message, timestamp, manual });
+  return { id, short_id: id.slice(0, 10), timestamp };
+}
+
+// Ein paar Punkte aus den letzten Tagen, damit die Verlauf-Seite im Browser
+// etwas zu zeigen hat: der Startstand mit leicht anderen Werten, dann ein
+// eigener und ein paar automatische Punkte. Einmal beim ersten Git-Aufruf.
+let mockHistorySeeded = false;
+function seedMockHistory() {
+  if (mockHistorySeeded) return;
+  mockHistorySeeded = true;
+  const real = { entities: entities.map((e) => ({ ...e })), bodies: { ...bodies } };
+  const now = Math.floor(Date.now() / 1000);
+  const day = 86400;
+  const character = entities.find((e) => e.type === "character");
+  const version = entities.find((e) => e.type === "scene-version");
+  if (character) entities = entities.map((e) => (e === character ? { ...e, role: "Nebenfigur" } : e));
+  if (version) bodies = { ...bodies, [bodyKey(version)]: (bodies[bodyKey(version)] ?? "").split("\n\n").slice(0, 1).join("\n\n") };
+  mockCheckpoint("Initial-Checkpoint", false, now - 3 * day);
+  entities = real.entities.map((e) => (character && e.id === character.id ? { ...e, role: "Nebenfigur" } : e));
+  bodies = { ...real.bodies };
+  mockCheckpoint("Vor Agent-Anfrage: Schreib die Hafenszene weiter", false, now - 2 * day);
+  mockCheckpoint("Nach Agent-Antwort", false, now - 2 * day + 90);
+  entities = real.entities.map((e) => ({ ...e }));
+  mockCheckpoint("Hafenszene überarbeitet", true, now - day);
+  mockCheckpoint("Vor dem Löschen der Szene „Entwurf“", false, now - 3600);
+}
+
+function mockWorktreeDiff() {
+  const head = mockLog[mockLog.length - 1];
+  if (!head) return { head: null, entities: [], other_files: [] };
+  const snap = checkpoints.get(head.id)!;
+  return { head: head.id, entities: diffMockEntities(snap.entities, entities, snap.bodies, bodies), other_files: [] };
 }
 
 function requireCheckpoint(id: string) {
@@ -343,6 +375,10 @@ function mockDiffList(field: string, before: string[] = [], after: string[] = []
   return { kind: "list", field, added, removed };
 }
 
+function mockPath(e: AnyEntity): string {
+  return `${e.type}/${e.id}.md`;
+}
+
 function diffMockEntities(
   beforeEntities: AnyEntity[],
   afterEntities: AnyEntity[],
@@ -359,14 +395,14 @@ function diffMockEntities(
     const a = afterById.get(id);
     if (!b && a) {
       result.push({
-        entity_id: id, entity_type: a.type, title: a.title, kind: "added", fields: [], body_changed: true,
+        entity_id: id, entity_type: a.type, title: a.title, path: mockPath(a), kind: "added", fields: [], body_changed: true,
         body_before: null, body_after: afterBodies[bodyKey(a)] ?? "",
       });
       continue;
     }
     if (b && !a) {
       result.push({
-        entity_id: id, entity_type: b.type, title: b.title, kind: "removed", fields: [], body_changed: false,
+        entity_id: id, entity_type: b.type, title: b.title, path: mockPath(b), kind: "removed", fields: [], body_changed: false,
         body_before: beforeBodies[bodyKey(b)] ?? "", body_after: null,
       });
       continue;
@@ -385,7 +421,7 @@ function diffMockEntities(
     const bodyChanged = (beforeBodies[key] ?? "") !== (afterBodies[key] ?? "");
     if (filteredFields.length === 0 && !bodyChanged) continue;
     result.push({
-      entity_id: id, entity_type: a.type, title: a.title, kind: "modified", fields: filteredFields, body_changed: bodyChanged,
+      entity_id: id, entity_type: a.type, title: a.title, path: mockPath(a), kind: "modified", fields: filteredFields, body_changed: bodyChanged,
       body_before: bodyChanged ? beforeBodies[key] ?? "" : null,
       body_after: bodyChanged ? afterBodies[key] ?? "" : null,
     });
@@ -707,7 +743,6 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
   // Winzige künstliche Latenz, damit Ladezustände (Spinner) sichtbar bleiben.
   await new Promise((r) => setTimeout(r, 80));
 
-  if (/^(update|create|delete|rename|split)_/.test(cmd)) mockDirty = true;
   switch (cmd) {
     case "load_settings":
       return { ...settings, language: window.localStorage.getItem("sweb.mock.language") };
@@ -759,22 +794,76 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     case "git_init_story":
       return null;
     case "git_checkpoint":
-      return settings.git_versioning_enabled === false ? null : mockCheckpoint();
+      if (settings.git_versioning_enabled === false) return null;
+      seedMockHistory();
+      return mockCheckpoint(args.message);
     case "git_has_changes":
-      return settings.git_versioning_enabled === false ? null : mockDirty;
+      if (settings.git_versioning_enabled === false) return null;
+      seedMockHistory();
+      return mockWorktreeDiff().entities.length > 0;
     case "git_commit_manual": {
       if (settings.git_versioning_enabled === false) throw { code: "git_disabled" };
-      if (!mockDirty) return null;
-      mockDirty = false;
-      return mockCheckpoint();
+      seedMockHistory();
+      if (mockWorktreeDiff().entities.length === 0) return null;
+      return mockCheckpoint(args.message, true);
     }
+    case "git_log": {
+      if (settings.git_versioning_enabled === false) throw { code: "git_disabled" };
+      seedMockHistory();
+      const ordered = [...mockLog].reverse();
+      const from = args.start ? ordered.findIndex((e) => e.id === args.start) : 0;
+      return ordered.slice(Math.max(0, from), Math.max(0, from) + args.limit).map((e) => ({ ...e, short_id: e.id.slice(0, 10) }));
+    }
+    case "git_diff_worktree":
+      if (settings.git_versioning_enabled === false) throw { code: "git_disabled" };
+      seedMockHistory();
+      return mockWorktreeDiff();
     case "git_restore": {
       if (settings.git_versioning_enabled === false) throw { code: "git_disabled" };
+      seedMockHistory();
       const snapshot = requireCheckpoint(args.commitId);
+      if (mockWorktreeDiff().entities.length > 0) mockCheckpoint("Vor Wiederherstellung");
       entities = snapshot.entities.map((e) => ({ ...e }));
       bodies = { ...snapshot.bodies };
       modifiedAt = { ...snapshot.modifiedAt };
-      const result = mockCheckpoint();
+      const result = mockCheckpoint(`Wiederhergestellt auf ${args.commitId.slice(0, 10)}`);
+      emit("story-changed", {});
+      return result;
+    }
+    case "git_restore_entry": {
+      if (settings.git_versioning_enabled === false) throw { code: "git_disabled" };
+      seedMockHistory();
+      const snapshot = requireCheckpoint(args.commitId);
+      const label = args.title || args.entityId;
+      // Wie im Backend: beide Punkte enthalten nur diesen Eintrag, andere
+      // ungesicherte Änderungen bleiben ungesichert.
+      const withEntry = (from: AnyEntity | undefined, fromBodies: Record<string, string>) => {
+        const head = checkpoints.get(mockLog[mockLog.length - 1].id)!;
+        let list = head.entities.filter((e) => e.id !== args.entityId).map((e) => ({ ...e }));
+        const headIndex = head.entities.findIndex((e) => e.id === args.entityId);
+        if (from) list = headIndex >= 0 ? head.entities.map((e) => (e.id === args.entityId ? { ...from } : { ...e })) : [...list, { ...from }];
+        const listBodies = { ...head.bodies };
+        if (from) listBodies[bodyKey(from)] = fromBodies[bodyKey(from)] ?? "";
+        return { entities: list, bodies: listBodies };
+      };
+      const commitState = (state: { entities: AnyEntity[]; bodies: Record<string, string> }, message: string) => {
+        const real = { entities, bodies };
+        entities = state.entities;
+        bodies = state.bodies;
+        const head = checkpoints.get(mockLog[mockLog.length - 1].id)!;
+        const changed = diffMockEntities(head.entities, entities, head.bodies, bodies).length > 0;
+        const result = changed ? mockCheckpoint(message) : null;
+        entities = real.entities;
+        bodies = real.bodies;
+        return result;
+      };
+      commitState(withEntry(entities.find((e) => e.id === args.entityId), bodies), `Vor Wiederherstellung von „${label}“`);
+      const old = snapshot.entities.find((e) => e.id === args.entityId);
+      if (!old) entities = entities.filter((e) => e.id !== args.entityId);
+      else if (entities.some((e) => e.id === args.entityId)) entities = entities.map((e) => (e.id === args.entityId ? { ...old } : e));
+      else entities = [...entities, { ...old }];
+      if (old) bodies = { ...bodies, [bodyKey(old)]: snapshot.bodies[bodyKey(old)] ?? "" };
+      const result = commitState(withEntry(old, snapshot.bodies), `Wiederhergestellt: „${label}“ von ${args.commitId.slice(0, 10)}`);
       emit("story-changed", {});
       return result;
     }

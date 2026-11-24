@@ -85,7 +85,8 @@
     "moreViews": "Weitere Ansichten",
     "resume": "Weiter schreiben: {{title}}",
     "closeText": "Text schließen: {{title}}",
-    "searchShortcut": "Strg+K"
+    "searchShortcut": "Strg+K",
+    "history": "Verlauf"
   },
   "app": {
     "back": "Zurück",
@@ -136,7 +137,6 @@
     "document": "Dokument"
   },
   "checkpoint": {
-    "checkpoint": "Sichern",
     "dirtyTip": "Ungesicherte Änderungen seit dem letzten Commit",
     "cleanTip": "Alles gesichert",
     "dirty": "Ungesicherte Änderungen",
@@ -648,7 +648,8 @@
     "changed": "geändert",
     "empty": "Keine Änderungen.",
     "summary_one": "{{count}} Entität geändert",
-    "summary_other": "{{count}} Entitäten geändert"
+    "summary_other": "{{count}} Entitäten geändert",
+    "otherDetails": "Andere Angaben geändert"
   },
   "manuscriptSelection": {
     "missingOrAmbiguous": "Manuskript-Auswahl fehlt oder ist mehrdeutig",
@@ -960,5 +961,45 @@
     "noText": "Noch kein Text.",
     "chapterScenes": "Szenen · {{count}} · {{words}} Wörter",
     "noScenes": "Noch keine Szenen in diesem Kapitel."
+  },
+  "history": {
+    "unsaved": "Ungesichert",
+    "unsavedCount_one": "{{count}} ungesicherte Änderung",
+    "unsavedCount_other": "{{count}} ungesicherte Änderungen",
+    "allSaved": "Alles gesichert.",
+    "loading": "Lädt…",
+    "otherFiles_one": "{{count}} weitere Datei",
+    "otherFiles_other": "{{count}} weitere Dateien",
+    "save": "Sichern",
+    "saveTip": "Sicherungspunkt setzen (⌘S)",
+    "saved": "Gesichert",
+    "defaultMessage": "Gesichert",
+    "suggestionMore": "{{titles}} und {{count}} weitere",
+    "discard": "Verwerfen",
+    "discardConfirm": "Wirklich verwerfen?",
+    "discardTip": "Diese Änderung verwerfen und den gesicherten Stand zurückholen. Der jetzige Stand bleibt als Sicherungspunkt erhalten.",
+    "points": "Sicherungspunkte",
+    "noPoints": "Noch keine Sicherungspunkte.",
+    "today": "Heute",
+    "yesterday": "Gestern",
+    "autoRun_one": "{{count}} automatischer Punkt",
+    "autoRun_other": "{{count}} automatische Punkte, {{from}}–{{to}}",
+    "manualTip": "Von dir gesichert",
+    "autoTip": "Automatisch gesichert",
+    "current": "aktuell",
+    "firstPoint": "Der erste Sicherungspunkt dieser Story.",
+    "noEntryChanges": "Keine Änderungen an Einträgen (z. B. nur Bilder).",
+    "restoreEntry": "Diesen Stand zurückholen",
+    "restoreEntryTip": "Nur „{{title}}“ auf diesen Stand zurücksetzen, der Rest der Story bleibt.",
+    "bringBack": "Zurückholen",
+    "bringBackTip": "„{{title}}“ wurde hier gelöscht. Den Stand davor zurückholen.",
+    "restoreConfirm": "Wirklich zurückholen?",
+    "restoreAll": "Ganze Story auf diesen Stand",
+    "restoreAllConfirm": "Ganze Story zurücksetzen?",
+    "restoreAllTip": "Alle Einträge auf diesen Stand zurücksetzen. Der jetzige Stand bleibt als Sicherungspunkt erhalten.",
+    "cancel": "Abbrechen",
+    "loadMore": "Ältere laden",
+    "entryRestored": "„{{title}}“ zurückgeholt",
+    "storyRestored": "Story auf den Stand von {{time}} zurückgesetzt"
   }
 }

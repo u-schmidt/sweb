@@ -42,6 +42,11 @@ pub struct EntityDiff {
     pub entity_id: String,
     pub entity_type: String,
     pub title: String,
+    // Datei des Eintrags (im "nachher"-Stand, bei Entfernten im "vorher"-Stand)
+    // — für "nur diesen Eintrag zurückholen". Ältere gespeicherte Diffs im
+    // Chat-Verlauf haben das Feld noch nicht.
+    #[serde(default)]
+    pub path: String,
     pub kind: DiffKind,
     pub fields: Vec<FieldDiff>,
     pub body_changed: bool,
@@ -76,76 +81,141 @@ pub fn diff_commits(
 
     let mut result = Vec::new();
     for change in changes {
+        use gix::bstr::ByteSlice;
         use gix::object::tree::diff::ChangeDetached;
-        match change {
-            ChangeDetached::Addition { location, id, .. } => {
-                if !is_md_path(&location) {
-                    continue;
-                }
-                let Ok(blob) = repo.find_blob(id) else { continue };
-                let Some((entity, body)) = parse_blob(&blob.data) else { continue };
-                result.push(EntityDiff {
-                    entity_id: entity.id().to_string(),
-                    entity_type: entity.entity_type().to_string(),
-                    title: entity.title().to_string(),
-                    kind: DiffKind::Added,
-                    fields: Vec::new(),
-                    body_changed: true,
-                    body_before: None,
-                    body_after: Some(body),
-                });
-            }
-            ChangeDetached::Deletion { location, id, .. } => {
-                if !is_md_path(&location) {
-                    continue;
-                }
-                let Ok(blob) = repo.find_blob(id) else { continue };
-                let Some((entity, body)) = parse_blob(&blob.data) else { continue };
-                result.push(EntityDiff {
-                    entity_id: entity.id().to_string(),
-                    entity_type: entity.entity_type().to_string(),
-                    title: entity.title().to_string(),
-                    kind: DiffKind::Removed,
-                    fields: Vec::new(),
-                    body_changed: false,
-                    body_before: Some(body),
-                    body_after: None,
-                });
-            }
-            ChangeDetached::Modification { location, id, previous_id, .. } => {
-                if !is_md_path(&location) {
-                    continue;
-                }
-                let (Ok(before_blob), Ok(after_blob)) = (repo.find_blob(previous_id), repo.find_blob(id)) else {
-                    continue;
-                };
-                let (Some((before_entity, before_body)), Some((after_entity, after_body))) =
-                    (parse_blob(&before_blob.data), parse_blob(&after_blob.data))
-                else {
-                    continue;
-                };
-                let fields = diff_entity_fields(&before_entity, &after_entity);
-                let body_changed = before_body != after_body;
-                if fields.is_empty() && !body_changed {
-                    continue;
-                }
-                result.push(EntityDiff {
-                    entity_id: after_entity.id().to_string(),
-                    entity_type: after_entity.entity_type().to_string(),
-                    title: after_entity.title().to_string(),
-                    kind: DiffKind::Modified,
-                    fields,
-                    body_changed,
-                    body_before: body_changed.then(|| before_body.clone()),
-                    body_after: body_changed.then(|| after_body.clone()),
-                });
-            }
+        let (location, before, after) = match change {
+            ChangeDetached::Addition { location, id, .. } => (location, None, Some(id)),
+            ChangeDetached::Deletion { location, id, .. } => (location, Some(id), None),
+            ChangeDetached::Modification { location, id, previous_id, .. } => (location, Some(previous_id), Some(id)),
             ChangeDetached::Rewrite { .. } => {
                 unreachable!("Rewrite-Tracking ist mit Options::default() deaktiviert")
             }
+        };
+        if !is_md_path(&location) {
+            continue;
+        }
+        let read = |id: Option<gix::ObjectId>| -> Result<Option<Vec<u8>>, ()> {
+            match id {
+                None => Ok(None),
+                Some(id) => repo.find_blob(id).map(|blob| Some(blob.data.clone())).map_err(|_| ()),
+            }
+        };
+        let (Ok(before), Ok(after)) = (read(before), read(after)) else { continue };
+        let path = location.to_str_lossy().into_owned();
+        if let Some(diff) = entity_diff(&path, before.as_deref(), after.as_deref(), true) {
+            result.push(diff);
         }
     }
     Ok(result)
+}
+
+// Was hat sich seit dem letzten Sicherungspunkt geändert? Gleiche Darstellung
+// wie diff_commits, nur ist "nachher" der Ordner auf der Platte. Andere
+// Dateien (Bilder …) kommen nur als Pfad zurück.
+#[derive(Debug, serde::Serialize)]
+pub struct WorktreeDiff {
+    // Der Stand, mit dem verglichen wurde (für "Änderung verwerfen").
+    pub head: Option<String>,
+    pub entities: Vec<EntityDiff>,
+    pub other_files: Vec<String>,
+}
+
+pub fn diff_worktree(
+    root: &Path,
+    cache: &mut crate::versioning::StatusCache,
+) -> Result<WorktreeDiff, crate::versioning::GitError> {
+    use crate::versioning::GitError;
+    let (head, changes) = crate::versioning::worktree_changes(root, cache)
+        .map_err(|detail| GitError::GitStatusFailed { detail })?;
+    let repo = gix::open(root).map_err(|e| GitError::GitRepositoryUnavailable { detail: e.to_string() })?;
+    let mut entities = Vec::new();
+    let mut other_files = Vec::new();
+    for change in changes {
+        if !change.path.ends_with(".md") {
+            other_files.push(change.path);
+            continue;
+        }
+        let before = match change.head {
+            Some(id) => match repo.find_blob(id) {
+                Ok(blob) => Some(blob.data.clone()),
+                Err(_) => continue,
+            },
+            None => None,
+        };
+        let after = if change.exists_on_disk {
+            match std::fs::read(root.join(&change.path)) {
+                Ok(bytes) => Some(bytes),
+                Err(_) => continue,
+            }
+        } else {
+            None
+        };
+        match entity_diff(&change.path, before.as_deref(), after.as_deref(), true) {
+            Some(diff) => entities.push(diff),
+            // Keine lesbare Entität (z.B. Markdown ohne Frontmatter) — trotzdem zeigen.
+            None => other_files.push(change.path),
+        }
+    }
+    Ok(WorktreeDiff { head, entities, other_files })
+}
+
+// Eine Datei vorher/nachher als Entitäts-Änderung (None: unlesbar oder ohne
+// inhaltlichen Unterschied).
+// `keep_unlisted`: auch dann liefern, wenn sich nur Angaben geändert haben, die
+// der Feldvergleich nicht kennt — im Verlauf soll keine geänderte Datei
+// stillschweigend fehlen.
+fn entity_diff(path: &str, before: Option<&[u8]>, after: Option<&[u8]>, keep_unlisted: bool) -> Option<EntityDiff> {
+    match (before, after) {
+        (None, Some(after)) => {
+            let (entity, body) = parse_blob(after)?;
+            Some(EntityDiff {
+                entity_id: entity.id().to_string(),
+                entity_type: entity.entity_type().to_string(),
+                title: entity.title().to_string(),
+                path: path.to_string(),
+                kind: DiffKind::Added,
+                fields: Vec::new(),
+                body_changed: true,
+                body_before: None,
+                body_after: Some(body),
+            })
+        }
+        (Some(before), None) => {
+            let (entity, body) = parse_blob(before)?;
+            Some(EntityDiff {
+                entity_id: entity.id().to_string(),
+                entity_type: entity.entity_type().to_string(),
+                title: entity.title().to_string(),
+                path: path.to_string(),
+                kind: DiffKind::Removed,
+                fields: Vec::new(),
+                body_changed: false,
+                body_before: Some(body),
+                body_after: None,
+            })
+        }
+        (Some(before), Some(after)) => {
+            let (before_entity, before_body) = parse_blob(before)?;
+            let (after_entity, after_body) = parse_blob(after)?;
+            let fields = diff_entity_fields(&before_entity, &after_entity);
+            let body_changed = before_body != after_body;
+            if fields.is_empty() && !body_changed && !keep_unlisted {
+                return None;
+            }
+            Some(EntityDiff {
+                entity_id: after_entity.id().to_string(),
+                entity_type: after_entity.entity_type().to_string(),
+                title: after_entity.title().to_string(),
+                path: path.to_string(),
+                kind: DiffKind::Modified,
+                fields,
+                body_changed,
+                body_before: body_changed.then(|| before_body.clone()),
+                body_after: body_changed.then(|| after_body.clone()),
+            })
+        }
+        (None, None) => None,
+    }
 }
 
 fn is_md_path(location: &gix::bstr::BString) -> bool {
@@ -634,6 +704,40 @@ mod tests {
 
         let diffs = diff_commits(&dir, &before, &after).unwrap();
         assert!(diffs.is_empty(), "Bild-Änderungen dürfen nicht als Entity-Diff auftauchen");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn worktree_diff_zeigt_ungesicherte_eintraege_und_andere_dateien() {
+        let dir = temp_dir("worktree");
+        std::fs::create_dir_all(dir.join("Characters")).unwrap();
+        std::fs::write(dir.join("Characters/tom.md"), "---\ntype: character\nid: tom\ntitle: Tom\nrole: A\n---\nText\n").unwrap();
+        std::fs::write(dir.join("Characters/ida.md"), "---\ntype: character\nid: ida\ntitle: Ida\n---\n").unwrap();
+        std::fs::write(dir.join("pic.png"), "v1").unwrap();
+        ensure_repo(&dir).unwrap();
+        let mut cache = crate::versioning::StatusCache::default();
+        let clean = diff_worktree(&dir, &mut cache).unwrap();
+        assert!(clean.entities.is_empty() && clean.other_files.is_empty());
+        assert_eq!(clean.head.as_deref(), Some(head_id(&dir).as_str()));
+
+        std::fs::write(dir.join("Characters/tom.md"), "---\ntype: character\nid: tom\ntitle: Tom\nrole: B\n---\nText\n").unwrap();
+        std::fs::remove_file(dir.join("Characters/ida.md")).unwrap();
+        std::fs::write(dir.join("Characters/max.md"), "---\ntype: character\nid: max\ntitle: Max\n---\n").unwrap();
+        std::fs::write(dir.join("pic.png"), "v2").unwrap();
+
+        let diff = diff_worktree(&dir, &mut cache).unwrap();
+        let kinds: Vec<(&str, &DiffKind, &str)> =
+            diff.entities.iter().map(|e| (e.entity_id.as_str(), &e.kind, e.path.as_str())).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                ("ida", &DiffKind::Removed, "Characters/ida.md"),
+                ("max", &DiffKind::Added, "Characters/max.md"),
+                ("tom", &DiffKind::Modified, "Characters/tom.md"),
+            ]
+        );
+        assert_eq!(diff.other_files, vec!["pic.png".to_string()]);
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

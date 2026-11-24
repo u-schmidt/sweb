@@ -85,7 +85,8 @@
     "moreViews": "More views",
     "resume": "Resume writing: {{title}}",
     "closeText": "Close text: {{title}}",
-    "searchShortcut": "Ctrl+K"
+    "searchShortcut": "Ctrl+K",
+    "history": "History"
   },
   "app": {
     "back": "Back",
@@ -136,7 +137,6 @@
     "document": "Document"
   },
   "checkpoint": {
-    "checkpoint": "Save checkpoint",
     "dirtyTip": "Changes since the last commit",
     "cleanTip": "All changes committed",
     "dirty": "Uncommitted changes",
@@ -648,7 +648,8 @@
     "changed": "changed",
     "empty": "No changes.",
     "summary_one": "{{count}} entry changed",
-    "summary_other": "{{count}} entries changed"
+    "summary_other": "{{count}} entries changed",
+    "otherDetails": "Other details changed"
   },
   "manuscriptSelection": {
     "missingOrAmbiguous": "Manuscript selection is missing or ambiguous",
@@ -960,5 +961,45 @@
     "noText": "No text yet.",
     "chapterScenes": "Scenes · {{count}} · {{words}} words",
     "noScenes": "No scenes in this chapter yet."
+  },
+  "history": {
+    "unsaved": "Unsaved",
+    "unsavedCount_one": "{{count}} unsaved change",
+    "unsavedCount_other": "{{count}} unsaved changes",
+    "allSaved": "Everything is saved.",
+    "loading": "Loading…",
+    "otherFiles_one": "{{count}} other file",
+    "otherFiles_other": "{{count}} other files",
+    "save": "Save",
+    "saveTip": "Set a checkpoint (⌘S)",
+    "saved": "Saved",
+    "defaultMessage": "Saved",
+    "suggestionMore": "{{titles}} and {{count}} more",
+    "discard": "Discard",
+    "discardConfirm": "Really discard?",
+    "discardTip": "Discard this change and bring back the saved version. The current state is kept as a checkpoint.",
+    "points": "Checkpoints",
+    "noPoints": "No checkpoints yet.",
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "autoRun_one": "{{count}} automatic checkpoint",
+    "autoRun_other": "{{count}} automatic checkpoints, {{from}}–{{to}}",
+    "manualTip": "Saved by you",
+    "autoTip": "Saved automatically",
+    "current": "current",
+    "firstPoint": "The first checkpoint of this story.",
+    "noEntryChanges": "No changes to entries (images only, for example).",
+    "restoreEntry": "Bring back this version",
+    "restoreEntryTip": "Reset only “{{title}}” to this version; the rest of the story stays.",
+    "bringBack": "Bring back",
+    "bringBackTip": "“{{title}}” was deleted here. Bring back the version before.",
+    "restoreConfirm": "Really bring back?",
+    "restoreAll": "Whole story to this version",
+    "restoreAllConfirm": "Reset the whole story?",
+    "restoreAllTip": "Reset every entry to this version. The current state is kept as a checkpoint.",
+    "cancel": "Cancel",
+    "loadMore": "Load older",
+    "entryRestored": "Brought back “{{title}}”",
+    "storyRestored": "Story reset to the version from {{time}}"
   }
 }

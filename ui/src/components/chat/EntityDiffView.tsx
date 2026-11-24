@@ -35,6 +35,8 @@ export interface EntityDiff {
   entity_id: string;
   entity_type: string;
   title: string;
+  // Datei des Eintrags (fehlt in älteren, im Chat gespeicherten Diffs).
+  path?: string;
   kind: DiffKind;
   fields: FieldDiff[];
   body_changed: boolean;
@@ -88,7 +90,17 @@ const DIFF_FIELD_KEYS: Record<string, string> = {
   "Glossar": "glossary"
 };
 
-function EntityCard({ change, onShowDiff }: { change: EntityDiff; onShowDiff: (change: EntityDiff) => void }) {
+// Auch von der Verlauf-Seite genutzt (HistoryPage.tsx); `actions` erscheint
+// rechts in der Kopfzeile des Eintrags.
+export function EntityCard({
+  change,
+  onShowDiff,
+  actions,
+}: {
+  change: EntityDiff;
+  onShowDiff: (change: EntityDiff) => void;
+  actions?: React.ReactNode;
+}) {
   const { t } = useTranslation();
   const Icon = TYPE_ICONS[change.entity_type] ?? FileText;
   const label = t(change.entity_type === "story" ? "nav.story" : `entity.${change.entity_type}`, { defaultValue: change.entity_type });
@@ -130,6 +142,7 @@ function EntityCard({ change, onShowDiff }: { change: EntityDiff; onShowDiff: (c
             {t("diff.diff")}
           </button>
         )}
+        {actions && <div className={`shrink-0 flex items-center gap-1 ${hasBody ? "" : "ml-auto"}`}>{actions}</div>}
       </div>
       {change.kind === "modified" && (
         <div>
@@ -141,6 +154,9 @@ function EntityCard({ change, onShowDiff }: { change: EntityDiff; onShowDiff: (c
               <span className="text-ink-secondary">{t("diff.text")}</span>
               <span className="text-ink-faint">{t("diff.changed")}</span>
             </div>
+          )}
+          {!change.body_changed && change.fields.length === 0 && (
+            <div className="py-0.5 text-[12px] text-ink-faint">{t("diff.otherDetails")}</div>
           )}
         </div>
       )}
