@@ -76,4 +76,6 @@ Start with a specific request, such as checking continuity in one scene or sugge
 
 **Restore** beside a chat request restores the entire story folder to the checkpoint before that request. Later changes, including changes made outside that conversation, are rolled back in the working files and remain in Git history.
 
-For everyday work, use **Write**, **Context**, and the reference pages. **More views** in the sidebar provides additional manuscript, chapter, scene, and graph views.
+For everyday work, use **Write**, **Context**, and the reference pages. **More views** in the sidebar provides additional manuscript, chapter, and scene views.
+
+The arrows at the top left go back and forward through the places you visited, like in a browser: sidebar clicks, links to entries and opened texts all count; picking another entry in a list does not, but going back returns to the one picked last. Right-click or hold an arrow to jump several steps at once. **⌘[** and **⌘]** do the same outside text fields, and so do a mouse's back and forward buttons.

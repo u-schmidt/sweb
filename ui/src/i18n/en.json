@@ -78,8 +78,6 @@
   "app": {
     "back": "Back",
     "backTo": "Back to {{view}}",
-    "overview": "Back to overview",
-    "overviewOf": "Back to overview ({{view}})",
     "openDraft": "Open recovered draft",
     "unsavedDrafts_one": "{{count}} unsaved draft",
     "unsavedDrafts_other": "{{count}} unsaved drafts",
@@ -105,7 +103,11 @@
     "textContext": "Text: {{title}}",
     "selectionContext": "Selection: {{title}}",
     "close": "Close",
-    "imageContext": "Image: {{image}}"
+    "imageContext": "Image: {{image}}",
+    "forward": "Forward",
+    "forwardTo": "Forward to {{view}}",
+    "backList": "Earlier stations",
+    "forwardList": "Later stations"
   },
   "search": {
     "placeholder": "Search story titles and text…",

@@ -4,7 +4,9 @@ import { invoke, listen, isMacTauriWindow } from "./runtime/tauri";
 import { editorDraftStore } from "./lib/draftStore";
 import { editorDraftKey, patchDraftSave, StoryLoadScope, type StorySnapshot } from "./lib/editorDraft";
 import { resolveEditorEntity } from "./lib/editorEntity";
-import { ArrowLeft, FolderOpen, Home, Plus, Loader2, RefreshCw, Search, X, PanelRight } from "lucide-react";
+import { FolderOpen, Plus, Loader2, RefreshCw, Search, X, PanelRight } from "lucide-react";
+import NavHistoryButtons from "./components/NavHistoryButtons";
+import { EMPTY_HISTORY, pushStation, stepBack, stepForward, type NavEntry, type NavHistory } from "./lib/navHistory";
 import Sidebar from "./components/Sidebar";
 import SidePanel from "./components/SidePanel";
 import CommandPalette from "./components/CommandPalette";
@@ -186,15 +188,15 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
   // wieder zu löschen.
   const [focusRequest, setFocusRequest] = useState<{ view: string; id: string } | null>(null);
 
-  // Navigations-Stack: EINE gemeinsame Historie für jeden "Drilldown" — egal
-  // ob Cross-View-Deep-Link (goToEntity) oder Editor öffnen (openEditor). Jeder
-  // Eintrag ist der Zustand, zu dem "Zurück" zurückkehren soll: { view, entityId }.
-  // "editor" ist dabei nur eine View wie jede andere; die im Editor offenen
-  // Entitäten stehen separat in `openEntityIds`/`activeEntityId` (kein eigener
-  // Mini-Stack mehr für den Editor — der ist jetzt im navStack mit aufgehoben).
-  const [navStack, setNavStack] = useState<{ view: string; entityId: string | null }[]>([]);
+  // Verlauf wie im Browser (siehe lib/navHistory.ts): jeder Sprung — Sidebar,
+  // Link zu einer Entität, Editor öffnen — ist eine Station; Zurück/Vor gehen
+  // sie ab. "editor" ist dabei nur eine View wie jede andere; die im Editor
+  // offenen Entitäten stehen separat in `openEntityIds`/`activeEntityId`.
+  // Gilt pro geöffneter Story.
+  const [navHistory, setNavHistory] = useState<NavHistory>(EMPTY_HISTORY);
+  useEffect(() => setNavHistory(EMPTY_HISTORY), [storyPath]);
   // Mehrere gleichzeitig offene Editor-Entitäten (Einfügereihenfolge, kein
-  // Limit) plus die aktuell sichtbare davon. Getrennt von `navStack`, weil ein
+  // Limit) plus die aktuell sichtbare davon. Getrennt vom Verlauf, weil ein
   // "Zurück" nicht zwangsläufig einen Tab schließt — es wechselt nur, welcher
   // gerade aktiv ist.
   const [openEntityIds, setOpenEntityIds] = useState<string[]>([]);
@@ -213,26 +215,34 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
     return lastSelectedByView[currentView] ?? null;
   }
 
+  // Die aktuelle Station: Sicht plus die dort gerade gewählte Entität.
+  function here(): NavEntry {
+    return { view: currentView, entityId: currentEntityId() };
+  }
+  function recordJump(target: NavEntry) {
+    setNavHistory((h) => pushStation(h, here(), target));
+  }
+
   function goToEntity(view: string, id: string) {
-    setNavStack((prev) => [...prev, { view: currentView, entityId: currentEntityId() }]);
+    recordJump({ view, entityId: id });
     setFocusRequest({ view, id });
     setCurrentView(view);
   }
 
-  // Öffnet den Editor für eine Entität und merkt sich den aktuellen Stand auf
-  // dem navStack (auch wenn man schon im Editor ist und zu einer weiteren
+  // Öffnet den Editor für eine Entität und merkt sich den aktuellen Stand im
+  // Verlauf (auch wenn man schon im Editor ist und zu einer weiteren
   // Entität weiterspringt, z.B. Szene -> Fokus-Charakter -> Location). Bereits
   // offene Entitäten werden nur aktiviert, nicht dupliziert; neue kommen ans
   // Ende der Tab-Leiste (Einfügereihenfolge).
   function openEditor(entityId: string) {
-    setNavStack((prev) => [...prev, { view: currentView, entityId: currentEntityId() }]);
+    recordJump({ view: "editor", entityId });
     setOpenEntityIds((prev) => (prev.includes(entityId) ? prev : [...prev, entityId]));
     setActiveEntityId(entityId);
     setCurrentView("editor");
   }
 
   // Textwechsel innerhalb des Schreibtischs (Gliederung, Versionsumschalter):
-  // kein navStack-Eintrag — Szene für Szene durchzugehen soll keine
+  // keine Station im Verlauf — Szene für Szene durchzugehen soll keine
   // Zurück-Kette aufbauen.
   function switchDeskEntity(entityId: string | null) {
     if (entityId) setOpenEntityIds((prev) => (prev.includes(entityId) ? prev : [...prev, entityId]));
@@ -242,7 +252,7 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
   // Aktiviert einen bereits offenen Editor-Tab (Sidebar-Klick auf einen der
   // offenen Einträge) — anders als openEditor fügt es nichts Neues hinzu.
   function activateEntity(id: string) {
-    setNavStack((prev) => [...prev, { view: currentView, entityId: currentEntityId() }]);
+    recordJump({ view: "editor", entityId: id });
     setActiveEntityId(id);
     setCurrentView("editor");
   }
@@ -268,7 +278,7 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
   // sonst gewinnt beim Unmount ein Race zwischen dem Autosave-Timeout und dem
   // Reload der Zielsicht. Statt dass jede View das selbst wissen muss, trägt
   // die aktuell aktive View hier optional eine Flush-Funktion ein; goBack/
-  // goToRoot warten (generisch, ohne View-Sonderfall) darauf, bevor sie
+  // goForward warten (generisch, ohne View-Sonderfall) darauf, bevor sie
   // navigieren. Views ohne ungespeicherten Zustand registrieren nichts.
   const beforeNavigateRef = useRef<(() => Promise<void>) | null>(null);
   function registerBeforeNavigate(fn: (() => Promise<void>) | null) {
@@ -285,54 +295,83 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
     setActiveEntityId(id);
   }
 
-  // Zurück: poppt den letzten Stack-Eintrag und stellt ihn wieder her — View
-  // wechseln plus (falls vorhanden) die dort ausgewählte Entität erneut fokussieren.
-  async function goBack() {
-    await beforeNavigateRef.current?.();
-    setNavStack((prev) => {
-      if (prev.length === 0) return prev;
-      const last = prev[prev.length - 1];
-      if (last.view === "editor") {
-        restoreEditorEntity(last.entityId);
-      } else if (last.entityId) {
-        setFocusRequest({ view: last.view, id: last.entityId });
-      }
-      setCurrentView(last.view);
-      return prev.slice(0, -1);
-    });
+  // Stellt eine Station wieder her: Sicht wechseln plus (falls vorhanden) die
+  // dort gewählte Entität erneut fokussieren bzw. im Editor öffnen.
+  function restoreStation(entry: NavEntry) {
+    if (entry.view === "editor") {
+      restoreEditorEntity(entry.entityId);
+    } else if (entry.entityId) {
+      setFocusRequest({ view: entry.view, id: entry.entityId });
+    }
+    setCurrentView(entry.view);
   }
 
-  // Zurück zur Übersicht: springt in einem Schritt zum Boden des Stacks (der
-  // Sicht, von der aus der aktuelle Drilldown ursprünglich begann) und leert ihn.
-  async function goToRoot() {
+  // Zurück/Vor um `steps` Stationen (die Liste am Knopf springt mehrere auf
+  // einmal). Ungespeicherte Änderungen gehen vorher raus.
+  async function goBack(steps = 1) {
     await beforeNavigateRef.current?.();
-    setNavStack((prev) => {
-      if (prev.length === 0) return prev;
-      const first = prev[0];
-      if (first.view === "editor") {
-        restoreEditorEntity(first.entityId);
-      } else if (first.entityId) {
-        setFocusRequest({ view: first.view, id: first.entityId });
-      }
-      setCurrentView(first.view);
-      return [];
-    });
+    const moved = stepBack(navHistory, here(), steps);
+    if (!moved) return;
+    setNavHistory(moved.history);
+    restoreStation(moved.target);
+  }
+  async function goForward(steps = 1) {
+    await beforeNavigateRef.current?.();
+    const moved = stepForward(navHistory, here(), steps);
+    if (!moved) return;
+    setNavHistory(moved.history);
+    restoreStation(moved.target);
   }
 
-  // Bewusster Wechsel der Top-Level-Sicht (Sidebar-Klick etc.) statt eines
-  // Drilldowns zu einer verwandten Entität: leert den navStack, weil ein
-  // manueller Sidebar-Klick keine Rückkehr zur vorherigen Auswahlkette
-  // erwarten lässt.
+  // Wechsel der Top-Level-Sicht (Sidebar-Klick etc.): ebenfalls eine Station,
+  // Zurück führt also wieder dorthin, wo man vorher war.
   function navigateToView(view: string) {
-    setNavStack([]);
+    let editorTarget = activeEntityId;
     if (view === "editor" && story && !(activeEntityId && resolveEditorEntity(story.entities, activeEntityId).entity)) {
       const stored = window.localStorage.getItem(DESK_RESUME_KEY + (storyPath ?? ""));
       const resume = stored && resolveEditorEntity(story.entities, stored).entity ? stored : firstDeskTarget(story.entities);
+      editorTarget = resume ?? null;
       if (resume) switchDeskEntity(resume);
       else setActiveEntityId(null);
     }
+    recordJump({ view, entityId: view === "editor" ? editorTarget : lastSelectedByView[view] ?? null });
     setCurrentView(view);
   }
+
+  // How a station is named in the back/forward tooltips and lists.
+  function stationLabel(entry: NavEntry): string {
+    const view = viewLabel(entry.view);
+    if (!entry.entityId || !story) return view;
+    const title = entry.view === "editor"
+      ? resolveEditorEntity(story.entities, entry.entityId).displayTitle
+      : story.entities.find((e) => e.id === entry.entityId)?.title;
+    return title ? `${view}: ${title}` : view;
+  }
+
+  // ⌘[ / ⌘] and the mouse's back/forward buttons. In text fields and the
+  // editor ⌘[ / ⌘] keep their own meaning (indent), so they are left alone there.
+  const historyKeysRef = useRef({ goBack, goForward });
+  historyKeysRef.current = { goBack, goForward };
+  useEffect(() => {
+    const editable = (target: EventTarget | null) =>
+      target instanceof HTMLElement
+      && (target.isContentEditable || target.closest("input, textarea, select, .cm-editor") !== null);
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.metaKey || e.shiftKey || e.altKey || e.ctrlKey || editable(e.target)) return;
+      if (e.key === "[") { e.preventDefault(); void historyKeysRef.current.goBack(); }
+      if (e.key === "]") { e.preventDefault(); void historyKeysRef.current.goForward(); }
+    };
+    const onMouse = (e: MouseEvent) => {
+      if (e.button === 3) { e.preventDefault(); void historyKeysRef.current.goBack(); }
+      if (e.button === 4) { e.preventDefault(); void historyKeysRef.current.goForward(); }
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("mouseup", onMouse);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("mouseup", onMouse);
+    };
+  }, []);
 
   // Scroll- und Cursor-Position je Editor-Entität, damit "Zurück zum Editor"
   // (Sidebar) nicht nur zur richtigen Datei, sondern auch an dieselbe Stelle
@@ -581,32 +620,14 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
           RESERVE_TRAFFIC_LIGHTS ? "pl-20" : "pl-4"
         }`}
       >
-        {/* Globale Zurück/Übersicht-Buttons: sichtbar sobald der navStack einen
-            Eintrag hat, unabhängig von der aktuellen Sicht (Deep-Link zu einer
-            verwandten Entität oder Editor geöffnet) — EINE Navigation für
-            jeden Drilldown statt eines pro View gebauten Sonderfalls. Vor dem
-            eigentlichen Sprung räumt goBack/goToRoot erst ausstehende
-            ungespeicherte Änderungen weg (siehe registerBeforeNavigate). */}
-        {navStack.length > 0 && (
-          <button
-            title={t("app.backTo", { view: viewLabel(navStack[navStack.length - 1].view) })}
-            aria-label={t("app.back")}
-            className="w-7 h-7 rounded inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-1 shrink-0"
-            onClick={goBack}
-          >
-            <ArrowLeft size={14} />
-          </button>
-        )}
-        {navStack.length > 1 && (
-          <button
-            title={t("app.overviewOf", { view: viewLabel(navStack[0].view) })}
-            aria-label={t("app.overview")}
-            className="w-7 h-7 rounded inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-1 shrink-0"
-            onClick={goToRoot}
-          >
-            <Home size={14} />
-          </button>
-        )}
+        {/* Zurück/Vor wie im Browser (siehe lib/navHistory.ts); Rechtsklick
+            oder langes Drücken zeigt die Stationen zum direkten Springen. */}
+        <NavHistoryButtons
+          back={[...navHistory.back].reverse().map(stationLabel)}
+          forward={[...navHistory.forward].reverse().map(stationLabel)}
+          onBack={(steps) => void goBack(steps)}
+          onForward={(steps) => void goForward(steps)}
+        />
         <img src="/favicon.svg" alt="" aria-hidden="true" draggable={false} className="w-6 h-6 shrink-0" />
         <span className="text-sm font-semibold tracking-tight">Sweb</span>
         <span className="text-ink-faint text-[10px]">Story-Web</span>

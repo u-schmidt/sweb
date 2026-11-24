@@ -70,7 +70,7 @@ Status words: **idea** (nothing decided), **open question** (needs a decision fi
 | "Weitere Ansichten" | open question | Manuskript, Kapitel, Szenen: give each a clear role, move its functions elsewhere, or remove it. |
 | Graph | removed | Stutters on load at the current story size; the big picture only shows "look how many nodes". What is worth keeping is the selection panel, which moves into the connections browser below. |
 | Connections browser | built (2026-11-23) | The Kontext tab is the browser in Schreiben, on the character page (replacing Szenen and Beziehungen, relationships editable there) and on the places page: a click on a card title or link shows it in the panel, with back/forward, a trail and a way back; the main view stays. Cards, direct links (scenes in timeline order, with place and chapter) and links through shared scenes ("was at these places", "met", counted). |
-| Better back navigation | idea | Today a sidebar click wipes the back history, and after 2–3 jumps you walk the chain back one by one. Browser-like history instead: back and forward that survive a sidebar click, plus keyboard shortcuts. |
+| Better back navigation | built (2026-11-24) | Browser-like history for the whole app: back and forward arrows in the header; every jump is a station (sidebar click, link to an entry, opening a text), picking another entry in a list is not, but a station remembers the last pick. Right-click or long press on an arrow lists the stations to jump several at once; ⌘[ / ⌘] (outside text fields) and the mouse's back/forward buttons work too. Per open story, up to 50 stations, not kept across restarts. The Home button is gone; the Kontext panel keeps its own back/forward. |
 
 ## F. Preview and export
 

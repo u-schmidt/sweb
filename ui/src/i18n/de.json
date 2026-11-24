@@ -78,8 +78,6 @@
   "app": {
     "back": "Zurück",
     "backTo": "Zurück zu {{view}}",
-    "overview": "Zurück zur Übersicht",
-    "overviewOf": "Zurück zur Übersicht ({{view}})",
     "openDraft": "Erhaltenen Entwurf öffnen",
     "unsavedDrafts_one": "{{count}} Entwurf nicht gespeichert",
     "unsavedDrafts_other": "{{count}} Entwürfe nicht gespeichert",
@@ -105,7 +103,11 @@
     "textContext": "Text: {{title}}",
     "selectionContext": "Auswahl: {{title}}",
     "close": "Schließen",
-    "imageContext": "Bild: {{image}}"
+    "imageContext": "Bild: {{image}}",
+    "forward": "Vor",
+    "forwardTo": "Vor zu {{view}}",
+    "backList": "Frühere Stationen",
+    "forwardList": "Spätere Stationen"
   },
   "search": {
     "placeholder": "Story durchsuchen — Titel und Text…",
