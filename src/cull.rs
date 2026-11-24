@@ -10,7 +10,7 @@
 // cull data.
 
 use rusqlite::{Connection, OpenFlags};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -47,6 +47,91 @@ pub struct CullData {
 #[serde(tag = "code", rename_all = "snake_case")]
 pub enum CullError {
     CullUnreadable { path: String, detail: String },
+    // Handing a prompt over to cull (see `Handoff`).
+    CullHandoffEmpty,
+    CullInvalidAddress,
+    CullAppMissing,
+    CullStartTimeout,
+    CullHttp { status: u16 },
+    CullRequestFailed,
+}
+
+// The address cull's server listens on unless the settings say otherwise
+// (cull's own default port).
+pub const DEFAULT_URL: &str = "http://127.0.0.1:8280";
+
+// A prompt for cull's Generate form, as the chat agent writes it in a ```cull
+// block (see docs/agent-skills/sweb-cull-prompt). cull fills the form from it
+// (prompt, negative prompt, preset) and shows where it comes from; nothing is
+// generated until the user sends it there. Field names match cull's
+// POST /api/handoff.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct Handoff {
+    pub prompt: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub neg_prompt: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goal: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collection: Option<String>,
+}
+
+impl Handoff {
+    // Trimmed, with empty optional fields left out; an empty prompt is refused.
+    pub fn normalized(self) -> Result<Handoff, CullError> {
+        let text = |v: Option<String>| v.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        let prompt = self.prompt.trim().to_string();
+        if prompt.is_empty() {
+            return Err(CullError::CullHandoffEmpty);
+        }
+        Ok(Handoff {
+            prompt,
+            neg_prompt: self.neg_prompt.trim().to_string(),
+            preset: text(self.preset),
+            origin: text(self.origin),
+            goal: text(self.goal),
+            tags: self.tags.into_iter().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect(),
+            collection: text(self.collection),
+        })
+    }
+}
+
+// cull's base URL from the setting: trailing slashes removed, empty = default.
+pub fn base_url(setting: Option<&str>) -> Result<String, CullError> {
+    let url = setting.map(str::trim).filter(|u| !u.is_empty()).unwrap_or(DEFAULT_URL).trim_end_matches('/');
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err(CullError::CullInvalidAddress);
+    }
+    Ok(url.to_string())
+}
+
+// Names of cull's generation presets (named model settings), for the chat
+// context and the handoff card. An older cull without presets has none.
+pub fn presets(db_path: &Path) -> Result<Vec<String>, CullError> {
+    let unreadable = |error: rusqlite::Error| CullError::CullUnreadable {
+        path: db_path.display().to_string(),
+        detail: error.to_string(),
+    };
+    let conn = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
+        .map_err(unreadable)?;
+    let has_table: bool = conn
+        .query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'generation_presets'", [], |row| {
+            row.get::<_, i64>(0)
+        })
+        .map_err(unreadable)?
+        > 0;
+    if !has_table {
+        return Ok(Vec::new());
+    }
+    let mut stmt = conn.prepare("SELECT name FROM generation_presets ORDER BY name COLLATE NOCASE").map_err(unreadable)?;
+    let rows = stmt.query_map([], |row| row.get::<_, String>(0)).map_err(unreadable)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(unreadable)
 }
 
 // cull keeps its database next to its image folder (data/images, data/cull.db).
@@ -188,6 +273,46 @@ mod tests {
         assert_eq!((second.grade_prompt, second.grade_quality, second.grade_coherence, second.grade_guidance), (Some(8), Some(6), None, None));
         assert_eq!((first.critique.as_deref(), first.grade_prompt), (None, None));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn reads_preset_names_and_copes_with_an_older_cull() {
+        let (dir, db) = test_db("presets");
+        assert_eq!(presets(&db).unwrap(), Vec::<String>::new());
+        Connection::open(&db)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE generation_presets (id INTEGER PRIMARY KEY, name TEXT, settings_json TEXT);
+                 INSERT INTO generation_presets (name, settings_json) VALUES ('comic 02', '{}'), ('Comic 01', '{}'), ('Anime', '{}');",
+            )
+            .unwrap();
+        assert_eq!(presets(&db).unwrap(), vec!["Anime", "Comic 01", "comic 02"]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn normalizes_a_handoff_and_refuses_an_empty_prompt() {
+        let handoff: Handoff = serde_json::from_str(
+            r#"{"prompt": "  a lighthouse  ", "preset": " ", "origin": "Sweb: Ada", "tags": ["sweb", " "], "unknown": 1}"#,
+        )
+        .unwrap();
+        let normalized = handoff.normalized().unwrap();
+        assert_eq!(normalized.prompt, "a lighthouse");
+        assert_eq!(normalized.preset, None);
+        assert_eq!(normalized.tags, vec!["sweb"]);
+        assert_eq!(
+            serde_json::to_value(&normalized).unwrap(),
+            serde_json::json!({"prompt": "a lighthouse", "origin": "Sweb: Ada", "tags": ["sweb"]})
+        );
+        assert!(matches!(Handoff { prompt: " ".into(), ..Default::default() }.normalized(), Err(CullError::CullHandoffEmpty)));
+    }
+
+    #[test]
+    fn base_url_defaults_and_checks_the_scheme() {
+        assert_eq!(base_url(None).unwrap(), DEFAULT_URL);
+        assert_eq!(base_url(Some("  ")).unwrap(), DEFAULT_URL);
+        assert_eq!(base_url(Some("http://localhost:8290/")).unwrap(), "http://localhost:8290");
+        assert!(matches!(base_url(Some("localhost:8290")), Err(CullError::CullInvalidAddress)));
     }
 
     #[test]

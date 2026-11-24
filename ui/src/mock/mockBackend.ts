@@ -141,12 +141,15 @@ let settings: Record<string, any> = {
   auto_copy_images: false,
   cull_enabled: false,
   cull_db_path: null,
+  cull_url: null,
   git_versioning_enabled: true,
   theme: "dark",
   api_key: null,
   api_base_url: null,
   chat_session_warning_threshold: 20,
 };
+// Prompts "sent" to cull from the chat (send_to_cull), for tests.
+export const mockCullHandoffs: unknown[] = [];
 // Chat-Sessions, wie im echten Backend PRO STORY-PFAD (siehe chat_sessions_path
 // in src-tauri/src/lib.rs) statt in einer einzigen globalen Historie.
 type MockChatSession = {
@@ -1134,6 +1137,14 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     case "load_cull_data":
       if (args.dbPath !== "/mock/cull.db") throw { code: "cull_unreadable", path: args.dbPath, detail: "not found" };
       return structuredClone(MOCK_CULL);
+    case "load_cull_presets":
+      if (args.dbPath !== "/mock/cull.db") throw { code: "cull_unreadable", path: args.dbPath, detail: "not found" };
+      return ["Comic 01", "Anime"];
+    case "send_to_cull":
+      if (!String(args.handoff?.prompt ?? "").trim()) throw { code: "cull_handoff_empty" };
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      mockCullHandoffs.push(structuredClone(args.handoff));
+      return null;
     case "import_image_bytes":
       return importMockImage(args.name, Uint8Array.from(args.data as number[]));
     case "pick_and_import_image":
@@ -1158,7 +1169,10 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     case "start_chat": {
       const { runId, userMessage } = args;
       if (!userMessage) throw { code: "chat_empty_message" };
-      const reply = `[Mock-Antwort, kein echter Hermes-Server verbunden]\n\nDu hast geschrieben: "${userMessage}". So würde hier später eine echte Agenten-Antwort **stehen** — inklusive \`Markdown\`.`;
+      // Mentioning cull gets a prompt block, so the handoff card can be tried.
+      const reply = /cull/i.test(userMessage)
+        ? `[Mock-Antwort] Ein Prompt für cull:\n\n\`\`\`cull\n{"prompt": "portrait of Ada, a weathered lighthouse keeper, rain on the window", "neg_prompt": "blurry", "preset": "comic 01", "origin": "Sweb: Ada", "goal": "Wettergegerbtes Gesicht, freundliche Augen"}\n\`\`\``
+        : `[Mock-Antwort, kein echter Hermes-Server verbunden]\n\nDu hast geschrieben: "${userMessage}". So würde hier später eine echte Agenten-Antwort **stehen** — inklusive \`Markdown\`.`;
       const words = reply.split(" ");
       let i = 0;
       const timer = setInterval(() => {

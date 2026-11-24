@@ -15,7 +15,13 @@ const HEADING_CLASS: Record<number, string> = {
   6: "text-xs font-semibold uppercase tracking-wide mt-1 mb-0.5 first:mt-0",
 };
 
-export function renderMarkdown(text: string): ReactNode[] {
+export interface MarkdownOptions {
+  // Renders a fenced block with this language itself (e.g. ```cull in the
+  // chat); returning null falls back to the plain code block.
+  codeBlock?: (lang: string, code: string, key: number) => ReactNode | null;
+}
+
+export function renderMarkdown(text: string, options: MarkdownOptions = {}): ReactNode[] {
   const nodes: ReactNode[] = [];
   const lines = text.split("\n");
   let i = 0;
@@ -48,6 +54,7 @@ export function renderMarkdown(text: string): ReactNode[] {
 
     // Code-Block (``` ... ```)
     if (line.trim().startsWith("```")) {
+      const lang = line.trim().slice(3).trim().toLowerCase();
       const buf: string[] = [];
       i++;
       while (i < lines.length && !lines[i].trim().startsWith("```")) {
@@ -55,6 +62,12 @@ export function renderMarkdown(text: string): ReactNode[] {
         i++;
       }
       i++; // schließende ```
+      const custom = lang && options.codeBlock ? options.codeBlock(lang, buf.join("\n"), key) : null;
+      if (custom) {
+        nodes.push(custom);
+        key++;
+        continue;
+      }
       nodes.push(
         <pre key={key++} className="bg-surface-1 border border-line rounded-lg px-3 py-2 text-xs text-ink overflow-x-auto my-1">
           {buf.join("\n")}

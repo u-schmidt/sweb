@@ -44,7 +44,9 @@
     "cullDatabasePlaceholder": "Path to cull.db",
     "cullDatabaseFound": "Found next to the image pool. Leave empty to use it.",
     "cullDatabaseMissing": "There's no cull.db next to the image pool. Enter its path.",
-    "cullDatabaseCustom": "This path is used instead of the automatic lookup."
+    "cullDatabaseCustom": "This path is used instead of the automatic lookup.",
+    "cullUrl": "cull address",
+    "cullUrlHint": "Where the chat sends prompts for cull. Empty = http://127.0.0.1:8280."
   },
   "nav": {
     "story": "Story",
@@ -790,7 +792,13 @@
     "cull_unreadable": "The cull database could not be read: {{path}}",
     "image_reveal_failed": "The image couldn't be shown in the Finder: {{path}}",
     "image_frames_unreadable": "The image framing couldn't be read: {{path}}",
-    "image_frames_write_failed": "The image framing couldn't be saved: {{path}}"
+    "image_frames_write_failed": "The image framing couldn't be saved: {{path}}",
+    "cull_handoff_empty": "The prompt for cull is empty.",
+    "cull_invalid_address": "The cull address in the settings is invalid (it must start with http://).",
+    "cull_app_missing": "cull doesn't answer, and Cull.app couldn't be started.",
+    "cull_start_timeout": "cull was started but didn't answer in time.",
+    "cull_http": "cull reported an HTTP error ({{status}}).",
+    "cull_request_failed": "The prompt couldn't be sent to cull."
   },
   "imageImport": {
     "button": "Image from file …",
@@ -882,5 +890,20 @@
       "landscape": "3:2",
       "portrait": "2:3"
     }
+  },
+  "cullHandoff": {
+    "title": "Prompt for cull",
+    "negative": "Negative",
+    "preset": "Preset",
+    "noPreset": "No preset (cull keeps its settings)",
+    "unknownPreset": "{{name}} (not found in cull)",
+    "origin": "For",
+    "goal": "Goal",
+    "send": "Send to cull",
+    "sending": "Sending…",
+    "starting": "Starting cull…",
+    "sendAgain": "Send again",
+    "sent": "Opened in cull.",
+    "invalid": "This cull block isn't valid JSON with a prompt."
   }
 }

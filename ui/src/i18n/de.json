@@ -44,7 +44,9 @@
     "cullDatabasePlaceholder": "Pfad zu cull.db",
     "cullDatabaseFound": "Neben dem Bild-Pool gefunden. Leer lassen, um sie zu verwenden.",
     "cullDatabaseMissing": "Neben dem Bild-Pool liegt keine cull.db. Trag den Pfad ein.",
-    "cullDatabaseCustom": "Dieser Pfad wird statt der automatischen Suche verwendet."
+    "cullDatabaseCustom": "Dieser Pfad wird statt der automatischen Suche verwendet.",
+    "cullUrl": "cull-Adresse",
+    "cullUrlHint": "Hierhin schickt der Chat Prompts für cull. Leer = http://127.0.0.1:8280."
   },
   "nav": {
     "story": "Story",
@@ -790,7 +792,13 @@
     "cull_unreadable": "Die cull-Datenbank konnte nicht gelesen werden: {{path}}",
     "image_reveal_failed": "Das Bild konnte nicht im Finder gezeigt werden: {{path}}",
     "image_frames_unreadable": "Die Bildausschnitte konnten nicht gelesen werden: {{path}}",
-    "image_frames_write_failed": "Der Bildausschnitt konnte nicht gespeichert werden: {{path}}"
+    "image_frames_write_failed": "Der Bildausschnitt konnte nicht gespeichert werden: {{path}}",
+    "cull_handoff_empty": "Der Prompt für cull ist leer.",
+    "cull_invalid_address": "Die cull-Adresse in den Einstellungen ist ungültig (sie muss mit http:// beginnen).",
+    "cull_app_missing": "cull antwortet nicht, und Cull.app konnte nicht gestartet werden.",
+    "cull_start_timeout": "cull wurde gestartet, hat aber nicht rechtzeitig geantwortet.",
+    "cull_http": "cull hat einen HTTP-Fehler gemeldet ({{status}}).",
+    "cull_request_failed": "Der Prompt konnte nicht an cull geschickt werden."
   },
   "imageImport": {
     "button": "Bild aus Datei …",
@@ -882,5 +890,20 @@
       "landscape": "3:2",
       "portrait": "2:3"
     }
+  },
+  "cullHandoff": {
+    "title": "Prompt für cull",
+    "negative": "Negativ",
+    "preset": "Preset",
+    "noPreset": "Kein Preset (Einstellungen in cull bleiben)",
+    "unknownPreset": "{{name}} (in cull nicht gefunden)",
+    "origin": "Für",
+    "goal": "Ziel",
+    "send": "An cull senden",
+    "sending": "Wird gesendet…",
+    "starting": "cull wird gestartet…",
+    "sendAgain": "Erneut senden",
+    "sent": "In cull geöffnet.",
+    "invalid": "Dieser cull-Block ist kein gültiges JSON mit einem Prompt."
   }
 }

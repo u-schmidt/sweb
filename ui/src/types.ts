@@ -146,6 +146,8 @@ export interface Settings {
   cull_enabled: boolean;
   // cull's database; empty = next to the image pool, if it is there.
   cull_db_path: string | null;
+  // Where cull's server answers, for handing prompts over; empty = cull's default.
+  cull_url: string | null;
   theme: string;
   language: string | null;
   api_key: string | null;

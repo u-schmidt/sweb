@@ -146,6 +146,10 @@ struct Settings {
     // cull's database (cull.db). Empty = next to the image pool, if it is there.
     #[serde(default)]
     cull_db_path: Option<String>,
+    // Where cull's server answers (for handing prompts over). Empty = cull's
+    // default, http://127.0.0.1:8280.
+    #[serde(default)]
+    cull_url: Option<String>,
     // Darstellung; aktuell nur "dark" (Sweb ist dunkel), als Feld vorbereitet.
     #[serde(default)]
     theme: String,
@@ -1339,6 +1343,78 @@ fn suggest_cull_database(pool_path: String) -> Option<String> {
     sweb::cull::database_for_pool(&PathBuf::from(pool_path)).map(|p| p.display().to_string())
 }
 
+// Names of cull's generation presets, for the chat context and the handoff
+// card (read-only, like load_cull_data).
+#[tauri::command]
+async fn load_cull_presets(db_path: String) -> Result<Vec<String>, sweb::cull::CullError> {
+    sweb::cull::presets(&PathBuf::from(db_path))
+}
+
+// Hands a prompt from the chat over to cull's Generate form (cull's
+// POST /api/handoff). If cull doesn't answer, Cull.app is started and waited
+// for; afterwards Cull.app is brought to the front either way. Runs on a
+// blocking thread: starting cull can take a minute.
+#[tauri::command]
+async fn send_to_cull(app: tauri::AppHandle, handoff: sweb::cull::Handoff) -> Result<(), sweb::cull::CullError> {
+    let handoff = handoff.normalized()?;
+    let setting = load_settings(app).ok().and_then(|s| s.cull_url);
+    let base = sweb::cull::base_url(setting.as_deref())?;
+    tauri::async_runtime::spawn_blocking(move || send_handoff(&base, &handoff))
+        .await
+        .unwrap_or(Err(sweb::cull::CullError::CullRequestFailed))
+}
+
+const CULL_START_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
+fn cull_answers(base: &str) -> bool {
+    ureq::get(&format!("{base}/api/status"))
+        .config()
+        .timeout_per_call(Some(std::time::Duration::from_secs(2)))
+        .build()
+        .call()
+        .is_ok()
+}
+
+fn open_cull_app() -> Result<(), sweb::cull::CullError> {
+    match std::process::Command::new("open").args(["-a", "Cull"]).status() {
+        Ok(status) if status.success() => Ok(()),
+        _ => Err(sweb::cull::CullError::CullAppMissing),
+    }
+}
+
+fn send_handoff(base: &str, handoff: &sweb::cull::Handoff) -> Result<(), sweb::cull::CullError> {
+    use sweb::cull::CullError;
+    let mut opened = false;
+    if !cull_answers(base) {
+        open_cull_app()?;
+        opened = true;
+        let started = std::time::Instant::now();
+        while !cull_answers(base) {
+            if started.elapsed() > CULL_START_TIMEOUT {
+                return Err(CullError::CullStartTimeout);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+    }
+    ureq::post(&format!("{base}/api/handoff"))
+        .header("Content-Type", "application/json")
+        .config()
+        .timeout_per_call(Some(std::time::Duration::from_secs(10)))
+        .build()
+        .send_json(handoff)
+        .map_err(|error| match error {
+            ureq::Error::StatusCode(status) => CullError::CullHttp { status },
+            ureq::Error::BadUri(_) => CullError::CullInvalidAddress,
+            _ => CullError::CullRequestFailed,
+        })?;
+    // cull may run without Cull.app (a terminal and a browser); then this
+    // simply doesn't bring anything to the front.
+    if !opened {
+        let _ = open_cull_app();
+    }
+    Ok(())
+}
+
 // Opens the file dialog for one image from anywhere and imports it into the
 // story's images folder. None when the dialog is cancelled.
 #[tauri::command]
@@ -1752,6 +1828,8 @@ pub fn run() {
             load_image_frames,
             set_image_frame,
             suggest_cull_database,
+            load_cull_presets,
+            send_to_cull,
             import_image_bytes,
             list_story_images,
             pick_image_pool,

@@ -6,6 +6,7 @@
 
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { SETTINGS_SAVED_EVENT } from "../lib/settingsEvents";
 import { applyLanguage, languageOptions, normalizeLanguage } from "../i18n";
 import { invoke } from "../runtime/tauri";
 import { applyTheme } from "../lib/theme";
@@ -41,6 +42,7 @@ const EMPTY: Settings = {
   auto_copy_images: false,
   cull_enabled: false,
   cull_db_path: null,
+  cull_url: null,
   theme: "dark",
   language: null,
   api_key: null,
@@ -105,6 +107,8 @@ export default function SettingsPage() {
     setSaving(true);
     try {
       await invoke("save_settings", { settings: draft });
+      // Open panels that read settings once (the chat) pick the change up.
+      window.dispatchEvent(new Event(SETTINGS_SAVED_EVENT));
       await applyLanguage(draft.language);
       setSaved(true);
     } catch (e) {
@@ -247,6 +251,18 @@ export default function SettingsPage() {
                         ? t("settings.cullDatabaseFound")
                         : t("settings.cullDatabaseMissing")}
                   </span>
+                </label>
+              )}
+              {draft.cull_enabled && (
+                <label className="block text-sm pl-7">
+                  <span className="text-ink-muted text-xs">{t("settings.cullUrl")}</span>
+                  <input
+                    value={draft.cull_url ?? ""}
+                    onChange={(e) => setDraft((d) => ({ ...d, cull_url: e.target.value || null }))}
+                    placeholder="http://127.0.0.1:8280"
+                    className="mt-1 w-full bg-surface-1 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:outline-none focus:border-ink-muted"
+                  />
+                  <span className="block mt-1 text-xs text-ink-muted">{t("settings.cullUrlHint")}</span>
                 </label>
               )}
             </div>

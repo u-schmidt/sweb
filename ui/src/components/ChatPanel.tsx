@@ -21,6 +21,8 @@ import { Bot, Send, Loader2, Plus, Square, ChevronDown, Trash2, RotateCcw } from
 import { renderMarkdown } from "../lib/markdown";
 import ConfirmDeleteInline from "./shared/ConfirmDeleteInline";
 import EntityDiffView, { type EntityDiff } from "./chat/EntityDiffView";
+import CullHandoffCard from "./chat/CullHandoffCard";
+import { SETTINGS_SAVED_EVENT } from "../lib/settingsEvents";
 
 export type Message = {
   role: "user" | "assistant";
@@ -317,19 +319,39 @@ export default function ChatPanel({
   // (Defaults: 20 / leer).
   const [instructionsExtra, setInstructionsExtra] = useState<string>("");
   const [model, setModel] = useState<string | null>(null);
+  // cull (optional): when it is switched on, the agent may answer with
+  // ```cull blocks (prompts for cull's Generate form), shown as cards with a
+  // send button. cull's preset names go into the context so the agent can
+  // name one; null = not known (cull off or its database unreadable).
+  const [cullEnabled, setCullEnabled] = useState(false);
+  const [cullPresets, setCullPresets] = useState<string[] | null>(null);
   useEffect(() => {
-    invoke<{
+    const load = () => invoke<{
       chat_session_warning_threshold?: number | null;
       agent_instructions_extra?: string | null;
       model?: string | null;
+      cull_enabled?: boolean;
+      cull_db_path?: string | null;
+      image_pool_path?: string | null;
     }>("load_settings")
-      .then((s) => {
+      .then(async (s) => {
         const t = s?.chat_session_warning_threshold;
         if (typeof t === "number" && t > 0) setWarningThreshold(t);
         setInstructionsExtra(s?.agent_instructions_extra ?? "");
         setModel(s?.model ?? null);
+        setCullEnabled(Boolean(s?.cull_enabled));
+        if (!s?.cull_enabled) {
+          setCullPresets(null);
+          return;
+        }
+        const dbPath = s.cull_db_path?.trim()
+          || (s.image_pool_path ? await invoke<string | null>("suggest_cull_database", { poolPath: s.image_pool_path }) : null);
+        setCullPresets(dbPath ? await invoke<string[]>("load_cull_presets", { dbPath }).catch(() => null) : null);
       })
       .catch(() => {});
+    load();
+    window.addEventListener(SETTINGS_SAVED_EVENT, load);
+    return () => window.removeEventListener(SETTINGS_SAVED_EVENT, load);
   }, []);
 
   // Auf SSE-Events vom Backend lauschen.
@@ -828,11 +850,19 @@ export default function ChatPanel({
   const systemPrompt = context
     ? `Du bist der Sweb-Begleiter und arbeitest gemeinsam mit dem Nutzer an seiner Story. Aktueller Kontext in Sweb:\n${context}\n\nNutze diesen Kontext, um zu verstehen, woran der Nutzer gerade arbeitet, und hilf ihm gezielt dabei.`
     : `Du bist der Sweb-Begleiter und arbeitest gemeinsam mit dem Nutzer an seiner Story.`;
+  // With cull switched on, tell the agent how to hand a prompt over (details
+  // in the skill `sweb-cull-prompt`) and which presets exist.
+  const cullNote = cullEnabled
+    ? `cull (Bildgenerierung) ist verbunden. Einen Bild-Prompt für cull gibst du als Codeblock mit der Sprache \`cull\` aus (JSON mit prompt, optional neg_prompt, preset, origin, goal; Details im Skill \`sweb-cull-prompt\`); Sweb zeigt ihn mit einem Button zum Senden an cull.`
+      + (cullPresets && cullPresets.length > 0 ? ` Presets in cull: ${cullPresets.join(", ")}.` : "")
+    : "";
   // Zusätzliche, konfigurierbare Anweisungen (z.B. "Lade zuerst den Skill
   // `sweb-story-authoring`") an den System-Prompt anhängen.
-  const systemPromptWithExtra = instructionsExtra.trim()
-    ? `${systemPrompt}\n\n${instructionsExtra.trim()}`
-    : systemPrompt;
+  const systemPromptWithExtra = [systemPrompt, cullNote, instructionsExtra.trim()].filter(Boolean).join("\n\n");
+  const markdownOptions = {
+    codeBlock: (lang: string, code: string, key: number) =>
+      lang === "cull" ? <CullHandoffCard key={key} code={code} presets={cullPresets} /> : null,
+  };
 
   const sortedSessions = [...sessions].sort((a, b) => b.updated_at - a.updated_at);
   const SESSION_LIST_CAP = 15;
@@ -969,7 +999,7 @@ export default function ChatPanel({
                   : "text-ink-secondary"
               }`}
             >
-              {m.role === "assistant" ? renderMarkdown(m.content) : m.content}
+              {m.role === "assistant" ? renderMarkdown(m.content, markdownOptions) : m.content}
             </div>
             {m.role === "user" && m.checkpoint_before && (
               <div className="mt-1 flex justify-end">
