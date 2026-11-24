@@ -8,6 +8,9 @@ export interface CullHandoff {
   preset?: string;
   origin?: string;
   goal?: string;
+  // cull project to generate in; empty = cull's active project.
+  project?: string;
+  // Handed on to the generated images: who or what is in them, and tags.
   tags?: string[];
   collection?: string;
 }
@@ -32,7 +35,27 @@ export function parseCullBlock(code: string): CullHandoff | null {
     preset: text(v.preset),
     origin: text(v.origin),
     goal: text(v.goal),
+    project: text(v.project),
     tags: Array.isArray(v.tags) ? v.tags.map(text).filter((t): t is string => Boolean(t)) : undefined,
     collection: text(v.collection),
   };
+}
+
+// Every prompt sent from Sweb is tagged as such in cull.
+export const SWEB_TAG = "sweb";
+
+// Tags as typed into the card: comma-separated, lowercase like in cull,
+// without blanks or repeats.
+export function parseTags(input: string): string[] {
+  const tags: string[] = [];
+  for (const part of input.split(",")) {
+    const tag = part.trim().toLowerCase();
+    if (tag && !tags.includes(tag)) tags.push(tag);
+  }
+  return tags;
+}
+
+// What the tags field starts with: "sweb" plus whatever the agent named.
+export function initialTags(handoff: CullHandoff): string {
+  return parseTags([SWEB_TAG, ...(handoff.tags ?? [])].join(",")).join(", ");
 }

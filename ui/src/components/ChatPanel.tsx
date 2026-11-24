@@ -21,7 +21,7 @@ import { Bot, Send, Loader2, Plus, Square, ChevronDown, Trash2, RotateCcw } from
 import { renderMarkdown } from "../lib/markdown";
 import ConfirmDeleteInline from "./shared/ConfirmDeleteInline";
 import EntityDiffView, { type EntityDiff } from "./chat/EntityDiffView";
-import CullHandoffCard from "./chat/CullHandoffCard";
+import CullHandoffCard, { type CullChoices } from "./chat/CullHandoffCard";
 import { SETTINGS_SAVED_EVENT } from "../lib/settingsEvents";
 
 export type Message = {
@@ -324,7 +324,7 @@ export default function ChatPanel({
   // send button. cull's preset names go into the context so the agent can
   // name one; null = not known (cull off or its database unreadable).
   const [cullEnabled, setCullEnabled] = useState(false);
-  const [cullPresets, setCullPresets] = useState<string[] | null>(null);
+  const [cullChoices, setCullChoices] = useState<CullChoices | null>(null);
   useEffect(() => {
     const load = () => invoke<{
       chat_session_warning_threshold?: number | null;
@@ -341,12 +341,12 @@ export default function ChatPanel({
         setModel(s?.model ?? null);
         setCullEnabled(Boolean(s?.cull_enabled));
         if (!s?.cull_enabled) {
-          setCullPresets(null);
+          setCullChoices(null);
           return;
         }
         const dbPath = s.cull_db_path?.trim()
           || (s.image_pool_path ? await invoke<string | null>("suggest_cull_database", { poolPath: s.image_pool_path }) : null);
-        setCullPresets(dbPath ? await invoke<string[]>("load_cull_presets", { dbPath }).catch(() => null) : null);
+        setCullChoices(dbPath ? await invoke<CullChoices>("load_cull_choices", { dbPath }).catch(() => null) : null);
       })
       .catch(() => {});
     load();
@@ -853,15 +853,16 @@ export default function ChatPanel({
   // With cull switched on, tell the agent how to hand a prompt over (details
   // in the skill `sweb-cull-prompt`) and which presets exist.
   const cullNote = cullEnabled
-    ? `cull (Bildgenerierung) ist verbunden. Einen Bild-Prompt für cull gibst du als Codeblock mit der Sprache \`cull\` aus (JSON mit prompt, optional neg_prompt, preset, origin, goal; Details im Skill \`sweb-cull-prompt\`); Sweb zeigt ihn mit einem Button zum Senden an cull.`
-      + (cullPresets && cullPresets.length > 0 ? ` Presets in cull: ${cullPresets.join(", ")}.` : "")
+    ? `cull (Bildgenerierung) ist verbunden. Einen Bild-Prompt für cull gibst du als Codeblock mit der Sprache \`cull\` aus (JSON mit prompt, optional neg_prompt, preset, origin, goal, collection; Details im Skill \`sweb-cull-prompt\`); Sweb zeigt ihn mit einem Button zum Senden an cull.`
+      + (cullChoices?.presets.length ? ` Presets in cull: ${cullChoices.presets.join(", ")}.` : "")
+      + (cullChoices?.collections.length ? ` Collections in cull: ${cullChoices.collections.slice(0, 80).join(", ")}.` : "")
     : "";
   // Zusätzliche, konfigurierbare Anweisungen (z.B. "Lade zuerst den Skill
   // `sweb-story-authoring`") an den System-Prompt anhängen.
   const systemPromptWithExtra = [systemPrompt, cullNote, instructionsExtra.trim()].filter(Boolean).join("\n\n");
   const markdownOptions = {
     codeBlock: (lang: string, code: string, key: number) =>
-      lang === "cull" ? <CullHandoffCard key={key} code={code} presets={cullPresets} /> : null,
+      lang === "cull" ? <CullHandoffCard key={key} code={code} choices={cullChoices} storyPath={storyPath} /> : null,
   };
 
   const sortedSessions = [...sessions].sort((a, b) => b.updated_at - a.updated_at);

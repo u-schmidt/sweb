@@ -1137,9 +1137,9 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     case "load_cull_data":
       if (args.dbPath !== "/mock/cull.db") throw { code: "cull_unreadable", path: args.dbPath, detail: "not found" };
       return structuredClone(MOCK_CULL);
-    case "load_cull_presets":
+    case "load_cull_choices":
       if (args.dbPath !== "/mock/cull.db") throw { code: "cull_unreadable", path: args.dbPath, detail: "not found" };
-      return ["Comic 01", "Anime"];
+      return { presets: ["Comic 01", "Anime"], projects: ["Demo 03", "Examples"], collections: ["AI Characters", "Favourites"] };
     case "send_to_cull":
       if (!String(args.handoff?.prompt ?? "").trim()) throw { code: "cull_handoff_empty" };
       await new Promise((resolve) => setTimeout(resolve, 400));
@@ -1171,7 +1171,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       if (!userMessage) throw { code: "chat_empty_message" };
       // Mentioning cull gets a prompt block, so the handoff card can be tried.
       const reply = /cull/i.test(userMessage)
-        ? `[Mock-Antwort] Ein Prompt für cull:\n\n\`\`\`cull\n{"prompt": "portrait of Ada, a weathered lighthouse keeper, rain on the window", "neg_prompt": "blurry", "preset": "comic 01", "origin": "Sweb: Ada", "goal": "Wettergegerbtes Gesicht, freundliche Augen"}\n\`\`\``
+        ? `[Mock-Antwort] Ein Prompt für cull:\n\n\`\`\`cull\n{"prompt": "portrait of Ada, a weathered lighthouse keeper, rain on the window", "neg_prompt": "blurry", "preset": "comic 01", "origin": "Sweb: Ada", "goal": "Wettergegerbtes Gesicht, freundliche Augen", "collection": "ada"}\n\`\`\``
         : `[Mock-Antwort, kein echter Hermes-Server verbunden]\n\nDu hast geschrieben: "${userMessage}". So würde hier später eine echte Agenten-Antwort **stehen** — inklusive \`Markdown\`.`;
       const words = reply.split(" ");
       let i = 0;

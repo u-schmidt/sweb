@@ -904,6 +904,14 @@
     "starting": "cull wird gestartet…",
     "sendAgain": "Erneut senden",
     "sent": "In cull geöffnet.",
-    "invalid": "Dieser cull-Block ist kein gültiges JSON mit einem Prompt."
+    "invalid": "Dieser cull-Block ist kein gültiges JSON mit einem Prompt.",
+    "project": "Projekt",
+    "currentProject": "Aktives Projekt in cull",
+    "unknownProject": "{{name}} (in cull nicht gefunden)",
+    "collection": "Collection",
+    "collectionPlaceholder": "z. B. Ada",
+    "newCollection": "Collection „{{name}}“ gibt es noch nicht, cull legt sie an.",
+    "tags": "Tags",
+    "tagsPlaceholder": "durch Kommas getrennt"
   }
 }

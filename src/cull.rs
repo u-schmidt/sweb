@@ -76,6 +76,11 @@ pub struct Handoff {
     pub origin: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goal: Option<String>,
+    // cull project to generate in (by name); none = cull's active project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    // Handed on to the generated images: a collection (who or what is in
+    // them, e.g. "Ada") and tags ("sweb").
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -96,7 +101,14 @@ impl Handoff {
             preset: text(self.preset),
             origin: text(self.origin),
             goal: text(self.goal),
-            tags: self.tags.into_iter().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect(),
+            project: text(self.project),
+            tags: self.tags.into_iter().fold(Vec::new(), |mut tags, tag| {
+                let tag = tag.trim().to_lowercase();
+                if !tag.is_empty() && !tags.contains(&tag) {
+                    tags.push(tag);
+                }
+                tags
+            }),
             collection: text(self.collection),
         })
     }
@@ -109,6 +121,34 @@ pub fn base_url(setting: Option<&str>) -> Result<String, CullError> {
         return Err(CullError::CullInvalidAddress);
     }
     Ok(url.to_string())
+}
+
+// What the handoff card offers to pick from: cull's presets, projects and
+// collections (names only).
+#[derive(Debug, Clone, Serialize, PartialEq, Default)]
+pub struct CullChoices {
+    pub presets: Vec<String>,
+    pub projects: Vec<String>,
+    pub collections: Vec<String>,
+}
+
+pub fn choices(db_path: &Path) -> Result<CullChoices, CullError> {
+    let unreadable = |error: rusqlite::Error| CullError::CullUnreadable {
+        path: db_path.display().to_string(),
+        detail: error.to_string(),
+    };
+    let conn = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
+        .map_err(unreadable)?;
+    let names = |sql: &str| -> Result<Vec<String>, CullError> {
+        let mut stmt = conn.prepare(sql).map_err(unreadable)?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0)).map_err(unreadable)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(unreadable)
+    };
+    Ok(CullChoices {
+        presets: presets(db_path)?,
+        projects: names("SELECT name FROM projects ORDER BY name COLLATE NOCASE")?,
+        collections: names("SELECT name FROM collections ORDER BY name COLLATE NOCASE")?,
+    })
 }
 
 // Names of cull's generation presets (named model settings), for the chat
@@ -287,6 +327,8 @@ mod tests {
             )
             .unwrap();
         assert_eq!(presets(&db).unwrap(), vec!["Anime", "Comic 01", "comic 02"]);
+        let all = choices(&db).unwrap();
+        assert_eq!((all.projects, all.collections), (vec!["Demo 01".to_string(), "Examples".to_string()], vec!["Favourites".to_string()]));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -300,6 +342,9 @@ mod tests {
         assert_eq!(normalized.prompt, "a lighthouse");
         assert_eq!(normalized.preset, None);
         assert_eq!(normalized.tags, vec!["sweb"]);
+        let tags: Handoff = serde_json::from_str(r#"{"prompt": "x", "tags": ["Sweb", "sweb", " Portrait "], "project": " Demo 03 "}"#).unwrap();
+        let tags = tags.normalized().unwrap();
+        assert_eq!((tags.tags, tags.project.as_deref()), (vec!["sweb".to_string(), "portrait".to_string()], Some("Demo 03")));
         assert_eq!(
             serde_json::to_value(&normalized).unwrap(),
             serde_json::json!({"prompt": "a lighthouse", "origin": "Sweb: Ada", "tags": ["sweb"]})

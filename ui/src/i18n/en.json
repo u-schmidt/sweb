@@ -904,6 +904,14 @@
     "starting": "Starting cull…",
     "sendAgain": "Send again",
     "sent": "Opened in cull.",
-    "invalid": "This cull block isn't valid JSON with a prompt."
+    "invalid": "This cull block isn't valid JSON with a prompt.",
+    "project": "Project",
+    "currentProject": "cull's active project",
+    "unknownProject": "{{name}} (not found in cull)",
+    "collection": "Collection",
+    "collectionPlaceholder": "e.g. Ada",
+    "newCollection": "There is no collection “{{name}}” yet; cull creates it.",
+    "tags": "Tags",
+    "tagsPlaceholder": "comma-separated"
   }
 }

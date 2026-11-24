@@ -1343,11 +1343,11 @@ fn suggest_cull_database(pool_path: String) -> Option<String> {
     sweb::cull::database_for_pool(&PathBuf::from(pool_path)).map(|p| p.display().to_string())
 }
 
-// Names of cull's generation presets, for the chat context and the handoff
-// card (read-only, like load_cull_data).
+// cull's presets, projects and collections, for the chat context and the
+// handoff card (read-only, like load_cull_data).
 #[tauri::command]
-async fn load_cull_presets(db_path: String) -> Result<Vec<String>, sweb::cull::CullError> {
-    sweb::cull::presets(&PathBuf::from(db_path))
+async fn load_cull_choices(db_path: String) -> Result<sweb::cull::CullChoices, sweb::cull::CullError> {
+    sweb::cull::choices(&PathBuf::from(db_path))
 }
 
 // Hands a prompt from the chat over to cull's Generate form (cull's
@@ -1828,7 +1828,7 @@ pub fn run() {
             load_image_frames,
             set_image_frame,
             suggest_cull_database,
-            load_cull_presets,
+            load_cull_choices,
             send_to_cull,
             import_image_bytes,
             list_story_images,
