@@ -46,7 +46,9 @@
     "cullDatabaseMissing": "Neben dem Bild-Pool liegt keine cull.db. Trag den Pfad ein.",
     "cullDatabaseCustom": "Dieser Pfad wird statt der automatischen Suche verwendet.",
     "cullUrl": "cull-Adresse",
-    "cullUrlHint": "Hierhin schickt der Chat Prompts für cull. Leer = http://127.0.0.1:8280."
+    "cullUrlHint": "Hierhin schickt der Chat Prompts für cull. Leer = http://127.0.0.1:8280.",
+    "unsaved": "Ungespeicherte Änderungen",
+    "saveShortcut": "Speichern (⌘S)"
   },
   "nav": {
     "story": "Story",

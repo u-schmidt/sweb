@@ -4,7 +4,7 @@
  *  den "Speichern"-Button. Pfad-Felder haben einen "Durchsuchen…"-Button, der
  *  den nativen Ordner-Dialog öffnet. */
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { SETTINGS_SAVED_EVENT } from "../lib/settingsEvents";
 import { applyLanguage, languageOptions, normalizeLanguage } from "../i18n";
@@ -61,6 +61,13 @@ export default function SettingsPage() {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
+  // The settings as last loaded or saved: the page has no autosave, so it
+  // shows when the form differs from them.
+  const [savedJson, setSavedJson] = useState<string | null>(null);
+  const dirty = savedJson !== null && JSON.stringify(draft) !== savedJson;
+  useEffect(() => {
+    if (dirty) setSaved(false);
+  }, [dirty]);
   // cull's database as found next to the image pool (shown as the default).
   const [cullSuggestion, setCullSuggestion] = useState<string | null>(null);
   useEffect(() => {
@@ -81,7 +88,9 @@ export default function SettingsPage() {
     (async () => {
       try {
         const s = await invoke<Settings>("load_settings");
-        setDraft({ ...EMPTY, ...s });
+        const loadedSettings = { ...EMPTY, ...s };
+        setDraft(loadedSettings);
+        setSavedJson(JSON.stringify(loadedSettings));
       } catch (e) {
         setError(String(e));
       } finally {
@@ -101,12 +110,26 @@ export default function SettingsPage() {
     }
   }
 
+  // ⌘S saves, as the button's tooltip says.
+  const saveRef = useRef<() => Promise<void>>(async () => {});
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        void saveRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   async function save() {
     setError(null);
     setSaved(false);
     setSaving(true);
     try {
       await invoke("save_settings", { settings: draft });
+      setSavedJson(JSON.stringify(draft));
       // Open panels that read settings once (the chat) pick the change up.
       window.dispatchEvent(new Event(SETTINGS_SAVED_EVENT));
       await applyLanguage(draft.language);
@@ -118,6 +141,8 @@ export default function SettingsPage() {
     }
   }
 
+  saveRef.current = save;
+
   if (!loaded) {
     return (
       <div className="p-6 text-ink-muted text-sm">{t("settings.loading")}</div>
@@ -125,33 +150,43 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="p-6 flex flex-col h-full overflow-auto">
-      <div className="flex items-center gap-3 mb-6">
-        <h1 className="text-xl font-bold tracking-tight">{t("nav.settings")}</h1>
-        <div className="flex-1" />
-        <button
-          onClick={save}
-          disabled={saving}
-          className="text-xs border border-line-strong hover:border-ink-muted px-3 py-1.5 rounded inline-flex items-center gap-1.5 text-ink-secondary hover:text-ink disabled:opacity-50"
-        >
-          <Save size={12} />
-          {t("settings.save")}
-        </button>
+    <div className="flex flex-col h-full min-h-0">
+      {/* Heading, save button and messages stay in view while the settings
+          scroll: this is the one page without autosave. */}
+      <div className="shrink-0 px-6 py-3 border-b border-line">
+        <div className="max-w-2xl flex items-center gap-3">
+          <h1 className="text-xl font-bold tracking-tight">{t("nav.settings")}</h1>
+          <div className="flex-1" />
+          {dirty && <span className="text-xs text-amber-500">{t("settings.unsaved")}</span>}
+          <button
+            onClick={save}
+            disabled={saving}
+            title={t("settings.saveShortcut")}
+            className={`text-xs border px-3 py-1.5 rounded inline-flex items-center gap-1.5 disabled:opacity-50 ${
+              dirty
+                ? "border-amber-600 text-amber-400 hover:text-amber-300 hover:border-amber-500"
+                : "border-line-strong hover:border-ink-muted text-ink-secondary hover:text-ink"
+            }`}
+          >
+            <Save size={12} />
+            {t("settings.save")}
+          </button>
+        </div>
+        {error && (
+          <div className="max-w-2xl mt-3 flex items-center gap-2 text-negative-text text-sm bg-negative-bg border border-negative-border rounded px-3 py-2">
+            <AlertCircle size={14} />
+            {error}
+          </div>
+        )}
+        {saved && (
+          <div className="max-w-2xl mt-3 flex items-center gap-2 text-positive-text text-sm bg-positive-bg border border-positive-border rounded px-3 py-2">
+            <Check size={14} />
+            {t("settings.saved")}
+          </div>
+        )}
       </div>
 
-      {error && (
-        <div className="mb-4 flex items-center gap-2 text-negative-text text-sm bg-negative-bg border border-negative-border rounded px-3 py-2">
-          <AlertCircle size={14} />
-          {error}
-        </div>
-      )}
-      {saved && (
-        <div className="mb-4 flex items-center gap-2 text-positive-text text-sm bg-positive-bg border border-positive-border rounded px-3 py-2">
-          <Check size={14} />
-          {t("settings.saved")}
-        </div>
-      )}
-
+      <div className="flex-1 min-h-0 overflow-auto px-6 py-6">
       <div className="max-w-2xl space-y-6">
         {/* ── Story ── */}
         <section>
@@ -477,6 +512,7 @@ export default function SettingsPage() {
             </p>
           </div>
         </section>
+      </div>
       </div>
     </div>
   );

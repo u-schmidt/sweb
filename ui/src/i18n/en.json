@@ -46,7 +46,9 @@
     "cullDatabaseMissing": "There's no cull.db next to the image pool. Enter its path.",
     "cullDatabaseCustom": "This path is used instead of the automatic lookup.",
     "cullUrl": "cull address",
-    "cullUrlHint": "Where the chat sends prompts for cull. Empty = http://127.0.0.1:8280."
+    "cullUrlHint": "Where the chat sends prompts for cull. Empty = http://127.0.0.1:8280.",
+    "unsaved": "Unsaved changes",
+    "saveShortcut": "Save (⌘S)"
   },
   "nav": {
     "story": "Story",
