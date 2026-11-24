@@ -27,6 +27,7 @@ import WritingDesk, { firstDeskTarget } from "./components/WritingDesk";
 import type { Selection } from "./components/CodeMirrorEditor";
 import type { Settings, StoryData } from "./types";
 import { imageContextSummary, imageContextText, type ChatImage } from "./lib/chatImageContext";
+import { useCullUsageSync } from "./hooks/useCullUsageSync";
 
 // Menschenlesbare Labels für den Chat-Kontext ("Ansicht: …") — die internen
 // View-Keys (siehe Sidebar.tsx NAV_ITEMS) sind für den Agenten-Kontext sonst
@@ -485,6 +486,8 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
   const storyEntities = story?.entities;
   const imageUsage = useMemo(() => buildImageUsage(storyEntities ?? []), [storyEntities]);
   const imageFrames = useStoryImageFrames(storyPath, reloadSignal);
+  // Tell cull which images this story uses (only while cull runs).
+  const cullUsage = useCullUsageSync(story ? storyEntity?.title ?? null : null, imageUsage);
   const storySlug = storyEntity?.slug ?? "";
   const entityViewProps = story
     ? {
@@ -816,6 +819,7 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
               entities={story.entities}
               onReload={() => loadStory(storyPath ?? "")}
               onChatImageChange={setChatImage}
+              cullUsage={cullUsage}
             />
           )}
 

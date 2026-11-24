@@ -33,6 +33,7 @@ import { useCull } from "../hooks/useCull";
 import CullFilterBar, { CullDetails } from "./CullFilterBar";
 import { usePublishSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
 import type { ChatImage } from "../lib/chatImageContext";
+import type { CullUsageSync } from "../hooks/useCullUsageSync";
 
 const SCOPE_KEY = "sweb.imagesPageScope";
 const SORT_KEY = "sweb.imagesPageSort";
@@ -103,9 +104,11 @@ interface Props {
   // The selected image as chat context (see lib/chatImageContext.ts); null
   // when nothing is selected or the page closes.
   onChatImageChange?: (image: ChatImage | null) => void;
+  // Whether cull knows which images the story uses (see useCullUsageSync).
+  cullUsage?: CullUsageSync;
 }
 
-export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, onImagePoolLoading, onNavigate, onNavigateToEntity, entities, onReload, onChatImageChange }: Props) {
+export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, onImagePoolLoading, onNavigate, onNavigateToEntity, entities, onReload, onChatImageChange, cullUsage }: Props) {
   const { t, i18n } = useTranslation();
   const number = useMemo(() => new Intl.NumberFormat(i18n.resolvedLanguage), [i18n.resolvedLanguage]);
   const { all, loaded, error, reloadStoryImages } = useImagePool(imagePoolPath, storyPath, onImagePoolLoading);
@@ -414,6 +417,7 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
             onRefresh={() => void cull.reload()}
             loading={cull.loading}
             error={cull.error}
+            usage={cullUsage}
           />
         )}
 

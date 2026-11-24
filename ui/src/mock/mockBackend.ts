@@ -1146,6 +1146,11 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       return String(args.path).startsWith("/mock/")
         ? { path: `/workspace${args.path}`, mapped: true }
         : { path: args.path, mapped: false };
+    case "sync_cull_usage": {
+      const uses = (args.uses ?? []) as { hash: string }[];
+      const images = new Set(uses.map((u) => u.hash)).size;
+      return { images, matched: Math.max(0, images - 1) };
+    }
     case "load_cull_choices":
       if (args.dbPath !== "/mock/cull.db") throw { code: "cull_unreadable", path: args.dbPath, detail: "not found" };
       return { presets: ["Comic 01", "Anime"], projects: ["Demo 03", "Examples"], collections: ["AI Characters", "Favourites"] };

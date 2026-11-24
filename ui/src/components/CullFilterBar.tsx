@@ -5,7 +5,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, ChevronDown, Copy, FilterX, RefreshCw, Star } from "lucide-react";
+import { ArrowLeftRight, Check, ChevronDown, Copy, FilterX, RefreshCw, Star } from "lucide-react";
+import type { CullUsageSync } from "../hooks/useCullUsageSync";
+import { commandErrorMessage, isCommandFailure } from "../lib/commandError";
 import Dropdown from "./Dropdown";
 import { cullFilterActive, NO_CULL_FILTER, type CullFilter, type CullImage } from "../lib/cullFilter";
 
@@ -19,9 +21,11 @@ interface BarProps {
   onRefresh: () => void;
   loading: boolean;
   error: string | null;
+  // Telling cull which images the story uses (see useCullUsageSync).
+  usage?: CullUsageSync;
 }
 
-export default function CullFilterBar({ projects, collections, projectCounts, collectionCounts, filter, onChange, onRefresh, loading, error }: BarProps) {
+export default function CullFilterBar({ projects, collections, projectCounts, collectionCounts, filter, onChange, onRefresh, loading, error, usage }: BarProps) {
   const { t } = useTranslation();
   const starOptions = [1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: t(n === 5 ? "cull.starsExactly" : "cull.starsAtLeast", { stars: "★".repeat(n) }) }));
   const gradeOptions = [5, 6, 7, 8, 9].map((n) => ({ value: String(n), label: t("cull.gradeAtLeast", { grade: n }) }));
@@ -75,7 +79,38 @@ export default function CullFilterBar({ projects, collections, projectCounts, co
         <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
       </button>
       {error && <span className="text-xs text-amber-500 truncate" title={error}>{error === "no_database" ? t("cull.noDatabase") : error}</span>}
+      {usage?.enabled && <UsageStatus usage={usage} />}
     </div>
+  );
+}
+
+// Whether cull knows which images the story uses, and a button to tell it now.
+function UsageStatus({ usage }: { usage: CullUsageSync }) {
+  const { t, i18n } = useTranslation();
+  const time = usage.at?.toLocaleTimeString(i18n.resolvedLanguage, { hour: "2-digit", minute: "2-digit" });
+  const text =
+    usage.state === "syncing" ? t("cull.usageSyncing")
+    : usage.state === "waiting" ? t("cull.usageWaiting")
+    : usage.state === "error" ? t("cull.usageFailed")
+    : usage.at ? t("cull.usageSynced", { time })
+    : null;
+  const title = usage.state === "error" && isCommandFailure(usage.error)
+    ? commandErrorMessage(usage.error, t)
+    : usage.at ? t("cull.usageMatched", { matched: usage.matched, images: usage.images }) : t("cull.usageHint");
+  return (
+    <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-ink-muted" title={title}>
+      {text && <span className={usage.state === "waiting" || usage.state === "error" ? "text-amber-500" : ""}>{text}</span>}
+      <button
+        type="button"
+        onClick={usage.syncNow}
+        disabled={usage.state === "syncing"}
+        title={t("cull.usageSyncNow")}
+        aria-label={t("cull.usageSyncNow")}
+        className="shrink-0 p-1.5 rounded border border-line hover:border-line-strong text-ink-muted hover:text-ink disabled:opacity-40"
+      >
+        <ArrowLeftRight size={14} className={usage.state === "syncing" ? "animate-pulse" : ""} />
+      </button>
+    </span>
   );
 }
 

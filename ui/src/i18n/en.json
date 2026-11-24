@@ -799,7 +799,8 @@
     "cull_app_missing": "cull doesn't answer, and Cull.app couldn't be started.",
     "cull_start_timeout": "cull was started but didn't answer in time.",
     "cull_http": "cull reported an HTTP error ({{status}}).",
-    "cull_request_failed": "The prompt couldn't be sent to cull."
+    "cull_request_failed": "The prompt couldn't be sent to cull.",
+    "cull_not_running": "cull isn't running."
   },
   "imageImport": {
     "button": "Image from file …",
@@ -844,7 +845,14 @@
     "gradeGuidance": "Hint applied",
     "copyEvaluation": "Copy evaluation",
     "showMore": "Show more",
-    "showLess": "Show less"
+    "showLess": "Show less",
+    "usageSyncing": "Syncing with cull…",
+    "usageWaiting": "cull isn't running, will sync later",
+    "usageFailed": "Syncing with cull failed",
+    "usageSynced": "Synced with cull {{time}}",
+    "usageMatched": "cull knows {{matched}} of the {{images}} images the story uses.",
+    "usageHint": "cull learns which images the story uses and warns before deleting them.",
+    "usageSyncNow": "Sync with cull now"
   },
   "contextLinks": {
     "relationships": "Relationships",

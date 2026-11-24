@@ -1394,6 +1394,41 @@ async fn send_to_cull(app: tauri::AppHandle, handoff: sweb::cull::Handoff) -> Re
         .unwrap_or(Err(sweb::cull::CullError::CullRequestFailed))
 }
 
+// Tells cull which images this story uses (cull's PUT /api/usage/sweb), so it
+// can show them and warn before they are deleted there. The list replaces
+// what cull had for this story. Only while cull runs -- it isn't started for
+// this; the caller tries again later.
+#[tauri::command]
+async fn sync_cull_usage(
+    app: tauri::AppHandle,
+    story: String,
+    uses: Vec<sweb::cull::ImageUseEntry>,
+) -> Result<sweb::cull::UsageSyncResult, sweb::cull::CullError> {
+    use sweb::cull::CullError;
+    let setting = load_settings(app).ok().and_then(|s| s.cull_url);
+    let base = sweb::cull::base_url(setting.as_deref())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        if !cull_answers(&base) {
+            return Err(CullError::CullNotRunning);
+        }
+        let body = serde_json::json!({ "story": story, "uses": uses });
+        let mut response = ureq::put(&format!("{base}/api/usage/sweb"))
+            .header("Content-Type", "application/json")
+            .config()
+            .timeout_per_call(Some(std::time::Duration::from_secs(10)))
+            .build()
+            .send_json(body)
+            .map_err(|error| match error {
+                ureq::Error::StatusCode(status) => CullError::CullHttp { status },
+                ureq::Error::BadUri(_) => CullError::CullInvalidAddress,
+                _ => CullError::CullRequestFailed,
+            })?;
+        response.body_mut().read_json::<sweb::cull::UsageSyncResult>().map_err(|_| CullError::CullRequestFailed)
+    })
+    .await
+    .unwrap_or(Err(sweb::cull::CullError::CullRequestFailed))
+}
+
 const CULL_START_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 
 fn cull_answers(base: &str) -> bool {
@@ -1860,6 +1895,7 @@ pub fn run() {
             suggest_cull_database,
             load_cull_choices,
             send_to_cull,
+            sync_cull_usage,
             import_image_bytes,
             list_story_images,
             pick_image_pool,

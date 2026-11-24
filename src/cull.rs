@@ -54,6 +54,8 @@ pub enum CullError {
     CullStartTimeout,
     CullHttp { status: u16 },
     CullRequestFailed,
+    // Marking usage only happens while cull runs; it is not started for it.
+    CullNotRunning,
 }
 
 // The address cull's server listens on unless the settings say otherwise
@@ -112,6 +114,22 @@ impl Handoff {
             collection: text(self.collection),
         })
     }
+}
+
+// One image the story uses, for cull's usage list (PUT /api/usage/sweb):
+// the short hash and what it is used for ("Charakter Ada (Cover)").
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ImageUseEntry {
+    pub hash: String,
+    pub label: String,
+}
+
+// What cull answered: how many images the list names and how many of them
+// cull knows (the rest were e.g. imported into Sweb from a file).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct UsageSyncResult {
+    pub images: u32,
+    pub matched: u32,
 }
 
 // cull's base URL from the setting: trailing slashes removed, empty = default.

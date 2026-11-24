@@ -799,7 +799,8 @@
     "cull_app_missing": "cull antwortet nicht, und Cull.app konnte nicht gestartet werden.",
     "cull_start_timeout": "cull wurde gestartet, hat aber nicht rechtzeitig geantwortet.",
     "cull_http": "cull hat einen HTTP-Fehler gemeldet ({{status}}).",
-    "cull_request_failed": "Der Prompt konnte nicht an cull geschickt werden."
+    "cull_request_failed": "Der Prompt konnte nicht an cull geschickt werden.",
+    "cull_not_running": "cull läuft nicht."
   },
   "imageImport": {
     "button": "Bild aus Datei …",
@@ -844,7 +845,14 @@
     "gradeGuidance": "Hinweis umgesetzt",
     "copyEvaluation": "Bewertung kopieren",
     "showMore": "Mehr zeigen",
-    "showLess": "Weniger zeigen"
+    "showLess": "Weniger zeigen",
+    "usageSyncing": "Gleiche mit cull ab…",
+    "usageWaiting": "cull läuft nicht, Abgleich folgt",
+    "usageFailed": "Abgleich mit cull fehlgeschlagen",
+    "usageSynced": "Mit cull abgeglichen {{time}}",
+    "usageMatched": "cull kennt {{matched}} der {{images}} Bilder, die die Story verwendet.",
+    "usageHint": "cull erfährt, welche Bilder die Story verwendet, und warnt vor dem Löschen.",
+    "usageSyncNow": "Jetzt mit cull abgleichen"
   },
   "contextLinks": {
     "relationships": "Beziehungen",
