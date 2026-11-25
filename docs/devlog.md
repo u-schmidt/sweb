@@ -68,7 +68,8 @@ The Foundation Review contains Problems A to C, which code comments refer to by 
 | 2026-09-15 | [Sidebar unification (Chat + Context-Rail) shipped](#sidebar-unification-chat--context-rail-shipped-2026-09-15) | Superseded |
 | 2026-09-15 | [Sidebar unification: dropped the stacked layout for a single tabbed column](#sidebar-unification-dropped-the-stacked-layout-for-a-single-tabbed-column-2026-09-15) | Shipped |
 | 2026-09-15 | [Glossary overview tile](#glossary-overview-tile-2026-09-15) | Shipped |
-| 2026-11-20 | [Typing lag from the Git status check; checkpoints still hash every file](#typing-lag-from-the-git-status-check-checkpoints-still-hash-every-file-2026-11-20) | Open |
+| 2026-11-20 | [Typing lag from the Git status check; checkpoints still hash every file](#typing-lag-from-the-git-status-check-checkpoints-still-hash-every-file-2026-11-20) | Shipped |
+| 2026-11-25 | [Checkpoints reuse the status cache](#checkpoints-reuse-the-status-cache-2026-11-25) | Shipped |
 
 ---
 
@@ -3294,3 +3295,43 @@ affected, but large stories with many images make checkpoints slow and hold
 whose cached blob id already exists in the object database. Needs tests for
 the write path (new file, changed file, file reverted to an older blob).
 Worth doing once checkpoints feel slow in real use.
+
+The open part is resolved in [Checkpoints reuse the status cache](#checkpoints-reuse-the-status-cache-2026-11-25).
+
+## Checkpoints reuse the status cache (2026-11-25)
+
+The open item from 2026-11-20. Measured first on a copy of the real story
+(263 files, 31 images, about 50 MB): every checkpoint took about 120–160 ms
+in a release build and 1.6–1.7 s in a debug build, even when nothing had
+changed, which is the usual case for the checkpoint before a chat turn. The
+warm status check took 2–6 ms for the same story.
+
+Built:
+- `versioning::commit_snapshot_cached` builds the tree through the
+  `StatusCache`. A file whose stamp (size, mtime, inode/ctime) is unchanged
+  is not read again, as long as its blob is already in the object database.
+  The status check only computes hashes, so a cache hit alone does not mean
+  the content is stored; a missing blob is read and written. When a file is
+  read, the id of the bytes actually written is used, never a hash
+  remembered from before.
+- Like Git's "racy git" rule, a file modified less than two seconds ago is
+  always hashed again, so a second change within the same timestamp tick
+  (coarse timestamps on FAT or network drives) cannot slip through.
+- `git_checkpoint` (before and after chat turns) uses it, taking
+  `git_lock` first and then the cache, the same order as everywhere else.
+  The manual checkpoint (`commit_manual`, "Sichern") still reads every file
+  on purpose: if the cache were ever wrong, the next deliberate checkpoint
+  would be complete again.
+- Tests for the write path: unchanged files are not read, only the edited
+  one; a blob the status check only hashed gets written; deletions; a file
+  reverted to content whose blob already exists; freshly modified files are
+  read every time until they settle. The existing cache tests now age their
+  files explicitly.
+
+Result on the same copy: a checkpoint without changes takes 4–5 ms (release)
+and 11 ms (debug), with one edited file 7–10 ms and 16–19 ms.
+
+The first checkpoint after starting the app still reads everything when the
+status check has not filled the cache yet. On Windows the stamp has no
+inode/ctime; if the project goes public, the cache could be turned off for
+checkpoints there.

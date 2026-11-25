@@ -61,7 +61,7 @@ Status words: **idea** (nothing decided), **open question** (needs a decision fi
 | Diffs outside the chat | built (2026-11-24) | The Verlauf page uses the same entity and text diffs as the chat turns, for unsaved changes and for every checkpoint ("⇄ Diff" on an entry). |
 | Undo for the last change | started | A single entry can now be brought back to how it was in any checkpoint, or restored when it was deleted, without resetting the rest of the story (with a safety checkpoint first). Still missing: a quick undo right where the change happened; a deleted scene and its versions are separate entries, so bringing it back takes several clicks. See ideas.md. |
 | Review before structural changes | idea | Show which files and fields a delete, move or split will touch before applying. See ideas.md. |
-| Faster checkpoints | idea | Checkpoints still hash every file, including images. |
+| Faster checkpoints | built (2026-11-25) | The checkpoints before and after chat turns reuse the hashes of the status check and only read files that changed: about 5 ms instead of 120–160 ms in a release build (11 ms instead of 1.7 s in a debug build) on the real story. The manual "Sichern" still reads every file on purpose. |
 
 ## E. Tidy up the views
 

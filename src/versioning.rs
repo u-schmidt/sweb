@@ -122,9 +122,34 @@ pub fn commit_manual(root: &Path, message: &str) -> Result<Option<CommitSummary>
     commit_snapshot_as(root, message, true)
 }
 
+// Wie commit_snapshot, aber über den StatusCache: Dateien, deren Größe,
+// Änderungszeit und Inode seit dem letzten Hashen gleich geblieben sind (und
+// deren Blob schon in der Objekt-DB liegt), werden nicht neu gelesen. Für die
+// automatischen Checkpoints vor/nach Chat-Turns, die meist gar nichts Neues
+// finden. Bewusste Sicherungspunkte (commit_manual) lesen weiterhin alles, als
+// zusätzlicher Gurt gegen einen falschen Cache-Treffer.
+pub fn commit_snapshot_cached(
+    root: &Path,
+    message: &str,
+    cache: &mut StatusCache,
+) -> Result<Option<CommitSummary>, String> {
+    let repo = gix::open(root).map_err(|e| format!("Git-Repo konnte nicht geöffnet werden: {e}"))?;
+    let tree_id = cached_worktree_tree(&repo, root, cache)?;
+    finish_snapshot(&repo, tree_id, message, false)
+}
+
 fn commit_snapshot_as(root: &Path, message: &str, manual: bool) -> Result<Option<CommitSummary>, String> {
     let repo = gix::open(root).map_err(|e| format!("Git-Repo konnte nicht geöffnet werden: {e}"))?;
     let tree_id = worktree_tree(&repo, root)?;
+    finish_snapshot(&repo, tree_id, message, manual)
+}
+
+fn finish_snapshot(
+    repo: &gix::Repository,
+    tree_id: gix::ObjectId,
+    message: &str,
+    manual: bool,
+) -> Result<Option<CommitSummary>, String> {
 
     // Der Tree-Editor (siehe oben) schreibt direkt Objekte, ohne über den
     // Git-Index zu gehen — bewusst, um gix' unreifere Index/Status-Schicht zu
@@ -159,7 +184,33 @@ fn commit_snapshot_as(root: &Path, message: &str, manual: bool) -> Result<Option
     if manual {
         message = format!("{message}\n\n{MANUAL_TRAILER}");
     }
-    write_commit(&repo, tree_id, parent, &message)
+    write_commit(repo, tree_id, parent, &message)
+}
+
+// Wie worktree_tree, aber Blobs kommen, wo möglich, aus dem StatusCache
+// (siehe StatusCache::stored_blob); nur neue oder geänderte Dateien werden
+// gelesen und geschrieben.
+fn cached_worktree_tree(
+    repo: &gix::Repository,
+    root: &Path,
+    cache: &mut StatusCache,
+) -> Result<gix::ObjectId, String> {
+    let mut editor = repo
+        .edit_tree(gix::ObjectId::empty_tree(repo.object_hash()))
+        .map_err(|e| format!("Tree-Editor konnte nicht erstellt werden: {e}"))?;
+    let mut seen = std::collections::HashSet::new();
+    visit_worktree_paths(root, root, &mut |path, full_path| {
+        seen.insert(full_path.to_path_buf());
+        let blob = cache.stored_blob(repo, full_path)?;
+        editor.upsert(path, gix::objs::tree::EntryKind::Blob, blob)
+            .map_err(|e| format!("Datei konnte nicht in den Tree eingefügt werden: {e}"))?;
+        Ok(())
+    })?;
+    cache.blobs.retain(|path, _| !path.starts_with(root) || seen.contains(path));
+    Ok(editor
+        .write()
+        .map_err(|e| format!("Tree konnte nicht geschrieben werden: {e}"))?
+        .detach())
 }
 
 // Baut den aktuellen Stand von `root` als Tree-Objekt (Blobs/Trees landen in
@@ -201,7 +252,19 @@ struct FileStamp {
     identity: (u64, u64, i64, i64),
 }
 
+// Wie Git ("racy git"): Eine Datei, die gerade erst geändert wurde, kann im
+// selben Zeitstempel-Takt noch einmal geändert werden, ohne dass sich ihr
+// Stempel ändert (grobe Zeitstempel z.B. auf FAT- oder Netzlaufwerken). Solche
+// Dateien werden immer neu gehasht, bis sie eine Weile in Ruhe sind.
+const SETTLE_TIME: std::time::Duration = std::time::Duration::from_secs(2);
+
 impl FileStamp {
+    fn settled(&self) -> bool {
+        std::time::SystemTime::now()
+            .duration_since(self.modified)
+            .is_ok_and(|age| age >= SETTLE_TIME)
+    }
+
     fn read(path: &Path) -> Result<Self, String> {
         let meta = std::fs::metadata(path).map_err(|e| format!("Dateistatus konnte nicht gelesen werden: {e}"))?;
         Ok(Self {
@@ -221,17 +284,40 @@ impl StatusCache {
         has_changes_cached(root, self)
     }
 
+    fn cached(&self, repo: &gix::Repository, path: &Path, now: &FileStamp) -> Option<gix::ObjectId> {
+        let (stamp, id) = self.blobs.get(path)?;
+        (stamp == now && now.settled() && id.kind() == repo.object_hash()).then_some(*id)
+    }
+
     fn blob(&mut self, repo: &gix::Repository, path: &Path) -> Result<gix::ObjectId, String> {
         let before = FileStamp::read(path)?;
-        if let Some((stamp, id)) = self.blobs.get(path) {
-            if *stamp == before && id.kind() == repo.object_hash() { return Ok(*id); }
-        }
+        if let Some(id) = self.cached(repo, path, &before) { return Ok(id); }
         let bytes = std::fs::read(path).map_err(|e| format!("Datei konnte nicht gelesen werden: {e}"))?;
         let id = gix::objs::compute_hash(repo.object_hash(), gix::objs::Kind::Blob, &bytes)
             .map_err(|e| format!("Blob-Hash konnte nicht berechnet werden: {e}"))?;
         #[cfg(test)]
         { self.hashes += 1; }
         // Never associate a hash with metadata from a concurrent replacement.
+        if FileStamp::read(path)? == before { self.blobs.insert(path.to_path_buf(), (before, id)); }
+        else { self.blobs.remove(path); }
+        Ok(id)
+    }
+
+    // Wie blob, aber für Checkpoints: Der Blob muss danach in der Objekt-DB
+    // liegen. Die Statusanzeige berechnet Hashes nur, ein Cache-Treffer
+    // allein heißt also nicht, dass der Inhalt gesichert ist. Gelesene Bytes
+    // werden geschrieben und deren ID verwendet, nie ein vorher gemerkter Hash.
+    fn stored_blob(&mut self, repo: &gix::Repository, path: &Path) -> Result<gix::ObjectId, String> {
+        let before = FileStamp::read(path)?;
+        if let Some(id) = self.cached(repo, path, &before) {
+            if repo.has_object(id) { return Ok(id); }
+        }
+        let bytes = std::fs::read(path).map_err(|e| format!("Datei konnte nicht gelesen werden: {e}"))?;
+        let id = repo.write_blob(&bytes)
+            .map_err(|e| format!("Blob konnte nicht geschrieben werden: {e}"))?
+            .detach();
+        #[cfg(test)]
+        { self.hashes += 1; }
         if FileStamp::read(path)? == before { self.blobs.insert(path.to_path_buf(), (before, id)); }
         else { self.blobs.remove(path); }
         Ok(id)
@@ -808,28 +894,156 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    // Setzt die Änderungszeit in die Vergangenheit, als hätte die Datei eine
+    // Weile in Ruhe gelegen (siehe SETTLE_TIME) — sonst vertraut der Cache ihr nie.
+    fn settle(path: &Path) {
+        let past = std::time::SystemTime::now() - std::time::Duration::from_secs(10);
+        std::fs::File::options().write(true).open(path).unwrap().set_modified(past).unwrap();
+    }
+
+    fn settle_all(dir: &Path) {
+        visit_worktree_paths(dir, dir, &mut |_, path| { settle(path); Ok(()) }).unwrap();
+    }
+
+    fn write_settled(path: &Path, content: &str) {
+        std::fs::write(path, content).unwrap();
+        settle(path);
+    }
+
+    fn head_file(dir: &Path, path: &str) -> Option<String> {
+        let repo = gix::open(dir).unwrap();
+        let tree = repo.head_commit().unwrap().tree().unwrap();
+        let entry = tree.lookup_entry_by_path(path).unwrap()?;
+        let content = String::from_utf8(entry.object().unwrap().data.clone()).unwrap();
+        Some(content)
+    }
+
+    #[test]
+    fn commit_snapshot_cached_liest_nur_geaenderte_dateien() {
+        let dir = temp_dir("cached-commit");
+        std::fs::write(dir.join("scene.md"), "original").unwrap();
+        std::fs::write(dir.join("cover.png"), vec![42; 1024 * 1024]).unwrap();
+        ensure_repo(&dir).unwrap();
+        settle_all(&dir);
+        let mut cache = StatusCache::default();
+        assert!(commit_snapshot_cached(&dir, "Vor", &mut cache).unwrap().is_none(), "ohne Änderung kein Commit");
+        let first = cache.hashes;
+        for _ in 0..3 {
+            assert!(commit_snapshot_cached(&dir, "Vor", &mut cache).unwrap().is_none());
+        }
+        assert_eq!(cache.hashes, first, "unveränderte Dateien werden nicht neu gelesen");
+
+        write_settled(&dir.join("scene.md"), "edited");
+        assert!(commit_snapshot_cached(&dir, "Nach", &mut cache).unwrap().is_some());
+        assert_eq!(cache.hashes, first + 1, "nur die geänderte Datei wird gelesen");
+        assert_eq!(head_file(&dir, "scene.md").as_deref(), Some("edited"));
+        assert!(!cache.has_changes(&dir).unwrap());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // Die Statusanzeige berechnet Hashes nur; ein Checkpoint danach muss den
+    // Inhalt trotzdem in die Objekt-DB schreiben, sonst zeigte der Commit auf
+    // einen Blob, den es nicht gibt.
+    #[test]
+    fn commit_snapshot_cached_schreibt_blob_den_die_statusanzeige_nur_gehasht_hat() {
+        let dir = temp_dir("cached-commit-missing-blob");
+        std::fs::write(dir.join("scene.md"), "original").unwrap();
+        ensure_repo(&dir).unwrap();
+        settle_all(&dir);
+        write_settled(&dir.join("new.md"), "never committed before");
+        let mut cache = StatusCache::default();
+        assert!(cache.has_changes(&dir).unwrap());
+        let id = cache.blobs[&dir.join("new.md")].1;
+        assert!(!gix::open(&dir).unwrap().has_object(id), "Testvoraussetzung: nur gehasht, nicht geschrieben");
+
+        assert!(commit_snapshot_cached(&dir, "Nach", &mut cache).unwrap().is_some());
+        assert!(gix::open(&dir).unwrap().has_object(id));
+        assert_eq!(head_file(&dir, "new.md").as_deref(), Some("never committed before"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // Zurück auf einen älteren Inhalt: Der Blob liegt schon in der Objekt-DB,
+    // der Commit muss trotzdem wieder auf ihn zeigen.
+    #[test]
+    fn commit_snapshot_cached_erkennt_rueckkehr_zu_altem_inhalt() {
+        let dir = temp_dir("cached-commit-revert");
+        std::fs::write(dir.join("scene.md"), "original").unwrap();
+        ensure_repo(&dir).unwrap();
+        settle_all(&dir);
+        let mut cache = StatusCache::default();
+        write_settled(&dir.join("scene.md"), "edited");
+        assert!(commit_snapshot_cached(&dir, "Nach", &mut cache).unwrap().is_some());
+        write_settled(&dir.join("scene.md"), "original");
+        assert!(commit_snapshot_cached(&dir, "Zurück", &mut cache).unwrap().is_some());
+        assert_eq!(head_file(&dir, "scene.md").as_deref(), Some("original"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn commit_snapshot_cached_entfernt_geloeschte_dateien() {
+        let dir = temp_dir("cached-commit-delete");
+        std::fs::write(dir.join("scene.md"), "original").unwrap();
+        std::fs::write(dir.join("old.md"), "goes away").unwrap();
+        ensure_repo(&dir).unwrap();
+        settle_all(&dir);
+        let mut cache = StatusCache::default();
+        assert!(!cache.has_changes(&dir).unwrap());
+        std::fs::remove_file(dir.join("old.md")).unwrap();
+        assert!(commit_snapshot_cached(&dir, "Nach", &mut cache).unwrap().is_some());
+        assert_eq!(head_file(&dir, "old.md"), None);
+        assert_eq!(head_file(&dir, "scene.md").as_deref(), Some("original"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // Wie Git: Eine gerade erst geänderte Datei könnte im selben
+    // Zeitstempel-Takt noch einmal geändert werden, ohne dass sich ihr Stempel
+    // ändert. Bis sie SETTLE_TIME alt ist, wird sie daher immer neu gelesen.
+    #[test]
+    fn frisch_geaenderte_dateien_werden_immer_neu_gelesen() {
+        let dir = temp_dir("cached-commit-racy");
+        std::fs::write(dir.join("scene.md"), "original").unwrap();
+        ensure_repo(&dir).unwrap();
+        settle_all(&dir);
+        let mut cache = StatusCache::default();
+        assert!(!cache.has_changes(&dir).unwrap());
+        let settled = cache.hashes;
+
+        std::fs::write(dir.join("scene.md"), "edited").unwrap();
+        assert!(commit_snapshot_cached(&dir, "Nach", &mut cache).unwrap().is_some());
+        assert!(commit_snapshot_cached(&dir, "Nach", &mut cache).unwrap().is_none());
+        assert_eq!(cache.hashes, settled + 2, "frisch geänderte Datei wird jedes Mal gelesen");
+
+        settle(&dir.join("scene.md"));
+        assert!(commit_snapshot_cached(&dir, "Nach", &mut cache).unwrap().is_none());
+        assert!(commit_snapshot_cached(&dir, "Nach", &mut cache).unwrap().is_none());
+        assert_eq!(cache.hashes, settled + 3, "nach dem Zur-Ruhe-Kommen genügt einmal");
+        assert_eq!(head_file(&dir, "scene.md").as_deref(), Some("edited"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn status_cache_hashes_only_changed_files_and_tracks_head_and_deletions() {
         let dir = temp_dir("status-cache");
         std::fs::write(dir.join("scene.md"), "original").unwrap();
         std::fs::write(dir.join("cover.png"), vec![42; 1024 * 1024]).unwrap();
         ensure_repo(&dir).unwrap();
+        settle_all(&dir);
         let mut cache = StatusCache::default();
         assert!(!cache.has_changes(&dir).unwrap());
         assert_eq!(cache.hashes, 3);
         for _ in 0..5 { assert!(!cache.has_changes(&dir).unwrap()); }
         assert_eq!(cache.hashes, 3, "Unchanged image and text must not be read/hashed again");
 
-        std::fs::write(dir.join("scene.md"), "edited").unwrap();
+        write_settled(&dir.join("scene.md"), "edited");
         assert!(cache.has_changes(&dir).unwrap());
         assert_eq!(cache.hashes, 4, "Only the edited document is hashed");
         assert!(cache.has_changes(&dir).unwrap());
         assert_eq!(cache.hashes, 4);
-        std::fs::write(dir.join("scene.md"), "original").unwrap();
+        write_settled(&dir.join("scene.md"), "original");
         assert!(!cache.has_changes(&dir).unwrap(), "Reverting text clears the dirty flag");
         assert_eq!(cache.hashes, 5);
 
-        std::fs::write(dir.join("new.md"), "new document").unwrap();
+        write_settled(&dir.join("new.md"), "new document");
         assert!(cache.has_changes(&dir).unwrap());
         assert_eq!(cache.hashes, 6);
         commit_snapshot(&dir, "New document").unwrap();
@@ -848,6 +1062,7 @@ mod tests {
         let file = dir.join("scene.md");
         std::fs::write(&file, "aaaa").unwrap();
         ensure_repo(&dir).unwrap();
+        settle_all(&dir);
         let mut cache = StatusCache::default();
         assert!(!cache.has_changes(&dir).unwrap());
         let modified = std::fs::metadata(&file).unwrap().modified().unwrap();
@@ -867,6 +1082,7 @@ mod tests {
         std::fs::write(a.join("scene.md"), "story a").unwrap();
         std::fs::write(b.join("scene.md"), "story b").unwrap();
         ensure_repo(&a).unwrap(); ensure_repo(&b).unwrap();
+        settle_all(&a); settle_all(&b);
         let mut cache = StatusCache::default();
         assert!(!cache.has_changes(&a).unwrap());
         assert!(!cache.has_changes(&b).unwrap());

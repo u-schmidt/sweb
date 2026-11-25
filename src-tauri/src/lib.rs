@@ -1710,7 +1710,7 @@ fn git_init_story(path: String, app: tauri::AppHandle, state: State<'_, AppState
     ensure_story_repo(&PathBuf::from(&path))
 }
 
-// Legt einen Checkpoint-Commit an (siehe sweb::versioning::commit_snapshot),
+// Legt einen Checkpoint-Commit an (siehe sweb::versioning::commit_snapshot_cached),
 // aufgerufen vor/nach jedem Chat-Turn (siehe ChatPanel.tsx). Ruft ensure_repo
 // selbst mit auf, damit der Aufruf auch dann noch funktioniert, wenn
 // git_init_story nie lief oder `.git` zwischenzeitlich verschwunden ist.
@@ -1735,7 +1735,9 @@ fn git_checkpoint(
     }
     let root = PathBuf::from(&path);
     ensure_story_repo(&root)?;
-    match sweb::versioning::commit_snapshot(&root, &message)
+    // Sperr-Reihenfolge wie überall: erst git_lock, dann der Cache.
+    let mut cache = state.git_status_cache.lock().unwrap();
+    match sweb::versioning::commit_snapshot_cached(&root, &message, &mut cache)
         .map_err(|detail| GitError::GitCheckpointFailed { detail })?
     {
         Some(summary) => Ok(Some(summary)),
