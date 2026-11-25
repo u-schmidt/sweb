@@ -2,7 +2,7 @@
 
 Where Sweb could go next. This is a working list, not a promise: items are collected and grouped, but **not prioritized yet**. Background for some items is in [ideas.md](ideas.md) and [devlog.md](devlog.md).
 
-Status words: **idea** (nothing decided), **open question** (needs a decision first), **started** (parts exist), **sketched** (tried as a mock-up, not built).
+Status words: **idea** (nothing decided), **open question** (needs a decision first), **started** (parts exist), **sketched** (tried as a mock-up, not built), **built** (done, with date), **decided** (a direction is chosen), **deferred** (consciously put off), **removed**.
 
 ## Dependencies at a glance
 
@@ -56,10 +56,10 @@ Status words: **idea** (nothing decided), **open question** (needs a decision fi
 
 | Item | Status | Notes |
 |---|---|---|
-| Usable checkpoint history | started | The manual checkpoint button exists. Missing: browsing the history, seeing what changed, restoring a chosen state. |
-| Pending changes | idea | Show which files changed since the last checkpoint and what changed in them, before deciding to save a checkpoint. Today the "Sichern" dot only says *that* something changed. |
-| Diffs outside the chat | idea | Entity diffs and text diffs exist but are only reachable from chat turns. |
-| Undo for the last change | idea | A lighter alternative to restoring a whole checkpoint. See ideas.md. |
+| Usable checkpoint history | built (2026-11-24) | The "Verlauf" page in the sidebar (replacing the old "Sichern" button, the dot still says that something is unsaved) lists the checkpoints grouped by day, newest first. Own checkpoints stand out; runs of automatic ones (before and after chat turns, restores) are folded together. Expanding a checkpoint shows what it changed; the whole story can be set back to any checkpoint, with a safety checkpoint first. "Ältere laden" goes further back. |
+| Pending changes | built (2026-11-24) | The top of the Verlauf page lists what changed since the last checkpoint, per entry with its fields and text, plus other changed files. A checkpoint is saved there with its own message (a suggestion is prefilled, ⌘S works too), and a single entry can be discarded without touching the other unsaved changes. |
+| Diffs outside the chat | built (2026-11-24) | The Verlauf page uses the same entity and text diffs as the chat turns, for unsaved changes and for every checkpoint ("⇄ Diff" on an entry). |
+| Undo for the last change | started | A single entry can now be brought back to how it was in any checkpoint, or restored when it was deleted, without resetting the rest of the story (with a safety checkpoint first). Still missing: a quick undo right where the change happened; a deleted scene and its versions are separate entries, so bringing it back takes several clicks. See ideas.md. |
 | Review before structural changes | idea | Show which files and fields a delete, move or split will touch before applying. See ideas.md. |
 | Faster checkpoints | idea | Checkpoints still hash every file, including images. |
 
