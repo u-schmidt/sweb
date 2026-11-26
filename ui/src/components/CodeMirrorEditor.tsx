@@ -209,7 +209,9 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
           // erzwingen eine eigene Zeile für Ersetzen/Alle ersetzen, statt dass
           // sie bei schmalen Editoren direkt neben dem Schließen-Button landen
           // (war leicht ausversehen anklickbar statt "×").
-          ".cm-search": {
+          // Match CodeMirror’s panel selector so its default padding cannot
+          // override the space reserved for the close button.
+          ".cm-panel.cm-search": {
             position: "relative",
             display: "flex",
             flexWrap: "wrap",
@@ -218,6 +220,7 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
             padding: "0.375rem 2rem 0.375rem 0.5rem",
             fontSize: "0.8125rem",
           },
+          ".cm-panel.cm-search > input.cm-textfield": { minWidth: 0, maxWidth: "100%" },
           ".cm-search br": { flexBasis: "100%", height: 0 },
           ".cm-search label": { display: "inline-flex", alignItems: "center", gap: "0.25rem" },
           ".cm-textfield": {
