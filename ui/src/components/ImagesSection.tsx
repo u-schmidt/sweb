@@ -16,11 +16,12 @@ import { useTranslation } from "react-i18next";
  *  später verschoben/entfernt wird.
  */
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { convertFileSrc } from "../runtime/tauri";
-import { Image as ImageIcon, Plus, X, FolderOpen, Star, ChevronLeft, ChevronRight } from "lucide-react";
+import { Image as ImageIcon, Plus, X, FolderOpen, Star, ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
 import type { PoolImage } from "../types";
 import { useEscapeKey } from "../hooks/useEscapeKey";
+import { OpenImageInBilderContext } from "../hooks/imagePoolContext";
 import { useImagePool } from "../hooks/useImagePool";
 import { copyImageToStoryIfEnabled } from "../lib/imageCopy";
 import { useImageUsage } from "../hooks/useImageUsage";
@@ -79,6 +80,7 @@ export default function ImagesSection({
   aside,
 }: Props) {
   const { t } = useTranslation();
+  const openInBilder = useContext(OpenImageInBilderContext);
   const { all, loaded, error: loadError, resolve, reloadStoryImages } = useImagePool(imagePoolPath, storyPath, onLoading);
   const usage = useImageUsage();
   const [copyError, setCopyError] = useState<string | null>(null);
@@ -224,6 +226,7 @@ export default function ImagesSection({
       initialIndex={galleryIndex}
       onClose={() => setGalleryIndex(null)}
       onMakeCover={makeCover}
+      onOpenInBilder={openInBilder ?? undefined}
     />
   );
 
@@ -651,6 +654,7 @@ export function GalleryLightbox({
   initialIndex,
   onClose,
   onMakeCover,
+  onOpenInBilder,
   onIndexChange,
 }: {
   images: string[];
@@ -658,6 +662,7 @@ export function GalleryLightbox({
   initialIndex: number;
   onClose: () => void;
   onMakeCover?: (hash: string) => void;
+  onOpenInBilder?: (hash: string) => void;
   onIndexChange?: (index: number) => void;
 }) {
   const { t } = useTranslation();
@@ -735,19 +740,35 @@ export function GalleryLightbox({
         {img ? ` · ${img.filename}` : ""}
       </div>
 
-      {hash && index !== 0 && onMakeCover && (
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            onMakeCover(hash);
-            setIndex(0);
-          }}
-          className="mt-2 text-xs border border-zinc-700 hover:border-zinc-500 text-zinc-300 hover:text-zinc-100 rounded px-2.5 py-1 inline-flex items-center gap-1.5"
-        >
-          <Star size={11} />
-          {t("imagePicker.makeCover")}
-        </button>
-      )}
+      <div className="flex items-center gap-2">
+        {img && onOpenInBilder && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onClose();
+              onOpenInBilder(img.hash);
+            }}
+            className="mt-2 text-xs border border-zinc-700 hover:border-zinc-500 text-zinc-300 hover:text-zinc-100 rounded px-2.5 py-1 inline-flex items-center gap-1.5"
+          >
+            <ExternalLink size={11} />
+            {t("imagePicker.openInBilder")}
+          </button>
+        )}
+        {hash && index !== 0 && onMakeCover && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              onMakeCover(hash);
+              setIndex(0);
+            }}
+            className="mt-2 text-xs border border-zinc-700 hover:border-zinc-500 text-zinc-300 hover:text-zinc-100 rounded px-2.5 py-1 inline-flex items-center gap-1.5"
+          >
+            <Star size={11} />
+            {t("imagePicker.makeCover")}
+          </button>
+        )}
+      </div>
 
       {images.length > 1 && (
         <button

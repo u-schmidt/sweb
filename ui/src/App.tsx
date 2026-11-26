@@ -24,7 +24,7 @@ import HistoryPage from "./components/HistoryPage";
 import ImagesPage from "./components/ImagesPage";
 import { ImageUsageContext } from "./hooks/useImageUsage";
 import { ImageFramesContext, useStoryImageFrames } from "./hooks/useImageFrames";
-import { ImagePoolContext } from "./hooks/imagePoolContext";
+import { ImagePoolContext, OpenImageInBilderContext } from "./hooks/imagePoolContext";
 import { buildImageUsage } from "./lib/imageUsage";
 import EditorView from "./components/EditorView";
 import WritingDesk, { firstDeskTarget } from "./components/WritingDesk";
@@ -748,6 +748,7 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
         <ImageUsageContext.Provider value={imageUsage}>
         <ImageFramesContext.Provider value={imageFrames}>
         <ImagePoolContext.Provider value={imagePoolContext}>
+        <OpenImageInBilderContext.Provider value={(hash) => goToEntity("images", hash)}>
         <div className="flex-1 min-w-0 min-h-0 overflow-auto">
           {error && <p className="text-red-400 text-sm p-6">{t("app.error", { detail: error })}</p>}
 
@@ -870,6 +871,8 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
               onNavigateToEntity={goToEntity}
               entities={story.entities}
               onReload={() => loadStory(storyPath ?? "")}
+              focusRequestId={focusRequest?.view === "images" ? focusRequest.id : undefined}
+              onConsumeFocusRequest={() => setFocusRequest(null)}
               onChatImageChange={setChatImage}
               cullUsage={cullUsage}
             />
@@ -901,6 +904,7 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
           chatContext={chatContext}
           chatStoryPath={storyPath ?? ""}
         />
+        </OpenImageInBilderContext.Provider>
         </ImagePoolContext.Provider>
         </ImageFramesContext.Provider>
         </ImageUsageContext.Provider>

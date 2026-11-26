@@ -16,6 +16,8 @@ export const ImagePoolContext = createContext<ImagePoolValue>({
   onLoading: () => {},
 });
 
+export const OpenImageInBilderContext = createContext<((hash: string) => void) | null>(null);
+
 export function useImagePoolSettings(): ImagePoolValue {
   return useContext(ImagePoolContext);
 }

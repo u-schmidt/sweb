@@ -209,6 +209,7 @@
     "recoveryError": "Lokale Wiederherstellungskopie nicht verfügbar; der Entwurf bleibt in dieser Sitzung erhalten: {{detail}}"
   },
   "imagePicker": {
+    "openInBilder": "In Bilder öffnen",
     "loadingIndex": "Lade Bild-Index…",
     "chooseFromPool": "Bild aus Pool wählen",
     "done": "Fertig",

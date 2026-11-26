@@ -12,7 +12,7 @@ import { useTranslation } from "react-i18next";
  *  ausgewähltes Bild und Scrollposition überleben einen Seitenwechsel (bis
  *  zum Neuladen der App), je Story getrennt. */
 
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { Aperture, FolderOpen, Home, Plus, Search, X } from "lucide-react";
 import AssignSearch, { linkKey } from "./AssignSearch";
 import { invoke } from "../runtime/tauri";
@@ -99,6 +99,8 @@ interface Props {
   onImagePoolLoading: (msg: string | null) => void;
   onNavigate: (view: string) => void;
   onNavigateToEntity: (view: string, id: string) => void;
+  focusRequestId?: string;
+  onConsumeFocusRequest: () => void;
   entities: Entity[];
   onReload: () => Promise<void>;
   // The selected image as chat context (see lib/chatImageContext.ts); null
@@ -108,7 +110,7 @@ interface Props {
   cullUsage?: CullUsageSync;
 }
 
-export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, onImagePoolLoading, onNavigate, onNavigateToEntity, entities, onReload, onChatImageChange, cullUsage }: Props) {
+export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, onImagePoolLoading, onNavigate, onNavigateToEntity, entities, onReload, focusRequestId, onConsumeFocusRequest, onChatImageChange, cullUsage }: Props) {
   const { t, i18n } = useTranslation();
   const number = useMemo(() => new Intl.NumberFormat(i18n.resolvedLanguage), [i18n.resolvedLanguage]);
   const { all, loaded, error, reloadStoryImages } = useImagePool(imagePoolPath, storyPath, onImagePoolLoading);
@@ -148,6 +150,19 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
   // es nach dem ersten Zuordnen sofort weg. Gilt, bis ein anderes Bild
   // ausgewählt wird.
   const [keptHash, setKeptHash] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    if (!focusRequestId) return;
+    setScope("story");
+    store(SCOPE_KEY, "story");
+    setTypes([]);
+    setQuery("");
+    setCullFilter(NO_CULL_FILTER);
+    setKeptHash(null);
+    setAssignOpen(false);
+    setSelectedHash(focusRequestId);
+    onConsumeFocusRequest();
+  }, [focusRequestId, onConsumeFocusRequest]);
+
   useEffect(() => {
     setAssignOpen(false);
     setKeptHash((kept) => (kept === selectedHash ? kept : null));

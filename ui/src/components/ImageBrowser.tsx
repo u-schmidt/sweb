@@ -108,10 +108,10 @@ export default function ImageBrowser({
   // Ausgewählte Kachel sichtbar halten (Tastaturnavigation, Rückkehr aus
   // der Vollbildansicht).
   useEffect(() => {
-    if (!selectedHash) return;
-    const tile = gridRef.current?.querySelector<HTMLElement>(`[data-hash="${selectedHash}"]`);
+    if (selectedIndex < 0 || !selectedHash) return;
+    const tile = gridRef.current?.querySelector<HTMLElement>(`[data-hash="${CSS.escape(selectedHash)}"]`);
     tile?.scrollIntoView({ block: "nearest" });
-  }, [selectedHash]);
+  }, [selectedHash, selectedIndex]);
 
   // The tiles are rebuilt only when what they show changes, not on every
   // render of the page around them (e.g. each keystroke in the search field).

@@ -209,6 +209,7 @@
     "recoveryError": "Could not create a local recovery copy. The draft will remain available in this session. {{detail}}"
   },
   "imagePicker": {
+    "openInBilder": "Open in Images",
     "loadingIndex": "Loading image index…",
     "chooseFromPool": "Choose an image from the pool",
     "done": "Done",
