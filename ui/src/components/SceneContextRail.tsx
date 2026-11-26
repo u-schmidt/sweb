@@ -26,16 +26,20 @@ import { useTranslation } from "react-i18next";
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, Layers, Plus, Route, Undo2, X } from "lucide-react";
-import { invoke } from "../runtime/tauri";
+import { convertFileSrc, invoke } from "../runtime/tauri";
 import { getSceneContext } from "../lib/sceneContext";
-import { derivedLinkGroups, entityLinkGroups, type LinkItem } from "../lib/entityLinks";
+import { derivedLinkGroups, entityLinkGroups, type DerivedGroup, type LinkItem } from "../lib/entityLinks";
 import { flattenTimeline } from "../lib/characterPath";
 import { useCharacterColors } from "../lib/characterColors";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
 import type { SidePanelTab } from "../lib/sidePanel";
 import { EntityProfile, PanelSection, SceneProfile, SECTION, SectionLabel } from "./EntityProfile";
 import { CharacterPathTab } from "./CharacterPathTab";
-import type { Entity, Edge, TimelineItem } from "../types";
+import { useImagePool } from "../hooks/useImagePool";
+import { useImagePoolSettings } from "../hooks/imagePoolContext";
+import { coverOf } from "../lib/storyImages";
+import { FramedImage } from "./ImageFrame";
+import type { Entity, Edge, PoolImage, TimelineItem } from "../types";
 
 import EntityPickerField from "./shared/EntityPickerField";
 
@@ -204,10 +208,7 @@ export function useKontextTab({
                 /></PanelSection>}
                 <LinkGroups groups={linkGroups} onHop={hop} entities={entities} relationships={relationshipEditor} />
                 {derivedGroups.length > 0 && (
-                  <div className={SECTION}>
-                    <p className="text-[10px] text-ink-faint">{t("contextLinks.derivedHint")}</p>
-                    <LinkGroups groups={derivedGroups} onHop={hop} entities={entities} />
-                  </div>
+                  <DerivedLinks groups={derivedGroups} onHop={hop} entities={entities} storyPath={storyPath} />
                 )}
               </>
             )}
@@ -408,12 +409,32 @@ interface RelationshipActions {
   error: string | null;
 }
 
-function LinkGroups({ groups, onHop, entities, relationships }: {
+function DerivedLinks({ groups, onHop, entities, storyPath }: {
+  groups: DerivedGroup[];
+  onHop: (id: string) => void;
+  entities: Entity[];
+  storyPath: string;
+}) {
+  const { t } = useTranslation();
+  const { imagePoolPath } = useImagePoolSettings();
+  const hasPortraits = groups.some(({ items }) => items.some(({ entity }) => entity.type === "character" && coverOf(entity)));
+  const { resolve } = useImagePool(hasPortraits ? imagePoolPath : "", hasPortraits ? storyPath : "");
+
+  return (
+    <div className={SECTION}>
+      <p className="text-[10px] text-ink-faint">{t("contextLinks.derivedHint")}</p>
+      <LinkGroups groups={groups} onHop={onHop} entities={entities} resolvePortrait={resolve} />
+    </div>
+  );
+}
+
+function LinkGroups({ groups, onHop, entities, relationships, resolvePortrait }: {
   groups: { key: string; items: LinkItem[] }[];
   onHop: (id: string) => void;
   entities: Entity[];
   // For a character: relationships can be removed and added here.
   relationships?: RelationshipActions | null;
+  resolvePortrait?: (hash: string) => PoolImage | undefined;
 }) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -434,6 +455,9 @@ function LinkGroups({ groups, onHop, entities, relationships }: {
               {(expanded.has(group.key) ? group.items : group.items.slice(0, LINK_GROUP_PREVIEW)).map(({ entity, note, count, relation }) => {
                 const meta = ENTITY_TYPE_META[entity.type];
                 const Icon = meta?.icon;
+                const showPortrait = !!resolvePortrait && entity.type === "character";
+                const cover = showPortrait ? coverOf(entity) : null;
+                const portrait = cover ? resolvePortrait?.(cover) : undefined;
                 // Scenes: where and in which chapter, as on the old Szenen tab.
                 const sub = entity.type === "scene" ? [titleOf(entity.location), titleOf(entity.chapter)].filter(Boolean).join(" · ") : "";
                 return (
@@ -441,9 +465,15 @@ function LinkGroups({ groups, onHop, entities, relationships }: {
                     <button
                       type="button"
                       onClick={() => onHop(entity.id)}
-                      className="flex-1 min-w-0 flex items-start gap-1.5 px-1 py-1 rounded text-xs text-left text-ink-secondary hover:bg-surface-2 hover:text-ink"
+                      className={`flex-1 min-w-0 flex ${showPortrait ? "items-center" : "items-start"} gap-1.5 px-1 py-1 rounded text-xs text-left text-ink-secondary hover:bg-surface-2 hover:text-ink`}
                     >
-                      {Icon && <Icon size={12} className={`shrink-0 mt-0.5 ${meta.color}`} />}
+                      {portrait ? (
+                        <FramedImage hash={portrait.hash} src={convertFileSrc(portrait.thumb_path)} zoomed loading="lazy" className="size-6 shrink-0 rounded-full" />
+                      ) : showPortrait ? (
+                        <span className="size-6 shrink-0 rounded-full bg-surface-2 grid place-items-center" aria-hidden="true">
+                          {Icon && <Icon size={12} className={meta.color} />}
+                        </span>
+                      ) : Icon && <Icon size={12} className={`shrink-0 mt-0.5 ${meta.color}`} />}
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center gap-1.5 min-w-0">
                           <span className="truncate">{entity.title}</span>
