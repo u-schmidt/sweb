@@ -13,6 +13,7 @@ import { Eye, Pencil, SquareArrowOutUpLeft } from "lucide-react";
 import { invoke } from "../runtime/tauri";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
 import { STATUS_STAGES, statusStage } from "../lib/statusMeta";
+import { locationCover } from "../lib/storyImages";
 import { sceneSummary } from "../lib/sceneSummary";
 import { renderMarkdown } from "../lib/markdown";
 import CodeMirrorEditor from "./CodeMirrorEditor";
@@ -214,10 +215,14 @@ function BoundSceneCard({ scene, entities, body, revision, bodies, revisions, st
       {abstractEditing ? <Eye size={11} /> : <Pencil size={11} />}
     </button>
   );
+  const placeCover = wide && !scene.images?.length && scene.location
+    ? locationCover(scene.location, new Map(entities.map((entity) => [entity.id, entity])))
+    : null;
   const images = (
     <ImagesSection
       panel={wide ? undefined : "wide"}
       compact={wide}
+      placeCover={placeCover}
       images={scene.images ?? []}
       imagePoolPath={pool.imagePoolPath}
       storyPath={storyPath}

@@ -41,6 +41,7 @@ interface Props {
   // eigener Überschrift + volle Breite — für die Platzierung direkt neben
   // dem Seitenkopf.
   compact?: boolean;
+  placeCover?: string | null;
   // Hero-Variante: volle Breite, feste Banner-Höhe, Verlauf unten (Platz für
   // Titel-Overlay durch den Aufrufer) statt Raster daneben — für die
   // Story-Startseite. Schließt sich mit `compact` gegenseitig aus.
@@ -75,6 +76,7 @@ export default function ImagesSection({
   onPickPool,
   onLoading,
   compact = false,
+  placeCover,
   hero = false,
   panel,
   aside,
@@ -403,6 +405,7 @@ export default function ImagesSection({
     const visibleRest = restHashes.slice(0, realCount);
     const overflowCount = restHashes.length - realCount;
     const coverStyle = { height: COVER_HEIGHT_PX };
+    const inherited = !coverHash && placeCover ? resolve(placeCover) : undefined;
     return (
       <div className="shrink-0">
         <div className="flex items-start gap-2">
@@ -451,16 +454,24 @@ export default function ImagesSection({
               )}
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={() => (imagePoolPath ? setPickerOpen(true) : onPickPool())}
-              title={t(imagePoolPath ? "imagePicker.addImage" : "imagePicker.choosePool")}
-              style={coverStyle}
-              className="w-48 shrink-0 flex flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-line-strong hover:border-ink-muted text-ink-faint hover:text-ink-secondary transition-colors"
-            >
-              {imagePoolPath ? <Plus size={22} /> : <FolderOpen size={22} />}
-              <span className="text-xs">{t("imagePicker.chooseCover")}</span>
-            </button>
+            <div className="shrink-0 space-y-2">
+              {inherited && (
+                <figure className="w-48 space-y-1">
+                  <FramedImage hash={inherited.hash} src={convertFileSrc(inherited.thumb_path)} className="h-32 w-full rounded-lg border border-line object-cover" />
+                  <figcaption className="text-xs text-ink-muted">{t("imagePicker.inheritedFromPlace")}</figcaption>
+                </figure>
+              )}
+              <button
+                type="button"
+                onClick={() => (imagePoolPath ? setPickerOpen(true) : onPickPool())}
+                title={t(imagePoolPath ? "imagePicker.addImage" : "imagePicker.choosePool")}
+                style={inherited ? undefined : coverStyle}
+                className={`w-48 flex items-center justify-center gap-1.5 ${inherited ? "py-2" : "flex-col"} rounded-lg border border-dashed border-line-strong hover:border-ink-muted text-ink-faint hover:text-ink-secondary transition-colors`}
+              >
+                {imagePoolPath ? <Plus size={inherited ? 14 : 22} /> : <FolderOpen size={inherited ? 14 : 22} />}
+                <span className="text-xs">{t("imagePicker.chooseCover")}</span>
+              </button>
+            </div>
           )}
 
           {(visibleRest.length > 0 || needsOverflowTile) && (
