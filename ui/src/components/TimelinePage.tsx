@@ -10,6 +10,8 @@ import { useTranslation } from "react-i18next";
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { sceneSummary } from "../lib/sceneSummary";
+import { renderMarkdown } from "../lib/markdown";
 import { sceneWritingTarget } from "../lib/writingTarget";
 import { invoke, convertFileSrc } from "../runtime/tauri";
 import { useImagePool } from "../hooks/useImagePool";
@@ -86,11 +88,7 @@ interface Props {
   storyPath: string;
   storySlug: string;
   // Entitäten + Bodies kommen aus dem zentralen `story`-State in App.tsx
-  // (derselbe State, den auch Szenen/Charaktere/Orte lesen) — TimelinePage
-  // holt sie NICHT mehr selbst per load_story. Das vermied einen doppelten
-  // Story-Load bei jedem Öffnen der Timeline und, wichtiger: `bodies` ist
-  // hier jetzt die echte Quelle für den Scene-Body beim Umhängen auf ein
-  // Event (siehe assignSceneToEvent) statt eines nie befüllten `_body`-Felds.
+  // (derselbe State, den auch Szenen/Charaktere/Orte lesen).
   entities: Entity[];
   edges: Edge[];
   bodies: Record<string, string>;
@@ -142,7 +140,7 @@ interface Thumb {
   inherited: boolean;
 }
 
-export default function TimelinePage({ storyPath, storySlug, entities, edges, onReload, onNavigateToEntity, onOpenEditor, onFocusChange, initialSelectedId, focusRequestId, onConsumeFocusRequest, reloadSignal, imagePoolPath, onImagePoolLoading }: Props) {
+export default function TimelinePage({ storyPath, storySlug, entities, edges, bodies, onReload, onNavigateToEntity, onOpenEditor, onFocusChange, initialSelectedId, focusRequestId, onConsumeFocusRequest, reloadSignal, imagePoolPath, onImagePoolLoading }: Props) {
   const { t } = useTranslation();
   const [items, setItems] = useState<TimelineItem[]>([]);
   const [issues, setIssues] = useState<TimelineIssue[]>([]);
@@ -1037,6 +1035,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, on
         <ScenePreview
           scene={scenePreview}
           {...scenePreviewDetails}
+          summary={sceneSummary(bodies[scenePreview.id] ?? "").trim()}
           writingTarget={sceneWritingTarget(entities, scenePreview.id)}
           onWrite={onOpenEditor ? (entityKey) => { onOpenEditor(entityKey); setScenePreview(null); } : undefined}
           onClose={() => setScenePreview(null)}
@@ -1457,6 +1456,7 @@ function EventPreview({
 // an der die Vorschau tatsächlich navigiert statt nur anzuzeigen.
 function ScenePreview({
   scene,
+  summary,
   focusName,
   locationName,
   characterNames,
@@ -1466,6 +1466,7 @@ function ScenePreview({
   onOpen,
 }: {
   scene: { id: string; title: string; date: string };
+  summary: string;
   focusName: string | null;
   locationName: string | null;
   characterNames: string[];
@@ -1483,16 +1484,16 @@ function ScenePreview({
       onClick={onClose}
     >
       <div
-        className="w-[380px] max-w-[90vw] border border-line-strong bg-surface-1 rounded-lg shadow-xl"
+        className="w-[380px] max-w-[90vw] max-h-[90vh] flex flex-col border border-line-strong bg-surface-1 rounded-lg shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-4 py-3 border-b border-line">
+        <div className="flex items-center justify-between shrink-0 px-4 py-3 border-b border-line">
           <span className="text-[10px] uppercase tracking-wide text-ink-muted">{t("entity.scene")}</span>
           <button onClick={onClose} className="text-ink-muted hover:text-ink" title={t("app.close")}>
             <X size={16} />
           </button>
         </div>
-        <div className="p-4 space-y-2 text-sm">
+        <div className="min-h-0 overflow-y-auto p-4 space-y-2 text-sm">
           <h2 className="text-base font-semibold text-ink">{scene.title || scene.id}</h2>
           {scene.date && <div className="text-xs text-ink-muted">{scene.date}</div>}
           {focusName && (
@@ -1516,12 +1517,18 @@ function ScenePreview({
               {characterNames.join(", ")}
             </div>
           )}
-          {!focusName && !locationName && characterNames.length === 0 && (
+          {summary && (
+            <section className="space-y-1 break-words text-ink-secondary">
+              <h3 className="text-xs font-semibold text-ink-muted">{t("sceneContext.summaryHeading")}</h3>
+              {renderMarkdown(summary)}
+            </section>
+          )}
+          {!summary && !focusName && !locationName && characterNames.length === 0 && (
             <p className="text-ink-faint">{t("timeline.noSceneDetails")}</p>
           )}
         </div>
-        {!writingTarget && onWrite && <p className="px-4 pb-3 text-xs text-ink-muted">{t("timeline.ambiguousScene")}</p>}
-        <div className="flex justify-end gap-2 px-4 py-3 border-t border-line">
+        {!writingTarget && onWrite && <p className="shrink-0 px-4 pb-3 text-xs text-ink-muted">{t("timeline.ambiguousScene")}</p>}
+        <div className="flex shrink-0 justify-end gap-2 px-4 py-3 border-t border-line">
           <button
             onClick={onOpen}
             className="text-xs border border-line-strong text-ink-secondary hover:text-ink px-3 py-1.5 rounded font-medium inline-flex items-center gap-1.5"

@@ -13,6 +13,7 @@ import { Eye, Pencil, SquareArrowOutUpLeft } from "lucide-react";
 import { invoke } from "../runtime/tauri";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
 import { STATUS_STAGES, statusStage } from "../lib/statusMeta";
+import { sceneSummary } from "../lib/sceneSummary";
 import { renderMarkdown } from "../lib/markdown";
 import CodeMirrorEditor from "./CodeMirrorEditor";
 import ImagesSection from "./ImagesSection";
@@ -187,7 +188,7 @@ function BoundSceneCard({ scene, entities, body, revision, bodies, revisions, st
   const createCharacterLabel = (title: string) => t("sceneContext.createCharacter", { title });
   const createLocationLabel = (title: string) => t("sceneContext.createLocation", { title });
   // The file repeats the scene title as its first heading; the card already names the scene.
-  const abstract = snapshot.body.replace(/^\s*# .*(\r?\n)*/, "");
+  const abstract = sceneSummary(snapshot.body);
 
   async function save(patch: Partial<Entity>) {
     setSaving(true);

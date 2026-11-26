@@ -29,6 +29,7 @@ import { invoke } from "../runtime/tauri";
 import { ChevronDown, ChevronRight, Pencil, Plus, Trash2, Unlink, X } from "lucide-react";
 import type { Edge, Entity, TimelineItem } from "../types";
 import { buildManuscript, resolveChapterScenes, type ManuscriptEntry } from "../lib/manuscriptChapter";
+import { sceneSummary } from "../lib/sceneSummary";
 import { statusStage } from "../lib/statusMeta";
 import { planChapterMove, planSceneMove, renamedSceneId, uniqueId } from "../lib/outlineMove";
 import { editorDraftStore } from "../lib/draftStore";
@@ -350,7 +351,7 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
           onClick={() => openScene(entry)}
           onDoubleClick={() => { setTitle(scene.title); setAdding({ kind: "renameScene", sceneId: scene.id }); }}
           aria-current={active ? "page" : undefined}
-          title={scene.title}
+          title={sceneSummary(bodies[scene.id] ?? "").trim() || scene.title}
           className={`flex-1 min-w-0 flex items-center gap-2 pl-5 pr-2 py-1.5 text-left text-sm cursor-pointer ${
             active ? "bg-surface-1 text-ink" : "text-ink-muted hover:text-ink-secondary hover:bg-surface-1/50"
           }`}
