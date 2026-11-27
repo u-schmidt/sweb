@@ -409,6 +409,10 @@ interface RelationshipActions {
   error: string | null;
 }
 
+function hasLinkThumbnail(entity: Entity) {
+  return entity.type === "character" || entity.type === "location";
+}
+
 function DerivedLinks({ groups, onHop, entities, storyPath }: {
   groups: DerivedGroup[];
   onHop: (id: string) => void;
@@ -417,24 +421,24 @@ function DerivedLinks({ groups, onHop, entities, storyPath }: {
 }) {
   const { t } = useTranslation();
   const { imagePoolPath } = useImagePoolSettings();
-  const hasPortraits = groups.some(({ items }) => items.some(({ entity }) => entity.type === "character" && coverOf(entity)));
-  const { resolve } = useImagePool(hasPortraits ? imagePoolPath : "", hasPortraits ? storyPath : "");
+  const hasCovers = groups.some(({ items }) => items.some(({ entity }) => hasLinkThumbnail(entity) && coverOf(entity)));
+  const { resolve } = useImagePool(hasCovers ? imagePoolPath : "", hasCovers ? storyPath : "");
 
   return (
     <div className={SECTION}>
       <p className="text-[10px] text-ink-faint">{t("contextLinks.derivedHint")}</p>
-      <LinkGroups groups={groups} onHop={onHop} entities={entities} resolvePortrait={resolve} />
+      <LinkGroups groups={groups} onHop={onHop} entities={entities} resolveThumbnail={resolve} />
     </div>
   );
 }
 
-function LinkGroups({ groups, onHop, entities, relationships, resolvePortrait }: {
+function LinkGroups({ groups, onHop, entities, relationships, resolveThumbnail }: {
   groups: { key: string; items: LinkItem[] }[];
   onHop: (id: string) => void;
   entities: Entity[];
   // For a character: relationships can be removed and added here.
   relationships?: RelationshipActions | null;
-  resolvePortrait?: (hash: string) => PoolImage | undefined;
+  resolveThumbnail?: (hash: string) => PoolImage | undefined;
 }) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -455,9 +459,11 @@ function LinkGroups({ groups, onHop, entities, relationships, resolvePortrait }:
               {(expanded.has(group.key) ? group.items : group.items.slice(0, LINK_GROUP_PREVIEW)).map(({ entity, note, count, relation }) => {
                 const meta = ENTITY_TYPE_META[entity.type];
                 const Icon = meta?.icon;
-                const showPortrait = !!resolvePortrait && entity.type === "character";
-                const cover = showPortrait ? coverOf(entity) : null;
-                const portrait = cover ? resolvePortrait?.(cover) : undefined;
+                const showThumbnail = !!resolveThumbnail && hasLinkThumbnail(entity);
+                const cover = showThumbnail ? coverOf(entity) : null;
+                const thumbnail = cover ? resolveThumbnail?.(cover) : undefined;
+                const isPortrait = entity.type === "character";
+                const thumbnailShape = isPortrait ? "rounded-full" : "rounded";
                 // Scenes: where and in which chapter, as on the old Szenen tab.
                 const sub = entity.type === "scene" ? [titleOf(entity.location), titleOf(entity.chapter)].filter(Boolean).join(" · ") : "";
                 return (
@@ -465,12 +471,12 @@ function LinkGroups({ groups, onHop, entities, relationships, resolvePortrait }:
                     <button
                       type="button"
                       onClick={() => onHop(entity.id)}
-                      className={`flex-1 min-w-0 flex ${showPortrait ? "items-center" : "items-start"} gap-1.5 px-1 py-1 rounded text-xs text-left text-ink-secondary hover:bg-surface-2 hover:text-ink`}
+                      className={`flex-1 min-w-0 flex ${showThumbnail ? "items-center" : "items-start"} gap-1.5 px-1 py-1 rounded text-xs text-left text-ink-secondary hover:bg-surface-2 hover:text-ink`}
                     >
-                      {portrait ? (
-                        <FramedImage hash={portrait.hash} src={convertFileSrc(portrait.thumb_path)} zoomed loading="lazy" className="size-6 shrink-0 rounded-full" />
-                      ) : showPortrait ? (
-                        <span className="size-6 shrink-0 rounded-full bg-surface-2 grid place-items-center" aria-hidden="true">
+                      {thumbnail ? (
+                        <FramedImage hash={thumbnail.hash} src={convertFileSrc(thumbnail.thumb_path)} zoomed={isPortrait} loading="lazy" className={`size-6 shrink-0 object-cover ${thumbnailShape}`} />
+                      ) : showThumbnail ? (
+                        <span className={`size-6 shrink-0 bg-surface-2 grid place-items-center ${thumbnailShape}`} aria-hidden="true">
                           {Icon && <Icon size={12} className={meta.color} />}
                         </span>
                       ) : Icon && <Icon size={12} className={`shrink-0 mt-0.5 ${meta.color}`} />}
