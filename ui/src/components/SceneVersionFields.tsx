@@ -21,6 +21,8 @@ interface Props {
   onFieldChange: (field: SceneVersionField, value: string) => void;
   initialScrollAnchor?: number;
   onScrollAnchorChange?: (pos: number) => void;
+  textMatchQuery?: string;
+  onTextMatchConsumed?: () => void;
   initialSelection?: Selection;
   onSelectionChange?: (selection: Selection) => void;
   // Anzahl der Frontmatter-Zeilen vor diesem Body in der echten Datei — s.
@@ -85,6 +87,8 @@ export default function SceneVersionFields({
   onFieldChange,
   initialScrollAnchor,
   onScrollAnchorChange,
+  textMatchQuery,
+  onTextMatchConsumed,
   initialSelection,
   onSelectionChange,
   frontmatterLines = 0,
@@ -147,6 +151,8 @@ export default function SceneVersionFields({
             className="h-full w-full"
             initialScrollAnchor={initialScrollAnchor}
             onScrollAnchorChange={onScrollAnchorChange}
+            textMatchQuery={textMatchQuery}
+            onTextMatchConsumed={onTextMatchConsumed}
             initialSelection={initialSelection}
             onSelectionChange={onSelectionChange}
             firstLineOffset={frontmatterLines + offsets.prose}

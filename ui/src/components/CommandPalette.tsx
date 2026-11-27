@@ -16,6 +16,8 @@ import type { FuseResult, FuseResultMatch } from "fuse.js";
 import type { Entity } from "../types";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
 import { buildFuseIndex, buildSearchRecords, type SearchRecord } from "../lib/searchIndex";
+import { editableSceneVersionParts } from "../lib/sceneVersion";
+import { findTextMatch } from "../lib/textSearch";
 import { useEscapeKey } from "../hooks/useEscapeKey";
 
 interface Props {
@@ -24,13 +26,14 @@ interface Props {
   entities: Entity[];
   bodies: Record<string, string>;
   onOpenEditor: (entityId: string) => void;
+  onOpenTextMatch: (entityId: string, query: string) => void;
   onNavigate: (view: string, entityId: string) => void;
 }
 
 const MAX_RESULTS = 30;
 const SNIPPET_RADIUS = 60;
 
-export default function CommandPalette({ open, onClose, entities, bodies, onOpenEditor, onNavigate }: Props) {
+export default function CommandPalette({ open, onClose, entities, bodies, onOpenEditor, onOpenTextMatch, onNavigate }: Props) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -58,8 +61,11 @@ export default function CommandPalette({ open, onClose, entities, bodies, onOpen
 
   if (!open) return null;
 
-  function select(record: SearchRecord) {
-    if (record.navMode === "editor") onOpenEditor(record.navTarget);
+  function select(result: FuseResult<SearchRecord>) {
+    const record = result.item;
+    const q = query.trim();
+    if (proseMatch(record, q)) onOpenTextMatch(record.id, q);
+    else if (record.navMode === "editor") onOpenEditor(record.navTarget);
     else onNavigate(record.navTarget, record.id);
     onClose();
   }
@@ -74,7 +80,7 @@ export default function CommandPalette({ open, onClose, entities, bodies, onOpen
     } else if (e.key === "Enter") {
       e.preventDefault();
       const r = results[activeIndex];
-      if (r) select(r.item);
+      if (r) select(r);
     }
   }
 
@@ -103,8 +109,9 @@ export default function CommandPalette({ open, onClose, entities, bodies, onOpen
             <ResultRow
               key={r.item.id}
               result={r}
+              query={query.trim()}
               active={i === activeIndex}
-              onClick={() => select(r.item)}
+              onClick={() => select(r)}
               onMouseEnter={() => setActiveIndex(i)}
             />
           ))}
@@ -124,13 +131,22 @@ function colorFor(type: string): string {
   if (type === "scene-version") return ENTITY_TYPE_META.scene.color;
   return ENTITY_TYPE_META[type]?.color ?? "text-ink-faint";
 }
+function proseMatch(record: SearchRecord, query: string) {
+  if (record.type !== "scene-version") return null;
+  const text = editableSceneVersionParts(record.body)?.prose ?? record.body;
+  const range = findTextMatch(text, query);
+  return range ? { text, range } : null;
+}
+
 function ResultRow({
   result,
+  query,
   active,
   onClick,
   onMouseEnter,
 }: {
   result: FuseResult<SearchRecord>;
+  query: string;
   active: boolean;
   onClick: () => void;
   onMouseEnter: () => void;
@@ -141,7 +157,9 @@ function ResultRow({
   const titleMatch = matches?.find((m: FuseResultMatch) => m.key === "title");
   const bodyMatch = matches?.find((m: FuseResultMatch) => m.key === "body");
   const titleSnippet = titleMatch ? buildSnippet(item.title, titleMatch.indices as [number, number][]) : null;
-  const bodySnippet = bodyMatch ? buildSnippet(item.body, bodyMatch.indices as [number, number][]) : null;
+  const prose = proseMatch(item, query);
+  const bodySnippet = prose ? buildSnippet(prose.text, [[prose.range.anchor, prose.range.head - 1]])
+    : bodyMatch ? buildSnippet(item.body, bodyMatch.indices) : null;
 
   return (
     <button

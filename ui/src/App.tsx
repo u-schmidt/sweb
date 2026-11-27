@@ -205,6 +205,8 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
   // gerade aktiv ist.
   const [openEntityIds, setOpenEntityIds] = useState<string[]>([]);
   const [activeEntityId, setActiveEntityId] = useState<string | null>(null);
+  const [textMatch, setTextMatch] = useState<{ editorKey: string; query: string } | null>(null);
+  const clearTextMatch = useCallback(() => setTextMatch(null), []);
   const activeEditorKey = editorDraftKey(storyPath ?? "", activeEntityId ?? "");
   // "Schreiben" setzt beim zuletzt bearbeiteten Text dieser Story wieder an.
   useEffect(() => {
@@ -848,6 +850,8 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
                   onContentSaved={patchSavedBody}
                   registerBeforeNavigate={registerBeforeNavigate}
                   onNavigateToEntity={goToEntity}
+                  textMatchQuery={textMatch?.editorKey === activeEditorKey ? textMatch.query : undefined}
+                  onTextMatchConsumed={clearTextMatch}
                   initialScrollAnchor={editorScrollRef.current[activeEditorKey]}
                   onScrollAnchorChange={(pos) => {
                     editorScrollRef.current[activeEditorKey] = pos;
@@ -918,6 +922,10 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
           entities={story.entities}
           bodies={story.bodies}
           onOpenEditor={openEditor}
+          onOpenTextMatch={(id, query) => {
+            setTextMatch({ editorKey: editorDraftKey(storyPath ?? "", id), query });
+            openEditor(id);
+          }}
           onNavigate={goToEntity}
         />
       )}

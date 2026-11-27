@@ -16,6 +16,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { Compartment, EditorState, RangeSetBuilder } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, lineNumbers, placeholder as placeholderExt, scrollPastEnd, type DecorationSet, type ViewUpdate } from "@codemirror/view";
+import { findTextMatch } from "../lib/textSearch";
 import { splitMarkers } from "../lib/sceneSplit";
 import { useTranslation } from "react-i18next";
 import { codeMirrorPhrases } from "../i18n/codeMirror";
@@ -61,6 +62,8 @@ interface Props {
   // Cursor/Auswahl: ein Dokument-Offset, den CodeMirror synchron beim
   // Erzeugen des EditorState übernimmt (anders als die Lese-Position, die
   // erst nach dem ersten Layout gesetzt werden kann, siehe unten).
+  textMatchQuery?: string;
+  onTextMatchConsumed?: () => void;
   initialSelection?: Selection;
   onSelectionChange?: (selection: Selection) => void;
   // Verschiebt die angezeigten Zeilennummern um diesen Betrag (Default 0) —
@@ -85,6 +88,8 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
   autoHeight = false,
   initialScrollAnchor,
   onScrollAnchorChange,
+  textMatchQuery,
+  onTextMatchConsumed,
   initialSelection,
   onSelectionChange,
   firstLineOffset = 0,
@@ -280,7 +285,7 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
     // Erst nach einem vollen Layout-Durchlauf (doppeltes rAF), dann die
     // gemerkte Textstelle an den oberen Rand holen. scrollIntoView misst die
     // Zeilen dabei selbst aus, statt sich auf geschätzte Höhen zu verlassen.
-    if (initialScrollAnchor) {
+    if (initialScrollAnchor && !textMatchQuery) {
       const targetView = view;
       const pos = Math.min(initialScrollAnchor, view.state.doc.length);
       requestAnimationFrame(() => {
@@ -326,6 +331,20 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
       view.dispatch({ changes: { from: 0, to: current.length, insert: value } });
     }
   }, [value]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || !textMatchQuery) return;
+    const match = findTextMatch(view.state.doc.toString(), textMatchQuery);
+    if (match) {
+      view.dispatch({
+        selection: match,
+        effects: EditorView.scrollIntoView(match.anchor, { y: "center" }),
+      });
+      view.focus();
+    }
+    onTextMatchConsumed?.();
+  }, [textMatchQuery, onTextMatchConsumed]);
 
   return <div ref={containerRef} className={className} />;
 });

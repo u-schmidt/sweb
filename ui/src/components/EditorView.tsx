@@ -67,6 +67,8 @@ interface Props {
   // nach dem Wegnavigieren, siehe App.tsx.
   initialScrollAnchor?: number;
   onScrollAnchorChange?: (pos: number) => void;
+  textMatchQuery?: string;
+  onTextMatchConsumed?: () => void;
   initialSelection?: Selection;
   onSelectionChange?: (selection: Selection) => void;
 }
@@ -92,6 +94,8 @@ function BoundEditorView({
   onNavigateToEntity,
   initialScrollAnchor,
   onScrollAnchorChange,
+  textMatchQuery,
+  onTextMatchConsumed,
   initialSelection,
   onSelectionChange,
 }: Props) {
@@ -110,11 +114,17 @@ function BoundEditorView({
   const hiddenLead = body.startsWith("\r\n") ? "\r\n" : body.startsWith("\n") ? "\n" : "";
   const structuredResetKey = snapshot.resetVersion;
   // Remembered across texts (see lib/editorMode.ts).
-  const [mode, setModeState] = useState<EditorMode>(() => storedEditorMode());
+  const [preferredMode, setModeState] = useState<EditorMode>(() => storedEditorMode());
   const setMode = (next: EditorMode) => {
     setModeState(next);
     storeEditorMode(next);
   };
+  const mode = textMatchQuery ? "edit" : preferredMode;
+  useEffect(() => {
+    if (!textMatchQuery) return;
+    setModeState("edit");
+    storeEditorMode("edit");
+  }, [textMatchQuery]);
   const [refreshing, setRefreshing] = useState(false);
   const plainEditorRef = useRef<CodeMirrorEditorHandle>(null);
   // Offenes "Szene teilen" an einer Trennlinie (siehe startSplit/confirmSplit).
@@ -435,6 +445,8 @@ function BoundEditorView({
                   }}
                   initialScrollAnchor={initialScrollAnchor}
                   onScrollAnchorChange={onScrollAnchorChange}
+                  textMatchQuery={textMatchQuery}
+                  onTextMatchConsumed={onTextMatchConsumed}
                   initialSelection={initialSelection}
                   onSelectionChange={onSelectionChange}
                   frontmatterLines={entityFrontmatterLines}
@@ -452,6 +464,8 @@ function BoundEditorView({
                   placeholder={t("markdownEditor.placeholder")}
                   initialScrollAnchor={initialScrollAnchor}
                   onScrollAnchorChange={onScrollAnchorChange}
+                  textMatchQuery={textMatchQuery}
+                  onTextMatchConsumed={onTextMatchConsumed}
                   initialSelection={initialSelection}
                   onSelectionChange={onSelectionChange}
                   firstLineOffset={entityFrontmatterLines + (hiddenLead ? 1 : 0)}
