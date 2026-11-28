@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
  *  Tastatur (Fokus im Raster): Pfeiltasten wählen, Enter/Leertaste öffnet die
  *  Vollbildansicht. */
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { memo, useCallback, useMemo, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { Crop, FolderSearch, Home, Image as ImageIcon, Maximize2, Star, X } from "lucide-react";
 import { convertFileSrc, invoke } from "../runtime/tauri";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
@@ -91,7 +91,11 @@ export default function ImageBrowser({
   const scrollRestored = useRef(false);
   const hasImages = images.length > 0;
   const selectedIndex = images.findIndex((img) => img.hash === selectedHash);
-  const selected = selectedIndex >= 0 ? images[selectedIndex] : null;
+  // The frame on the tile follows a click at once; the large preview (full
+  // image, details, "Verwendet bei") catches up in a second, interruptible
+  // render, so the click never waits for it.
+  const previewHash = useDeferredValue(selectedHash);
+  const selected = images.find((img) => img.hash === previewHash) ?? null;
 
   // Fokus erst setzen, wenn das Raster existiert — beim Öffnen lädt der
   // Pool oft noch, dann gibt es zunächst nur den Ladehinweis.
@@ -106,65 +110,53 @@ export default function ImageBrowser({
   }, [hasImages, initialScrollTop]);
 
   // Ausgewählte Kachel sichtbar halten (Tastaturnavigation, Rückkehr aus
-  // der Vollbildansicht).
+  // der Vollbildansicht). Nach einem Mausklick ist sie schon sichtbar — und
+  // scrollIntoView kostet in WebKit bei großen Rastern über 100 ms.
+  const clickedHash = useRef<string | null>(null);
   useEffect(() => {
     if (selectedIndex < 0 || !selectedHash) return;
+    if (clickedHash.current === selectedHash) {
+      clickedHash.current = null;
+      return;
+    }
     const tile = gridRef.current?.querySelector<HTMLElement>(`[data-hash="${CSS.escape(selectedHash)}"]`);
     tile?.scrollIntoView({ block: "nearest" });
   }, [selectedHash, selectedIndex]);
 
-  // The tiles are rebuilt only when what they show changes, not on every
-  // render of the page around them (e.g. each keystroke in the search field).
+  // The raster is rebuilt only when what it shows changes, not on every
+  // render of the page around it (e.g. each keystroke in the search field);
+  // within it, each tile re-renders only when its own props change, so a new
+  // selection touches two tiles instead of the whole raster.
+  const selectedHashRef = useRef(selectedHash);
+  selectedHashRef.current = selectedHash;
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
   const onOpenLargeRef = useRef(onOpenLarge);
   onOpenLargeRef.current = onOpenLarge;
+  const selectTile = useCallback((hash: string) => {
+    // Only a real change runs the effect that would clear the mark.
+    clickedHash.current = hash === selectedHashRef.current ? null : hash;
+    onSelectRef.current(hash);
+    gridRef.current?.focus({ preventScroll: true });
+  }, []);
+  const openTile = useCallback((hash: string) => onOpenLargeRef.current(hash), []);
+  const usedTitle = useCallback((count: number) => t("imageBrowser.usedCount", { count }), [t]);
   const tiles = useMemo(
     () =>
-    images.map((img) => {
-      const isSelected = img.hash === selectedHash;
-      const uses = usage.get(img.hash)?.length ?? 0;
-      const marked = isMarked?.(img) ?? false;
-      return (
-        <button
+      images.map((img) => (
+        <Tile
           key={img.hash}
-          data-hash={img.hash}
-          type="button"
-          tabIndex={-1}
-          onClick={() => {
-            onSelectRef.current(img.hash);
-            gridRef.current?.focus({ preventScroll: true });
-          }}
-          onDoubleClick={() => onOpenLargeRef.current(img.hash)}
-          title={img.filename}
-          className={`relative aspect-square rounded-md overflow-hidden border-2 transition-colors ${
-            isSelected ? "border-ink" : marked ? "border-ink-muted" : "border-transparent hover:border-line-strong"
-          }`}
-        >
-          <img
-            src={convertFileSrc(img.thumb_path)}
-            alt={img.filename}
-            loading="lazy"
-            decoding="async"
-            className={`h-full w-full ${imageAppearance(img)}`}
-          />
-          {marked && markLabel && (
-            <span className="absolute top-1 left-1 text-[10px] uppercase bg-zinc-100 text-zinc-900 px-1.5 py-0.5 rounded font-medium">
-              {markLabel}
-            </span>
-          )}
-          {uses > 0 && (
-            <span
-              className="absolute bottom-1 right-1 min-w-5 h-5 px-1 rounded-full bg-black/65 text-white text-[10px] font-medium inline-flex items-center justify-center"
-              title={t("imageBrowser.usedCount", { count: uses })}
-            >
-              {uses}
-            </span>
-          )}
-        </button>
-      );
-    }),
-    [images, usage, selectedHash, isMarked, markLabel, t],
+          img={img}
+          selected={img.hash === selectedHash}
+          marked={isMarked?.(img) ?? false}
+          markLabel={markLabel}
+          uses={usage.get(img.hash)?.length ?? 0}
+          usedTitle={usedTitle}
+          onSelect={selectTile}
+          onOpenLarge={openTile}
+        />
+      )),
+    [images, usage, selectedHash, isMarked, markLabel, usedTitle, selectTile, openTile],
   );
 
   function columns(): number {
@@ -235,6 +227,63 @@ export default function ImageBrowser({
     </div>
   );
 }
+
+const Tile = memo(function Tile({
+  img,
+  selected,
+  marked,
+  markLabel,
+  uses,
+  usedTitle,
+  onSelect,
+  onOpenLarge,
+}: {
+  img: PoolImage;
+  selected: boolean;
+  marked: boolean;
+  markLabel?: string;
+  uses: number;
+  usedTitle: (count: number) => string;
+  onSelect: (hash: string) => void;
+  onOpenLarge: (hash: string) => void;
+}) {
+  return (
+    <button
+      data-hash={img.hash}
+      type="button"
+      tabIndex={-1}
+      onClick={() => onSelect(img.hash)}
+      onDoubleClick={() => onOpenLarge(img.hash)}
+      title={img.filename}
+      // No colour transition: the frame should switch with the click, on the
+      // new tile and the old one alike.
+      className={`relative aspect-square rounded-md overflow-hidden border-2 ${
+        selected ? "border-ink" : marked ? "border-ink-muted" : "border-transparent hover:border-line-strong"
+      }`}
+    >
+      <img
+        src={convertFileSrc(img.thumb_path)}
+        alt={img.filename}
+        loading="lazy"
+        decoding="async"
+        className={`h-full w-full ${imageAppearance(img)}`}
+      />
+      {marked && markLabel && (
+        <span className="absolute top-1 left-1 text-[10px] uppercase bg-zinc-100 text-zinc-900 px-1.5 py-0.5 rounded font-medium">
+          {markLabel}
+        </span>
+      )}
+      {uses > 0 && (
+        <span
+          className="absolute bottom-1 right-1 min-w-5 h-5 px-1 rounded-full bg-black/65 text-white text-[10px] font-medium inline-flex items-center justify-center"
+          title={usedTitle(uses)}
+        >
+          {uses}
+        </span>
+      )}
+    </button>
+  );
+});
 
 function Preview({
   img,
@@ -316,6 +365,7 @@ function Preview({
           ref={imgRef}
           src={convertFileSrc(img.path)}
           alt={img.filename}
+          decoding="async"
           onLoad={(e) => setSize({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
           onClick={framing && canFrame ? setFocusAt : undefined}
           className={`max-w-full max-h-full object-contain rounded ${isSvg ? "bg-white w-full h-full" : ""}`}

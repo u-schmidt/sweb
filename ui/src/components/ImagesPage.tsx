@@ -212,11 +212,14 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
     [all, usage, scope, activeTypes.join(","), searchQuery, cull.byHash, promptOf, searchText],
   );
 
-  const selectedCull = selectedHash ? cull.byHash.get(selectedHash) : undefined;
+  // Details of the selection (chat context, cull tab) follow in a deferred
+  // render, so the click itself only has to move the frame in the raster.
+  const detailHash = useDeferredValue(selectedHash);
+  const selectedCull = detailHash ? cull.byHash.get(detailHash) : undefined;
 
   // Tell the chat which image is selected, with its file in the agent's view.
-  const selectedImage = selectedHash ? all.find((img) => img.hash === selectedHash) : undefined;
-  const selectedUses = selectedHash ? usage.get(selectedHash) : undefined;
+  const selectedImage = useMemo(() => (detailHash ? all.find((img) => img.hash === detailHash) : undefined), [all, detailHash]);
+  const selectedUses = detailHash ? usage.get(detailHash) : undefined;
   useEffect(() => {
     if (!onChatImageChange) return;
     if (!selectedImage) {
@@ -243,8 +246,8 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
   }, [onChatImageChange, selectedImage, selectedUses, selectedCull]);
   useEffect(() => () => onChatImageChange?.(null), [onChatImageChange]);
   const cullTabs = useMemo<SidePanelTab[]>(
-    () => cull.enabled ? [{ id: "cull", label: "cull", icon: Aperture, render: () => <CullDetails info={selectedCull} hasSelection={!!selectedHash} /> }] : [],
-    [cull.enabled, selectedCull, selectedHash],
+    () => cull.enabled ? [{ id: "cull", label: "cull", icon: Aperture, render: () => <CullDetails info={selectedCull} hasSelection={!!detailHash} /> }] : [],
+    [cull.enabled, selectedCull, detailHash],
   );
   usePublishSidePanelTabs("images-page", cullTabs);
 
