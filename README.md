@@ -1,6 +1,6 @@
 # Sweb — Story-Web
 
-Sweb is a desktop app for writing and organizing stories. Work on scenes and chapters, keep track of characters and places, and explore how they connect through a timeline and relationship graph.
+Sweb is a desktop app for writing and organizing stories. Work on scenes and chapters, plan the timeline, and follow connections between scenes, characters, and places in the Context panel.
 
 Your story lives in a folder of Markdown files with YAML metadata. You can read and edit those files outside Sweb; changes are picked up while the app is running.
 
@@ -9,8 +9,8 @@ Your story lives in a folder of Markdown files with YAML metadata. You can read 
 - **Write scenes and arrange chapters** in a workspace with an outline, prose editor, notes, and story context.
 - **Plan the timeline** independently of the order in which scenes appear in the manuscript.
 - **Keep reference material close:** characters, places, concepts, and a glossary can be linked to scenes.
-- **Browse and assign images** from a shared image pool, and see where each image is used.
-- **Save local checkpoints** and restore earlier states through the built-in Git history.
+- **Add images from files or a shared image pool**, attach them to story entries, and see where each image is used.
+- **Use History** to review changes, save local Git checkpoints, and restore individual entries or the whole story.
 - **Work with an optional chat agent** that can read and edit your story through a separately configured Hermes server.
 
 Sweb is available in German and English. On first launch, the interface is in German. To switch to English, open **Einstellungen → Darstellung → Sprache**, select **English**, and click **Speichern**. The instructions below use English labels. See [Interface language](docs/setup.md#interface-language) for all language options.

@@ -58,9 +58,9 @@ For images, choose an **Image pool folder** in **Settings → Images** and click
 
 ## Save your work
 
-Text edits are saved automatically. The **Saved** status means the text is on disk. If a save fails, the draft remains available. Use **Try again** after resolving the problem. You can also request an immediate save with `Cmd+S` or `Ctrl+S` in the editor.
+Text edits are saved automatically. The **Saved** status means the text is on disk. If a save fails, the draft remains available. Use **Try again** after resolving the problem. Click **Save** in the editor to write the current draft to disk immediately.
 
-**Save checkpoint** in the sidebar records a version of the whole story in its local Git history. Click it, optionally describe your changes, and click **Commit**. Autosave writes the current text to disk as you edit. Use checkpoints at milestones such as finishing a scene or preparing for a larger revision. They are available when **Enable Git history for stories** is on in settings.
+Open **History** in the sidebar to review what changed since the last checkpoint. Review or edit the suggested message, then click **Save** to record a checkpoint in the story's local Git history. You can also press `Cmd+S` or `Ctrl+S` on the History page. Expand an earlier checkpoint to inspect its changes or restore an entry or the whole story. Checkpoints are available when **Enable Git history for stories** is on in settings.
 
 The story folder and its history live on your computer. Back up that folder, including its hidden `.git` directory; local checkpoints do not replace a separate backup. If your images remain in an external pool, back up that folder too.
 
