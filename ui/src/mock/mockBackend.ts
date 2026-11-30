@@ -257,6 +257,7 @@ const MOCK_POOL_IMAGES = [
 // settings to see the filter row). The two sketches are not in cull.
 // Image framing of the mock story (image-meta.yaml), kept in memory.
 const mockImageFrames: Record<string, { focus: [number, number]; zoom: number }> = {};
+const mockImageNotes: Record<string, string> = {};
 
 const MOCK_CULL = {
   projects: ["Demo 01", "Comic", "Examples"],
@@ -1215,6 +1216,15 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       return null;
     case "load_image_frames":
       return { ...mockImageFrames };
+    case "load_image_notes":
+      return { ...mockImageNotes };
+    case "set_image_note": {
+      const hash = String(args.hash).toLowerCase();
+      const note = String(args.note);
+      if (note.trim()) mockImageNotes[hash] = note;
+      else delete mockImageNotes[hash];
+      return null;
+    }
     case "set_image_frame": {
       const hash = String(args.hash);
       const frame = args.frame as { focus: [number, number]; zoom: number } | null;

@@ -870,6 +870,7 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
             <ImagesPage
               imagePoolPath={imagePoolPath}
               storyPath={storyPath ?? ""}
+              reloadSignal={reloadSignal}
               onPickImagePool={pickImagePool}
               onImagePoolLoading={setImagePoolLoading}
               onNavigate={navigateToView}

@@ -215,6 +215,11 @@
     "keepLocal": "Save local draft",
     "recoveryError": "Could not create a local recovery copy. The draft will remain available in this session. {{detail}}"
   },
+  "imageNote": {
+    "label": "Image note",
+    "placeholder": "Write a note about this image…",
+    "save": "Save note"
+  },
   "imagePicker": {
     "inheritedFromPlace": "Inherited from location",
     "inheritedFromScenes": "Inherited from scenes",
@@ -831,8 +836,8 @@
     "image_dialog_failed": "The image could not be chosen.",
     "cull_unreadable": "The cull database could not be read: {{path}}",
     "image_reveal_failed": "The image couldn't be shown in the Finder: {{path}}",
-    "image_frames_unreadable": "The image framing couldn't be read: {{path}}",
-    "image_frames_write_failed": "The image framing couldn't be saved: {{path}}",
+    "image_frames_unreadable": "The image metadata couldn't be read: {{path}}",
+    "image_frames_write_failed": "The image metadata couldn't be saved: {{path}}",
     "cull_handoff_empty": "The prompt for cull is empty.",
     "cull_invalid_address": "The cull address in the settings is invalid (it must start with http://).",
     "cull_app_missing": "cull doesn't answer, and Cull.app couldn't be started.",

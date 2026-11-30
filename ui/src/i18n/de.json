@@ -215,6 +215,11 @@
     "keepLocal": "Eigenen Text speichern",
     "recoveryError": "Lokale Wiederherstellungskopie nicht verfügbar; der Entwurf bleibt in dieser Sitzung erhalten: {{detail}}"
   },
+  "imageNote": {
+    "label": "Bildnotiz",
+    "placeholder": "Notiz zu diesem Bild…",
+    "save": "Notiz speichern"
+  },
   "imagePicker": {
     "inheritedFromPlace": "Übernommen vom Ort",
     "inheritedFromScenes": "Übernommen aus den Szenen",
@@ -831,8 +836,8 @@
     "image_dialog_failed": "Die Bildauswahl konnte nicht abgeschlossen werden.",
     "cull_unreadable": "Die cull-Datenbank konnte nicht gelesen werden: {{path}}",
     "image_reveal_failed": "Das Bild konnte nicht im Finder gezeigt werden: {{path}}",
-    "image_frames_unreadable": "Die Bildausschnitte konnten nicht gelesen werden: {{path}}",
-    "image_frames_write_failed": "Der Bildausschnitt konnte nicht gespeichert werden: {{path}}",
+    "image_frames_unreadable": "Die Bildmetadaten konnten nicht gelesen werden: {{path}}",
+    "image_frames_write_failed": "Die Bildmetadaten konnten nicht gespeichert werden: {{path}}",
     "cull_handoff_empty": "Der Prompt für cull ist leer.",
     "cull_invalid_address": "Die cull-Adresse in den Einstellungen ist ungültig (sie muss mit http:// beginnen).",
     "cull_app_missing": "cull antwortet nicht, und Cull.app konnte nicht gestartet werden.",

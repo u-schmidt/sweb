@@ -21,6 +21,7 @@ import { copyImageToStoryIfEnabled } from "../lib/imageCopy";
 import type { Entity, PoolImage } from "../types";
 import Dropdown from "./Dropdown";
 import ImageBrowser from "./ImageBrowser";
+import ImageNotes from "./ImageNotes";
 import { ImageDropArea, ImportImageButton } from "./ImageImport";
 import { GalleryLightbox } from "./ImagesSection";
 import { useImagePool } from "../hooks/useImagePool";
@@ -80,13 +81,15 @@ interface PageMemory {
   selectedHash: string | null;
   scrollTop: number;
   cullFilter: CullFilter;
+  noteDrafts: Map<string, string>;
+  noteWrites: Map<string, Promise<void>>;
 }
 const pageMemory = new Map<string, PageMemory>();
 
 function memoryFor(storyPath: string): PageMemory {
   let memory = pageMemory.get(storyPath);
   if (!memory) {
-    memory = { types: [], query: "", selectedHash: null, scrollTop: 0, cullFilter: NO_CULL_FILTER };
+    memory = { types: [], query: "", selectedHash: null, scrollTop: 0, cullFilter: NO_CULL_FILTER, noteDrafts: new Map(), noteWrites: new Map() };
     pageMemory.set(storyPath, memory);
   }
   return memory;
@@ -95,6 +98,7 @@ function memoryFor(storyPath: string): PageMemory {
 interface Props {
   imagePoolPath: string;
   storyPath: string;
+  reloadSignal: number;
   onPickImagePool: () => Promise<void>;
   onImagePoolLoading: (msg: string | null) => void;
   onNavigate: (view: string) => void;
@@ -110,7 +114,7 @@ interface Props {
   cullUsage?: CullUsageSync;
 }
 
-export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, onImagePoolLoading, onNavigate, onNavigateToEntity, entities, onReload, focusRequestId, onConsumeFocusRequest, onChatImageChange, cullUsage }: Props) {
+export default function ImagesPage({ imagePoolPath, storyPath, reloadSignal, onPickImagePool, onImagePoolLoading, onNavigate, onNavigateToEntity, entities, onReload, focusRequestId, onConsumeFocusRequest, onChatImageChange, cullUsage }: Props) {
   const { t, i18n } = useTranslation();
   const number = useMemo(() => new Intl.NumberFormat(i18n.resolvedLanguage), [i18n.resolvedLanguage]);
   const { all, loaded, error, reloadStoryImages } = useImagePool(imagePoolPath, storyPath, onImagePoolLoading);
@@ -499,7 +503,10 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
               focusGrid();
             };
             return (
-              <div className={assignOpen ? "flex-1 min-h-0 flex flex-col gap-2" : ""}>
+              <div className={assignOpen ? "flex-1 min-h-0 flex flex-col gap-2" : "space-y-3"}>
+                <div hidden={assignOpen}>
+                  <ImageNotes key={storyPath} storyPath={storyPath} hash={img.hash} drafts={memory.noteDrafts} writes={memory.noteWrites} reloadSignal={reloadSignal} />
+                </div>
                 {/* Umschalter: öffnet die Suche und schließt sie wieder. */}
                 <button
                   type="button"

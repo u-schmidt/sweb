@@ -1358,6 +1358,16 @@ fn set_image_frame(
     sweb::image_frames::set(&PathBuf::from(story_path), &hash, frame)
 }
 
+#[tauri::command]
+fn load_image_notes(story_path: String) -> Result<std::collections::BTreeMap<String, String>, sweb::image_frames::ImageFrameError> {
+    sweb::image_frames::load_notes(&PathBuf::from(story_path))
+}
+
+#[tauri::command]
+fn set_image_note(story_path: String, hash: String, note: String) -> Result<(), sweb::image_frames::ImageFrameError> {
+    sweb::image_frames::set_note(&PathBuf::from(story_path), &hash, note)
+}
+
 // "Show in Finder" for the image shown in the preview.
 #[tauri::command]
 fn reveal_image(path: String) -> Result<(), ImageError> {
@@ -1962,6 +1972,8 @@ pub fn run() {
             reveal_image,
             load_image_frames,
             set_image_frame,
+            load_image_notes,
+            set_image_note,
             suggest_cull_database,
             load_cull_choices,
             send_to_cull,
