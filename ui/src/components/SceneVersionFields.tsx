@@ -1,3 +1,4 @@
+import type { TextMatchTarget } from "../lib/textSearch";
 import { useTranslation } from "react-i18next";
 /** Structured scene fields project the shared body draft. Each input reports only
  * its own field; the parent applies it to the latest draft, so edits from another
@@ -21,7 +22,7 @@ interface Props {
   onFieldChange: (field: SceneVersionField, value: string) => void;
   initialScrollAnchor?: number;
   onScrollAnchorChange?: (pos: number) => void;
-  textMatchQuery?: string;
+  textMatchTarget?: TextMatchTarget;
   onTextMatchConsumed?: () => void;
   initialSelection?: Selection;
   onSelectionChange?: (selection: Selection) => void;
@@ -87,7 +88,7 @@ export default function SceneVersionFields({
   onFieldChange,
   initialScrollAnchor,
   onScrollAnchorChange,
-  textMatchQuery,
+  textMatchTarget,
   onTextMatchConsumed,
   initialSelection,
   onSelectionChange,
@@ -151,7 +152,7 @@ export default function SceneVersionFields({
             className="h-full w-full"
             initialScrollAnchor={initialScrollAnchor}
             onScrollAnchorChange={onScrollAnchorChange}
-            textMatchQuery={textMatchQuery}
+            textMatchTarget={textMatchTarget}
             onTextMatchConsumed={onTextMatchConsumed}
             initialSelection={initialSelection}
             onSelectionChange={onSelectionChange}

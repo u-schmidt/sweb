@@ -1,3 +1,4 @@
+import type { TextMatchTarget } from "./lib/textSearch";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { invoke, listen, isMacTauriWindow } from "./runtime/tauri";
@@ -205,7 +206,7 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
   // gerade aktiv ist.
   const [openEntityIds, setOpenEntityIds] = useState<string[]>([]);
   const [activeEntityId, setActiveEntityId] = useState<string | null>(null);
-  const [textMatch, setTextMatch] = useState<{ editorKey: string; query: string } | null>(null);
+  const [textMatch, setTextMatch] = useState<{ editorKey: string; target: TextMatchTarget } | null>(null);
   const clearTextMatch = useCallback(() => setTextMatch(null), []);
   const activeEditorKey = editorDraftKey(storyPath ?? "", activeEntityId ?? "");
   // "Schreiben" setzt beim zuletzt bearbeiteten Text dieser Story wieder an.
@@ -850,7 +851,7 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
                   onContentSaved={patchSavedBody}
                   registerBeforeNavigate={registerBeforeNavigate}
                   onNavigateToEntity={goToEntity}
-                  textMatchQuery={textMatch?.editorKey === activeEditorKey ? textMatch.query : undefined}
+                  textMatchTarget={textMatch?.editorKey === activeEditorKey ? textMatch.target : undefined}
                   onTextMatchConsumed={clearTextMatch}
                   initialScrollAnchor={editorScrollRef.current[activeEditorKey]}
                   onScrollAnchorChange={(pos) => {
@@ -922,8 +923,8 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
           entities={story.entities}
           bodies={story.bodies}
           onOpenEditor={openEditor}
-          onOpenTextMatch={(id, query) => {
-            setTextMatch({ editorKey: editorDraftKey(storyPath ?? "", id), query });
+          onOpenTextMatch={(id, target) => {
+            setTextMatch({ editorKey: editorDraftKey(storyPath ?? "", id), target });
             openEditor(id);
           }}
           onNavigate={goToEntity}

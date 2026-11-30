@@ -1,7 +1,18 @@
-/** Find the first literal match using the editor's UTF-16 offsets. */
-export function findTextMatch(text: string, query: string): { anchor: number; head: number } | null {
-  if (!query) return null;
+export interface TextMatchTarget {
+  query: string;
+  occurrence: number;
+}
+
+export function literalTextPattern(query: string, global = false): RegExp {
   const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const match = new RegExp(escaped, "iu").exec(text);
-  return match ? { anchor: match.index, head: match.index + match[0].length } : null;
+  return new RegExp(escaped, global ? "giu" : "iu");
+}
+
+/** Find literal matches using the editor's UTF-16 offsets. */
+export function findTextMatches(text: string, query: string): { anchor: number; head: number }[] {
+  if (!query) return [];
+  return Array.from(text.matchAll(literalTextPattern(query, true)), (match) => ({
+    anchor: match.index,
+    head: match.index + match[0].length,
+  }));
 }

@@ -1,3 +1,4 @@
+import type { TextMatchTarget } from "../lib/textSearch";
 import { useTranslation } from "react-i18next";
 /** EditorView — eingebettete Editor-Sicht (ersetzt den Hauptbereich), damit das
  *  globale Chat-Panel rechts sichtbar bleibt. Bearbeitet generisch den Body
@@ -67,7 +68,7 @@ interface Props {
   // nach dem Wegnavigieren, siehe App.tsx.
   initialScrollAnchor?: number;
   onScrollAnchorChange?: (pos: number) => void;
-  textMatchQuery?: string;
+  textMatchTarget?: TextMatchTarget;
   onTextMatchConsumed?: () => void;
   initialSelection?: Selection;
   onSelectionChange?: (selection: Selection) => void;
@@ -94,7 +95,7 @@ function BoundEditorView({
   onNavigateToEntity,
   initialScrollAnchor,
   onScrollAnchorChange,
-  textMatchQuery,
+  textMatchTarget,
   onTextMatchConsumed,
   initialSelection,
   onSelectionChange,
@@ -119,12 +120,12 @@ function BoundEditorView({
     setModeState(next);
     storeEditorMode(next);
   };
-  const mode = textMatchQuery ? "edit" : preferredMode;
+  const mode = textMatchTarget ? "edit" : preferredMode;
   useEffect(() => {
-    if (!textMatchQuery) return;
+    if (!textMatchTarget) return;
     setModeState("edit");
     storeEditorMode("edit");
-  }, [textMatchQuery]);
+  }, [textMatchTarget]);
   const [refreshing, setRefreshing] = useState(false);
   const plainEditorRef = useRef<CodeMirrorEditorHandle>(null);
   // Offenes "Szene teilen" an einer Trennlinie (siehe startSplit/confirmSplit).
@@ -445,7 +446,7 @@ function BoundEditorView({
                   }}
                   initialScrollAnchor={initialScrollAnchor}
                   onScrollAnchorChange={onScrollAnchorChange}
-                  textMatchQuery={textMatchQuery}
+                  textMatchTarget={textMatchTarget}
                   onTextMatchConsumed={onTextMatchConsumed}
                   initialSelection={initialSelection}
                   onSelectionChange={onSelectionChange}
@@ -464,7 +465,7 @@ function BoundEditorView({
                   placeholder={t("markdownEditor.placeholder")}
                   initialScrollAnchor={initialScrollAnchor}
                   onScrollAnchorChange={onScrollAnchorChange}
-                  textMatchQuery={textMatchQuery}
+                  textMatchTarget={textMatchTarget}
                   onTextMatchConsumed={onTextMatchConsumed}
                   initialSelection={initialSelection}
                   onSelectionChange={onSelectionChange}

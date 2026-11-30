@@ -12,12 +12,11 @@ import { useTranslation } from "react-i18next";
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Search, FileText, type LucideIcon } from "lucide-react";
-import type { FuseResult, FuseResultMatch } from "fuse.js";
+import type { FuseResult } from "fuse.js";
 import type { Entity } from "../types";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
-import { buildFuseIndex, buildSearchRecords, type SearchRecord } from "../lib/searchIndex";
-import { editableSceneVersionParts } from "../lib/sceneVersion";
-import { findTextMatch } from "../lib/textSearch";
+import { buildFuseIndex, buildSearchRecords, searchRecords, type SearchRecord } from "../lib/searchIndex";
+import { findTextMatches, type TextMatchTarget } from "../lib/textSearch";
 import { useEscapeKey } from "../hooks/useEscapeKey";
 
 interface Props {
@@ -26,7 +25,7 @@ interface Props {
   entities: Entity[];
   bodies: Record<string, string>;
   onOpenEditor: (entityId: string) => void;
-  onOpenTextMatch: (entityId: string, query: string) => void;
+  onOpenTextMatch: (entityId: string, target: TextMatchTarget) => void;
   onNavigate: (view: string, entityId: string) => void;
 }
 
@@ -39,11 +38,25 @@ export default function CommandPalette({ open, onClose, entities, bodies, onOpen
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const fuse = useMemo(() => buildFuseIndex(buildSearchRecords(entities, bodies)), [entities, bodies]);
-  const results = useMemo(() => {
-    const q = query.trim();
-    return q ? fuse.search(q, { limit: MAX_RESULTS }) : [];
-  }, [fuse, query]);
+  const records = useMemo(() => buildSearchRecords(entities, bodies), [entities, bodies]);
+  const fuse = useMemo(() => buildFuseIndex(records), [records]);
+  const results = useMemo(() => searchRecords(records, fuse, query.trim(), MAX_RESULTS), [records, fuse, query]);
+
+  const groups = useMemo(() => {
+    let nextIndex = 0;
+    return results.map((result) => {
+      const record = result.item;
+      const text = record.prose ?? "";
+      const snippets = findTextMatches(text, query.trim()).map(({ anchor, head }) =>
+        buildSnippet(text, [[anchor, head - 1]]),
+      );
+      const startIndex = nextIndex;
+      nextIndex += Math.max(1, snippets.length);
+      return { result, snippets, startIndex };
+    });
+  }, [results, query]);
+  const lastGroup = groups[groups.length - 1];
+  const rowCount = lastGroup ? lastGroup.startIndex + Math.max(1, lastGroup.snippets.length) : 0;
 
   useEffect(() => {
     if (!open) return;
@@ -61,10 +74,9 @@ export default function CommandPalette({ open, onClose, entities, bodies, onOpen
 
   if (!open) return null;
 
-  function select(result: FuseResult<SearchRecord>) {
+  function select(result: FuseResult<SearchRecord>, occurrence?: number) {
     const record = result.item;
-    const q = query.trim();
-    if (proseMatch(record, q)) onOpenTextMatch(record.id, q);
+    if (occurrence !== undefined) onOpenTextMatch(record.id, { query: query.trim(), occurrence });
     else if (record.navMode === "editor") onOpenEditor(record.navTarget);
     else onNavigate(record.navTarget, record.id);
     onClose();
@@ -73,14 +85,14 @@ export default function CommandPalette({ open, onClose, entities, bodies, onOpen
   function onKeyDown(e: KeyboardEvent) {
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setActiveIndex((i) => Math.min(i + 1, results.length - 1));
+      setActiveIndex((i) => Math.min(i + 1, Math.max(0, rowCount - 1)));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setActiveIndex((i) => Math.max(i - 1, 0));
     } else if (e.key === "Enter") {
       e.preventDefault();
-      const r = results[activeIndex];
-      if (r) select(r);
+      const group = groups.find(({ startIndex, snippets }) => activeIndex >= startIndex && activeIndex < startIndex + Math.max(1, snippets.length));
+      if (group) select(group.result, group.snippets.length ? activeIndex - group.startIndex : undefined);
     }
   }
 
@@ -105,15 +117,33 @@ export default function CommandPalette({ open, onClose, entities, bodies, onOpen
           {query.trim() && results.length === 0 && (
             <p className="px-3 py-6 text-center text-sm text-ink-faint">{t("search.empty")}</p>
           )}
-          {results.map((r, i) => (
-            <ResultRow
-              key={r.item.id}
-              result={r}
-              query={query.trim()}
-              active={i === activeIndex}
-              onClick={() => select(r)}
-              onMouseEnter={() => setActiveIndex(i)}
-            />
+          {groups.map(({ result, snippets, startIndex }) => (
+            snippets.length > 1 ? (
+              <div key={result.item.id} role="group" aria-label={result.item.title}>
+                <ResultHeading result={result} className="px-3 pt-2 pb-0.5" />
+                {snippets.map((snippet, occurrence) => {
+                  const index = startIndex + occurrence;
+                  return (
+                    <ResultRow
+                      key={occurrence}
+                      result={result}
+                      snippet={snippet}
+                      grouped
+                      active={index === activeIndex}
+                      onClick={() => select(result, occurrence)}
+                    />
+                  );
+                })}
+              </div>
+            ) : (
+              <ResultRow
+                key={result.item.id}
+                result={result}
+                snippet={snippets[0]}
+                active={startIndex === activeIndex}
+                onClick={() => select(result, snippets.length ? 0 : undefined)}
+              />
+            )
           ))}
         </div>
       </div>
@@ -131,35 +161,40 @@ function colorFor(type: string): string {
   if (type === "scene-version") return ENTITY_TYPE_META.scene.color;
   return ENTITY_TYPE_META[type]?.color ?? "text-ink-faint";
 }
-function proseMatch(record: SearchRecord, query: string) {
-  if (record.type !== "scene-version") return null;
-  const text = editableSceneVersionParts(record.body)?.prose ?? record.body;
-  const range = findTextMatch(text, query);
-  return range ? { text, range } : null;
+function ResultHeading({ result, className = "" }: { result: FuseResult<SearchRecord>; className?: string }) {
+  const { t } = useTranslation();
+  const { item, matches } = result;
+  const Icon = iconFor(item.type);
+  const titleMatch = matches?.find((match) => match.key === "title");
+  const titleSnippet = titleMatch ? buildSnippet(item.title, titleMatch.indices) : null;
+
+  return (
+    <div className={`flex min-w-0 items-center gap-2 ${className}`}>
+      <Icon size={16} className={`shrink-0 ${colorFor(item.type)}`} />
+      <span className="text-sm text-ink truncate">
+        {titleSnippet ? renderHighlighted(titleSnippet.text, titleSnippet.ranges) : item.title}
+      </span>
+      <span className="text-[10px] uppercase tracking-wide text-ink-faint shrink-0">{t(`entity.${item.type}`, { defaultValue: item.type })}</span>
+    </div>
+  );
 }
 
 function ResultRow({
   result,
-  query,
+  snippet,
+  grouped = false,
   active,
   onClick,
-  onMouseEnter,
 }: {
   result: FuseResult<SearchRecord>;
-  query: string;
+  snippet?: ReturnType<typeof buildSnippet>;
+  grouped?: boolean;
   active: boolean;
   onClick: () => void;
-  onMouseEnter: () => void;
 }) {
-  const { t } = useTranslation();
   const { item, matches } = result;
-  const Icon = iconFor(item.type);
-  const titleMatch = matches?.find((m: FuseResultMatch) => m.key === "title");
-  const bodyMatch = matches?.find((m: FuseResultMatch) => m.key === "body");
-  const titleSnippet = titleMatch ? buildSnippet(item.title, titleMatch.indices as [number, number][]) : null;
-  const prose = proseMatch(item, query);
-  const bodySnippet = prose ? buildSnippet(prose.text, [[prose.range.anchor, prose.range.head - 1]])
-    : bodyMatch ? buildSnippet(item.body, bodyMatch.indices) : null;
+  const bodyMatch = matches?.find((match) => match.key === "body");
+  const bodySnippet = snippet ?? (bodyMatch ? buildSnippet(item.body, bodyMatch.indices) : null);
 
   return (
     <button
@@ -167,23 +202,16 @@ function ResultRow({
         if (active) el?.scrollIntoView({ block: "nearest" });
       }}
       onClick={onClick}
-      onMouseEnter={onMouseEnter}
-      className={`w-full flex items-start gap-3 px-3 py-2 text-left cursor-pointer ${
+      className={`w-full pr-3 text-left cursor-pointer ${grouped ? "pl-9 py-1" : "pl-3 py-2"} ${
         active ? "bg-surface-2" : "hover:bg-surface-1/50"
       }`}
     >
-      <Icon size={16} className={`shrink-0 mt-0.5 ${colorFor(item.type)}`} />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-baseline gap-2">
-          <span className="text-sm text-ink truncate">
-            {titleSnippet ? renderHighlighted(titleSnippet.text, titleSnippet.ranges) : item.title}
-          </span>
-          <span className="text-[10px] uppercase tracking-wide text-ink-faint shrink-0">{t(`entity.${item.type}`, { defaultValue: item.type })}</span>
-        </div>
-        {bodySnippet && (
-          <p className="text-xs text-ink-muted truncate mt-0.5">{renderHighlighted(bodySnippet.text, bodySnippet.ranges)}</p>
-        )}
-      </div>
+      {!grouped && <ResultHeading result={result} />}
+      {bodySnippet && (
+        <p className={`text-xs text-ink-muted truncate ${grouped ? "" : "pl-6 mt-0.5"}`}>
+          {renderHighlighted(bodySnippet.text, bodySnippet.ranges)}
+        </p>
+      )}
     </button>
   );
 }
