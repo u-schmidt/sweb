@@ -170,6 +170,7 @@
     "manuscriptWords_other": "words in the manuscript",
     "statusCount": "{{status}}: {{countText}}",
     "recent": "Recently edited",
+    "showOlderEdits": "Show older",
     "unknownDate": "Unknown",
     "today": "Today",
     "yesterday": "Yesterday",

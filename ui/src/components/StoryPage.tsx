@@ -40,6 +40,7 @@ interface Props {
 }
 
 const TYPE_META = ENTITY_TYPE_META;
+const RECENT_PAGE_SIZE = 10;
 
 // Eine Kachel pro Sicht: `type` verknüpft sie mit einem Entitätstyp (zeigt
 // dessen Anzahl); `null` für Sichten ohne eigenen Entitätstyp (Glossar).
@@ -136,6 +137,10 @@ export default function StoryPage({
   }));
   const story = entities.find((e) => e.type === "story");
   const overview = entityOverview(entities);
+  const [recentLimit, setRecentLimit] = useState(RECENT_PAGE_SIZE);
+  const recent = useMemo(() => entities
+    .filter((e) => e.type !== "story" && modifiedAt[e.id])
+    .sort((a, b) => parseInt(modifiedAt[b.id], 10) - parseInt(modifiedAt[a.id], 10)), [entities, modifiedAt]);
 
   // Manuskript-Fortschritt: dieselbe Herleitung wie Chapters/ManuscriptView
   // (effektive Version pro Szene = ausgewählte, sonst erste vorhandene), nur
@@ -361,26 +366,19 @@ export default function StoryPage({
         </section>
       )}
 
-      {/* Zuletzt bearbeitet — nach Kalendertag gruppiert ("Heute"/"Gestern"/
-          Datum), damit ein größeres Fenster (20 statt 5 Einträge) noch
-          überschaubar bleibt statt zu einer undifferenzierten langen Liste zu
-          werden. Reine Momentaufnahme des aktuellen mtime-Stands, kein
-          Aktivitäts-Verlauf (siehe docs/devlog.md). */}
+      {/* Zuletzt bearbeitet — nach Kalendertag gruppierte Momentaufnahme des
+          aktuellen mtime-Stands (siehe docs/devlog.md). */}
       <section className="mt-6">
         <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide mb-3">
           {t("story.recent")}
         </h2>
         <div className="border border-line rounded-lg bg-surface-1/30 overflow-hidden">
           {(() => {
-            const recent = entities
-              .filter((e) => e.type !== "story" && modifiedAt[e.id])
-              .sort((a, b) => parseInt(modifiedAt[b.id], 10) - parseInt(modifiedAt[a.id], 10))
-              .slice(0, 20);
             // Gruppieren ohne erneutes Sortieren: die Liste ist bereits nach
             // mtime absteigend sortiert, gleiche Tage liegen also immer
             // hintereinander — ein einfacher Lauf reicht.
             const groups: { label: string; items: typeof recent }[] = [];
-            for (const e of recent) {
+            for (const e of recent.slice(0, recentLimit)) {
               const label = formatDayLabel(modifiedAt[e.id], locale, t);
               const last = groups[groups.length - 1];
               if (last?.label === label) last.items.push(e);
@@ -436,6 +434,15 @@ export default function StoryPage({
               </div>
             ));
           })()}
+          {recentLimit < recent.length && (
+            <button
+              type="button"
+              onClick={() => setRecentLimit((limit) => limit + RECENT_PAGE_SIZE)}
+              className="w-full border-t border-line px-3 py-2 text-left text-xs text-ink-muted hover:bg-surface-2/40 hover:text-ink"
+            >
+              {t("story.showOlderEdits")}
+            </button>
+          )}
         </div>
       </section>
 
