@@ -10,6 +10,7 @@ Your story lives in a folder of Markdown files with YAML metadata. You can read 
 - **Plan the timeline** independently of the order in which scenes appear in the manuscript.
 - **Keep reference material close:** characters, places, concepts, and a glossary can be linked to scenes.
 - **Add images from files or a shared image pool**, attach them to story entries, and see where each image is used.
+  With Cull integration enabled, archived images stay out of the Bilder pool by default. Use **Archived** to browse them or **Refresh** to load changes from Cull. Images already attached to a story remain visible under **Used images**.
 - **Use History** to review changes, save local Git checkpoints, and restore individual entries or the whole story.
 - **Work with an optional chat agent** that can read and edit your story through a separately configured Hermes server.
 

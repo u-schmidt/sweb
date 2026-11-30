@@ -8,6 +8,7 @@ import type { PoolImage } from "../types";
 export interface CullImage {
   hash: string;
   cull_id: number;
+  archived?: boolean;
   project: string | null;
   rating: number | null; // 1–5 stars, set by the author
   grade: number | null; // 1–10, cull's AI grade
@@ -39,6 +40,18 @@ export const NO_CULL_FILTER: CullFilter = { projects: [], collections: [], minSt
 
 export function cullFilterActive(filter: CullFilter): boolean {
   return filter.projects.length > 0 || filter.collections.length > 0 || filter.minStars > 0 || filter.minGrade > 0;
+}
+
+// Partition the browsing candidates without dropping unknown images or changing
+// the full image list used to resolve story attachments.
+export function splitCullArchive(images: PoolImage[], cull: Map<string, CullImage>): { active: PoolImage[]; archived: PoolImage[] } {
+  if (!cull.size) return { active: images, archived: [] };
+  const active: PoolImage[] = [];
+  const archived: PoolImage[] = [];
+  for (const image of images) {
+    (cull.get(image.hash)?.archived ? archived : active).push(image);
+  }
+  return { active: archived.length ? active : images, archived };
 }
 
 // While any cull filter is active, images cull doesn't know drop out.

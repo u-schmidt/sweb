@@ -28,7 +28,7 @@ import { useImageUsage } from "../hooks/useImageUsage";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
 import type { ImageUse } from "../lib/imageUsage";
 import { buildSearchText, countByType, filterImages, sortImages, type ImageScope, type ImageSort } from "../lib/imageFilter";
-import { applyCullFilter, countCull, cullFilterActive, NO_CULL_FILTER, sortByCull, type CullFilter } from "../lib/cullFilter";
+import { applyCullFilter, countCull, cullFilterActive, NO_CULL_FILTER, sortByCull, splitCullArchive, type CullFilter } from "../lib/cullFilter";
 import { useCull } from "../hooks/useCull";
 import CullFilterBar, { CullDetails } from "./CullFilterBar";
 import { usePublishSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
@@ -126,6 +126,7 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
   const searchQuery = useDeferredValue(query);
   const [selectedHash, setSelectedHash] = useState<string | null>(memory.selectedHash);
   const [cullFilter, setCullFilter] = useState<CullFilter>(memory.cullFilter);
+  const [archivedOnly, setArchivedOnly] = useState(false);
   useEffect(() => {
     Object.assign(memoryFor(storyPath), { types, query, selectedHash, cullFilter });
   }, [storyPath, types, query, selectedHash, cullFilter]);
@@ -137,8 +138,11 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
     () => (cull.enabled ? (img: PoolImage) => cull.byHash.get(img.hash)?.prompt : undefined),
     [cull.enabled, cull.byHash],
   );
-  // Search text per image, prepared once instead of on every keystroke.
-  const searchText = useMemo(() => buildSearchText(all, usage, promptOf), [all, usage, promptOf]);
+  const archive = useMemo(() => splitCullArchive(all, cull.byHash), [all, cull.byHash]);
+  const browsingPool = cull.enabled ? (archivedOnly ? archive.archived : archive.active) : all;
+  const scopeImages = scope === "story" ? all : browsingPool;
+  // Search text per candidate, prepared once instead of on every keystroke.
+  const searchText = useMemo(() => buildSearchText(scopeImages, usage, promptOf), [scopeImages, usage, promptOf]);
   const [largeIndex, setLargeIndex] = useState<number | null>(null);
   const [assignOpen, setAssignOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -170,12 +174,13 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
 
   const scopeCounts = useMemo(() => {
     const used = all.filter((img) => usage.has(img.hash)).length;
-    return { story: used, unused: all.length - used, pool: all.length };
-  }, [all, usage]);
+    const usedInPool = browsingPool === all ? used : browsingPool.filter((img) => usage.has(img.hash)).length;
+    return { story: used, unused: browsingPool.length - usedInPool, pool: browsingPool.length };
+  }, [all, browsingPool, usage]);
 
   // Typ-Zahlen über den Umfang gerechnet, nicht über die Typ-Auswahl selbst —
   // sonst schrumpfen die Zahlen der anderen Schalter beim Anklicken.
-  const inScope = useMemo(() => filterImages(all, usage, { scope, types: [], query: "" }), [all, usage, scope]);
+  const inScope = useMemo(() => filterImages(scopeImages, usage, { scope, types: [], query: "" }), [scopeImages, usage, scope]);
   const typeCounts = useMemo(() => countByType(inScope, usage), [inScope, usage]);
   const availableTypes = TYPE_ORDER.filter(([type]) => typeCounts.has(type));
   // Bei "Nicht verwendet" hängt nichts an Einträgen — Typen ergeben dort keinen Sinn.
@@ -183,14 +188,14 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
 
   const shown = useMemo(
     () => {
-      const filtered = applyCullFilter(filterImages(all, usage, { scope, types: activeTypes, query: searchQuery }, promptOf, searchText), cull.byHash, activeCullFilter);
-      const kept = keptHash && !filtered.some((img) => img.hash === keptHash) ? all.find((img) => img.hash === keptHash) : undefined;
+      const filtered = applyCullFilter(filterImages(scopeImages, usage, { scope, types: activeTypes, query: searchQuery }, promptOf, searchText), cull.byHash, activeCullFilter);
+      const kept = keptHash && !filtered.some((img) => img.hash === keptHash) ? scopeImages.find((img) => img.hash === keptHash) : undefined;
       const list = kept ? [...filtered, kept] : filtered;
       return activeSort === "best" || activeSort === "grade" ? sortByCull(list, cull.byHash, activeSort) : sortImages(list, usage, activeSort);
     },
     // activeTypes ist pro Render neu; der Schlüssel hält das Memo stabil.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [all, usage, scope, activeTypes.join(","), searchQuery, activeSort, keptHash, cull.byHash, activeCullFilter, promptOf, searchText],
+    [scopeImages, usage, scope, activeTypes.join(","), searchQuery, activeSort, keptHash, cull.byHash, activeCullFilter, promptOf, searchText],
   );
 
   // Verknüpfte Hashes, zu denen weder im Pool noch im Story-Ordner eine Datei liegt.
@@ -204,12 +209,11 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
     store(SCOPE_KEY, next);
   }
 
-  // Counts in the cull dropdowns follow scope, types and search, not the cull
-  // filters themselves (like the type chips).
+  // Counts in the cull dropdowns follow scope, types, archive and search.
   const cullCounts = useMemo(
-    () => countCull(filterImages(all, usage, { scope, types: activeTypes, query: searchQuery }, promptOf, searchText), cull.byHash),
+    () => countCull(filterImages(scopeImages, usage, { scope, types: activeTypes, query: searchQuery }, promptOf, searchText), cull.byHash),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [all, usage, scope, activeTypes.join(","), searchQuery, cull.byHash, promptOf, searchText],
+    [scopeImages, usage, scope, activeTypes.join(","), searchQuery, cull.byHash, promptOf, searchText],
   );
 
   // Details of the selection (chat context, cull tab) follow in a deferred
@@ -302,6 +306,7 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
   async function showImported(imported: PoolImage[]) {
     await reloadStoryImages();
     const last = imported[imported.length - 1];
+    setArchivedOnly(false);
     setSelectedHash(last.hash);
     setKeptHash(last.hash);
   }
@@ -432,6 +437,11 @@ export default function ImagesPage({ imagePoolPath, storyPath, onPickImagePool, 
             collectionCounts={cullCounts.collections}
             filter={cullFilter}
             onChange={setCullFilter}
+            archivedOnly={archivedOnly}
+            onToggleArchive={scope === "story" ? undefined : () => {
+              setKeptHash(null);
+              setArchivedOnly((previous) => !previous);
+            }}
             onRefresh={() => void cull.reload()}
             loading={cull.loading}
             error={cull.error}

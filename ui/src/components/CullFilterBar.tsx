@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeftRight, Check, ChevronDown, Copy, FilterX, RefreshCw, Star } from "lucide-react";
+import { Archive, ArrowLeftRight, Check, ChevronDown, Copy, FilterX, RefreshCw, Star } from "lucide-react";
 import type { CullUsageSync } from "../hooks/useCullUsageSync";
 import { commandErrorMessage, isCommandFailure } from "../lib/commandError";
 import Dropdown from "./Dropdown";
@@ -18,6 +18,8 @@ interface BarProps {
   collectionCounts: Map<string, number>;
   filter: CullFilter;
   onChange: (filter: CullFilter) => void;
+  archivedOnly: boolean;
+  onToggleArchive?: () => void;
   onRefresh: () => void;
   loading: boolean;
   error: string | null;
@@ -25,7 +27,7 @@ interface BarProps {
   usage?: CullUsageSync;
 }
 
-export default function CullFilterBar({ projects, collections, projectCounts, collectionCounts, filter, onChange, onRefresh, loading, error, usage }: BarProps) {
+export default function CullFilterBar({ projects, collections, projectCounts, collectionCounts, filter, onChange, archivedOnly, onToggleArchive, onRefresh, loading, error, usage }: BarProps) {
   const { t } = useTranslation();
   const starOptions = [1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: t(n === 5 ? "cull.starsExactly" : "cull.starsAtLeast", { stars: "★".repeat(n) }) }));
   const gradeOptions = [5, 6, 7, 8, 9].map((n) => ({ value: String(n), label: t("cull.gradeAtLeast", { grade: n }) }));
@@ -65,6 +67,16 @@ export default function CullFilterBar({ projects, collections, projectCounts, co
         aria-label={t("cull.grade")}
         className={`w-36 [&_button]:text-xs ${filter.minGrade ? "[&>button]:border-ink-muted" : ""}`}
       />
+      {onToggleArchive && (
+        <button
+          type="button"
+          aria-pressed={archivedOnly}
+          onClick={onToggleArchive}
+          className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-xs ${archivedOnly ? "border-ink-muted text-ink" : "border-line text-ink-muted hover:border-line-strong"}`}
+        >
+          <Archive size={14} /> {t("cull.archived")}
+        </button>
+      )}
       <button
         type="button"
         onClick={() => onChange(NO_CULL_FILTER)}
@@ -237,6 +249,7 @@ export function CullDetails({ info, hasSelection }: { info: CullImage | undefine
   ] as const).filter(([, value]) => value !== null && value !== undefined);
   return (
     <div className="flex-1 min-h-0 overflow-auto p-4 space-y-1">
+      {info.archived && <p className="text-xs text-ink-muted">{t("cull.archived")}</p>}
       {row(t("cull.project"), info.project ?? none(t("cull.none")))}
       {row(t("cull.stars"), info.rating
         ? <span className="inline-flex items-center gap-0.5 text-amber-500">{Array.from({ length: 5 }, (_, i) => <Star key={i} size={13} fill={i < info.rating! ? "currentColor" : "none"} className={i < info.rating! ? "" : "text-ink-faint"} />)}</span>

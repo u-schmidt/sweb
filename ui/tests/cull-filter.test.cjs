@@ -8,7 +8,7 @@ const exports_ = {};
 vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/lib/cullFilter.ts'), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 },
 }).outputText, { exports: exports_ });
-const { applyCullFilter, cullFilterActive, sortByCull, countCull, NO_CULL_FILTER } = exports_;
+const { applyCullFilter, cullFilterActive, sortByCull, countCull, splitCullArchive, NO_CULL_FILTER } = exports_;
 
 const img = (hash, created_at = 0) => ({ hash, path: hash, thumb_path: hash, filename: hash, created_at });
 const images = [img('a', 1), img('b', 2), img('c', 3), img('d', 4), img('local', 5)];
@@ -26,6 +26,16 @@ const filter = (patch) => ({ ...NO_CULL_FILTER, ...patch });
 test('without a cull filter every image stays, including ones cull does not know', () => {
   assert.equal(cullFilterActive(NO_CULL_FILTER), false);
   assert.deepEqual(hashes(applyCullFilter(images, cull, NO_CULL_FILTER)), ['a', 'b', 'c', 'd', 'local']);
+});
+
+test('separates archived pool candidates by hash and keeps unknown images active', () => {
+  const withArchive = new Map(cull);
+  withArchive.set('b', { ...withArchive.get('b'), archived: true });
+  const { active, archived } = splitCullArchive(images, withArchive);
+  assert.deepEqual(hashes(active), ['a', 'c', 'd', 'local']);
+  assert.deepEqual(hashes(archived), ['b']);
+  assert.equal(images.length, 5);
+  assert.equal(splitCullArchive(images, cull).active, images);
 });
 
 test('projects and collections combine with "or" inside a group and "and" across groups', () => {

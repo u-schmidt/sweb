@@ -854,6 +854,7 @@
     "severalSelected_one": "{{label}}: {{count}} selected",
     "severalSelected_other": "{{label}}: {{count}} selected",
     "noCollections": "cull has no collections yet.",
+    "archived": "Archived",
     "starsAll": "Stars: all",
     "starsAtLeast": "at least {{stars}}",
     "starsExactly": "{{stars}}",

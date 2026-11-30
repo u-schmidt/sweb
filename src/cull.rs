@@ -20,6 +20,7 @@ const HASH_LEN: usize = 12;
 pub struct CullImage {
     pub hash: String,
     pub cull_id: i64,
+    pub archived: bool,
     pub project: Option<String>,
     pub rating: Option<u8>,
     pub grade: Option<u8>,
@@ -225,16 +226,26 @@ pub fn load(db_path: &Path) -> Result<CullData, CullError> {
         }
     }
 
+    // Older Cull databases have no archive state.
+    let has_archive: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('images') WHERE name = 'archived')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(unreadable)?;
+    let archive_column = if has_archive { "i.archived" } else { "0" };
+
     // One rating and one grading per image in practice; the newest wins if not.
     let mut stmt = conn
         .prepare(
-            "SELECT i.id, i.file_hash, p.name, i.prompt, i.model,
+            &format!("SELECT i.id, i.file_hash, p.name, i.prompt, i.model,
                     (SELECT r.score FROM ratings r WHERE r.image_id = i.id ORDER BY r.id DESC LIMIT 1),
-                    g.score, g.critique, g.score_prompt, g.score_quality, g.score_coherence, g.score_guidance
+                    g.score, g.critique, g.score_prompt, g.score_quality, g.score_coherence, g.score_guidance, {archive_column}
              FROM images i
              LEFT JOIN projects p ON p.id = i.project_id
              LEFT JOIN ai_gradings g ON g.id = (SELECT MAX(g2.id) FROM ai_gradings g2 WHERE g2.image_id = i.id)
-             WHERE i.file_hash IS NOT NULL AND length(i.file_hash) >= 12",
+             WHERE i.file_hash IS NOT NULL AND length(i.file_hash) >= 12"),
         )
         .map_err(unreadable)?;
     let rows = stmt
@@ -244,6 +255,7 @@ pub fn load(db_path: &Path) -> Result<CullData, CullError> {
             Ok(CullImage {
                 hash: file_hash[..HASH_LEN].to_ascii_lowercase(),
                 cull_id: id,
+                archived: row.get(12)?,
                 project: row.get(2)?,
                 prompt: row.get::<_, Option<String>>(3)?.filter(|p| !p.trim().is_empty()),
                 model: row.get::<_, Option<String>>(4)?.filter(|m| !m.trim().is_empty()),
@@ -319,6 +331,7 @@ mod tests {
         assert_eq!(data.images.len(), 2); // the image without a hash is left out
         let first = data.images.iter().find(|i| i.cull_id == 1).unwrap();
         assert_eq!(first.hash, "abcdef012345");
+        assert!(!first.archived);
         assert_eq!(first.project.as_deref(), Some("Demo 01"));
         assert_eq!(first.rating, Some(4)); // newest rating wins
         assert_eq!(first.grade, None);
@@ -330,6 +343,22 @@ mod tests {
         assert_eq!(second.critique.as_deref(), Some("Prompt match: good."));
         assert_eq!((second.grade_prompt, second.grade_quality, second.grade_coherence, second.grade_guidance), (Some(8), Some(6), None, None));
         assert_eq!((first.critique.as_deref(), first.grade_prompt), (None, None));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn reads_archive_state_by_hash() {
+        let (dir, db) = test_db("archive");
+        Connection::open(&db)
+            .unwrap()
+            .execute_batch(
+                "ALTER TABLE images ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
+                 UPDATE images SET archived = 1 WHERE id = 1;",
+            )
+            .unwrap();
+        let data = load(&db).unwrap();
+        assert!(data.images.iter().any(|i| i.hash == "abcdef012345" && i.archived));
+        assert!(data.images.iter().any(|i| i.hash == "0123456789ab" && !i.archived));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
