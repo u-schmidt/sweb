@@ -28,12 +28,13 @@ import { editorDraftStore, type DraftStatus } from "../lib/draftStore";
 import { editorDraftKey } from "../lib/editorDraft";
 import { CommandError, draftErrorMessage } from "../lib/commandError";
 import { resolveEditorEntity } from "../lib/editorEntity";
-import { editableSceneVersionParts, editableSceneVersionLineOffsets, replaceSceneVersionField } from "../lib/sceneVersion";
+import { editableSceneVersionParts, editableSceneVersionLineOffsets, replaceSceneVersionField, sceneVersionProseRange } from "../lib/sceneVersion";
 import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from "./CodeMirrorEditor";
 import SceneVersionFields from "./SceneVersionFields";
 import { useSceneContextRailTabs } from "./SceneContextRail";
 import SceneNotesTab from "./SceneNotesTab";
 import EntityOverview from "./EntityOverview";
+import ReadingSearch from "./ReadingSearch";
 import { storedEditorMode, storeEditorMode, type EditorMode } from "../lib/editorMode";
 import { splitSceneId } from "../lib/outlineMove";
 import { requestSidePanelTab, usePublishSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
@@ -116,16 +117,45 @@ function BoundEditorView({
   const structuredResetKey = snapshot.resetVersion;
   // Remembered across texts (see lib/editorMode.ts).
   const [preferredMode, setModeState] = useState<EditorMode>(() => storedEditorMode());
+  const [readingTarget, setReadingTarget] = useState<TextMatchTarget>();
   const setMode = (next: EditorMode) => {
     setModeState(next);
     storeEditorMode(next);
+    if (next !== "edit" && readingTarget) setReadingSearchOpen(true);
   };
-  const mode = textMatchTarget ? "edit" : preferredMode;
+  const mode = preferredMode;
+  const [readingSearchOpen, setReadingSearchOpen] = useState(false);
+  const [readingSearchFocus, setReadingSearchFocus] = useState(0);
+  function openReadingSearch() {
+    setReadingSearchOpen(true);
+    setReadingSearchFocus((current) => current + 1);
+  }
+  function closeReadingSearch() {
+    setReadingSearchOpen(false);
+    setReadingTarget(undefined);
+  }
+  useEffect(() => {
+    if (mode === "edit" || !entity) return;
+    function handleSearchKey(event: KeyboardEvent) {
+      if (event.defaultPrevented) return;
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        openReadingSearch();
+      } else if (event.key === "Escape" && readingSearchOpen) {
+        closeReadingSearch();
+      }
+    }
+    window.addEventListener("keydown", handleSearchKey);
+    return () => window.removeEventListener("keydown", handleSearchKey);
+  }, [mode, entity, readingSearchOpen]);
   useEffect(() => {
     if (!textMatchTarget) return;
-    setModeState("edit");
-    storeEditorMode("edit");
-  }, [textMatchTarget]);
+    setReadingTarget(textMatchTarget);
+    if (mode !== "edit") {
+      setReadingSearchOpen(true);
+      onTextMatchConsumed?.();
+    }
+  }, [mode, textMatchTarget, onTextMatchConsumed]);
   const [refreshing, setRefreshing] = useState(false);
   const plainEditorRef = useRef<CodeMirrorEditorHandle>(null);
   // Offenes "Szene teilen" an einer Trennlinie (siehe startSplit/confirmSplit).
@@ -292,9 +322,9 @@ function BoundEditorView({
           <h2 className="text-sm font-semibold text-ink break-words" title={displayTitle}>{displayTitle}</h2>
           <SaveStatusLine status={status} />
         </div>
-        {mode === "edit" && !sceneVersionParts && (
+        {(mode !== "edit" || !sceneVersionParts) && (
           <button
-            onClick={() => plainEditorRef.current?.openSearch()}
+            onClick={mode === "edit" ? () => plainEditorRef.current?.openSearch() : openReadingSearch}
             title={t("markdownEditor.searchTip")}
             aria-label={t("nav.search")}
             className="w-7 h-7 rounded inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-1 shrink-0"
@@ -475,10 +505,17 @@ function BoundEditorView({
             </div>
           </div>
         </div>
-      ) : mode === "overview" ? (
-        <div className="flex-1 w-full overflow-auto p-6">
-          <div className="max-w-3xl mx-auto">
-            <EntityOverview
+      ) : (
+        <ReadingSearch
+          open={readingSearchOpen}
+          onClose={closeReadingSearch}
+          focusRequest={readingSearchFocus}
+          target={readingTarget}
+          view={mode}
+          className={`flex-1 min-h-0 w-full overflow-auto p-6 ${mode === "preview" ? "bg-surface-0 text-sm text-ink-secondary" : ""}`}
+        >
+          <div key={mode} className="max-w-3xl mx-auto">
+            {mode === "overview" ? <EntityOverview
               entity={entity}
               entities={entities}
               edges={edges}
@@ -489,15 +526,9 @@ function BoundEditorView({
               onNavigateToEntity={onNavigateToEntity}
               versionBody={body}
               versionParts={sceneVersionParts}
-            />
+            /> : body.trim() ? <VersionPreview body={body} structured={!!sceneVersionParts} /> : <p className="text-ink-faint">{t("markdownEditor.emptyPreview")}</p>}
           </div>
-        </div>
-      ) : (
-        <div className="flex-1 w-full overflow-auto bg-surface-0 p-6 text-sm text-ink-secondary">
-          <div className="max-w-3xl mx-auto">
-            {body.trim() ? renderMarkdown(body) : <p className="text-ink-faint">{t("markdownEditor.emptyPreview")}</p>}
-          </div>
-        </div>
+        </ReadingSearch>
       )}
 
       {recoveryError && (
@@ -519,6 +550,18 @@ function BoundEditorView({
         </div>
       )}
     </div>
+  );
+}
+
+function VersionPreview({ body, structured }: { body: string; structured: boolean }) {
+  const prose = structured ? sceneVersionProseRange(body) : null;
+  if (!prose) return <div data-search-prose>{renderMarkdown(body)}</div>;
+  return (
+    <>
+      {renderMarkdown(body.slice(0, prose.start))}
+      <div data-search-prose>{renderMarkdown(body.slice(prose.start, prose.end))}</div>
+      {renderMarkdown(body.slice(prose.end))}
+    </>
   );
 }
 

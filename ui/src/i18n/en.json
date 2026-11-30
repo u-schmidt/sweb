@@ -122,6 +122,13 @@
     "backList": "Earlier stations",
     "forwardList": "Later stations"
   },
+  "readingSearch": {
+    "placeholder": "Find text…",
+    "position": "{{current}} of {{total}}",
+    "previous": "Previous match",
+    "next": "Next match",
+    "close": "Close search"
+  },
   "search": {
     "placeholder": "Search story titles and text…",
     "empty": "No results."

@@ -122,6 +122,13 @@
     "backList": "Frühere Stationen",
     "forwardList": "Spätere Stationen"
   },
+  "readingSearch": {
+    "placeholder": "Text suchen…",
+    "position": "{{current}} von {{total}}",
+    "previous": "Vorheriger Treffer",
+    "next": "Nächster Treffer",
+    "close": "Suche schließen"
+  },
   "search": {
     "placeholder": "Story durchsuchen — Titel und Text…",
     "empty": "Keine Treffer."

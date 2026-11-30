@@ -143,6 +143,11 @@ function sceneFieldRanges(body: string): Record<SceneVersionField, { start: numb
   };
 }
 
+/** Boundaries of the prose in a structured version, for the rendered preview. */
+export function sceneVersionProseRange(body: string): { start: number; end: number } | null {
+  return sceneFieldRanges(body)?.prose ?? null;
+}
+
 /** Strip only section separators, preserving typed spaces and newlines inside the field. */
 export function editableSceneVersionParts(body: string): SceneVersionParts | null {
   const ranges = sceneFieldRanges(body);
