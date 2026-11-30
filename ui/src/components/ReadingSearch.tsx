@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { findTextMatches, type TextMatchTarget } from "../lib/textSearch";
+import { useSearchQuery } from "../hooks/useSearchQuery";
 
 interface ReadingMatch {
   range: Range;
@@ -67,17 +68,16 @@ export default function ReadingSearch({ open, onClose, focusRequest, target, chi
   const input = useRef<HTMLInputElement>(null);
   const previous = useRef<{ query: string; text: string; offset: number; occurrence: number; index: number } | null>(null);
   const pending = useRef(target);
-  const [query, setQuery] = useState(target?.query ?? "");
+  const { query, setQuery, searchQuery: needle, applyQuery, isPending } = useSearchQuery(target?.query, open);
   const [selection, setSelection] = useState<{ query: string; matches: ReadingMatch[]; index: number }>({ query: "", matches: [], index: 0 });
-  const needle = query.trim();
   const active = selection.matches[selection.index];
 
   useLayoutEffect(() => {
     if (!target) return;
     pending.current = target;
     previous.current = null;
-    setQuery(target.query);
-  }, [target]);
+    applyQuery(target.query);
+  }, [target, applyQuery]);
 
   useEffect(() => {
     if (!open) return;
@@ -172,19 +172,19 @@ export default function ReadingSearch({ open, onClose, focusRequest, target, chi
               setQuery(event.target.value);
             }}
             onKeyDown={(event) => {
-              if (event.key !== "Enter") return;
+              if (event.key !== "Enter" || isPending) return;
               event.preventDefault();
               move(event.shiftKey ? -1 : 1);
             }}
             className="flex-1 min-w-20 rounded border border-line bg-surface-0 px-2 py-1 text-xs text-ink"
           />
-          <span role="status" className="text-xs tabular-nums text-ink-muted">
-            {needle && (active
+          <span role="status" aria-busy={isPending} className="text-xs tabular-nums text-ink-muted">
+            {!isPending && needle && (active
               ? t("readingSearch.position", { current: selection.index + 1, total: selection.matches.length })
               : t("search.empty"))}
           </span>
-          <button type="button" onClick={() => move(-1)} disabled={!active} title={t("readingSearch.previous")} aria-label={t("readingSearch.previous")} className="rounded p-1 text-ink-muted hover:bg-surface-2 disabled:opacity-40"><ChevronUp size={16} /></button>
-          <button type="button" onClick={() => move(1)} disabled={!active} title={t("readingSearch.next")} aria-label={t("readingSearch.next")} className="rounded p-1 text-ink-muted hover:bg-surface-2 disabled:opacity-40"><ChevronDown size={16} /></button>
+          <button type="button" onClick={() => move(-1)} disabled={isPending || !active} title={t("readingSearch.previous")} aria-label={t("readingSearch.previous")} className="rounded p-1 text-ink-muted hover:bg-surface-2 disabled:opacity-40"><ChevronUp size={16} /></button>
+          <button type="button" onClick={() => move(1)} disabled={isPending || !active} title={t("readingSearch.next")} aria-label={t("readingSearch.next")} className="rounded p-1 text-ink-muted hover:bg-surface-2 disabled:opacity-40"><ChevronDown size={16} /></button>
           <button type="button" onClick={onClose} title={t("readingSearch.close")} aria-label={t("readingSearch.close")} className="rounded p-1 text-ink-muted hover:bg-surface-2"><X size={16} /></button>
         </div>
       )}

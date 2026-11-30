@@ -10,7 +10,7 @@ import { useTranslation } from "react-i18next";
  *  Szenen-Versionen haben keine solche Seite und öffnen direkt den
  *  Editor-Tab. */
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Search, FileText, type LucideIcon } from "lucide-react";
 import type { FuseResult } from "fuse.js";
 import type { Entity } from "../types";
@@ -18,6 +18,7 @@ import { ENTITY_TYPE_META } from "../lib/entityMeta";
 import { buildFuseIndex, buildSearchRecords, searchRecords, type SearchRecord } from "../lib/searchIndex";
 import { findTextMatches, type TextMatchTarget } from "../lib/textSearch";
 import { useEscapeKey } from "../hooks/useEscapeKey";
+import { useSearchQuery } from "../hooks/useSearchQuery";
 
 interface Props {
   open: boolean;
@@ -34,55 +35,85 @@ const SNIPPET_RADIUS = 60;
 
 export default function CommandPalette({ open, onClose, entities, bodies, onOpenEditor, onOpenTextMatch, onNavigate }: Props) {
   const { t } = useTranslation();
-  const [query, setQuery] = useState("");
+  const { query, setQuery, searchQuery, applyQuery, isPending } = useSearchQuery("", open);
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const records = useMemo(() => buildSearchRecords(entities, bodies), [entities, bodies]);
   const fuse = useMemo(() => buildFuseIndex(records), [records]);
-  const results = useMemo(() => searchRecords(records, fuse, query.trim(), MAX_RESULTS), [records, fuse, query]);
+  const results = useMemo(() => searchRecords(records, fuse, searchQuery, MAX_RESULTS), [records, fuse, searchQuery]);
 
   const groups = useMemo(() => {
     let nextIndex = 0;
     return results.map((result) => {
       const record = result.item;
       const text = record.prose ?? "";
-      const snippets = findTextMatches(text, query.trim()).map(({ anchor, head }) =>
+      const snippets = findTextMatches(text, searchQuery).map(({ anchor, head }) =>
         buildSnippet(text, [[anchor, head - 1]]),
       );
       const startIndex = nextIndex;
       nextIndex += Math.max(1, snippets.length);
       return { result, snippets, startIndex };
     });
-  }, [results, query]);
+  }, [results, searchQuery]);
   const lastGroup = groups[groups.length - 1];
   const rowCount = lastGroup ? lastGroup.startIndex + Math.max(1, lastGroup.snippets.length) : 0;
 
   useEffect(() => {
     if (!open) return;
-    setQuery("");
+    applyQuery("");
     setActiveIndex(0);
     // rAF: die Palette wird per globalem Shortcut geöffnet, während oft noch
     // ein anderes Element fokussiert ist — Fokus erst nach dem Paint setzen.
     const raf = requestAnimationFrame(() => inputRef.current?.focus());
     return () => cancelAnimationFrame(raf);
-  }, [open]);
+  }, [open, applyQuery]);
 
-  useEffect(() => setActiveIndex(0), [query]);
+  useEffect(() => setActiveIndex(0), [searchQuery]);
 
   useEscapeKey(onClose);
 
-  if (!open) return null;
-
-  function select(result: FuseResult<SearchRecord>, occurrence?: number) {
+  const select = useCallback((result: FuseResult<SearchRecord>, occurrence?: number) => {
     const record = result.item;
-    if (occurrence !== undefined) onOpenTextMatch(record.id, { query: query.trim(), occurrence });
+    if (occurrence !== undefined) onOpenTextMatch(record.id, { query: searchQuery, occurrence });
     else if (record.navMode === "editor") onOpenEditor(record.navTarget);
     else onNavigate(record.navTarget, record.id);
     onClose();
-  }
+  }, [onClose, onNavigate, onOpenEditor, onOpenTextMatch, searchQuery]);
+
+  const resultRows = useMemo(() => groups.map(({ result, snippets, startIndex }) => (
+    snippets.length > 1 ? (
+      <div key={result.item.id} role="group" aria-label={result.item.title}>
+        <ResultHeading result={result} className="px-3 pt-2 pb-0.5" />
+        {snippets.map((snippet, occurrence) => {
+          const index = startIndex + occurrence;
+          return (
+            <ResultRow
+              key={occurrence}
+              result={result}
+              snippet={snippet}
+              grouped
+              active={index === activeIndex}
+              onClick={() => select(result, occurrence)}
+            />
+          );
+        })}
+      </div>
+    ) : (
+      <ResultRow
+        key={result.item.id}
+        result={result}
+        snippet={snippets[0]}
+        active={startIndex === activeIndex}
+        onClick={() => select(result, snippets.length ? 0 : undefined)}
+      />
+    )
+  )), [groups, activeIndex, select]);
+
+  if (!open) return null;
 
   function onKeyDown(e: KeyboardEvent) {
+    if (isPending) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
       setActiveIndex((i) => Math.min(i + 1, Math.max(0, rowCount - 1)));
@@ -113,38 +144,11 @@ export default function CommandPalette({ open, onClose, entities, bodies, onOpen
             className="flex-1 bg-transparent text-sm text-ink placeholder:text-ink-faint outline-none"
           />
         </div>
-        <div className="flex-1 overflow-auto">
-          {query.trim() && results.length === 0 && (
+        <div className="flex-1 overflow-auto" aria-busy={isPending}>
+          {!isPending && searchQuery && results.length === 0 && (
             <p className="px-3 py-6 text-center text-sm text-ink-faint">{t("search.empty")}</p>
           )}
-          {groups.map(({ result, snippets, startIndex }) => (
-            snippets.length > 1 ? (
-              <div key={result.item.id} role="group" aria-label={result.item.title}>
-                <ResultHeading result={result} className="px-3 pt-2 pb-0.5" />
-                {snippets.map((snippet, occurrence) => {
-                  const index = startIndex + occurrence;
-                  return (
-                    <ResultRow
-                      key={occurrence}
-                      result={result}
-                      snippet={snippet}
-                      grouped
-                      active={index === activeIndex}
-                      onClick={() => select(result, occurrence)}
-                    />
-                  );
-                })}
-              </div>
-            ) : (
-              <ResultRow
-                key={result.item.id}
-                result={result}
-                snippet={snippets[0]}
-                active={startIndex === activeIndex}
-                onClick={() => select(result, snippets.length ? 0 : undefined)}
-              />
-            )
-          ))}
+          <div className={isPending ? "invisible" : undefined}>{resultRows}</div>
         </div>
       </div>
     </div>
