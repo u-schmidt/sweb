@@ -1,4 +1,4 @@
-use crate::model::{Chapter, Character, Common, Entity, Event, Scene};
+use crate::model::{Character, Entity, Event, Scene};
 use serde::Serialize;
 use std::collections::HashMap;
 
@@ -883,6 +883,7 @@ fn add_many(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::{Chapter, Common};
     use crate::parser::parse_entity;
 
     // Baut einen Graphen aus einer Liste von Frontmatter-Strings.

@@ -397,18 +397,6 @@ fn find_chain_end(loaded: &[parser::LoadedEntity]) -> Option<(PathBuf, String)> 
         .map(|le| (le.path.clone(), le.entity.id().to_string()))
 }
 
-// Findet das aktuelle Anfang der Event-Kette (das Event, das auf kein anderes
-// Event zeigt). Gibt (Pfad, ID) zurück oder None, wenn keine Events existieren.
-fn find_chain_beginning(root: &Path) -> Option<(PathBuf, String)> {
-    parser::load_entities(root)
-        .into_iter()
-        .find(|le| match &le.entity {
-            Entity::Event(ev) => ev.timeline_after.as_deref().unwrap_or("").is_empty(),
-            _ => false,
-        })
-        .map(|le| (le.path, le.entity.id().to_string()))
-}
-
 // Prüft, ob das Setzen von `from_id -> after_id` einen Zyklus erzeugen würde.
 // Dabei wird der aktuelle Graph verwendet, aber die Kante von `from_id` selbst
 // wird ausgelassen (die wird ja gerade neu gesetzt). Ein Zyklus entsteht
