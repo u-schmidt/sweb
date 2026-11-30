@@ -132,7 +132,8 @@ export function joinSceneVersionBody(parts: SceneVersionParts): string {
 
 export type SceneVersionField = "beats" | "prose" | "notes";
 
-function sceneFieldRanges(body: string): Record<SceneVersionField, { start: number; end: number; next: boolean }> | null {
+/** Boundaries of the source fields, also used to locate rendered search hits. */
+export function sceneVersionFieldRanges(body: string): Record<SceneVersionField, { start: number; end: number; next: boolean }> | null {
   if (!splitSceneVersionBody(body)) return null;
   const beats = body.indexOf(BEATS_HEADER), prose = body.indexOf(PROSE_HEADER), notes = body.indexOf(NOTES_HEADER);
   const hasNotes = notes > prose;
@@ -143,14 +144,9 @@ function sceneFieldRanges(body: string): Record<SceneVersionField, { start: numb
   };
 }
 
-/** Boundaries of the prose in a structured version, for the rendered preview. */
-export function sceneVersionProseRange(body: string): { start: number; end: number } | null {
-  return sceneFieldRanges(body)?.prose ?? null;
-}
-
 /** Strip only section separators, preserving typed spaces and newlines inside the field. */
 export function editableSceneVersionParts(body: string): SceneVersionParts | null {
-  const ranges = sceneFieldRanges(body);
+  const ranges = sceneVersionFieldRanges(body);
   if (!ranges) return null;
   const value = (field: SceneVersionField) => {
     const range = ranges[field];
@@ -163,7 +159,7 @@ export function editableSceneVersionParts(body: string): SceneVersionParts | nul
 
 /** Replace one field in the latest draft, leaving all other sections byte-for-byte intact. */
 export function replaceSceneVersionField(body: string, field: SceneVersionField, value: string): string | null {
-  const ranges = sceneFieldRanges(body);
+  const ranges = sceneVersionFieldRanges(body);
   if (!ranges) return null;
   if (field === "notes" && body.indexOf(NOTES_HEADER) <= body.indexOf(PROSE_HEADER)) {
     return value ? `${body}\n\n${NOTES_HEADER}\n\n${value}` : body;
@@ -174,7 +170,7 @@ export function replaceSceneVersionField(body: string, field: SceneVersionField,
 
 
 export function editableSceneVersionLineOffsets(body: string): SceneVersionLineOffsets | null {
-  const ranges = sceneFieldRanges(body);
+  const ranges = sceneVersionFieldRanges(body);
   if (!ranges) return null;
   const offset = (field: SceneVersionField) => {
     const range = ranges[field];

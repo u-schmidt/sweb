@@ -1,4 +1,4 @@
-import type { TextMatchTarget } from "../lib/textSearch";
+import type { LocalSearchState, TextMatchTarget } from "../lib/textSearch";
 import { useTranslation } from "react-i18next";
 /** EditorView — eingebettete Editor-Sicht (ersetzt den Hauptbereich), damit das
  *  globale Chat-Panel rechts sichtbar bleibt. Bearbeitet generisch den Body
@@ -22,19 +22,20 @@ import { useTranslation } from "react-i18next";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "../runtime/tauri";
+import { SearchQuery } from "@codemirror/search";
 import { AlertCircle, Check, Eye, Loader2, StickyNote, Pencil, RefreshCw, Scissors, Search, LayoutList } from "lucide-react";
 import { renderMarkdown } from "../lib/markdown";
 import { editorDraftStore, type DraftStatus } from "../lib/draftStore";
 import { editorDraftKey } from "../lib/editorDraft";
 import { CommandError, draftErrorMessage } from "../lib/commandError";
 import { resolveEditorEntity } from "../lib/editorEntity";
-import { editableSceneVersionParts, editableSceneVersionLineOffsets, replaceSceneVersionField, sceneVersionProseRange } from "../lib/sceneVersion";
+import { editableSceneVersionParts, editableSceneVersionLineOffsets, replaceSceneVersionField, sceneVersionFieldRanges } from "../lib/sceneVersion";
 import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from "./CodeMirrorEditor";
 import SceneVersionFields from "./SceneVersionFields";
 import { useSceneContextRailTabs } from "./SceneContextRail";
 import SceneNotesTab from "./SceneNotesTab";
 import EntityOverview from "./EntityOverview";
-import ReadingSearch from "./ReadingSearch";
+import ReadingSearch, { type ReadingSearchHandle } from "./ReadingSearch";
 import { storedEditorMode, storeEditorMode, type EditorMode } from "../lib/editorMode";
 import { splitSceneId } from "../lib/outlineMove";
 import { requestSidePanelTab, usePublishSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
@@ -116,23 +117,45 @@ function BoundEditorView({
   const hiddenLead = body.startsWith("\r\n") ? "\r\n" : body.startsWith("\n") ? "\n" : "";
   const structuredResetKey = snapshot.resetVersion;
   // Remembered across texts (see lib/editorMode.ts).
-  const [preferredMode, setModeState] = useState<EditorMode>(() => storedEditorMode());
-  const [readingTarget, setReadingTarget] = useState<TextMatchTarget>();
-  const setMode = (next: EditorMode) => {
-    setModeState(next);
-    storeEditorMode(next);
-    if (next !== "edit" && readingTarget) setReadingSearchOpen(true);
-  };
-  const mode = preferredMode;
+  const [mode, setModeState] = useState<EditorMode>(() => storedEditorMode());
+  const [localSearch, setLocalSearch] = useState<LocalSearchState>();
+  const globalSearch = useMemo<LocalSearchState | undefined>(() => textMatchTarget && ({
+    query: new SearchQuery({ search: textMatchTarget.query, literal: true }),
+    occurrence: textMatchTarget.occurrence,
+  }), [textMatchTarget]);
+  const searchToOpen = globalSearch ?? localSearch;
   const [readingSearchOpen, setReadingSearchOpen] = useState(false);
   const [readingSearchFocus, setReadingSearchFocus] = useState(0);
+  const plainEditorRef = useRef<CodeMirrorEditorHandle>(null);
+  const proseSearchRef = useRef<CodeMirrorEditorHandle>(null);
+  const beatsSearchRef = useRef<CodeMirrorEditorHandle>(null);
+  const lastSearchField = useRef<"beats" | "prose">("prose");
+  const readingSearchRef = useRef<ReadingSearchHandle>(null);
+
+  const setMode = (next: EditorMode) => {
+    if (next === mode) return;
+    if (mode === "edit") {
+      const bodySearch = plainEditorRef.current?.getSearch();
+      const prose = proseSearchRef.current?.getSearch();
+      const beats = beatsSearchRef.current?.getSearch();
+      const search: LocalSearchState | undefined = bodySearch ? { ...bodySearch, field: "body" }
+        : beats && (!prose || lastSearchField.current === "beats") ? { ...beats, field: "beats" }
+        : prose ? { ...prose, field: "prose" } : undefined;
+      setLocalSearch(search);
+      setReadingSearchOpen(!!search);
+    } else if (next === "edit") {
+      setLocalSearch(readingSearchRef.current?.getSearch());
+    }
+    setModeState(next);
+    storeEditorMode(next);
+  };
   function openReadingSearch() {
     setReadingSearchOpen(true);
     setReadingSearchFocus((current) => current + 1);
   }
   function closeReadingSearch() {
     setReadingSearchOpen(false);
-    setReadingTarget(undefined);
+    setLocalSearch(undefined);
   }
   useEffect(() => {
     if (mode === "edit" || !entity) return;
@@ -149,15 +172,12 @@ function BoundEditorView({
     return () => window.removeEventListener("keydown", handleSearchKey);
   }, [mode, entity, readingSearchOpen]);
   useEffect(() => {
-    if (!textMatchTarget) return;
-    setReadingTarget(textMatchTarget);
-    if (mode !== "edit") {
-      setReadingSearchOpen(true);
-      onTextMatchConsumed?.();
-    }
-  }, [mode, textMatchTarget, onTextMatchConsumed]);
+    if (!globalSearch) return;
+    setLocalSearch(globalSearch);
+    if (mode !== "edit") setReadingSearchOpen(true);
+    onTextMatchConsumed?.();
+  }, [mode, globalSearch, onTextMatchConsumed]);
   const [refreshing, setRefreshing] = useState(false);
-  const plainEditorRef = useRef<CodeMirrorEditorHandle>(null);
   // Offenes "Szene teilen" an einer Trennlinie (siehe startSplit/confirmSplit).
   const [split, setSplit] = useState<{
     marker: number; words: number; sourceBody: string; revision: string | null;
@@ -476,8 +496,10 @@ function BoundEditorView({
                   }}
                   initialScrollAnchor={initialScrollAnchor}
                   onScrollAnchorChange={onScrollAnchorChange}
-                  textMatchTarget={textMatchTarget}
-                  onTextMatchConsumed={onTextMatchConsumed}
+                  localSearch={searchToOpen}
+                  beatsSearchRef={beatsSearchRef}
+                  proseSearchRef={proseSearchRef}
+                  onSearchFieldFocus={(field) => { lastSearchField.current = field; }}
                   initialSelection={initialSelection}
                   onSelectionChange={onSelectionChange}
                   frontmatterLines={entityFrontmatterLines}
@@ -495,8 +517,7 @@ function BoundEditorView({
                   placeholder={t("markdownEditor.placeholder")}
                   initialScrollAnchor={initialScrollAnchor}
                   onScrollAnchorChange={onScrollAnchorChange}
-                  textMatchTarget={textMatchTarget}
-                  onTextMatchConsumed={onTextMatchConsumed}
+                  localSearch={searchToOpen}
                   initialSelection={initialSelection}
                   onSelectionChange={onSelectionChange}
                   firstLineOffset={entityFrontmatterLines + (hiddenLead ? 1 : 0)}
@@ -510,7 +531,8 @@ function BoundEditorView({
           open={readingSearchOpen}
           onClose={closeReadingSearch}
           focusRequest={readingSearchFocus}
-          target={readingTarget}
+          localSearch={searchToOpen}
+          searchRef={readingSearchRef}
           view={mode}
           className={`flex-1 min-h-0 w-full overflow-auto p-6 ${mode === "preview" ? "bg-surface-0 text-sm text-ink-secondary" : ""}`}
         >
@@ -554,12 +576,15 @@ function BoundEditorView({
 }
 
 function VersionPreview({ body, structured }: { body: string; structured: boolean }) {
-  const prose = structured ? sceneVersionProseRange(body) : null;
-  if (!prose) return <div data-search-prose>{renderMarkdown(body)}</div>;
+  const fields = structured ? sceneVersionFieldRanges(body) : null;
+  if (!fields) return <div data-search-field="body">{renderMarkdown(body)}</div>;
+  const { beats, prose } = fields;
   return (
     <>
-      {renderMarkdown(body.slice(0, prose.start))}
-      <div data-search-prose>{renderMarkdown(body.slice(prose.start, prose.end))}</div>
+      {renderMarkdown(body.slice(0, beats.start))}
+      <div data-search-field="beats">{renderMarkdown(body.slice(beats.start, beats.end))}</div>
+      {renderMarkdown(body.slice(beats.end, prose.start))}
+      <div data-search-field="prose">{renderMarkdown(body.slice(prose.start, prose.end))}</div>
       {renderMarkdown(body.slice(prose.end))}
     </>
   );

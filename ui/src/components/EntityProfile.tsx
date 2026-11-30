@@ -445,7 +445,7 @@ function BoundEntityQuickCard({ entity, inheritedEventImages, entities, body, re
           {bodyEditing ? (
             <CodeMirrorEditor compact value={bodyDraft} onChange={(value) => draft.edit(value)} autoFocus className="h-64 w-full text-sm" />
           ) : (
-            <PanelMarkdown wide text={description} empty={t("story.noDescription")} />
+            <div data-search-field="body"><PanelMarkdown wide text={description} empty={t("story.noDescription")} /></div>
           )}
           <DraftFeedback draft={draft} snapshot={snapshot} showSaved={bodyEditing} />
         </OverviewBlock>

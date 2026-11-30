@@ -1,6 +1,16 @@
+import type { SearchQuery } from "@codemirror/search";
+
 export interface TextMatchTarget {
   query: string;
   occurrence: number;
+}
+
+export type SearchField = "body" | "beats" | "prose";
+
+export interface LocalSearchState {
+  query: SearchQuery;
+  field?: SearchField;
+  occurrence?: number;
 }
 
 export function literalTextPattern(query: string, global = false): RegExp {

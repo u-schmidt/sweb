@@ -73,11 +73,11 @@ export default function EntityOverview({
             {versionParts.notes.trim() && (
               <OverviewBlock label={t("editor.notes")}>{reading(versionParts.notes, "")}</OverviewBlock>
             )}
-            <OverviewBlock label={t("overview.beats")}>{reading(versionParts.beats, t("overview.noBeats"))}</OverviewBlock>
-            <OverviewBlock label={t("overview.text")}><div data-search-prose>{reading(versionParts.prose, t("overview.noText"))}</div></OverviewBlock>
+            <OverviewBlock label={t("overview.beats")}><div data-search-field="beats">{reading(versionParts.beats, t("overview.noBeats"))}</div></OverviewBlock>
+            <OverviewBlock label={t("overview.text")}><div data-search-field="prose">{reading(versionParts.prose, t("overview.noText"))}</div></OverviewBlock>
           </>
         ) : (
-          <OverviewBlock label={t("overview.text")}><div data-search-prose>{reading(versionBody, t("overview.noText"))}</div></OverviewBlock>
+          <OverviewBlock label={t("overview.text")}><div data-search-field="body">{reading(versionBody, t("overview.noText"))}</div></OverviewBlock>
         )}
       </div>
     );

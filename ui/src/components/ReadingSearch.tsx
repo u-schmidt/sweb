@@ -1,19 +1,27 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { SearchQuery } from "@codemirror/search";
+import { EditorState } from "@codemirror/state";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { findTextMatches, type TextMatchTarget } from "../lib/textSearch";
+import { findTextMatches, type LocalSearchState, type SearchField } from "../lib/textSearch";
 import { useSearchQuery } from "../hooks/useSearchQuery";
 
 interface ReadingMatch {
   range: Range;
   text: string;
   offset: number;
+  field?: SearchField;
 }
 
 const BLOCK = "p, li, pre, blockquote, h1, h2, h3, h4, h5, h6, td, th, dt, dd, div";
 const EXCLUDED = "button, input, textarea, select, [contenteditable], [hidden], [aria-hidden=true]";
 
-function readingMatches(root: HTMLElement, query: string): ReadingMatch[] {
+export interface ReadingSearchHandle {
+  getSearch: () => LocalSearchState | undefined;
+}
+
+function readingMatches(root: HTMLElement, query: SearchQuery): ReadingMatch[] {
+  if (!query.valid) return [];
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       const parent = node.parentElement;
@@ -27,14 +35,22 @@ function readingMatches(root: HTMLElement, query: string): ReadingMatch[] {
   let parts: { node: Text; start: number; end: number }[] = [];
 
   function collect() {
-    for (const { anchor, head } of findTextMatches(text, query)) {
+    if (!text) return;
+    const addMatch = (anchor: number, head: number) => {
       const first = parts.find(({ end }) => anchor < end);
       const last = parts.find(({ end }) => head <= end);
-      if (!first || !last) continue;
+      if (!first || !last || anchor === head) return;
       const range = document.createRange();
       range.setStart(first.node, anchor - first.start);
       range.setEnd(last.node, head - last.start);
-      matches.push({ range, text, offset: anchor });
+      const field = first.node.parentElement?.closest<HTMLElement>("[data-search-field]")?.dataset.searchField as SearchField | undefined;
+      matches.push({ range, text, offset: anchor, field });
+    };
+    if (query.literal && !query.caseSensitive && !query.regexp && !query.wholeWord) {
+      for (const { anchor, head } of findTextMatches(text, query.search)) addMatch(anchor, head);
+    } else {
+      const cursor = query.getCursor(EditorState.create({ doc: text }));
+      for (let match = cursor.next(); !match.done; match = cursor.next()) addMatch(match.value.from, match.value.to);
     }
   }
 
@@ -54,11 +70,12 @@ function readingMatches(root: HTMLElement, query: string): ReadingMatch[] {
   return matches;
 }
 
-export default function ReadingSearch({ open, onClose, focusRequest, target, children, view, className }: {
+export default function ReadingSearch({ open, onClose, focusRequest, localSearch, searchRef, children, view, className }: {
   open: boolean;
   onClose: () => void;
   focusRequest: number;
-  target?: TextMatchTarget;
+  localSearch?: LocalSearchState;
+  searchRef?: Ref<ReadingSearchHandle>;
   children: ReactNode;
   view: "overview" | "preview";
   className: string;
@@ -66,18 +83,30 @@ export default function ReadingSearch({ open, onClose, focusRequest, target, chi
   const { t } = useTranslation();
   const surface = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const previous = useRef<{ query: string; text: string; offset: number; occurrence: number; index: number } | null>(null);
-  const pending = useRef(target);
-  const { query, setQuery, searchQuery: needle, applyQuery, isPending } = useSearchQuery(target?.query, open);
+  const previous = useRef<{ query: string; text: string; offset: number; field?: SearchField; occurrence: number; index: number } | null>(null);
+  const pending = useRef<{ query: string; occurrence?: number; field?: SearchField }>();
+  const restoredQuery = localSearch?.query;
+  const { query, setQuery, searchQuery: needle, applyQuery, isPending } = useSearchQuery(localSearch?.query.search, open);
   const [selection, setSelection] = useState<{ query: string; matches: ReadingMatch[]; index: number }>({ query: "", matches: [], index: 0 });
   const active = selection.matches[selection.index];
 
   useLayoutEffect(() => {
-    if (!target) return;
-    pending.current = target;
+    if (!localSearch) return;
+    const { query, occurrence, field } = localSearch;
+    pending.current = { query: query.search.trim(), occurrence, field };
     previous.current = null;
-    applyQuery(target.query);
-  }, [target, applyQuery]);
+    applyQuery(query.search);
+  }, [localSearch, applyQuery]);
+
+  useImperativeHandle(searchRef, () => ({
+    getSearch: () => {
+      if (!open || !query.trim()) return;
+      const search = restoredQuery?.search === query ? restoredQuery : new SearchQuery({ search: query.trim(), literal: true });
+      if (isPending || !active?.field) return { query: search };
+      const occurrence = selection.matches.slice(0, selection.index).filter(({ field }) => field === active.field).length;
+      return { query: search, field: active.field, occurrence };
+    },
+  }), [open, query, restoredQuery, isPending, active, selection]);
 
   useEffect(() => {
     if (!open) return;
@@ -94,17 +123,20 @@ export default function ReadingSearch({ open, onClose, focusRequest, target, chi
     if (!open || !root) return;
     function refresh() {
       if (!root) return;
-      const matches = needle ? readingMatches(root, needle) : [];
+      const search = restoredQuery?.search.trim() === needle ? restoredQuery : new SearchQuery({ search: needle, literal: true });
+      const matches = readingMatches(root, search);
       const last = previous.current;
       const sameQuery = last?.query === needle;
-      const samePlaces = sameQuery ? matches.flatMap(({ text, offset }, index) =>
-        text === last.text && offset === last.offset ? [index] : [],
+      const samePlaces = sameQuery ? matches.flatMap(({ text, offset, field }, index) =>
+        text === last.text && offset === last.offset && field === last.field ? [index] : [],
       ) : [];
       const samePlace = sameQuery ? samePlaces[last.occurrence] : undefined;
       let index = samePlace ?? Math.min(sameQuery ? last.index : 0, Math.max(0, matches.length - 1));
       if (pending.current?.query === needle) {
-        const prose = matches.filter(({ range }) => range.startContainer.parentElement?.closest("[data-search-prose]"));
-        const selected = prose[pending.current.occurrence];
+        const { occurrence, field } = pending.current;
+        const selected = occurrence === undefined ? undefined : matches.filter((match) =>
+          field ? match.field === field : match.field === "prose" || match.field === "body",
+        )[occurrence];
         if (selected) index = matches.indexOf(selected);
         pending.current = undefined;
       }
@@ -114,15 +146,15 @@ export default function ReadingSearch({ open, onClose, focusRequest, target, chi
     const observer = new MutationObserver(refresh);
     observer.observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "aria-hidden", "open"] });
     return () => observer.disconnect();
-  }, [open, needle, view, target]);
+  }, [open, needle, view, localSearch, restoredQuery]);
 
   useLayoutEffect(() => {
     const root = surface.current;
     if (!open || !root || (active && !root.contains(active.range.startContainer))) return;
     if (active) {
-      const { text, offset } = active;
-      const occurrence = selection.matches.slice(0, selection.index).filter((match) => match.text === text && match.offset === offset).length;
-      previous.current = { query: selection.query, text, offset, occurrence, index: selection.index };
+      const { text, offset, field } = active;
+      const occurrence = selection.matches.slice(0, selection.index).filter((match) => match.text === text && match.offset === offset && match.field === field).length;
+      previous.current = { query: selection.query, text, offset, field, occurrence, index: selection.index };
     }
     if (typeof Highlight === "function" && CSS.highlights) {
       const matches = new Highlight();

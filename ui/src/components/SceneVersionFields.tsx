@@ -1,4 +1,4 @@
-import type { TextMatchTarget } from "../lib/textSearch";
+import type { LocalSearchState } from "../lib/textSearch";
 import { useTranslation } from "react-i18next";
 /** Structured scene fields project the shared body draft. Each input reports only
  * its own field; the parent applies it to the latest draft, so edits from another
@@ -10,7 +10,7 @@ import { useTranslation } from "react-i18next";
  * The open/closed choice is a preference and carries over between scenes.
  * Notizen live beside the prose as a side panel tab (SceneNotesTab). */
 
-import { useRef, useState } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { ChevronDown, ChevronRight, RotateCcw, Search } from "lucide-react";
 import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from "./CodeMirrorEditor";
 import { sceneVersionLineOffsets, type SceneVersionField, type SceneVersionParts, type SceneVersionLineOffsets } from "../lib/sceneVersion";
@@ -22,8 +22,10 @@ interface Props {
   onFieldChange: (field: SceneVersionField, value: string) => void;
   initialScrollAnchor?: number;
   onScrollAnchorChange?: (pos: number) => void;
-  textMatchTarget?: TextMatchTarget;
-  onTextMatchConsumed?: () => void;
+  localSearch?: LocalSearchState;
+  beatsSearchRef?: RefObject<CodeMirrorEditorHandle>;
+  proseSearchRef?: RefObject<CodeMirrorEditorHandle>;
+  onSearchFieldFocus?: (field: "beats" | "prose") => void;
   initialSelection?: Selection;
   onSelectionChange?: (selection: Selection) => void;
   // Anzahl der Frontmatter-Zeilen vor diesem Body in der echten Datei — s.
@@ -77,9 +79,9 @@ function FieldHeader({ label, meta, open = true, onToggle, onSearch, actions }: 
   );
 }
 
-function usePersistedOpen(key: string): [boolean, () => void] {
+function usePersistedOpen(key: string, initiallyOpen = false): [boolean, () => void] {
   const storage = typeof window === "undefined" ? undefined : window.localStorage;
-  const [open, setOpen] = useState(() => storage?.getItem(key) === "1");
+  const [open, setOpen] = useState(() => initiallyOpen || storage?.getItem(key) === "1");
   return [open, () => setOpen((prev) => { storage?.setItem(key, prev ? "0" : "1"); return !prev; })];
 }
 
@@ -88,8 +90,10 @@ export default function SceneVersionFields({
   onFieldChange,
   initialScrollAnchor,
   onScrollAnchorChange,
-  textMatchTarget,
-  onTextMatchConsumed,
+  localSearch,
+  beatsSearchRef,
+  proseSearchRef,
+  onSearchFieldFocus,
   initialSelection,
   onSelectionChange,
   frontmatterLines = 0,
@@ -99,9 +103,11 @@ export default function SceneVersionFields({
 }: Props) {
   const { t, i18n } = useTranslation();
   const parts = initialParts;
-  const [beatsOpen, toggleBeats] = usePersistedOpen("sweb.editorBeatsOpen");
-  const beatsRef = useRef<CodeMirrorEditorHandle>(null);
-  const proseRef = useRef<CodeMirrorEditorHandle>(null);
+  const [beatsOpen, toggleBeats] = usePersistedOpen("sweb.editorBeatsOpen", localSearch?.field === "beats");
+  const fallbackBeatsRef = useRef<CodeMirrorEditorHandle>(null);
+  const fallbackProseRef = useRef<CodeMirrorEditorHandle>(null);
+  const beatsRef = beatsSearchRef ?? fallbackBeatsRef;
+  const proseRef = proseSearchRef ?? fallbackProseRef;
   const beatCount = parts.beats.split("\n").filter((line) => /^\s*(?:\d+\.|[-*])\s+\S/.test(line)).length;
 
   // Live neu berechnet: Tippen in der Beats-Box
@@ -113,10 +119,11 @@ export default function SceneVersionFields({
       <div className="shrink-0">
         <FieldHeader label={t("editor.beats")} meta={beatCount > 0 ? beatCount.toLocaleString(i18n.resolvedLanguage) : t("editor.empty")} open={beatsOpen} onToggle={toggleBeats} onSearch={() => beatsRef.current?.openSearch()} />
         {beatsOpen && (
-          <div className={`${BOX_CLASS} h-[32vh] min-h-40`}>
+          <div className={`${BOX_CLASS} h-[32vh] min-h-40`} onFocusCapture={() => onSearchFieldFocus?.("beats")}>
             <CodeMirrorEditor
               ref={beatsRef}
               value={parts.beats}
+              localSearch={localSearch?.field === "beats" ? localSearch : undefined}
               onChange={(v) => onFieldChange("beats", v)}
               placeholder={"1. ..."}
               className="h-full w-full text-sm"
@@ -143,17 +150,16 @@ export default function SceneVersionFields({
             </button>
           ) : undefined}
         />
-        <div className={`${BOX_CLASS} flex-1 min-h-0`}>
+        <div className={`${BOX_CLASS} flex-1 min-h-0`} onFocusCapture={() => onSearchFieldFocus?.("prose")}>
           <CodeMirrorEditor
             ref={proseRef}
             value={parts.prose}
             onChange={(v) => onFieldChange("prose", v)}
-            autoFocus
+            autoFocus={localSearch?.field !== "beats"}
             className="h-full w-full"
             initialScrollAnchor={initialScrollAnchor}
             onScrollAnchorChange={onScrollAnchorChange}
-            textMatchTarget={textMatchTarget}
-            onTextMatchConsumed={onTextMatchConsumed}
+            localSearch={localSearch?.field !== "beats" ? localSearch : undefined}
             initialSelection={initialSelection}
             onSelectionChange={onSelectionChange}
             firstLineOffset={frontmatterLines + offsets.prose}

@@ -16,12 +16,12 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { Compartment, EditorState, RangeSetBuilder } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, lineNumbers, placeholder as placeholderExt, scrollPastEnd, type DecorationSet, type ViewUpdate } from "@codemirror/view";
-import { findTextMatches, type TextMatchTarget } from "../lib/textSearch";
+import type { LocalSearchState } from "../lib/textSearch";
 import { splitMarkers } from "../lib/sceneSplit";
 import { useTranslation } from "react-i18next";
 import { codeMirrorPhrases } from "../i18n/codeMirror";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
-import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
+import { getSearchQuery, openSearchPanel, search, searchKeymap, searchPanelOpen, setSearchQuery } from "@codemirror/search";
 
 export interface Selection {
   anchor: number;
@@ -33,6 +33,7 @@ export interface Selection {
 // fokussiert ist — ein Klick auf einen externen Button ist das nicht).
 export interface CodeMirrorEditorHandle {
   openSearch: () => void;
+  getSearch: () => LocalSearchState | undefined;
 }
 
 interface Props {
@@ -62,8 +63,7 @@ interface Props {
   // Cursor/Auswahl: ein Dokument-Offset, den CodeMirror synchron beim
   // Erzeugen des EditorState übernimmt (anders als die Lese-Position, die
   // erst nach dem ersten Layout gesetzt werden kann, siehe unten).
-  textMatchTarget?: TextMatchTarget;
-  onTextMatchConsumed?: () => void;
+  localSearch?: LocalSearchState;
   initialSelection?: Selection;
   onSelectionChange?: (selection: Selection) => void;
   // Verschiebt die angezeigten Zeilennummern um diesen Betrag (Default 0) —
@@ -88,8 +88,7 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
   autoHeight = false,
   initialScrollAnchor,
   onScrollAnchorChange,
-  textMatchTarget,
-  onTextMatchConsumed,
+  localSearch,
   initialSelection,
   onSelectionChange,
   firstLineOffset = 0,
@@ -102,6 +101,20 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
   useImperativeHandle(ref, () => ({
     openSearch: () => {
       if (viewRef.current) openSearchPanel(viewRef.current);
+    },
+    getSearch: () => {
+      const state = viewRef.current?.state;
+      if (!state || !searchPanelOpen(state)) return;
+      const query = getSearchQuery(state);
+      if (!query.search) return;
+      const selection = state.selection.main;
+      if (!query.valid || selection.empty) return { query };
+      const cursor = query.getCursor(state);
+      for (let occurrence = 0, match = cursor.next(); !match.done; occurrence++, match = cursor.next()) {
+        if (match.value.from === selection.from && match.value.to === selection.to) return { query, occurrence };
+        if (match.value.from > selection.from) break;
+      }
+      return { query };
     },
   }), []);
   // Compartment für die Zeilennummern-Extension: firstLineOffset kann sich
@@ -273,8 +286,15 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
             outline: "1px solid rgba(251, 191, 36, 0.7)",
           },
           ".cm-searchMatch-selected": {
-            backgroundColor: "rgba(249, 115, 22, 0.65)",
+            backgroundColor: "#f59e0b",
+            color: "#18181b",
             outline: "1px solid rgba(249, 115, 22, 0.9)",
+          },
+          // Keep the search range for next/previous without painting a second
+          // selection color over it while focus is outside the document.
+          ".cm-content:not(:focus) .cm-searchMatch-selected::selection": {
+            backgroundColor: "transparent",
+            color: "inherit",
           },
         }),
       ],
@@ -285,7 +305,7 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
     // Erst nach einem vollen Layout-Durchlauf (doppeltes rAF), dann die
     // gemerkte Textstelle an den oberen Rand holen. scrollIntoView misst die
     // Zeilen dabei selbst aus, statt sich auf geschätzte Höhen zu verlassen.
-    if (initialScrollAnchor && !textMatchTarget) {
+    if (initialScrollAnchor && !localSearch) {
       const targetView = view;
       const pos = Math.min(initialScrollAnchor, view.state.doc.length);
       requestAnimationFrame(() => {
@@ -334,17 +354,20 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
 
   useEffect(() => {
     const view = viewRef.current;
-    if (!view || !textMatchTarget) return;
-    const match = findTextMatches(view.state.doc.toString(), textMatchTarget.query)[textMatchTarget.occurrence];
-    if (match) {
+    if (!view || !localSearch) return;
+    openSearchPanel(view);
+    view.dispatch({ effects: setSearchQuery.of(localSearch.query) });
+    if (!localSearch.query.valid || localSearch.occurrence === undefined) return;
+    const cursor = localSearch.query.getCursor(view.state);
+    for (let occurrence = 0, match = cursor.next(); !match.done; occurrence++, match = cursor.next()) {
+      if (occurrence !== localSearch.occurrence) continue;
       view.dispatch({
-        selection: match,
-        effects: EditorView.scrollIntoView(match.anchor, { y: "center" }),
+        selection: { anchor: match.value.from, head: match.value.to },
+        effects: EditorView.scrollIntoView(match.value.from, { y: "center" }),
       });
-      view.focus();
+      break;
     }
-    onTextMatchConsumed?.();
-  }, [textMatchTarget, onTextMatchConsumed]);
+  }, [localSearch]);
 
   return <div ref={containerRef} className={className} />;
 });
