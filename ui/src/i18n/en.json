@@ -210,6 +210,7 @@
   },
   "imagePicker": {
     "inheritedFromPlace": "Inherited from location",
+    "inheritedFromScenes": "Inherited from scenes",
     "openInBilder": "Open in Images",
     "loadingIndex": "Loading image index…",
     "chooseFromPool": "Choose an image from the pool",

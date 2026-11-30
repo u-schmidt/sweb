@@ -42,6 +42,7 @@ interface Props {
   // dem Seitenkopf.
   compact?: boolean;
   placeCover?: string | null;
+  inheritedEventImages?: string[];
   // Hero-Variante: volle Breite, feste Banner-Höhe, Verlauf unten (Platz für
   // Titel-Overlay durch den Aufrufer) statt Raster daneben — für die
   // Story-Startseite. Schließt sich mit `compact` gegenseitig aus.
@@ -77,6 +78,7 @@ export default function ImagesSection({
   onLoading,
   compact = false,
   placeCover,
+  inheritedEventImages,
   hero = false,
   panel,
   aside,
@@ -337,6 +339,7 @@ export default function ImagesSection({
       );
     };
     const coverImg = coverHash ? resolve(coverHash) : undefined;
+    const inheritedEventImage = !coverHash && inheritedEventImages?.map(resolve).find(Boolean);
     const cover = coverHash && (
       coverImg ? (
         panel === "portrait" ? (
@@ -380,7 +383,12 @@ export default function ImagesSection({
     );
     return (
       <div className="space-y-1.5">
-        {panel === "wide" && cover}
+        {panel === "wide" && (inheritedEventImage ? (
+          <figure className="space-y-1">
+            <FramedImage hash={inheritedEventImage.hash} src={convertFileSrc(inheritedEventImage.thumb_path)} className="block h-28 w-full rounded-md border border-line object-cover" />
+            <figcaption className="text-[10px] text-ink-muted">{t("imagePicker.inheritedFromScenes")}</figcaption>
+          </figure>
+        ) : cover)}
         {panel === "portrait" && (
           <div className="flex items-start gap-3">
             {cover}

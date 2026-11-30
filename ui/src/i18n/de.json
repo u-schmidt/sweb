@@ -210,6 +210,7 @@
   },
   "imagePicker": {
     "inheritedFromPlace": "Übernommen vom Ort",
+    "inheritedFromScenes": "Übernommen aus den Szenen",
     "openInBilder": "In Bilder öffnen",
     "loadingIndex": "Lade Bild-Index…",
     "chooseFromPool": "Bild aus Pool wählen",

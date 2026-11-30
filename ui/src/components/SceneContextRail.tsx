@@ -37,7 +37,7 @@ import { EntityProfile, PanelSection, SceneProfile, SECTION, SectionLabel } from
 import { CharacterPathTab } from "./CharacterPathTab";
 import { useImagePool } from "../hooks/useImagePool";
 import { useImagePoolSettings } from "../hooks/imagePoolContext";
-import { coverOf } from "../lib/storyImages";
+import { coverOf, eventImage } from "../lib/storyImages";
 import { FramedImage } from "./ImageFrame";
 import type { Entity, Edge, PoolImage, TimelineItem } from "../types";
 
@@ -135,6 +135,16 @@ export function useKontextTab({
   // Direct links of what the panel shows, scenes in timeline order. A scene
   // shows focus, place and the people present as cards already.
   const sceneOrder = useMemo(() => (timeline ? flattenTimeline(timeline) : []), [timeline]);
+  const eventImages = useMemo(() => {
+    const byId = new Map(entities.map((entity) => [entity.id, entity]));
+    const images = new Map<string, NonNullable<ReturnType<typeof eventImage>>>();
+    for (const item of timeline ?? []) {
+      if (item.type !== "event") continue;
+      const image = eventImage(byId.get(item.id), item.scenes.map(({ id }) => id), byId);
+      if (image) images.set(item.id, image);
+    }
+    return images;
+  }, [entities, timeline]);
   const linkGroups = useMemo(
     () => (viewId ? entityLinkGroups(viewId, entities, edges, sceneOrder, viewIsScene ? ["focus", "present", "location", "event"] : []) : []),
     [viewId, entities, edges, sceneOrder, viewIsScene],
@@ -197,6 +207,7 @@ export function useKontextTab({
               <>
                 {showViewCard && <PanelSection label={t(`entity.${viewEntity.type}`, { defaultValue: viewEntity.type })}><EntityProfile
                   entity={viewEntity}
+                  inheritedEventImages={viewEntity.type === "event" && eventImages.get(viewEntity.id)?.inherited ? eventImages.get(viewEntity.id)?.hashes : undefined}
                   entities={entities}
                   onHop={hop}
                   colorClass={characterColors.get(viewEntity.id)}
@@ -208,7 +219,7 @@ export function useKontextTab({
                 /></PanelSection>}
                 <LinkGroups groups={linkGroups} onHop={hop} entities={entities} relationships={relationshipEditor} />
                 {derivedGroups.length > 0 && (
-                  <DerivedLinks groups={derivedGroups} onHop={hop} entities={entities} storyPath={storyPath} />
+                  <DerivedLinks groups={derivedGroups} onHop={hop} entities={entities} storyPath={storyPath} eventImages={eventImages} />
                 )}
               </>
             )}
@@ -252,6 +263,7 @@ export function useKontextTab({
     viewIsScene,
     linkGroups,
     derivedGroups,
+    eventImages,
     showViewCard,
     backLabel,
     relationError,
@@ -410,24 +422,39 @@ interface RelationshipActions {
 }
 
 function hasLinkThumbnail(entity: Entity) {
-  return entity.type === "character" || entity.type === "location";
+  return entity.type === "character" || entity.type === "location" || entity.type === "event";
 }
 
-function DerivedLinks({ groups, onHop, entities, storyPath }: {
+function DerivedLinks({ groups, onHop, entities, storyPath, eventImages }: {
   groups: DerivedGroup[];
   onHop: (id: string) => void;
   entities: Entity[];
   storyPath: string;
+  eventImages: ReadonlyMap<string, NonNullable<ReturnType<typeof eventImage>>>;
 }) {
   const { t } = useTranslation();
   const { imagePoolPath } = useImagePoolSettings();
-  const hasCovers = groups.some(({ items }) => items.some(({ entity }) => hasLinkThumbnail(entity) && coverOf(entity)));
+  const hashesByEntity = useMemo(() => {
+    const hashes = new Map<Entity, string[]>();
+    for (const { items } of groups) {
+      for (const { entity } of items) {
+        if (!hasLinkThumbnail(entity)) continue;
+        const eventHashes = entity.type === "event" ? eventImages.get(entity.id)?.hashes : undefined;
+        const cover = coverOf(entity);
+        if (eventHashes) hashes.set(entity, eventHashes);
+        else if (cover) hashes.set(entity, [cover]);
+      }
+    }
+    return hashes;
+  }, [eventImages, groups]);
+  const hasCovers = hashesByEntity.size > 0;
   const { resolve } = useImagePool(hasCovers ? imagePoolPath : "", hasCovers ? storyPath : "");
+  const resolveThumbnail = (entity: Entity) => hashesByEntity.get(entity)?.map(resolve).find(Boolean);
 
   return (
     <div className={SECTION}>
       <p className="text-[10px] text-ink-faint">{t("contextLinks.derivedHint")}</p>
-      <LinkGroups groups={groups} onHop={onHop} entities={entities} resolveThumbnail={resolve} />
+      <LinkGroups groups={groups} onHop={onHop} entities={entities} resolveThumbnail={resolveThumbnail} />
     </div>
   );
 }
@@ -438,7 +465,7 @@ function LinkGroups({ groups, onHop, entities, relationships, resolveThumbnail }
   entities: Entity[];
   // For a character: relationships can be removed and added here.
   relationships?: RelationshipActions | null;
-  resolveThumbnail?: (hash: string) => PoolImage | undefined;
+  resolveThumbnail?: (entity: Entity) => PoolImage | undefined;
 }) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -460,8 +487,7 @@ function LinkGroups({ groups, onHop, entities, relationships, resolveThumbnail }
                 const meta = ENTITY_TYPE_META[entity.type];
                 const Icon = meta?.icon;
                 const showThumbnail = !!resolveThumbnail && hasLinkThumbnail(entity);
-                const cover = showThumbnail ? coverOf(entity) : null;
-                const thumbnail = cover ? resolveThumbnail?.(cover) : undefined;
+                const thumbnail = showThumbnail ? resolveThumbnail?.(entity) : undefined;
                 const isPortrait = entity.type === "character";
                 const thumbnailShape = isPortrait ? "rounded-full" : "rounded";
                 // Scenes: where and in which chapter, as on the old Szenen tab.

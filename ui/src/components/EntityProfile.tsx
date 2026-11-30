@@ -313,6 +313,7 @@ function BoundSceneCard({ scene, entities, body, revision, bodies, revisions, st
 
 interface CardProps {
   entity: Entity;
+  inheritedEventImages?: string[];
   // For pickers in the fields (the place a place is part of).
   entities: Entity[];
   badge?: string;
@@ -340,7 +341,7 @@ export function EntityProfile(props: CardProps) {
   return <BoundEntityQuickCard key={JSON.stringify([props.storyPath, props.entity.id])} {...props} />;
 }
 
-function BoundEntityQuickCard({ entity, entities, body, revision, storyPath, onReload, onNavigateToEntity, onHop, colorClass, wide = false, extra }: CardProps) {
+function BoundEntityQuickCard({ entity, inheritedEventImages, entities, body, revision, storyPath, onReload, onNavigateToEntity, onHop, colorClass, wide = false, extra }: CardProps) {
   const { t } = useTranslation();
   const { draft, snapshot } = useEntityDraft({ storyPath, entityKey: entity.id, entity, body, revision, onReload });
   const pool = useImagePoolSettings();
@@ -461,6 +462,7 @@ function BoundEntityQuickCard({ entity, entities, body, revision, storyPath, onR
           name and fields; everything else gets a wide cover above them. */}
       <ImagesSection
         panel={entity.type === "character" ? "portrait" : "wide"}
+        inheritedEventImages={inheritedEventImages}
         aside={entity.type === "character" ? <div className="space-y-2">{headRow}{fieldRows}</div> : undefined}
         images={entity.images ?? []}
         imagePoolPath={pool.imagePoolPath}
