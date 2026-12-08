@@ -89,7 +89,7 @@ Status words: **idea** (nothing decided), **open question** (needs a decision fi
 
 | Item | Status | Notes |
 |---|---|---|
-| Minimal frontmatter edits | idea | Keep comments and formatting written in Obsidian when Sweb saves metadata. See ideas.md. |
+| Minimal frontmatter edits | built (2026-12-08) | Saves rewrite only changed entries; comments, spelling and line endings of the rest stay. See architecture.md, Saving. |
 | Field-wise metadata conflicts | idea | Only a change to the same field is a conflict. See ideas.md. |
 | Chat and agent | open question | Rarely used now; small tasks are faster by hand. Keep, slim down, or rethink? |
 | Going public | idea | README, screenshots and a way in for other people. |

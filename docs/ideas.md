@@ -16,10 +16,6 @@ Metadata forms (character, location, concept, chapter) would use explicit **Anwe
 
 Today any change to the file makes the whole file a conflict (decision 8). Field-wise comparison would remove most of those conflicts for metadata, at the cost of a second conflict model next to the text drafts.
 
-### Minimal frontmatter edits
-
-Rewrite only the lines of the changed fields, so untouched values keep their exact spelling (`1.10`, `0x1F`), comments and line endings; append new fields. Verify that the edited frontmatter parses to exactly the intended mapping, and fall back to full serialization when it does not (for example a multi-line value). This one is independent of the rest and would be useful on its own: today serialization can normalize formatting and drops YAML comments that someone wrote in Obsidian.
-
 ### Undo for the last change
 
 A header action "Metadaten rückgängig" / "Strukturänderung rückgängig" for the most recent change only. Before each change, a recovery record with the exact before/after contents of every touched file is written to a hidden folder in the story. Undo is offered only while the files still equal the recorded after-state, so a later edit is never silently overwritten.

@@ -9,6 +9,7 @@
 pub mod cache;
 pub mod cull;
 pub mod diff;
+mod frontmatter_edit;
 pub mod graph;
 pub mod image_frames;
 pub mod images;

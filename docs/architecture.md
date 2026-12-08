@@ -28,6 +28,7 @@ Story folder                           Markdown files, images/, private .git
 | Graph | `src/graph.rs` | Typed edges, timeline ordering, timeline validation |
 | Cache | `src/cache.rs` | Last parsed state of one story folder |
 | Writer | `src/writer.rs` | Entity creation, metadata saves, renames, splits, chain repointing |
+| Frontmatter edits | `src/frontmatter_edit.rs` | Rewrites only the changed frontmatter entries, with a full serialization as fallback |
 | Revisions | `src/revision.rs` | File revisions and guarded text saves |
 | Persistence | `src/persistence.rs` | All low-level file writes and the write lock |
 | Watcher | `src/watcher.rs` | Debounced file events |
@@ -92,7 +93,7 @@ Every save goes through `persistence.rs`, and one process-wide lock serializes t
 
 `update_entity` also accepts a body, which is used only to initialize an entity promoted from the glossary.
 
-Metadata saves merge schema-owned fields into the existing YAML mapping, so unknown custom keys survive. YAML comments and formatting may be normalized. Files without a closing `---` are refused.
+Metadata saves merge schema-owned fields into the existing YAML mapping, so unknown custom keys survive. Only the top-level entries whose value changed are rewritten: untouched entries keep their exact text, comment lines between entries and the file's line endings stay, removed entries lose their lines and new ones are appended. The edited block is parsed again and must read as exactly the intended mapping; where that is not possible (anchors, a flow mapping at the top level, duplicate keys), the whole block is serialized as before. A comment inside a changed entry goes with its old value. Files without a closing `---` are refused.
 
 ### File writes
 

@@ -1,6 +1,6 @@
 use crate::write_error::WriteError;
 use crate::model::Entity;
-use crate::{parser, persistence};
+use crate::{frontmatter_edit, parser, persistence};
 use std::path::{Path, PathBuf};
 
 // ============ Writer ============
@@ -144,25 +144,19 @@ pub fn write_scene_version(root: &Path, entity: &Entity, body: &str) -> Result<P
     write_entity(root, entity, body)
 }
 
-// Schreibt die Entity + Body in eine bekannte Datei (kein Lookup nötig).
-// Schema-Felder werden ersetzt, eigene YAML-Felder bleiben erhalten.
-// Retain custom YAML keys from disk, while replacing/removing fields owned by the schema.
-// YAML formatting/comments may be normalized; custom values are preserved semantically.
-fn render_entity(path: &Path, entity: &Entity, body: &str) -> Result<String, String> {
-    let mut mapping = match std::fs::read_to_string(path) {
-        Ok(content) => match parser::extract_frontmatter(&content) {
-            Some(frontmatter) => {
-                frontmatter_parts(&content)?;
-                let existing = parser::parse_entity(&frontmatter)?;
-                if !same_identity(&existing, entity) || existing.entity_type() != entity.entity_type() {
-                    return Err(format!("Identität von {} stimmt nicht mit dem Update überein", path.display()));
-                }
-                serde_yaml::from_str::<serde_yaml::Mapping>(&frontmatter).map_err(|e| e.to_string())?
+// The frontmatter an entity save leaves: schema-owned fields replaced or removed, custom YAML
+// keys from disk kept. `existing` is the file's current text, if it exists.
+fn desired_frontmatter(path: &Path, existing: Option<&str>, entity: &Entity) -> Result<serde_yaml::Mapping, String> {
+    let mut mapping = match existing.map(|content| (content, parser::extract_frontmatter(content))) {
+        Some((content, Some(frontmatter))) => {
+            frontmatter_parts(content)?;
+            let existing = parser::parse_entity(&frontmatter)?;
+            if !same_identity(&existing, entity) || existing.entity_type() != entity.entity_type() {
+                return Err(format!("Identität von {} stimmt nicht mit dem Update überein", path.display()));
             }
-            None => serde_yaml::Mapping::new(),
-        },
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_yaml::Mapping::new(),
-        Err(e) => return Err(format!("{}: {e}", path.display())),
+            serde_yaml::from_str::<serde_yaml::Mapping>(&frontmatter).map_err(|e| e.to_string())?
+        }
+        _ => serde_yaml::Mapping::new(),
     };
     let common = ["type", "id", "title", "story", "created", "status", "tags"];
     let fields: &[&str] = match entity {
@@ -197,7 +191,20 @@ fn render_entity(path: &Path, entity: &Entity, body: &str) -> Result<String, Str
         }
     }
     mapping.extend(updated);
-    let yaml = serde_yaml::to_string(&mapping).map_err(|e| format!("Frontmatter konnte nicht generiert werden: {e}"))?;
+    Ok(mapping)
+}
+
+// Schreibt die Entity + Body in eine bekannte Datei (kein Lookup nötig).
+// Schema-Felder werden ersetzt, eigene YAML-Felder bleiben erhalten. Only changed fields are
+// rewritten; untouched entries keep their text and comments (see frontmatter_edit.rs).
+fn render_entity(path: &Path, entity: &Entity, body: &str) -> Result<String, String> {
+    let existing = match std::fs::read_to_string(path) {
+        Ok(content) => Some(content),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    };
+    let mapping = desired_frontmatter(path, existing.as_deref(), entity)?;
+    let yaml = frontmatter_edit::edit(lf_yaml(existing.as_deref().unwrap_or("")), &mapping)?;
     let mut content = String::from("---\n");
     content.push_str(&yaml);
     content.push_str("---\n");
@@ -232,8 +239,8 @@ fn render_metadata(path: &Path, entity: &Entity) -> Result<(String, String), Wri
     let original = std::fs::read_to_string(path).map_err(|error| WriteError::io(path, error))?;
     let offset = parser::body_offset(&original)
         .ok_or_else(|| WriteError::InvalidFrontmatter { path: path.display().to_string() })?;
-    let frontmatter = render_entity(path, entity, "")?;
-    let content = format!("{frontmatter}{}", &original[offset..]);
+    let mapping = desired_frontmatter(path, Some(&original), entity)?;
+    let content = render_mapping(&original, &mapping, &original[offset..])?;
     Ok((original, content))
 }
 
@@ -353,9 +360,28 @@ fn frontmatter_parts(content: &str) -> Result<(serde_yaml::Mapping, &str), Strin
     Ok((mapping, &content[offset..]))
 }
 
-fn render_mapping(mapping: &serde_yaml::Mapping, body: &str) -> Result<String, String> {
-    let yaml = serde_yaml::to_string(mapping).map_err(|e| e.to_string())?;
+// `content` with its frontmatter changed to read as `mapping` and `body` after the closing
+// delimiter. Delimiters, line endings and untouched entries stay as they are.
+fn render_mapping(content: &str, mapping: &serde_yaml::Mapping, body: &str) -> Result<String, String> {
+    let range = frontmatter_edit::yaml_range(content).ok_or("Kein abgeschlossenes Frontmatter")?;
+    let offset = parser::body_offset(content).ok_or("Kein abgeschlossenes Frontmatter")?;
+    let yaml = frontmatter_edit::edit(&content[range.clone()], mapping)?;
+    Ok(format!("{}{yaml}{}{body}", &content[..range.start], &content[range.end..offset]))
+}
+
+// A new file whose frontmatter starts from `template`'s, written with LF line endings like the
+// rest of a file Sweb creates.
+fn render_new(template: &str, mapping: &serde_yaml::Mapping, body: &str) -> Result<String, String> {
+    let yaml = frontmatter_edit::edit(lf_yaml(template), mapping)?;
     Ok(format!("---\n{yaml}---\n{body}"))
+}
+
+// The frontmatter text of `content` when it can be carried into an LF file, else nothing.
+fn lf_yaml(content: &str) -> &str {
+    frontmatter_edit::yaml_range(content)
+        .map(|range| &content[range])
+        .filter(|yaml| !yaml.contains('\r'))
+        .unwrap_or("")
 }
 
 fn set_frontmatter_field(path: &Path, field: &str, value: &str) -> Result<(), String> {
@@ -364,7 +390,7 @@ fn set_frontmatter_field(path: &Path, field: &str, value: &str) -> Result<(), St
     let key = serde_yaml::Value::String(field.into());
     if value.is_empty() { mapping.remove(&key); }
     else { mapping.insert(key, serde_yaml::Value::String(value.into())); }
-    persistence::write(path, render_mapping(&mapping, body)?).map_err(|e| format!("{}: {e}", path.display()))
+    persistence::write(path, render_mapping(&content, &mapping, body)?).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 // Ändert das `timeline-after`-Feld einer Datei auf einen neuen Wert.
@@ -607,7 +633,7 @@ pub fn update_event(
     let importance_key = serde_yaml::Value::String("importance".into());
     if let Some(value) = importance { frontmatter.insert(importance_key, serde_yaml::to_value(value).map_err(|e| e.to_string())?); }
     else { frontmatter.remove(&importance_key); }
-    let new_content = render_mapping(&frontmatter, original_body)?;
+    let new_content = render_mapping(&content, &frontmatter, original_body)?;
     persistence::write(path, new_content)
         .map_err(|error| WriteError::io(path, error))?;
 
@@ -1441,11 +1467,11 @@ pub fn split_scene(
     // Ein festes Datum gehört zur ursprünglichen Szene; die neue hängt an ihr.
     scene_fm.remove(str_value("date"));
     if !new_focus.is_empty() { scene_fm.insert(str_value("focus"), str_value(new_focus)); }
-    let new_scene = render_mapping(&scene_fm, &format!("\n# {new_title}\n"))?;
+    let new_scene = render_new(&scene_original, &scene_fm, &format!("\n# {new_title}\n"))?;
 
     let (mut version_fm, _) = frontmatter_parts(&version_original)?;
     version_fm.insert(str_value("scene"), str_value(new_id));
-    let new_version = render_mapping(&version_fm, &format!("\n# Version {version_id}\n\n## Beats\n\n{beats}\n\n## Ausformulierung\n\n{moved}\n"))?;
+    let new_version = render_new(&version_original, &version_fm, &format!("\n# Version {version_id}\n\n## Beats\n\n{beats}\n\n## Ausformulierung\n\n{moved}\n"))?;
 
     let scene_path = target_dir(root, "scene")?.join(format!("{new_id}.md"));
     let version_path = target_dir(root, "scene-version")?.join(format!("{new_id}_{version_id}.md"));
@@ -1500,7 +1526,7 @@ fn with_fields(content: &str, fields: &[(&str, serde_yaml::Value)], old_heading:
         mapping.insert(serde_yaml::Value::String((*key).into()), value.clone());
     }
     let new_body = replace_heading(body, 0, old_heading, new_heading);
-    render_mapping(&mapping, new_body.as_deref().unwrap_or(body))
+    render_mapping(content, &mapping, new_body.as_deref().unwrap_or(body))
 }
 
 // Ersetzt die erste nichtleere Body-Zeile, wenn sie genau der alten Überschrift
@@ -3733,6 +3759,35 @@ mod tests {
     }
 
     #[test]
+    fn metadata_saves_change_only_the_changed_lines() {
+        let dir = safety_dir("minimal-metadata"); let path = dir.join("tom.md");
+        let before = "---\ntype: character\nid: tom\ntitle: \"Tom\"   # shown in lists\n# Obsidian notes\nrank: 1.10\naliases: [t, tommy]\nimages: []\nrelationships: []\n---\nBody\n";
+        std::fs::write(&path, before).unwrap();
+        let mut entity = parser::load_one(&path).unwrap().entity;
+        let Entity::Character(c) = &mut entity else { panic!() };
+        c.role = Some("Reisender".into());
+        write_entity_metadata_to(&path, &entity).unwrap();
+        let after = std::fs::read_to_string(&path).unwrap();
+        // Every line of the old block is still there, in its place; only new fields follow.
+        let old_block = &before[..before.find("---\nBody").unwrap()];
+        assert!(after.starts_with(old_block), "{after}");
+        assert!(after.contains("\nrole: Reisender\n") && after.ends_with("---\nBody\n"), "{after}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn event_updates_keep_crlf_and_untouched_fields() {
+        let dir = safety_dir("minimal-event"); let path = dir.join("fest.md");
+        std::fs::write(&path, "---\r\ntype: event\r\nid: fest\r\ntitle: Fest\r\n# planned\r\nimportance: 3\r\ncategory: Feier\r\nmood: 'heiter'\r\n---\r\nText\r\n").unwrap();
+        update_event(&dir, &path, "Großes Fest", "", "", "", Some(3), "Feier", "").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "---\r\ntype: event\r\nid: fest\r\ntitle: Großes Fest\r\n# planned\r\nimportance: 3\r\ncategory: Feier\r\nmood: 'heiter'\r\n---\r\nText\r\n"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn metadata_writes_keep_the_exact_text_on_disk() {
         let dir = safety_dir("metadata-text"); let a = dir.join("a.md"); let b = dir.join("b.md");
         std::fs::write(&a, "---\ntype: character\nid: a\ntitle: A\n---\r\n\r\n  newer text on disk  \r\n\r\n").unwrap();
@@ -3745,7 +3800,8 @@ mod tests {
         };
         write_entity_metadata_to(&a, &rename(&a, "A2")).unwrap();
         let saved = std::fs::read_to_string(&a).unwrap();
-        assert!(saved.contains("title: A2") && saved.ends_with("---\n\r\n  newer text on disk  \r\n\r\n"));
+        // The closing delimiter keeps its own line ending as well.
+        assert!(saved.contains("title: A2") && saved.ends_with("\n---\r\n\r\n  newer text on disk  \r\n\r\n"));
         write_entities_metadata_batch(&dir, &[rename(&a, "A3"), rename(&b, "B2")]).unwrap();
         assert!(std::fs::read_to_string(&a).unwrap().ends_with("\r\n  newer text on disk  \r\n\r\n"));
         let saved = std::fs::read_to_string(&b).unwrap();
