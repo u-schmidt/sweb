@@ -44,6 +44,7 @@ function harness(writeOverride, reloadOverride) {
     'react-i18next': { useTranslation: () => ({ t: key => key }) },
     '../lib/manuscriptChapter': load('lib/manuscriptChapter.ts', { './sceneVersion': fields }),
     '../lib/outlineMove': load('lib/outlineMove.ts', { './slugify': load('lib/slugify.ts') }),
+    '../lib/metadataSave': load('lib/metadataSave.ts'),
     '../runtime/tauri': { invoke: async (command, args) => {
       assert.equal(command, 'update_entities_batch');
       writes.push(args);
@@ -75,6 +76,15 @@ test('remove and undo write only metadata and preserve edits made after removal'
   assert.equal(h.render().pendingUndo, null);
   assert.equal(h.writes.length, 2);
   assert.ok(h.writes.every(w => w.updates.every(u => !('body' in u) && u.entity.type !== 'scene-version')));
+});
+
+test('each batch entry carries the entity it was planned from', async () => {
+  const h = harness();
+  const before = h.scene();
+  await h.render().removeScene('a', 'one');
+  const [write] = h.writes;
+  assert.ok(write.updates.every(u => u.base && u.base.type === u.entity.type && u.base.id === u.entity.id));
+  assert.equal(write.updates.find(u => u.entity.id === 'a').base, before);
 });
 
 test('closing the notice drops the undo offer without writing anything', async () => {

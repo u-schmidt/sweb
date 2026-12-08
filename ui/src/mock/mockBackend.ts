@@ -430,6 +430,21 @@ function diffMockEntities(
   return result;
 }
 
+// Mirrors writer::merge_changes: with a base only the fields base -> entity changed are taken;
+// a changed field the stored entity holds with a third value refuses the save.
+function mergeBased(current: AnyEntity, entity: AnyEntity, base: AnyEntity | undefined): AnyEntity {
+  if (!base) return { ...entity };
+  const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  const keys = [...new Set([...Object.keys(base), ...Object.keys(entity)])]
+    .filter((key) => !same((base as Record<string, unknown>)[key], (entity as Record<string, unknown>)[key]));
+  const get = (e: AnyEntity, key: string) => (e as Record<string, unknown>)[key];
+  const fields = keys.filter((key) => !same(get(current, key), get(base, key)) && !same(get(current, key), get(entity, key)));
+  if (fields.length > 0) throw { code: "fields_changed", path: `/mock/story/${entity.id}.md`, fields };
+  const merged: Record<string, unknown> = { ...current };
+  for (const key of keys) merged[key] = get(entity, key);
+  return merged as AnyEntity;
+}
+
 function findIndex(target: AnyEntity): number {
   return entities.findIndex(
     (e) =>
@@ -892,7 +907,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       const entity = args.entity as AnyEntity;
       const idx = findIndex(entity);
       if (idx === -1) throw { code: "entity_not_found", id: entity.id };
-      entities[idx] = { ...entity };
+      entities[idx] = mergeBased(entities[idx], entity, args.base as AnyEntity | undefined);
       // Wie im Backend: ohne body bleibt der Text unangetastet (Metadaten-Save).
       if (typeof args.body === "string") bodies[bodyKey(entity)] = args.body;
       const ts = nowTs();
@@ -907,7 +922,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     // Ziel-Entities werden VOR dem ersten Schreiben aufgelöst; fehlt eine,
     // wird die gesamte Charge abgelehnt, bevor irgendetwas geändert wurde.
     case "update_entities_batch": {
-      const updates = args.updates as { entity: AnyEntity }[];
+      const updates = args.updates as { entity: AnyEntity; base?: AnyEntity }[];
       const seen = new Set<number>();
       const indices = updates.map(({ entity }) => {
         const idx = findIndex(entity);
@@ -920,8 +935,10 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       const snapshotBodies = { ...bodies };
       const snapshotModifiedAt = { ...modifiedAt };
       try {
+        // Every entry is merged (and may refuse) before the first one is stored.
+        const merged = updates.map(({ entity, base }, i) => mergeBased(entities[indices[i]], entity, base));
         updates.forEach(({ entity }, i) => {
-          entities[indices[i]] = { ...entity };
+          entities[indices[i]] = merged[i];
           modifiedAt[bodyKey(entity)] = nowTs();
         });
       } catch (e) {
@@ -1137,9 +1154,24 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     }
 
     case "update_event": {
-      const { id, title, description, after, date, importance, category, status } = args;
+      const { id } = args;
       const ev = entities.find((e) => e.type === "event" && e.id === id);
       if (!ev) throw { code: "entity_not_found", id };
+      // Mirrors writer::update_event_fields: with the form's opening state only changed fields
+      // are taken, and a changed field stored with a third value refuses the save.
+      const current = { title: ev.title, description: ev.description, after: ev.timeline_after, date: ev.date, importance: ev.importance, category: ev.category, status: ev.status };
+      const keys = ["title", "description", "after", "date", "importance", "category", "status"] as const;
+      const yamlKey = { title: "title", description: "description", after: "timeline-after", date: "date", importance: "importance", category: "category", status: "status" };
+      const norm = (key: string, value: unknown) => key === "importance" ? String(value ?? 3) : String(value ?? "").trim();
+      const base = args.base as Record<string, unknown> | undefined;
+      const fields: Record<string, unknown> = { ...args };
+      if (base) {
+        const changed = keys.filter((key) => norm(key, base[key]) !== norm(key, args[key]));
+        const conflicts = changed.filter((key) => norm(key, current[key]) !== norm(key, base[key]) && norm(key, current[key]) !== norm(key, args[key]));
+        if (conflicts.length > 0) throw { code: "fields_changed", path: `/mock/story/${id}.md`, fields: conflicts.map((key) => yamlKey[key]) };
+        for (const key of keys) if (!changed.includes(key)) fields[key] = current[key];
+      }
+      const { title, description, after, date, importance, category, status } = fields as Record<string, any>;
       repointSuccessor(id, ev.timeline_after); // alte Position schließen
       const newSuccessor = after ? entities.find((e) => e.type === "event" && e.timeline_after === after) : null;
       ev.title = title;

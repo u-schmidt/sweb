@@ -171,7 +171,7 @@ export function useKontextTab({
   async function writeRelationships(owner: Entity, relationships: NonNullable<Entity["relationships"]>): Promise<boolean> {
     setRelationError(null);
     try {
-      await invoke("update_entity", { path: storyPath, entity: { ...owner, relationships } });
+      await invoke("update_entity", { path: storyPath, entity: { ...owner, relationships }, base: owner });
       await onReload();
       return true;
     } catch (e) {

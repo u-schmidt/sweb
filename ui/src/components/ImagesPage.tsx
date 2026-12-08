@@ -285,7 +285,7 @@ export default function ImagesPage({ imagePoolPath, storyPath, reloadSignal, onP
     setSaveError(null);
     setCopyError(null);
     try {
-      await invoke("update_entity", { path: storyPath, entity: { ...entity, images: next } });
+      await invoke("update_entity", { path: storyPath, entity: { ...entity, images: next }, base: entity });
       await onReload();
       return true;
     } catch (e) {

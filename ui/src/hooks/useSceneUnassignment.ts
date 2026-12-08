@@ -4,6 +4,7 @@ import type { Entity } from "../types";
 import { invoke } from "../runtime/tauri";
 import { resolveChapterScenes } from "../lib/manuscriptChapter";
 import { planSceneMove, planSceneUnassignment } from "../lib/outlineMove";
+import { withBases } from "../lib/metadataSave";
 
 // Undo plans a fresh move against current metadata, so later title/order edits
 // are preserved instead of restoring stale entity snapshots.
@@ -36,7 +37,7 @@ export function useSceneUnassignment(entities: Entity[], storyPath: string, onRe
       const at = source?.sceneIds.indexOf(sceneId) ?? -1;
       const updates = planSceneUnassignment(chapters, scenes, sceneId);
       if (!source || !scene || at < 0 || !updates) return;
-      await invoke("update_entities_batch", { path: storyPath, updates });
+      await invoke("update_entities_batch", { path: storyPath, updates: withBases(updates, entities) });
       setUndo({ path: storyPath, sceneId, title: scene.title, chapterId, beforeId: source.sceneIds[at + 1] ?? null });
       await onReload();
     });
@@ -55,7 +56,7 @@ export function useSceneUnassignment(entities: Entity[], storyPath: string, onRe
       }
       const updates = planSceneMove(chapters, scenes, sceneId, chapterId, beforeId);
       if (!updates) return;
-      await invoke("update_entities_batch", { path: storyPath, updates });
+      await invoke("update_entities_batch", { path: storyPath, updates: withBases(updates, entities) });
       setUndo(null);
       await onReload();
     });

@@ -827,6 +827,7 @@
     "timeline_cycle": "Die Position nach „{{id}}“ würde einen Kreis in der Timeline erzeugen. Wähle eine andere Position.",
     "invalid_frontmatter": "Der Metadatenblock ist unvollständig: {{path}}",
     "file_changed": "Die Datei wurde in der Zwischenzeit geändert. Lade die Story neu und versuche es erneut.",
+    "fields_changed": "Nicht gespeichert: {{fields}} wurde inzwischen an anderer Stelle geändert. Prüfe den aktuellen Stand und nimm deine Änderung bei Bedarf noch einmal vor.",
     "permission_denied": "Der Zugriff auf diese Datei wurde verweigert: {{path}}",
     "duplicate_batch_entry": "„{{id}}“ ist in diesem Speichervorgang mehrfach enthalten.",
     "write_failed": "Die Änderung konnte nicht gespeichert werden. Technische Details stehen in der Konsole.",

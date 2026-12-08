@@ -26,6 +26,7 @@ import { statusStage } from "../lib/statusMeta";
 import { slugify } from "../lib/slugify";
 import { useEscapeKey } from "../hooks/useEscapeKey";
 import { usePublishSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
+import { withBases } from "../lib/metadataSave";
 
 interface Props {
   entities: Entity[];
@@ -264,7 +265,7 @@ export default function ChaptersPage({ entities, bodies, revisions, storyPath, s
         ...toAssign.map((s) => ({ entity: { ...s, chapter: selected.id } })),
         ...toUnassign.map((s) => ({ entity: { ...s, chapter: undefined } })),
       ];
-      await invoke("update_entities_batch", { path: storyPath, updates });
+      await invoke("update_entities_batch", { path: storyPath, updates: withBases(updates, entities) });
       await onReload();
     } catch (e) {
       setError(String(e));

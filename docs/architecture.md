@@ -87,11 +87,21 @@ Every save goes through `persistence.rs`, and one process-wide lock serializes t
 | Save | Command | Changes | Protection |
 |---|---|---|---|
 | Text | `update_entity_body` | Body only, frontmatter stays byte for byte | Mandatory expected revision |
-| Metadata | `update_entity` without body | Frontmatter only, body stays byte for byte | File must not change between read and write |
-| Metadata batch | `update_entities_batch` | Frontmatter of several files | Every file is checked before and during the batch |
+| Metadata | `update_entity` without body | Changed fields only, body stays byte for byte | Field-wise against the entity the UI read; file must not change between read and write |
+| Metadata batch | `update_entities_batch` | Changed fields of several files | Field-wise per entry; every file is checked before and during the batch |
 | Creation | `create_*` commands | New files | Exclusive creation, never overwrites |
 
 `update_entity` also accepts a body, which is used only to initialize an entity promoted from the glossary.
+
+### Field-wise metadata saves
+
+A metadata save sends the entity it wants and the entity as the UI read it (`base`, built in `ui/src/lib/metadataSave.ts`). The backend writes only the fields that differ between the two; every other field keeps what the file holds now, even a value changed by an agent or editor that the UI has not loaded yet. A changed field that the file holds with a third value refuses the save with `fields_changed`, naming the fields, and nothing is written. The same change on both sides is no conflict. Lists such as `images`, `order` or `relationships` count as one field.
+
+The event form saves through `update_event` with the fields it opened with as `base`, and follows the same rule (a missing importance counts as 3, as the form shows it).
+
+The check runs before any side effect: a refused scene, chapter or event save repoints no neighbour in the chain, and a batch writes no file. A save without `base` (an entity created a moment ago) writes all schema fields as before.
+
+### Frontmatter text
 
 Metadata saves merge schema-owned fields into the existing YAML mapping, so unknown custom keys survive. Only the top-level entries whose value changed are rewritten: untouched entries keep their exact text, comment lines between entries and the file's line endings stay, removed entries lose their lines and new ones are appended. The edited block is parsed again and must read as exactly the intended mapping; where that is not possible (anchors, a flow mapping at the top level, duplicate keys), the whole block is serialized as before. A comment inside a changed entry goes with its old value. Files without a closing `---` are refused.
 

@@ -132,6 +132,7 @@ export default function EventModal({ storyPath, storySlug, items, scenes, editin
         await invoke("update_entity", {
           path: storyPath,
           entity: { ...scene, event: editing.id },
+          base: scene,
         });
       }
       for (const sceneId of removed) {
@@ -140,6 +141,7 @@ export default function EventModal({ storyPath, storySlug, items, scenes, editin
         await invoke("update_entity", {
           path: storyPath,
           entity: { ...scene, event: undefined },
+          base: scene,
         });
       }
       setAttachedSceneIds(ids);
@@ -234,6 +236,16 @@ export default function EventModal({ storyPath, storySlug, items, scenes, editin
           importance,
           category: category.trim(),
           status,
+          // The form as it opened: only fields changed here are written (writer::update_event_fields).
+          base: {
+            title: editing.title,
+            description: editing.type === "event" ? editing.description : "",
+            after: editing.after,
+            date: editing.date,
+            importance: editing.importance,
+            category: editing.category,
+            status: editing.status,
+          },
         });
       } else {
         await invoke("create_event", {

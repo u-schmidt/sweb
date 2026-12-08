@@ -827,6 +827,7 @@
     "timeline_cycle": "Placing this entry after “{{id}}” would create a loop on the timeline. Choose a different position.",
     "invalid_frontmatter": "The metadata block is incomplete: {{path}}",
     "file_changed": "The file changed in the meantime. Reload the story and try again.",
+    "fields_changed": "Not saved: {{fields}} changed elsewhere in the meantime. Check the current state and make your change again if you still want it.",
     "permission_denied": "Access was denied to this file: {{path}}",
     "duplicate_batch_entry": "“{{id}}” is included more than once in this save operation.",
     "write_failed": "The change could not be saved. Technical details are available in the console.",

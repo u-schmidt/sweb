@@ -196,7 +196,7 @@ function BoundSceneCard({ scene, entities, body, revision, bodies, revisions, st
     setError(null);
     try {
       if (!await draft.flush()) throw new Error(t("sceneContext.saveDraftFirst"));
-      await invoke("update_entity", { path: storyPath, entity: { ...scene, ...patch } });
+      await invoke("update_entity", { path: storyPath, entity: { ...scene, ...patch }, base: scene });
       await onReload();
     } catch (e) {
       setError(String(e));
@@ -362,7 +362,7 @@ function BoundEntityQuickCard({ entity, inheritedEventImages, entities, body, re
     setError(null);
     try {
       if (!await draft.flush()) throw new Error(t("sceneContext.saveDraftFirst"));
-      await invoke("update_entity", { path: storyPath, entity: { ...entity, ...patch } });
+      await invoke("update_entity", { path: storyPath, entity: { ...entity, ...patch }, base: entity });
       await onReload();
     } catch (e) {
       setError(String(e));

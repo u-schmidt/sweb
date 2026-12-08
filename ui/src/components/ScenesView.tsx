@@ -284,6 +284,7 @@ export default function ScenesView({
       await invoke("update_entity", {
         path: storyPath,
         entity: updated,
+        base: selected,
       });
       setSceneDrafts({});
       setEditingScene(false);
@@ -302,6 +303,7 @@ export default function ScenesView({
       await invoke("update_entity", {
         path: storyPath,
         entity: { ...selected, images: newImages },
+        base: selected,
       });
       await onReload();
     } catch (e) {
@@ -420,6 +422,7 @@ export default function ScenesView({
       await invoke("update_entity", {
         path: storyPath,
         entity: { ...selected, "selected-version": next },
+        base: selected,
       });
       await onReload();
     } catch (e) {
@@ -436,6 +439,7 @@ export default function ScenesView({
       await invoke("update_entity", {
         path: storyPath,
         entity: { ...effectiveVersion, status, type: "scene-version" },
+        base: effectiveVersion,
       });
       await onReload();
     } catch (e) {

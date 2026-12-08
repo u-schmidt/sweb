@@ -6,15 +6,9 @@ Ideas that are not built yet, with enough context to pick them up later. The ove
 
 In October 2026 a branch explored a much stricter save model (four commits, about 3,500 lines). It never reached `main`, and `main` has since moved a different way: in-place writes, whole-file hash conflicts and Git checkpoints as the recovery path (decisions 5, 6 and 10). The code would no longer apply. The ideas below are what was worth keeping.
 
-### Field-wise metadata apply
+### Conflict view in metadata forms
 
-Metadata forms (character, location, concept, chapter) would use explicit **Anwenden** / **Abbrechen** instead of autosave. Apply sends the form's opening state and the proposed state; the backend compares only the changed fields with the file on disk.
-
-- A newer body or an edit to an unrelated field survives. Only a concurrent change to the *same* field is a conflict.
-- On a conflict the form shows the current value beside the draft, with "take current state, keep my edits": edited fields stay, untouched fields refresh.
-- Lists such as images and relationships count as one field.
-
-Today any change to the file makes the whole file a conflict (decision 8). Field-wise comparison would remove most of those conflicts for metadata, at the cost of a second conflict model next to the text drafts.
+Field-wise metadata saves are built (see architecture.md): only a different change to the same field refuses a save, with a message naming the field. What is left of the October idea is the form side: explicit **Anwenden** / **Abbrechen** instead of saving on Fertig, and on a conflict the current value beside the draft, with "take current state, keep my edits" (edited fields stay, untouched fields refresh). The message names fields by their YAML key (`role`), not by the form's label.
 
 ### Undo for the last change
 

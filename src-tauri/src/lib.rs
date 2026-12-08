@@ -1042,10 +1042,13 @@ fn create_event(state: State<'_, AppState>, path: String, id: String, story: Str
 // Aktualisiert das Frontmatter eines bestehenden Events (Body bleibt erhalten).
 // Findet die Event-Datei über ihre ID im Story-Root.
 #[tauri::command]
-fn update_event(state: State<'_, AppState>, path: String, id: String, title: String, description: String, after: String, date: String, importance: Option<u8>, category: String, status: String) -> Result<(), WriteError> {
+// `base` holds the form's fields as it opened; with it only the fields changed in the form are
+// written (see writer::update_event_fields).
+fn update_event(state: State<'_, AppState>, path: String, id: String, title: String, description: String, after: String, date: String, importance: Option<u8>, category: String, status: String, base: Option<sweb::writer::EventFields>) -> Result<(), WriteError> {
     let root = PathBuf::from(&path);
     let event_path = sweb::writer::resolve_id_path(&root, &id, "event")?;
-    let result = sweb::writer::update_event(&root, &event_path, &title, &description, &after, &date, importance, &category, &status);
+    let wanted = sweb::writer::EventFields { title, description, after, date, importance, category, status };
+    let result = sweb::writer::update_event_fields(&root, &event_path, &wanted, base.as_ref());
     // Bei Erfolg präzise patchen (die Funktion meldet exakt, was sie
     // angefasst hat); bei einem Fehler mittendrin (z.B. Schritt 1 hat schon
     // eine Nachbar-Datei geschrieben, bevor Schritt 2 scheitert) ist nicht
@@ -1579,7 +1582,7 @@ fn thumbnail_dir_path(app: &tauri::AppHandle) -> Option<PathBuf> {
 // kompletten `load_story`-Reload auszulösen, nur um diesen einen Zeitstempel
 // zu bekommen.
 #[tauri::command]
-fn update_entity(state: State<'_, AppState>, path: String, entity: Entity, body: Option<String>) -> Result<String, WriteError> {
+fn update_entity(state: State<'_, AppState>, path: String, entity: Entity, body: Option<String>, base: Option<Entity>) -> Result<String, WriteError> {
     let root = PathBuf::from(&path);
 
     // In eine Closure gefasst: sammelt alle berührten Pfade (für den
@@ -1587,51 +1590,63 @@ fn update_entity(state: State<'_, AppState>, path: String, entity: Entity, body:
     let result: Result<(String, Vec<PathBuf>), WriteError> = (|| {
         let target = sweb::writer::resolve_entity_path(&root, &entity)?;
         let mut touched = Vec::new();
+        // With the entity as the UI read it, only the fields it changed are written. A conflict
+        // on one of them must refuse the save before a neighbour is repointed.
+        if let Some(base) = &base {
+            sweb::writer::check_metadata_update(&target, base, &entity)?;
+        }
+        let chain_changed = |old: Option<&str>, new: Option<&str>| base.is_none() || old != new;
 
         // Auto-Repoint für Scene-Kette: alten timeline-after lesen, mit neuem
         // vergleichen, bei Änderung repointen — bevor die neue Entity geschrieben wird.
         if let Entity::Scene(ref scene) = entity {
-            let scene_id = &scene.common.id;
-            let new_after = scene.timeline_after.as_deref().unwrap_or("");
-            // Alten timeline-after aus der Datei lesen.
-            let old_after = {
-                if let Some(le) = sweb::parser::load_one(&target)
-                {
-                    match le.entity {
-                        Entity::Scene(s) => s.timeline_after.as_deref().unwrap_or("").to_string(),
-                        _ => String::new(),
+            let based_after = match &base { Some(Entity::Scene(b)) => b.timeline_after.as_deref(), _ => None };
+            if chain_changed(based_after, scene.timeline_after.as_deref()) {
+                let scene_id = &scene.common.id;
+                let new_after = scene.timeline_after.as_deref().unwrap_or("");
+                // Alten timeline-after aus der Datei lesen.
+                let old_after = {
+                    if let Some(le) = sweb::parser::load_one(&target)
+                    {
+                        match le.entity {
+                            Entity::Scene(s) => s.timeline_after.as_deref().unwrap_or("").to_string(),
+                            _ => String::new(),
+                        }
+                    } else {
+                        String::new()
                     }
-                } else {
-                    String::new()
-                }
-            };
-            touched.extend(sweb::writer::repoint_scene_timeline(&root, scene_id, &old_after, new_after)?);
+                };
+                touched.extend(sweb::writer::repoint_scene_timeline(&root, scene_id, &old_after, new_after)?);
+            }
         }
 
         // Auto-Repoint für Kapitel-Kette: alten `after` lesen, mit neuem vergleichen,
         // bei Änderung repointen — bevor die neue Entity geschrieben wird.
         if let Entity::Chapter(ref chapter) = entity {
-            let chapter_id = &chapter.common.id;
-            let new_after = chapter.after.as_deref().unwrap_or("");
-            let old_after = {
-                if let Some(le) = sweb::parser::load_one(&target)
-                {
-                    match le.entity {
-                        Entity::Chapter(c) => c.after.as_deref().unwrap_or("").to_string(),
-                        _ => String::new(),
+            let based_after = match &base { Some(Entity::Chapter(b)) => b.after.as_deref(), _ => None };
+            if chain_changed(based_after, chapter.after.as_deref()) {
+                let chapter_id = &chapter.common.id;
+                let new_after = chapter.after.as_deref().unwrap_or("");
+                let old_after = {
+                    if let Some(le) = sweb::parser::load_one(&target)
+                    {
+                        match le.entity {
+                            Entity::Chapter(c) => c.after.as_deref().unwrap_or("").to_string(),
+                            _ => String::new(),
+                        }
+                    } else {
+                        String::new()
                     }
-                } else {
-                    String::new()
-                }
-            };
-            touched.extend(sweb::writer::repoint_chapter_timeline(&root, chapter_id, &old_after, new_after)?);
+                };
+                touched.extend(sweb::writer::repoint_chapter_timeline(&root, chapter_id, &old_after, new_after)?);
+            }
         }
 
         // Without an explicit body this is a metadata save: the text on disk stays untouched.
         // Only the initialization of a freshly created entity supplies a body.
         match &body {
             Some(body) => sweb::writer::write_entity_to(&target, &entity, body)?,
-            None => sweb::writer::write_entity_metadata_to(&target, &entity)?,
+            None => sweb::writer::write_metadata_update_to(&target, &entity, base.as_ref())?,
         }
         let written_path = target;
         let modified_at = file_modified_at(&written_path);
@@ -1671,6 +1686,9 @@ fn update_entity_body(state: State<'_, AppState>, path: String, entity: Entity, 
 #[derive(Deserialize)]
 struct BatchEntityUpdate {
     entity: Entity,
+    // The entity as the UI read it; with it only the changed fields are written (see update_entity).
+    #[serde(default)]
+    base: Option<Entity>,
 }
 
 // Schreibt mehrere Entitäten gestagt, mit Rollback bei Laufzeitfehlern (siehe
@@ -1683,8 +1701,10 @@ struct BatchEntityUpdate {
 fn update_entities_batch(state: State<'_, AppState>, path: String, updates: Vec<BatchEntityUpdate>) -> Result<(), WriteError> {
     let root = PathBuf::from(&path);
     // Batches reorder and reassign; they never carry text (see write_entities_metadata_batch).
-    let entities: Vec<Entity> = updates.into_iter().map(|u| u.entity).collect();
-    let result = sweb::writer::write_entities_metadata_batch(&root, &entities);
+    let updates: Vec<sweb::writer::MetadataUpdate> = updates.into_iter()
+        .map(|u| sweb::writer::MetadataUpdate { entity: u.entity, base: u.base })
+        .collect();
+    let result = sweb::writer::write_metadata_updates(&root, &updates);
     match &result {
         Ok(touched) => patch_entity_cache(&state, &root, touched),
         // Rollback bei einem Fehler mittendrin (siehe write_entities_metadata_batch) —

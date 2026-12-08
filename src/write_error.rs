@@ -54,6 +54,11 @@ pub enum WriteError {
     FileChanged {
         path: String,
     },
+    // Fields this save changed that someone else changed differently since the UI read them.
+    FieldsChanged {
+        path: String,
+        fields: Vec<String>,
+    },
     PermissionDenied {
         path: String,
         detail: String,
@@ -139,6 +144,9 @@ impl fmt::Display for WriteError {
                 write!(f, "Kein abgeschlossenes Frontmatter: {path}")
             }
             Self::FileChanged { path } => write!(f, "Datei wurde seit dem Lesen geändert: {path}"),
+            Self::FieldsChanged { path, fields } => {
+                write!(f, "Felder wurden inzwischen anders geändert ({}): {path}", fields.join(", "))
+            }
             Self::PermissionDenied { path, detail } => write!(f, "{path}: {detail}"),
             Self::DuplicateBatchEntry { id } => {
                 write!(f, "Mehrfaches Update für '{id}' in einer Charge")

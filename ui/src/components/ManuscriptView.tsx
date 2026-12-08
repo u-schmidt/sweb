@@ -73,6 +73,7 @@ import { manuscriptSelection } from "../lib/manuscriptSelection";
 import { slugify } from "../lib/slugify";
 import { usePublishSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
 import { useSceneUnassignment } from "../hooks/useSceneUnassignment";
+import { withBases } from "../lib/metadataSave";
 
 interface Props {
   entities: Entity[];
@@ -166,11 +167,11 @@ export default function ManuscriptView({
         position === "start" ? [scene.id, ...toOrderIds] : [...toOrderIds, scene.id];
       await invoke("update_entities_batch", {
         path: storyPath,
-        updates: [
+        updates: withBases([
           { entity: { ...fromChapter, order: fromOrder } },
           { entity: { ...toChapter, order: toOrder } },
           { entity: { ...scene, chapter: toChapter.id } },
-        ],
+        ], entities),
       });
       await onReload();
     } catch (e) {
@@ -225,11 +226,11 @@ export default function ManuscriptView({
           .filter((s): s is Entity => !!s);
         await invoke("update_entities_batch", {
           path: storyPath,
-          updates: [
+          updates: withBases([
             { entity: { type: "chapter", id: newId, title: newTitle, story: storySlug, after: chapter.id, order: movingIds, images: [] } },
             { entity: { ...chapter, order: remainingIds } },
             ...movingScenes.map((s) => ({ entity: { ...s, chapter: newId } })),
-          ],
+          ], entities),
         });
       } catch (e) {
         // Bestmögliches Aufräumen: das eben angelegte, jetzt verwaiste leere
@@ -272,7 +273,7 @@ export default function ManuscriptView({
       const orderIds = entry.manuscript.map((m) => m.scene.id);
       await invoke("update_entities_batch", {
         path: storyPath,
-        updates: [
+        updates: withBases([
           { entity: { ...entry.chapter, order: [...orderIds, sceneId] } },
           {
             entity: {
@@ -287,7 +288,7 @@ export default function ManuscriptView({
               chapter: chapterId,
             },
           },
-        ],
+        ], entities),
       });
       setCreateSceneChapterId(null);
       await onReload();

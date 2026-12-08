@@ -42,6 +42,7 @@ import Dropdown from "./Dropdown";
 import { statusStage } from "../lib/statusMeta";
 import { useCharacterColors } from "../lib/characterColors";
 import { useEscapeKey } from "../hooks/useEscapeKey";
+import { withBases } from "../lib/metadataSave";
 
 // Knoten-/Icon-Größe je Wichtigkeitsstufe (1 = klein, 5 = zentral). Als feste
 // Klassen-Map statt Interpolation, damit Tailwind die Klassen beim Scannen
@@ -449,6 +450,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, bo
       await invoke("update_entity", {
         path: storyPath,
         entity: updated,
+        base: scene,
       });
       load();
       await onReload();
@@ -490,7 +492,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, bo
     }
     setError(null);
     try {
-      await invoke("update_entities_batch", { path: storyPath, updates });
+      await invoke("update_entities_batch", { path: storyPath, updates: withBases(updates, entities) });
       load();
       await onReload();
       setSelectedId(sceneId);

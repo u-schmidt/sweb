@@ -129,6 +129,7 @@ export function useEntityCrud({
       await invoke("update_entity", {
         path: storyPath,
         entity: updated,
+        base: selected,
       });
       setEditing(false);
       setDrafts({});

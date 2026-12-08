@@ -201,6 +201,7 @@ export default function StoryPage({
       await invoke("update_entity", {
         path: storyPath,
         entity: { ...story, status },
+        base: story,
       });
       await onReload();
     } catch (e) {
@@ -215,6 +216,7 @@ export default function StoryPage({
       await invoke("update_entity", {
         path: storyPath,
         entity: { ...story, images: newImages },
+        base: story,
       });
       await onReload();
     } catch (e) {

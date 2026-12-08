@@ -233,12 +233,77 @@ pub fn write_entity_to(path: &Path, entity: &Entity, body: &str) -> Result<(), W
     persistence::write(path, content).map_err(|error| WriteError::io(path, error))
 }
 
+// A metadata save as the UI sends it: the entity it wants, and optionally the entity as it read
+// it. With a base only the fields that differ between the two are written; every other field
+// keeps what the file holds now, even if the UI never saw that state.
+pub struct MetadataUpdate {
+    pub entity: Entity,
+    pub base: Option<Entity>,
+}
+
+fn fields_of(entity: &Entity) -> Result<serde_yaml::Mapping, WriteError> {
+    match serde_yaml::to_value(entity).map_err(|e| e.to_string())? {
+        serde_yaml::Value::Mapping(mapping) => Ok(mapping),
+        _ => Err("Frontmatter ist kein Mapping".to_string().into()),
+    }
+}
+
+// The entity a based save leaves: the file's current entity with the fields `base` -> `entity`
+// changed. A changed field the file holds with a third value is a conflict; nothing is merged
+// then. Fields are compared as the entity serializes them, so a list counts as one field.
+fn merge_changes(path: &Path, original: &str, base: &Entity, entity: &Entity) -> Result<Entity, WriteError> {
+    let invalid = || WriteError::InvalidFrontmatter { path: path.display().to_string() };
+    let current = parser::parse_entity(&parser::extract_frontmatter(original).ok_or_else(invalid)?)?;
+    for other in [base, &current] {
+        if !same_identity(other, entity) || other.entity_type() != entity.entity_type() {
+            return Err(WriteError::EntityTypeMismatch {
+                id: entity.id().into(),
+                expected: entity.entity_type().into(),
+                actual: other.entity_type().into(),
+            });
+        }
+    }
+    let (base, wanted, mut merged) = (fields_of(base)?, fields_of(entity)?, fields_of(&current)?);
+    let mut changed: Vec<serde_yaml::Value> = Vec::new();
+    for key in base.keys().chain(wanted.keys()) {
+        if base.get(key) != wanted.get(key) && !changed.contains(key) {
+            changed.push(key.clone());
+        }
+    }
+    let conflicts: Vec<String> = changed.iter()
+        .filter(|key| { let now = merged.get(*key); now != base.get(*key) && now != wanted.get(*key) })
+        .map(|key| key.as_str().map(str::to_string).unwrap_or_else(|| format!("{key:?}")))
+        .collect();
+    if !conflicts.is_empty() {
+        return Err(WriteError::FieldsChanged { path: path.display().to_string(), fields: conflicts });
+    }
+    for key in changed {
+        match wanted.get(&key) {
+            Some(value) => { merged.insert(key, value.clone()); }
+            None => { merged.remove(&key); }
+        }
+    }
+    serde_yaml::from_value(serde_yaml::Value::Mapping(merged)).map_err(|e| WriteError::from(e.to_string()))
+}
+
+/// Refuses a based save whose changed fields someone else changed differently, without writing.
+/// Lets a caller check before side effects such as repointing a neighbour in the timeline.
+pub fn check_metadata_update(path: &Path, base: &Entity, entity: &Entity) -> Result<(), WriteError> {
+    let original = std::fs::read_to_string(path).map_err(|error| WriteError::io(path, error))?;
+    merge_changes(path, &original, base, entity).map(|_| ())
+}
+
 // Metadata saves never carry text: the UI's cached body may be older than the file (agent or
 // editor edits). Everything after the closing delimiter is kept byte for byte.
-fn render_metadata(path: &Path, entity: &Entity) -> Result<(String, String), WriteError> {
+fn render_metadata(path: &Path, entity: &Entity, base: Option<&Entity>) -> Result<(String, String), WriteError> {
     let original = std::fs::read_to_string(path).map_err(|error| WriteError::io(path, error))?;
     let offset = parser::body_offset(&original)
         .ok_or_else(|| WriteError::InvalidFrontmatter { path: path.display().to_string() })?;
+    let merged;
+    let entity = match base {
+        Some(base) => { merged = merge_changes(path, &original, base, entity)?; &merged }
+        None => entity,
+    };
     let mapping = desired_frontmatter(path, Some(&original), entity)?;
     let content = render_mapping(&original, &mapping, &original[offset..])?;
     Ok((original, content))
@@ -246,7 +311,11 @@ fn render_metadata(path: &Path, entity: &Entity) -> Result<(String, String), Wri
 
 // Refuses instead of overwriting when the file changes between reading and replacing it.
 pub fn write_entity_metadata_to(path: &Path, entity: &Entity) -> Result<(), WriteError> {
-    let (original, content) = render_metadata(path, entity)?;
+    write_metadata_update_to(path, entity, None)
+}
+
+pub fn write_metadata_update_to(path: &Path, entity: &Entity, base: Option<&Entity>) -> Result<(), WriteError> {
+    let (original, content) = render_metadata(path, entity, base)?;
     match persistence::write_if_unchanged(path, original.as_bytes(), content.as_bytes()) {
         Ok(true) => Ok(()),
         Ok(false) => Err(WriteError::FileChanged { path: path.display().to_string() }),
@@ -255,15 +324,21 @@ pub fn write_entity_metadata_to(path: &Path, entity: &Entity) -> Result<(), Writ
 }
 
 pub fn write_entities_metadata_batch(root: &Path, entities: &[Entity]) -> Result<Vec<PathBuf>, WriteError> {
+    let updates: Vec<MetadataUpdate> = entities.iter().map(|entity| MetadataUpdate { entity: entity.clone(), base: None }).collect();
+    write_metadata_updates(root, &updates)
+}
+
+// All entries are checked, conflicts included, before the first file is written.
+pub fn write_metadata_updates(root: &Path, updates: &[MetadataUpdate]) -> Result<Vec<PathBuf>, WriteError> {
     let loaded = parser::load_entities(root);
     let mut rendered = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    for entity in entities {
+    for MetadataUpdate { entity, base } in updates {
         let found = unique(&loaded, entity.id(), |candidate| same_identity(candidate, entity))?;
         if !seen.insert(found.path.clone()) { return Err(WriteError::DuplicateBatchEntry { id: entity.id().into() }); }
         // The bytes each replacement was prepared from travel with it: write_batch refuses a
         // file that no longer has them instead of overwriting a newer edit.
-        let (original, content) = render_metadata(&found.path, entity)?;
+        let (original, content) = render_metadata(&found.path, entity, base.as_ref())?;
         rendered.push(persistence::BatchWrite { path: found.path.clone(), original, content });
     }
     persistence::write_batch(&rendered)?;
@@ -551,6 +626,85 @@ pub fn update_event(
     category: &str,
     status: &str,
 ) -> Result<Vec<PathBuf>, WriteError> {
+    let fields = EventFields {
+        title: title.into(), description: description.into(), after: after.into(), date: date.into(),
+        importance, category: category.into(), status: status.into(),
+    };
+    update_event_fields(root, path, &fields, None)
+}
+
+/// The fields of the event form, as it opened (`base`) or as it is saved.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct EventFields {
+    pub title: String,
+    pub description: String,
+    pub after: String,
+    pub date: String,
+    pub importance: Option<u8>,
+    pub category: String,
+    pub status: String,
+}
+
+impl EventFields {
+    fn of(event: &crate::model::Event) -> Self {
+        Self {
+            title: event.common.title.clone(),
+            description: event.description.clone(),
+            after: event.timeline_after.clone().unwrap_or_default(),
+            date: event.date.clone(),
+            importance: event.importance,
+            category: event.category.clone().unwrap_or_default(),
+            status: event.common.status.clone(),
+        }
+    }
+
+    // (YAML key, value as compared). The form trims text, and shows a missing importance as 3.
+    fn compared(&self) -> [(&'static str, String); 7] {
+        [
+            ("title", self.title.trim().into()),
+            ("description", self.description.trim().into()),
+            ("timeline-after", self.after.trim().into()),
+            ("date", self.date.trim().into()),
+            ("importance", self.importance.unwrap_or(3).to_string()),
+            ("category", self.category.trim().into()),
+            ("status", self.status.trim().into()),
+        ]
+    }
+}
+
+// What an event save writes: with the form's opening state, only the fields changed in the form
+// are taken; the rest keep what the file holds. A changed field the file holds with a third value
+// refuses the save (as merge_changes does for other entities).
+fn merge_event_fields(path: &Path, current: &EventFields, wanted: &EventFields, base: Option<&EventFields>) -> Result<EventFields, WriteError> {
+    let Some(base) = base else { return Ok(wanted.clone()) };
+    let (now, before, after) = (current.compared(), base.compared(), wanted.compared());
+    let changed: Vec<usize> = (0..now.len()).filter(|&i| before[i].1 != after[i].1).collect();
+    let conflicts: Vec<String> = changed.iter()
+        .filter(|&&i| now[i].1 != before[i].1 && now[i].1 != after[i].1)
+        .map(|&i| now[i].0.to_string())
+        .collect();
+    if !conflicts.is_empty() {
+        return Err(WriteError::FieldsChanged { path: path.display().to_string(), fields: conflicts });
+    }
+    let mut merged = current.clone();
+    for i in changed {
+        match i {
+            0 => merged.title = wanted.title.clone(),
+            1 => merged.description = wanted.description.clone(),
+            2 => merged.after = wanted.after.clone(),
+            3 => merged.date = wanted.date.clone(),
+            4 => merged.importance = wanted.importance,
+            5 => merged.category = wanted.category.clone(),
+            _ => merged.status = wanted.status.clone(),
+        }
+    }
+    Ok(merged)
+}
+
+/// update_event with the form's opening state: only the fields changed in the form are written,
+/// and a conflict on one of them refuses the save before any neighbour is repointed.
+pub fn update_event_fields(root: &Path, path: &Path, wanted: &EventFields, base: Option<&EventFields>) -> Result<Vec<PathBuf>, WriteError> {
     let content = std::fs::read_to_string(path)
         .map_err(|error| WriteError::io(path, error))?;
 
@@ -566,6 +720,10 @@ pub fn update_event(
     if resolve_entity_path(root, &existing)? != path {
         return Err(WriteError::FileChanged { path: path.display().to_string() });
     }
+    let fields = merge_event_fields(path, &EventFields::of(event), wanted, base)?;
+    let EventFields { title, description, after, date, importance, category, status } = &fields;
+    let (title, description, after, date, importance, category, status) =
+        (title.as_str(), description.as_str(), after.as_str(), date.as_str(), *importance, category.as_str(), status.as_str());
     let id = event.common.id.clone();
     let old_after = event.timeline_after.clone().unwrap_or_default();
     let repositioned = after != old_after;
@@ -3759,6 +3917,58 @@ mod tests {
     }
 
     #[test]
+    fn a_based_save_keeps_fields_changed_elsewhere() {
+        let dir = safety_dir("based-merge"); let path = dir.join("tom.md");
+        std::fs::write(&path, "---\ntype: character\nid: tom\ntitle: Tom\nrole: Reisender\n---\nBody\n").unwrap();
+        let base = parser::load_one(&path).unwrap().entity;
+        // Someone else changes the role after the UI read the file.
+        std::fs::write(&path, "---\ntype: character\nid: tom\ntitle: Tom\nrole: Kapitän\n---\nNeuer Text\n").unwrap();
+        let Entity::Character(mut mine) = base.clone() else { panic!() };
+        mine.kind = Some("species".into());
+        write_metadata_update_to(&path, &Entity::Character(mine), Some(&base)).unwrap();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("role: Kapitän") && saved.contains("kind: species") && saved.ends_with("---\nNeuer Text\n"), "{saved}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_based_save_refuses_a_field_changed_differently() {
+        let dir = safety_dir("based-conflict"); let path = dir.join("tom.md");
+        let before = "---\ntype: character\nid: tom\ntitle: Tom\nrole: Reisender\n---\n";
+        std::fs::write(&path, before).unwrap();
+        let base = parser::load_one(&path).unwrap().entity;
+        let theirs = "---\ntype: character\nid: tom\ntitle: Tom\nrole: Kapitän\n---\n";
+        std::fs::write(&path, theirs).unwrap();
+        let Entity::Character(mut mine) = base.clone() else { panic!() };
+        mine.role = Some("Händler".into());
+        let error = write_metadata_update_to(&path, &Entity::Character(mine.clone()), Some(&base)).unwrap_err();
+        assert!(matches!(&error, WriteError::FieldsChanged { fields, .. } if fields == &vec!["role".to_string()]), "{error:?}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), theirs);
+        // The same change on both sides is no conflict.
+        mine.role = Some("Kapitän".into());
+        write_metadata_update_to(&path, &Entity::Character(mine), Some(&base)).unwrap();
+        assert!(check_metadata_update(&path, &base, &base).is_ok());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_based_batch_writes_nothing_on_a_conflict() {
+        let dir = safety_dir("based-batch"); let a = dir.join("a.md"); let b = dir.join("b.md");
+        std::fs::write(&a, "---\ntype: character\nid: a\ntitle: A\n---\n").unwrap();
+        std::fs::write(&b, "---\ntype: character\nid: b\ntitle: B\n---\n").unwrap();
+        let (base_a, base_b) = (parser::load_one(&a).unwrap().entity, parser::load_one(&b).unwrap().entity);
+        std::fs::write(&b, "---\ntype: character\nid: b\ntitle: B extern\n---\n").unwrap();
+        let rename = |base: &Entity, title: &str| { let Entity::Character(mut c) = base.clone() else { panic!() }; c.common.title = title.into(); Entity::Character(c) };
+        let updates = [
+            MetadataUpdate { entity: rename(&base_a, "A2"), base: Some(base_a.clone()) },
+            MetadataUpdate { entity: rename(&base_b, "B2"), base: Some(base_b.clone()) },
+        ];
+        assert!(matches!(write_metadata_updates(&dir, &updates), Err(WriteError::FieldsChanged { .. })));
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "---\ntype: character\nid: a\ntitle: A\n---\n");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn metadata_saves_change_only_the_changed_lines() {
         let dir = safety_dir("minimal-metadata"); let path = dir.join("tom.md");
         let before = "---\ntype: character\nid: tom\ntitle: \"Tom\"   # shown in lists\n# Obsidian notes\nrank: 1.10\naliases: [t, tommy]\nimages: []\nrelationships: []\n---\nBody\n";
@@ -3772,6 +3982,32 @@ mod tests {
         let old_block = &before[..before.find("---\nBody").unwrap()];
         assert!(after.starts_with(old_block), "{after}");
         assert!(after.contains("\nrole: Reisender\n") && after.ends_with("---\nBody\n"), "{after}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn form(title: &str, category: &str) -> EventFields {
+        EventFields { title: title.into(), importance: Some(3), category: category.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn a_based_event_save_keeps_fields_changed_elsewhere() {
+        let dir = safety_dir("based-event"); let path = dir.join("fest.md");
+        std::fs::write(&path, "---\ntype: event\nid: fest\ntitle: Fest\ncategory: Feier\n---\n").unwrap();
+        // The form opened with this state; meanwhile the category changed elsewhere.
+        std::fs::write(&path, "---\ntype: event\nid: fest\ntitle: Fest\ncategory: Politik\n---\n").unwrap();
+        update_event_fields(&dir, &path, &form("Großes Fest", "Feier"), Some(&form("Fest", "Feier"))).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "---\ntype: event\nid: fest\ntitle: Großes Fest\ncategory: Politik\n---\n");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_based_event_save_refuses_a_field_changed_differently() {
+        let dir = safety_dir("based-event-conflict"); let path = dir.join("fest.md");
+        let theirs = "---\ntype: event\nid: fest\ntitle: Fest am Hafen\n---\n";
+        std::fs::write(&path, theirs).unwrap();
+        let error = update_event_fields(&dir, &path, &form("Großes Fest", ""), Some(&form("Fest", ""))).unwrap_err();
+        assert!(matches!(&error, WriteError::FieldsChanged { fields, .. } if fields == &vec!["title".to_string()]), "{error:?}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), theirs);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

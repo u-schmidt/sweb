@@ -39,6 +39,7 @@ import { useCharacterColors } from "../lib/characterColors";
 import { tagsInUse } from "../lib/tags";
 import { useSceneUnassignment } from "../hooks/useSceneUnassignment";
 import { installDragAutoScroll } from "../lib/dragAutoScroll";
+import { withBases } from "../lib/metadataSave";
 
 interface Props {
   entities: Entity[];
@@ -216,7 +217,7 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
         const target = chapters.find((c) => c.chapter.id === adding.chapterId)?.chapter;
         // Metadata-only write: the chapter's own notes text stays as it is on disk.
         if (target && target.title !== name) {
-          await invoke("update_entities_batch", { path: storyPath, updates: [{ entity: { ...target, title: name } }] });
+          await invoke("update_entities_batch", { path: storyPath, updates: withBases([{ entity: { ...target, title: name } }], entities) });
           await onReload();
         }
       } else if (adding.kind === "chapter") {
@@ -231,10 +232,10 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
         await invoke("create_scene_version", { path: storyPath, sceneId: id, versionId: "v1", label: "", status: "draft" });
         await invoke("update_entities_batch", {
           path: storyPath,
-          updates: [
+          updates: withBases([
             { entity: { ...target.chapter, order: [...target.entries.map((m) => m.scene.id), id] } },
             { entity: { type: "scene", id, title: name, story: storySlug, characters: [], images: [], chapter: adding.chapterId } },
-          ],
+          ], entities),
         });
         await onReload();
         onOpen(`${id}::v1`);
@@ -287,7 +288,7 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
     const updates = planChapterMove(chapters.map((c) => c.chapter), chapterId, beforeChapterId);
     if (!updates) return;
     void run(async () => {
-      await invoke("update_entities_batch", { path: storyPath, updates });
+      await invoke("update_entities_batch", { path: storyPath, updates: withBases(updates, entities) });
       await onReload();
     });
   }
@@ -310,7 +311,7 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
     );
     if (!updates) return;
     void run(async () => {
-      await invoke("update_entities_batch", { path: storyPath, updates });
+      await invoke("update_entities_batch", { path: storyPath, updates: withBases(updates, entities) });
       await onReload();
     });
   }
