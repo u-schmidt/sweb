@@ -230,8 +230,7 @@ export default function CharactersPage({ entities, edges, bodies, revisions, sto
             {/* Beschreibung — das Hauptcontent-Feld dieser Entität, deshalb
                 volle Breite und eine eigene, klar umrandete Karte. Szenen und
                 Beziehungen laufen als Tabs im globalen SidePanel statt hier
-                im Hauptbereich (siehe railTabs oben und
-                docs/devlog.md, Problem 1). */}
+                im Hauptbereich (siehe railTabs oben). */}
             <div className="mt-6">
               <div className="flex items-center gap-2 mb-2">
                 <h2 className="text-sm font-semibold text-ink-secondary">{t("story.description")}</h2>

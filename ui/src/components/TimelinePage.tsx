@@ -225,9 +225,8 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, bo
   // `story.entities`, deshalb bleibt das hier ein eigener Fetch.
   //
   // `timeline_issues` läuft bewusst als zweiter, unabhängiger Aufruf statt in
-  // full_timeline eingebettet zu werden (siehe Graph::validate_timeline,
-  // docs/devlog.md Problem A) — full_timeline hat drei weitere
-  // Aufrufer (SceneContextRail, CharactersPage, CharacterPathTab), die keine
+  // full_timeline eingebettet zu werden (siehe Graph::validate_timeline).
+  // SceneContextRail, CharactersPage und CharacterPathTab brauchen keine
   // Rückgabeform-Änderung brauchen, um diese Warnung zu bekommen. Ein
   // fehlgeschlagener Issues-Aufruf blockiert die Timeline selbst nicht — sie
   // bleibt nutzbar, nur ohne die Warnzeile.
@@ -389,10 +388,7 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, bo
   // über `eventItems` und `standaloneItems` getrennt nacheinander -- das
   // würde die beiden Container-Arrays einfach hintereinanderhängen und jede
   // standalone-Szene strukturell ans Ende ALLER Events zwingen, egal wo sie
-  // in der echten, bereits korrekt berechneten Kette liegt (siehe
-  // docs/devlog.md, Timeline-Dualismus -- das war die tatsächliche
-  // Ursache von "Szenen landen immer hinter allen Events", nicht die
-  // Fork-/Auto-Repoint-Bugs, die parallel dazu gefixt wurden).
+  // in der berechneten Kette liegt.
   const visibleNodes: AxisNode[] = [];
 
   for (const item of items) {
@@ -1089,9 +1085,8 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, bo
 }
 
 // Zeigt an, wo full_timeline() heute schweigend eine Entscheidung trifft, die
-// eigentlich dem Nutzer gehört (siehe Graph::validate_timeline,
-// docs/devlog.md Problem A). Zwei Schweregrade: Fork/Dangling sind
-// aktiv gefährlich (können die angezeigte Reihenfolge tatsächlich verfälschen)
+// eigentlich dem Nutzer gehört (siehe Graph::validate_timeline).
+// Forks und verwaiste Vorgänger sind die schwereren Fälle (können die angezeigte Reihenfolge tatsächlich verfälschen)
 // und treiben Titel + Aufklapp-Standard; Ineffective ist harmlose, aber
 // irreführende Altlast (das Feld sieht wirksam aus, ist es aber nicht) und
 // wird separat, ruhiger gruppiert.

@@ -114,8 +114,7 @@ export interface TimelineSceneStub {
 }
 
 // Ein erkanntes Problem in der "timeline-after"-Verkettung, siehe
-// Graph::validate_timeline (src/graph.rs) und docs/devlog.md
-// Problem A. Rein diagnostisch — ändert nichts an den Dateien.
+// Graph::validate_timeline (src/graph.rs). Rein diagnostisch — ändert nichts an den Dateien.
 export type TimelineIssueKind = "fork" | "dangling_predecessor" | "ineffective_predecessor";
 
 export interface TimelineIssue {

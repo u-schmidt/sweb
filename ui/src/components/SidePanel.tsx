@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
  *  zeigt (Chat oder einer der Tabs, die die aktive Sicht über
  *  usePublishSidePanelTabs beisteuert, siehe lib/sidePanel.ts) — bewusst
  *  nicht mehr zwei übereinandergestapelte, gleichzeitig sichtbare Sektionen
- *  (frühere Version, siehe docs/devlog.md Problem C #8): auf
+ *  in der früheren Version. Auf
  *  einem kleinen Bildschirm war dafür schlicht zu wenig Höhe da. Chat ist
  *  dabei kein Sonderfall mehr, sondern einfach ein zusätzlicher, immer
  *  vorhandener Tab (`chatTab` unten) neben den von der Sicht beigesteuerten.

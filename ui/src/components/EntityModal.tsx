@@ -8,7 +8,7 @@ import { useTranslation } from "react-i18next";
  *  Entitäten unterschiedlichen Typs (z.B. ein Charakter und ein Konzept mit
  *  gleichem Titel) dieselbe Id bekommen, was Lookups anderswo in der App
  *  (z.B. full_timeline für Events) stillschweigend die falsche Entität
- *  treffen lässt. Siehe docs/devlog.md. */
+ *  treffen lässt. */
 
 import { useId, useState } from "react";
 import { invoke } from "../runtime/tauri";

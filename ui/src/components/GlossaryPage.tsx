@@ -2,8 +2,7 @@ import { useTranslation } from "react-i18next";
 /** GlossaryPage — eigene Sicht für das Glossar-Dokument (type: document,
  *  role: glossary). Anders als World-Lore/Guidelines (einmal geschrieben,
  *  selten angefasst) ist das Glossar ein "lebendes" Dokument — ständig neue
- *  Mini-Charaktere/Konzepte, die eine eigene Entität nicht lohnen (siehe
- *  docs/devlog.md). Diese Sicht liest/schreibt weiterhin
+ *  Mini-Charaktere/Konzepte, die keine eigene Entität benötigen. Diese Sicht liest/schreibt weiterhin
  *  ausschließlich denselben Markdown-Body (keine neue Datenstruktur, kein
  *  neuer Tauri-Command) — sie parst nur die vorhandene `## Kategorie`-
  *  Gliederung (lib/glossary.ts), um Suche, Schnell-hinzufügen UND jetzt auch

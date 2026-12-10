@@ -1,5 +1,5 @@
 /** characterPath — baut die geordnete "Pfad"-Sequenz eines Charakters durch
- *  seine Szenen (siehe CharacterPathTab.tsx, docs/devlog.md Problem 3).
+ *  seine Szenen (siehe CharacterPathTab.tsx).
  *
  *  Reihenfolge kommt bewusst NICHT aus einer zweiten, selbstgebauten
  *  timeline-after-Verkettung, sondern aus demselben `full_timeline`-Ergebnis,

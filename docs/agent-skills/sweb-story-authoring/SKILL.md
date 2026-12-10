@@ -7,24 +7,15 @@ description: "Sweb-Story-Konventionen für den Hermes-Agenten. Trigger: Sweb, St
 
 Wird geladen, wenn der Hermes-Agent in einer Sweb-Chat-Session Story-Inhalte lesen, anlegen oder verknüpfen soll. Sweb ist ein Tauri-Desktop-Tool (Rust-Backend, React-Frontend), das eine Story als typisierten Markdown-Graph organisiert. **Markdown-Dateien sind die Wahrheit** — der Agent arbeitet direkt darauf.
 
-> Kanonische Quelle dieser Datei: `docs/agent-skills/sweb-story-authoring/SKILL.md` im Sweb-Repo. Diese Datei beschreibt das Datenformat/die App-Konventionen, nicht Hermes-Interna — sie wird bei Bedarf unverändert in ein Hermes-Profil kopiert (`skills/project/sweb-story-authoring/`). Änderungen bitte im Repo machen und von dort neu kopieren, nicht nur in der Kopie.
+> Kanonische Quelle dieser Datei: `docs/agent-skills/sweb-story-authoring/SKILL.md` im Sweb-Repo. Diese Datei erklärt Arbeitsabläufe und Dateikonventionen für Agenten — sie wird bei Bedarf unverändert in ein Hermes-Profil kopiert (`skills/project/sweb-story-authoring/`). Änderungen bitte im Repo machen und von dort neu kopieren, nicht nur in der Kopie.
 
 ## 1. Hosting-Umgebung & Pfade (wo ist was)
 
-Die Sweb-App läuft als Tauri-Desktop-App auf dem Mac des Users. Der Hermes-Agent läuft in einem Docker-Container mit einem gemounteten Volume vom Mac. **Pfade aus dem Mac werden dir umgeschrieben — du arbeitest immer in der Container-Sicht.**
+Sweb und der Agent brauchen Zugriff auf denselben Story-Ordner. Sie können auf demselben Rechner laufen. Wenn der Agent in einem Container läuft, kann zum Beispiel der Host-Ordner `/path/to/stories` nach `/workspace/stories` gemountet werden. Das Pfad-Mapping in Sweb übersetzt den Pfad für den Agenten. Der Mount macht die Dateien zugänglich.
 
-| Was | Mac-Pfad | Im Container (hier) |
-|---|---|---|
-| Code-Repo | `/Users/name/Documents/Programming/sweb` | `/workspace/programming/sweb` |
-| Story-Arbeitskopie | eine Story im Obsidian-Vault | gemäß den `agent_path_mappings` in den Sweb-Settings (z.B. `/workspace/obsidian/Stories/<story>/`) |
-| Obsidian-Vault | `/Users/name/Documents/Obsidian/<vault>` | `/workspace/obsidian/` |
-| Image-Pool (extern) | vom User in den Settings gewählt | reiner Datei-Pfad — kein Mount nötig, Sweb läuft nativ auf dem Mac, NICHT im Container |
+Nimm `Story-Pfad: <Pfad>` aus dem Chat-Kontext als Ausgangspunkt für deine Dateizugriffe. Der Pfad berücksichtigt die in Sweb konfigurierten Mappings. Nutze auch `Ansicht: <View>`, `Story: <Titel>` und gegebenenfalls `Offene Datei:` oder `Fokussierte Entität:`, um die Aufgabe einzuordnen. Fehlt der Story-Pfad oder ist er nicht erreichbar, frag nach dem zugänglichen Pfad.
 
-**Wie du an den Story-Pfad kommst:** Der Sweb-Chat schickt den Story-Pfad im System-Prompt mit (`Story-Pfad: <Pfad>`), bereits in die Container-Sicht umgerechnet — du musst NICHT selbst mappen. Daneben stehen `Ansicht: <View>`, `Story: <Titel>` und ggf. `Offene Datei:`/`Fokussierte Entität:`. Nimm diese Zeile als Quelle der Wahrheit für `storyPath`.
-
-- Fehlt die Zeile oder zeigt sie ins Leere (z.B. ein `/Users/...`-Mac-Pfad statt eines Container-Pfads — Zeichen für ein fehlendes/falsches Mapping in den Sweb-Settings, `agent_path_mappings`): **frag den User im Chat** oder such per `find`/`grep` nach `story: <slug>` im Frontmatter.
-
-**Docker schreibt NICHT in den Mac-Mount** — der Watcher im Container sieht Mac-Schreibvorgänge nur bei korrekt konfiguriertem Mount. Sweb selbst läuft auf dem Mac und schreibt dort; du arbeitest über denselben Mount, Änderungen sind also direkt für Sweb sichtbar.
+Der externe Image-Pool ist optional. Wenn du eine Bilddatei öffnen sollst, brauchst du auch dafür Lesezugriff aus deiner Umgebung.
 
 **Wichtiger Pitfall — betrifft NUR dich, nicht die Sweb-App-Seite:** Sweb legt neue Entitäten, die es über seine eigene UI anlegt ("Neue Szene", "Neuer Charakter", …), direkt im kanonischen Unterordner an (z.B. `Characters/char-<id>.md`, siehe `writer.rs`). Das gilt ausschließlich für Dateien, die Sweb SELBST erzeugt. Du als Agent schreibst Markdown-Dateien direkt aufs Dateisystem, an Sweb vorbei — **Sweb räumt dir nichts hinterher**. Lege deine Dateien deshalb selbst direkt im kanonischen Unterordner an (s. u.), vermeide Hin-und-her-Moves. Vor jedem Schreiben: aktuelle Struktur prüfen, nicht von einer früheren Session ausgehen.
 
@@ -54,6 +45,8 @@ Eine Story ist ein Ordner. Sweb scannt beim Lesen **rekursiv** alle `.md`-Dateie
 
 ## 3. Frontmatter-Schemata (alle Entitäten)
 
+Die Beispiele gehören zur erfundenen Geschichte „Die Dachsternwarte“.
+
 Jede Datei beginnt mit YAML-Frontmatter (zwischen `---`). Das Entity-Enum serialisiert flach — `type` ist das Tag, die übrigen Felder stehen direkt auf der Root-Ebene. Serialisierungs-Pitfall: Frontmatter-Feldnamen MÜSSEN exakt so heißen wie unten (z.B. `timeline-after`, `selected-version`, `scene-version` mit Bindestrich, nicht Snake-Case).
 
 ### Gemeinsam (alle Entitäten)
@@ -61,8 +54,8 @@ Jede Datei beginnt mit YAML-Frontmatter (zwischen `---`). Das Entity-Enum serial
 ```yaml
 type: scene                       # Pflicht; bestimmt den Typ
 id: scene-104                     # Pflicht; stabiler Slug, pro Story gescoped
-title: Treffen in der Hafenbar     # optional, oft=""
-story: beispielstory                      # optional, Pflicht bei top-level Entitäten; scene-version erbt über scene:
+title: Das Teleskop ausrichten     # optional, oft=""
+story: dachsternwarte-demo                      # optional, Pflicht bei top-level Entitäten; scene-version erbt über scene:
 created: 2026-08-05               # optional; Sortierschlüssel
 status: entwurf                   # optional; UI-Vokabular, frei aber konsistent halten
 ```
@@ -72,14 +65,14 @@ status: entwurf                   # optional; UI-Vokabular, frei aber konsistent
 ```yaml
 type: scene
 id: scene-104
-story: beispielstory
-title: Treffen in der Hafenbar
-focus: tom                       # Perspektive (id eines Character) — meist einer
-characters: [tom, felix]        # alle Anwesenden
-location: hafenbar              # id einer Location
+story: dachsternwarte-demo
+title: Das Teleskop ausrichten
+focus: mara                       # Perspektive (id eines Character) — meist einer
+characters: [mara, nils]        # alle Anwesenden
+location: dachterrasse              # id einer Location
 chapter: kap-1                    # id eines Chapter
 timeline-after: scene-103         # direkter Vorgänger auf der Timeline (singly linked list)
-event: stadtrat-treffen      # id eines Event (optional)
+event: beobachtungsabend      # id eines Event (optional)
 images: ["a1b2c3d4e5f6"]          # Content-Hashes (siehe Abschnitt 5)
 date: ""                          # optionales absolutes Datum; leer = folgt timeline-after
 selected-version: v2              # id einer scene-version; None = noch keine gewählt
@@ -101,15 +94,15 @@ status: entwurf                   # optional
 
 ```yaml
 type: character
-id: tom
-story: beispielstory
-title: "Tom"                     # oft = id; Anzeige in Dropdowns
-role: Reisender, 200+ Jahre     # optional; Freitext
-kind: species                     # optional; z.B. species, group (frei vergebbar)
-aliases: [j]                      # optional
+id: mara
+story: dachsternwarte-demo
+title: "Mara"                     # oft = id; Anzeige in Dropdowns
+role: Leitet die Astronomie-AG     # optional; Freitext
+kind: person                      # optional; z.B. species, group (frei vergebbar)
+aliases: [ag-leitung]                      # optional
 images: ["..."]
 relationships:                    # optional; benannte Beziehungen zu anderen Characters
-  - target: felix                # id eines anderen Character
+  - target: nils                # id eines anderen Character
     label: "Mentor von"           # Freitext aus Sicht DIESES Characters
     reverse_label: "Schüler von"  # optional; Freitext aus Sicht des Ziels (leer = symmetrisch, UI nutzt label für beide Richtungen)
 ```
@@ -118,10 +111,10 @@ relationships:                    # optional; benannte Beziehungen zu anderen Ch
 
 ```yaml
 type: location
-id: hafenbar
-story: beispielstory
-title: "Hafenbar"
-parent: downtown                  # optional; Hierarchie (Location in Location)
+id: dachterrasse
+story: dachsternwarte-demo
+title: "Dachterrasse"
+parent: stadtbibliothek                  # optional; Hierarchie (Location in Location)
 images: ["..."]
 ```
 
@@ -130,7 +123,7 @@ images: ["..."]
 ```yaml
 type: chapter
 id: kap-1
-story: beispielstory
+story: dachsternwarte-demo
 title: "Kapitel 1"
 order: [scene-101, scene-102, scene-103]   # Erzähl-Reihenfolge der SZENEN innerhalb dieses Kapitels; Wahrheit liegt hier, scene.chapter ist Cache
 after: kap-0                               # direkter Vorgänger-KAPITEL in der Kapitel-Kette (Nummerierung 1,2,3... wird daraus abgeleitet, nicht gespeichert)
@@ -143,14 +136,14 @@ images: ["..."]
 
 ```yaml
 type: event
-id: stadtrat-treffen
-story: beispielstory
-title: "Stadtrat-Treffen"
+id: beobachtungsabend
+story: dachsternwarte-demo
+title: "Beobachtungsabend"
 description: ""                   # optional, Freitext
 timeline-after: event-vorher      # Event-Kette ist EIGENE singly linked list, getrennt von Szenen
 date: ""                          # optionales absolutes Datum
 importance: 3                     # 1-5; Default 3 wenn fehlt (Timeline-Sortierung)
-category: Politik                 # frei vergebbar; UI nutzt es für Lane-Filter/Farbe
+category: Astronomie                 # frei vergebbar; UI nutzt es für Lane-Filter/Farbe
 images: ["..."]
 ```
 
@@ -158,10 +151,10 @@ images: ["..."]
 
 ```yaml
 type: concept
-id: testkonzept
-story: beispielstory
-title: "Testkonzept"
-kind: species                     # frei vergebbar (species/technology/rule/artefact/…)
+id: sternkarte
+story: dachsternwarte-demo
+title: "Sternkarte"
+kind: artefact                    # frei vergebbar (species/technology/rule/artefact/…)
 images: ["..."]
 ```
 
@@ -178,7 +171,7 @@ Body = der eigentliche Inhalt (Markdown-Text). Welche Rolle eine `document`-Date
 **Glossar-Konvention:** freies Nachschlagewerk für Dinge, die zu klein für eine eigene Entitäts-Datei sind (Nebenfiguren, die nur einmal auftauchen; Ein-Zeiler-Begriffe). Body ist in `## Kategorie`-Abschnitte gegliedert. Drei Kategorien sind fest: `## Personen`, `## Begriffe`, `## Orte` — genau diese Überschriften verwenden (Sweb erkennt auch People/Characters, Konzepte/Terms/Concepts, Places/Locations, schreibt aber selbst die deutschen). Sweb zeigt sie immer und weiß daraus, was ein Eintrag beim Hochziehen wird (Personen → Character, Orte → Location, Begriffe → Concept). Andere `## Überschriften` sind erlaubt und bleiben eigene Kategorien, sollten aber die Ausnahme sein. Einträge als Zeile im Muster:
 
 ```
-- **Anna "Anni" Vogt** - Paul Kellers aktuelle Freundin, hängt gern bei seinen Eltern ab.
+- **Samira** - Ehrenamtliche Helferin, die beim Beobachtungsabend die Gästeliste führt.
 ```
 
 d.h. `- **Name** - Beschreibung` (Trennzeichen `-`, `–` oder `—` gehen alle). Einträge sind rein textuell auffindbar (Volltext/Suche in der UI) — sie werden NICHT über eine `id` referenziert wie andere Entitäten und tauchen nicht im Beziehungs-Graph auf. Wächst ein Glossar-Eintrag zu etwas Substantiellerem heran, zieht der Nutzer ihn in Sweb zu einer echten Character-/Location-/Concept-Datei hoch (Glossar-Seite oder Kontext-Karte); der Eintrag verschwindet dabei aus dem Glossar.
@@ -187,10 +180,10 @@ d.h. `- **Name** - Beschreibung` (Trennzeichen `-`, `–` oder `—` gehen alle)
 
 ```yaml
 type: story
-id: beispielstory
-title: "Beispielstory"
-slug: beispielstory                       # URL-Slug
-genre: sci-fi
+id: dachsternwarte-demo
+title: "Die Dachsternwarte"
+slug: dachsternwarte-demo                       # URL-Slug
+genre: Gegenwart
 world-lore: [world-lore]          # Verweis(e) auf document-IDs (Rolle World-Lore)
 guidelines: []                    # Verweis(e) auf document-IDs (Rolle Guidelines)
 glossary: []                      # Verweis(e) auf document-IDs (Rolle Glossar)
@@ -212,9 +205,9 @@ Daneben, als reine Entität-zu-Entität-Kante (keine "Achse"): **`character.rela
 
 **Kanonische Regeln (nicht verletzen):**
 
-- **Character ↔ Location NICHT direkt verknüpfen.** Die Beziehung entsteht ausschließlich über `scene.location` + `scene.characters`/`scene.focus`. Kein `location`-Feld am Character, kein `characters`-Feld an der Location. Direkte Verknüpfung wäre modellfalsch (Felix ist im Hafenbar, kann aber woanders sein).
+- **Character ↔ Location NICHT direkt verknüpfen.** Die Beziehung entsteht ausschließlich über `scene.location` + `scene.characters`/`scene.focus`. Kein `location`-Feld am Character, kein `characters`-Feld an der Location. Direkte Verknüpfung wäre modellfalsch.
 - **1 Scene = 1 Perspektive (`focus`) + 1 Location + 1 Zeitposition.** Mehrere Locations/Perspektiven = Signal zum Splitten in mehrere Szenen.
-- **Event → Szenen geht VON der Szene**, nicht vom Event. Eine Szene hat `event: <id>`, das Event KEINE `scenes:`-Liste. Mehrere Szenen pro Event entstehen automatisch (Dual-Perspektive: ein Ereignis aus Toms UND Präfekts Sicht = zwei Szenen, gleiches Event).
+- **Event → Szenen geht VON der Szene**, nicht vom Event. Eine Szene hat `event: <id>`, das Event KEINE `scenes:`-Liste. Mehrere Szenen pro Event entstehen automatisch (Zwei Perspektiven auf denselben Beobachtungsabend ergeben zwei Szenen mit derselben Event-ID).
 - **`focus` vs `characters`:** `focus` = Perspektive (wer erzählt, meist einer). `characters:` = alle Anwesenden (kann mehrere umfassen).
 - **Singly linked list:** Eine Entität referenziert nur ihren **direkten Vorgänger** (`timeline-after`/`after`), nie die ganze Kette.
 - **`scene.chapter` setzen**, wenn die Szene in die Erzähl-Reihenfolge gehört — sonst fehlt sie in `chapter.order` und damit im Manuskript.
@@ -235,7 +228,7 @@ Bilder liegen **extern** in einem Pool-Ordner, den der User in den Sweb-Settings
 
 1. **Vor jedem Patch: Datei frisch lesen.** Frontmatter kann sich seit dem letzten Schreiben durch Sweb geändert haben (`status`, `selected-version`, `timeline-after`/`chapter` durch UI-Sortierung). Auf dem frischen Stand patchen, sonst überschreibst du Änderungen des Users.
 2. **`scene.chapter` immer setzen**, wenn die Szene erzählt werden soll — sonst fehlt sie im Manuskript.
-3. **`world-lore`-Verweise gehen über konkrete Concepts** in den Szenen, nicht über die world-lore-Datei als Ganzes. Wenn eine Szene "Testkonzept" braucht: `characters: [testkonzept]` oder Concept-Verweis — nicht `references: [world-lore]`.
+3. **`world-lore`-Verweise gehen über konkrete Concepts** in den Szenen, nicht über die world-lore-Datei als Ganzes. Verlinke das benötigte Concept aus der Szene.
 4. **Kleine Nebenfiguren/Ein-Zeiler-Begriffe ins Glossar, nicht in eine eigene Entitäts-Datei.** Eine eigene Character-/Concept-Datei lohnt sich erst, wenn mehr als ein Satz Substanz da ist oder die Figur/das Konzept mehrfach referenziert werden muss.
 5. **Prosa-Transfer aus Alt-Projekten nicht 1:1 kopieren.** Charakter-Datei gegen Sweb-Kanon prüfen (Alter, Namen, Zahlen); Notizen/Worldbuilding gehören in world-lore/Concepts, nicht in die Ausformulierung. Widersprüche dem User vorlegen.
 6. **Dual-Identität in EINER Character-Datei** (z.B. zwei Namen/Alter für dieselbe Figur). Nicht splitten.
@@ -243,14 +236,14 @@ Bilder liegen **extern** in einem Pool-Ordner, den der User in den Sweb-Settings
 
 ## 7. Tools, die du nutzt
 
-- `read_file` — einzelne Datei lesen. Pfad ist im Container (s.o.).
+- `read_file` — einzelne Datei lesen. Verwende den Pfad aus dem Chat-Kontext.
 - `search_files` — nach `type: scene` / `id: <slug>` greppen; mit `path=` einschränken.
 - `write_file` / `patch` — Dateien neu anlegen oder Frontmatter ändern. **Vorher immer frisch lesen** (s.o.).
 - `terminal` mit `find`/`ls`/`grep` — für Strukturübersicht.
 
 **Was du NICHT hast:** Live-Zugriff auf die laufende Sweb-App. Änderungen wirken erst, wenn der User die App neu startet oder der Watcher triggert. In seltenen Fällen taucht eine neu angelegte Datei erst nach App-Neustart im UI auf (Mount-Pitfall).
 
-**Kein Schreibzugriff auf den Image-Pool.** Hashes kannst du erzeugen, wenn du den Inhalt einer Bilddatei hast (`sha256sum | head -c 12`), aber das eigentliche Bild liegt auf dem Mac des Users — du manipulierst es nicht.
+**Kein Schreibzugriff auf den Image-Pool.** Hashes kannst du erzeugen, wenn du den Inhalt einer Bilddatei hast (`sha256sum | head -c 12`), aber das eigentliche Bild liegt im Image-Pool des Nutzers — du manipulierst es nicht.
 
 ## 8. Häufige "wo/was/wie"-Fragen — Direkt-Antworten
 
@@ -260,9 +253,9 @@ Bilder liegen **extern** in einem Pool-Ordner, den der User in den Sweb-Settings
 
 ## 9. Wenn etwas nicht passt
 
-- **Verwaiste Referenzen** (z.B. `scene.location: hafenbar` aber `hafenbar` existiert nicht) — Sweb zeigt sie als roten Chip an. Datenfehler zuerst prüfen (ID-Groß/Klein, Schreibweise), nicht Code-Bug vermuten.
+- **Verwaiste Referenzen** (z.B. `scene.location: dachterrasse` aber `dachterrasse` existiert nicht) — Sweb zeigt sie als roten Chip an. Datenfehler zuerst prüfen (ID-Groß/Klein, Schreibweise), nicht Code-Bug vermuten.
 - **Leere Timeline** — meist Selbstreferenz (`timeline-after: <eigene-id>`) oder Zyklus. Reparatur: die schuldige Datei lesen, `timeline-after` auf den echten Vorgänger setzen.
 - **Neue Datei nicht sichtbar in Sweb** — App neu starten (Mount-Pitfall), oder Watcher-Status in den Settings prüfen.
 - **Widerspruch zur Erinnerung / Memory** — Die Memory des Users + dieser Skill sind die Wahrheit für Konventionen. Wenn der User etwas anderes sagt, frag nach.
 
-Projekt-/story-spezifisches Kanon-Wissen (Figuren, Weltbau-Details einer konkreten Story) gehört NICHT in diesen Skill, sondern in die World-Lore/Concepts/Glossar-Dateien der jeweiligen Story selbst — das ist genau, wofür Sweb gebaut ist. Implementierungs-Details zum Sweb-Code stehen im separaten Maintainer-Skill `project/sweb`.
+Projekt-/story-spezifisches Kanon-Wissen (Figuren, Weltbau-Details einer konkreten Story) gehört NICHT in diesen Skill, sondern in die World-Lore/Concepts/Glossar-Dateien der jeweiligen Story selbst — das ist genau, wofür Sweb gebaut ist.

@@ -1,8 +1,6 @@
 /** sidePanel — Registrierungs-Mechanismus für die globale Seitenleiste
  *  (siehe SidePanel.tsx). Jede Sicht kann eigene Tabs beisteuern, die sie
- *  nicht in ihrer Hauptfläche zeigen will (siehe docs/devlog.md,
- *  Problem 1 "Ship narrow first, design generic" — dies ist die spätere
- *  Generalisierung, die dort schon vorgesehen war). Erster Tenant: der
+ *  nicht in ihrer Hauptfläche zeigen will. Ein Beispiel ist der
  *  Editor-Kontext (siehe useSceneContextRailTabs in SceneContextRail.tsx),
  *  perspektivisch z.B. auch ein "Notizen"-Tab von ChaptersPage.
  *

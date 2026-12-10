@@ -15,9 +15,7 @@ export interface PickerOption {
   id: string;
   title: string;
   // Zweite Zeile pro Listeneintrag (z.B. Fokus-Charakter) — hilft, wenn der
-  // Titel allein eine Entität nicht eindeutig identifiziert (siehe
-  // docs/devlog.md, Scene-Picker-Verbesserung: "wer/was ist das"
-  // statt nur "wie heißt es").
+  // Titel allein eine Entität nicht eindeutig identifiziert.
   subtitle?: ReactNode;
   // Farbpunkt direkt vor dem Titel (z.B. Status) — bewusst nur die Farbe,
   // kein Label, um die Zeile kompakt zu halten (gleiche Sprache wie der

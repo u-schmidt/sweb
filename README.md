@@ -99,6 +99,7 @@ Open `http://localhost:1420`. Browser mode uses in-memory example data; it does 
 - [User guide](docs/user-guide.md): writing scenes, organizing chapters and the timeline, linking reference material, and saving your work.
 - [Architecture](docs/architecture.md): application structure, story storage, editing, versioning, and known limitations.
 - [Decisions](docs/decisions.md): the reasoning behind the main design choices.
+- [Roadmap](ROADMAP.md): areas we want to improve next.
 - [Story authoring skill](docs/agent-skills/sweb-story-authoring/SKILL.md): instructions for AI agents working with Sweb story files, including editing conventions and workflow rules.
 
 ## License

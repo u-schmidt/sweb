@@ -102,7 +102,7 @@ function formatDayLabel(unixSeconds: string, locale: string, t: TFunction): stri
 
 // Wortzahl einer Entität für die "Zuletzt bearbeitet"-Liste — nur eine
 // Momentaufnahme des aktuellen Stands, kein Verlauf (dafür gibt es keine
-// historischen Daten, siehe docs/devlog.md). scene-version liegt
+// historischen Daten). scene-version liegt
 // unter dem zusammengesetzten Body-Key `${scene}::${id}` und zählt nur die
 // Ausformulierung (Beats/Notizen sind kein Fließtext); alles andere zählt
 // seinen Body direkt.
@@ -145,8 +145,7 @@ export default function StoryPage({
   // Manuskript-Fortschritt: dieselbe Herleitung wie Chapters/ManuscriptView
   // (effektive Version pro Szene = ausgewählte, sonst erste vorhandene), nur
   // über ALLE Szenen der Story statt eines einzelnen Kapitels — reine
-  // Momentaufnahme des aktuellen Stands, keine Verlaufsdaten (siehe
-  // docs/devlog.md, Statistics-Scoping).
+  // Momentaufnahme des aktuellen Stands, keine Verlaufsdaten.
   const allScenes = entities.filter((e) => e.type === "scene");
   const allVersions = entities.filter((e) => e.type === "scene-version");
   const manuscript = buildManuscript(allScenes, allVersions, bodies);
@@ -323,8 +322,7 @@ export default function StoryPage({
 
       {/* Manuskript-Fortschritt: Gesamtwortzahl + Status-Verteilung der Szenen
           (nach effektiver Version). Reine Momentaufnahme, kein Verlauf über
-          Zeit — dafür gibt es keine gespeicherten Daten (siehe
-          docs/devlog.md, Statistics-Scoping). */}
+          Zeit — dafür gibt es keine gespeicherten Daten. */}
       {manuscript.length > 0 && (
         <section className="mt-6">
           <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide mb-3">
@@ -369,7 +367,7 @@ export default function StoryPage({
       )}
 
       {/* Zuletzt bearbeitet — nach Kalendertag gruppierte Momentaufnahme des
-          aktuellen mtime-Stands (siehe docs/devlog.md). */}
+          aktuellen mtime-Stands. */}
       <section className="mt-6">
         <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide mb-3">
           {t("story.recent")}

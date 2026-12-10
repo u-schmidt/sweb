@@ -1017,9 +1017,8 @@ fn full_timeline(state: State<'_, AppState>, path: String) -> Result<Vec<Timelin
 }
 
 // Prüft die relative "timeline-after"-Verkettung auf die beiden stillen
-// Fehlerquellen, die full_timeline() heute unkommentiert wegsortiert (siehe
-// Graph::validate_timeline, docs/devlog.md Problem A). Rein
-// lesend/diagnostisch — kein Datei-/Modell-Schreibzugriff.
+// Meldet Probleme, die full_timeline() beim Sortieren ausblendet.
+// Die Diagnose ändert weder Story-Dateien noch das Modell.
 #[tauri::command]
 fn timeline_issues(state: State<'_, AppState>, path: String) -> Result<Vec<TimelineIssue>, String> {
     let root = PathBuf::from(&path);

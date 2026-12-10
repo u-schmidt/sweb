@@ -1,6 +1,5 @@
 /** characterColors — stabile Farbzuordnung pro Charakter, geteilt zwischen
- *  TimelinePage's POV-Chips und SceneContextRail's Pfad-Tab (siehe
- *  docs/devlog.md, Problem 4). Vorher lebte diese Logik nur lokal
+ *  TimelinePage's POV-Chips und SceneContextRail's Pfad-Tab. Vorher lebte diese Logik nur lokal
  *  in TimelinePage und war an Charakter-NAMEN statt -IDs gebunden, und
  *  zählte nur Szenen-`focus` (rohes Feld), nicht `present` — ein Charakter,
  *  der nie Fokus war, bekam dadurch nie eine Farbe. Hier über `story.edges`

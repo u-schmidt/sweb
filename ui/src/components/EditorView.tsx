@@ -242,7 +242,7 @@ function BoundEditorView({
   }, [body, entity?.type]);
 
   // Seitenleisten-Tabs (Kontext/Pfad) nur bei einer Scene-Version mit
-  // erkannter Struktur — siehe docs/devlog.md (Problem 1). Beide
+  // erkannter Struktur. Beide
   // Hooks müssen unbedingt (vor jedem Return) aufgerufen werden; `sceneId:
   // null` lässt useSceneContextRailTabs bewusst leer zurückkehren.
   const contextSceneId = sceneVersionParts && entity?.scene ? entity.scene : null;

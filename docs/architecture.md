@@ -1,6 +1,6 @@
 # Architecture
 
-How Sweb works today. The reasoning behind the larger choices is in [decisions.md](decisions.md). The on-disk story format is specified in [the authoring skill](agent-skills/sweb-story-authoring/SKILL.md).
+How Sweb works today. [Design decisions](decisions.md) explains the reasoning behind the larger choices. The [story authoring skill](agent-skills/sweb-story-authoring/SKILL.md) helps agents work with story files.
 
 ## Overview
 
@@ -18,6 +18,8 @@ Story folder                           Markdown files, images/, private .git
 ```
 
 `ui/src/runtime/tauri.ts` decides at runtime whether the real backend or the mock answers, so the whole UI can be used in a browser without the desktop shell.
+
+The desktop shell depends on the root `sweb` crate via a Cargo path dependency. The desktop app and the CLI share that backend library.
 
 ## Code map
 

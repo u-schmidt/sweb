@@ -49,11 +49,8 @@ interface Props {
   // gezielt zu einem einzelnen Kapitel navigiert hat.
   focusRequestId?: string | null;
   onConsumeFocusRequest?: () => void;
-  // Von App.tsx gehaltene Refs, die den Unmount/Remount dieser Seite beim
-  // Sicht-Wechsel überleben (siehe editorScrollRef-Muster in App.tsx) — lösen
-  // Problem C #9 (Collapse-Zustand geht beim Sicht-Wechsel verloren) und #10
-  // (Scroll-Position im Manuskript nicht gemerkt), siehe
-  // docs/devlog.md.
+  // App.tsx hält Scrollpositionen und eingeklappte Szenen in Refs, damit
+  // beides beim Wechsel zu einer anderen Sicht und zurück erhalten bleibt.
   scrollPositionsRef?: MutableRefObject<Record<string, number>>;
   collapsedScenesRef?: MutableRefObject<Set<string>>;
 }
@@ -169,8 +166,7 @@ export default function ChaptersPage({ entities, bodies, revisions, storyPath, s
   const unassignedScenes = allScenes.filter((s) => !s.chapter);
 
   // Chronologische Sortierung + Fokus/Status als Zeilen-Untertitel für die
-  // "Szene hinzufügen"-Auswahl (siehe docs/devlog.md, Scene-
-  // Picker-Verbesserung): der Titel allein sagt oft nicht, welche Szene das
+  // "Szene hinzufügen"-Auswahl: der Titel allein sagt oft nicht, welche Szene das
   // ist — "wer/wann" hilft mehr als Suche nach einem Namen, den man gerade
   // nicht weiß. Reihenfolge kommt aus `full_timeline` (dieselbe Quelle wie
   // ScenesView/TimelinePage, keine zweite Sortierlogik). `entities` steht
@@ -302,8 +298,7 @@ export default function ChaptersPage({ entities, bodies, revisions, storyPath, s
   // Reihenfolge/Hinzufügen/Entfernen wandert in den globalen SidePanel (siehe
   // lib/sidePanel.ts, gleiches Muster wie CharactersPage) — die Hauptfläche
   // bleibt dadurch ein reiner, durchgängiger Lesefluss statt Manuskript +
-  // Verwaltungs-Chrome in derselben Spalte zu mischen (siehe
-  // docs/devlog.md, "manuscript-first chapter view").
+  // Verwaltungselemente in derselben Spalte zu mischen.
   const sidePanelTabs: SidePanelTab[] = selected
     ? [
         {
@@ -605,8 +600,7 @@ function CreateChapterModal({
   }
 
   // Präfix in der Id selbst, nicht nur im Dateinamen -- sonst könnten ein
-  // Kapitel und z.B. ein Event mit gleichem Titel dieselbe Id bekommen (siehe
-  // docs/devlog.md, "Timeline-Dualismus"-Fund).
+  // Kapitel und z.B. ein Event mit gleichem Titel dieselbe ID bekommen.
   const fullId = id.trim();
   const finalId = fullId.startsWith("chapter-") ? fullId : fullId ? `chapter-${fullId}` : "";
   const duplicate = chapters.some((c) => c.id === finalId);

@@ -6,6 +6,7 @@ The selected mark is a continuous S with three nodes: two cream endpoints and an
 
 - `app-icon.svg`: editable square master, with a plum rounded tile and transparent outer padding. All desktop icons are generated from this file.
 - `app-icon.png`: 512 px export for previews and general use.
+- `website-mark.svg`: flat transparent mark for the website.
 - `threaded-s.svg`: transparent colour mark for light backgrounds.
 - `threaded-s-monochrome.svg`: transparent single-colour mark for print or tinting.
 - `threaded-s-reversed.svg`: transparent cream/amber mark for dark backgrounds.

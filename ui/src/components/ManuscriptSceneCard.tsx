@@ -1,7 +1,6 @@
 import { useTranslation } from "react-i18next";
 /** ManuscriptSceneCard — eine Szene im Manuskript-Lesefluss. Ursprünglich
- *  Teil von ChaptersPage (siehe docs/devlog.md, "manuscript-first
- *  chapter view"), hierher ausgelagert, damit sowohl ChaptersPage (ein
+ *  Teil von ChaptersPage, hierher ausgelagert, damit sowohl ChaptersPage (ein
  *  Kapitel nach dem anderen) als auch ManuscriptView (das ganze Buch als
  *  durchgehender Lesefluss) dieselbe Karte nutzen, statt das Klick-zum-
  *  Bearbeiten-Verhalten zweimal zu pflegen.
@@ -17,8 +16,7 @@ import { useTranslation } from "react-i18next";
  *  Ausformulierung editieren; Beats/Notizen bleiben im vollen EditorView
  *  (onOpenEditor), der dafür besser passt als eine Inline-Box im Lesefluss.
  *
- *  `readingMode` (siehe docs/devlog.md, "Manuskript-Seite
- *  nützlicher machen"): ManuscriptView nutzt dieselbe Karte für einen ganz
+ *  Bei `readingMode` nutzt ManuscriptView dieselbe Karte für einen ganz
  *  anderen Zweck als ChaptersPage — durchgehend LESEN statt eine Szene
  *  verwalten. Die volle Kopfzeile (Versions-Label, Status-Pill,
  *  Auswahl-Warnung, Wortzahl, umrandete Box) ist für "ein Kapitel
@@ -29,8 +27,7 @@ import { useTranslation } from "react-i18next";
  *  um — die eigentliche Editier-/Speicher-Logik bleibt in beiden
  *  Fällen exakt dieselbe.
  *
- *  `chapterActions` (nur readingMode, siehe docs/devlog.md,
- *  "Struktur-Werkzeuge im Lesefluss"): Drei-Punkte-Menü für die
+ *  `chapterActions` (nur readingMode): Drei-Punkte-Menü für die
  *  Struktur-Operationen, die beim Lesen auffallen ("das ist eigentlich zwei
  *  Kapitel", "die Szene gehört ins Nachbar-Kapitel") — nicht Teil der Karte
  *  selbst, sondern von ManuscriptView übergebene Callbacks, damit diese Karte
@@ -164,7 +161,7 @@ function BoundManuscriptSceneCard({
       </>
     ) : (
       // Nur der Stift-Button ist der Klick-Ziel, nicht mehr der ganze
-      // Textblock (siehe docs/devlog.md) — sonst löst
+      // Textblock — sonst löst
       // jeder Klick beim Lesen (Cursor setzen, Text markieren)
       // versehentlich den Editier-Modus aus, und der Tooltip auf dem
       // ganzen Block feuert schon beim bloßen Drüber-Hovern zum Lesen.

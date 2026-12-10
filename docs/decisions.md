@@ -30,11 +30,11 @@ Why Sweb is built the way it is. Each entry records a choice, its reason and the
 
 ### 4. Images are linked by content hash
 
-**Decision:** Images stay in an external pool, and entities store only a shortened content hash.
+**Decision:** Entities reference images by a shortened content hash. Images can stay in an external pool or be copied into the story's `images/` directory.
 
-**Why:** Links survive renaming and reorganizing the pool, and large files stay out of the story folder.
+**Why:** Links survive renaming and reorganizing the pool. A shared pool lets stories reuse images, and story-local copies let the images travel with the story.
 
-**Cost:** The pool must be scanned to map hashes to paths, and a missing pool leaves links unresolved.
+**Cost:** Sweb must index the available images to map hashes to paths. A missing pool leaves references unresolved when there is no local copy.
 
 ## Saving
 

@@ -22,7 +22,7 @@ import { useTranslation } from "react-i18next";
  *
  *  Datenquelle: `story.edges` (siehe getSceneContext/graph.rs) statt
  *  händisch gelesener Scene-Felder — funktioniert dadurch typ-generisch statt
- *  Scene-spezifisch, siehe docs/devlog.md (Problem 1). */
+ *  nur für Szenen. */
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, Layers, Plus, Route, Undo2, X } from "lucide-react";

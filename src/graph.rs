@@ -282,11 +282,8 @@ impl Graph {
             .map(|e| e.to.as_str())
     }
 
-    // Validiert die relative "timeline-after"-Verkettung, die full_timeline()
-    // unten aufbaut (siehe docs/devlog.md, Problem A). Zwei stille
-    // Fehlerquellen, beide gegen echten, erlebten Schaden bestätigt
-    // (Hand-Umsortieren hat die Reihenfolge einmal so beschädigt, dass eine
-    // Git-History-Wiederherstellung nötig war):
+    // Validiert die relative "timeline-after"-Verkettung. Die folgenden
+    // Fehler können die von full_timeline() berechnete Reihenfolge verändern:
     //
     //   - Fork: zwei (oder mehr) Knoten beanspruchen denselben Vorgänger.
     //     full_timeline löst das über Iterations-/Datums-Reihenfolge auf —

@@ -397,7 +397,7 @@ fn event_body(title: &str) -> String {
 // den bisherigen Event-Nachfolger nicht verdrängen -- beide beanspruchten
 // danach denselben Vorgänger, und full_timeline() musste den Fork per
 // Tie-Break auflösen, statt dass der Nutzer je eine bewusste Entscheidung
-// dazu getroffen hätte (siehe docs/devlog.md, Timeline-Dualismus).
+// dazu getroffen hätte.
 fn find_timeline_successor(loaded: &[parser::LoadedEntity], after_id: &str) -> Option<(PathBuf, String)> {
     loaded
         .iter()
@@ -546,8 +546,7 @@ fn would_create_cycle(loaded: &[parser::LoadedEntity], from_id: &str, after_id: 
 // beim Anlegen, damit die Id (nicht nur der Dateiname) typübergreifend
 // eindeutig bleibt. Frühere Versionen hängten das Präfix hier zusätzlich an
 // den Dateinamen (aber nicht an die Id) -- das ließ z.B. ein Kapitel und ein
-// Event mit gleich benanntem Titel dieselbe Id teilen, siehe
-// docs/devlog.md.
+// Event mit gleich benanntem Titel dieselbe Id teilen.
 // Wenn `after` leer ist, wird das Event ans Ende der bestehenden Kette gehängt.
 // Wenn `after` gesetzt ist, wird der bisherige Nachfolger von `after` automatisch
 // auf das neue Event umgehängt (Auto-Repoint, verkettete Liste).
@@ -754,10 +753,7 @@ pub fn update_event_fields(root: &Path, path: &Path, wanted: &EventFields, base:
     // existierender Knoten hat sich nur direkt vor mich geschoben (typischer
     // Fall: ein Fork wird aufgelöst, indem man sich hinter den echten
     // Vorgänger einreiht). In dem Fall darf Schritt 1 den alten Nachfolger
-    // NICHT umhängen -- der gehört nicht zu dieser Einfügung und bliebe
-    // sonst fälschlich an der alten Stelle zurück (das ist der Bug, den ein
-    // Reparaturversuch dieser Art auf der echten Story ausgelöst hat, siehe
-    // docs/devlog.md, Timeline-Dualismus). Nur bei einer echten
+    // NICHT umhängen, damit er Teil der Kette bleibt. Nur bei einer echten
     // Verschiebung (neuer Vorgänger hat nichts mit meiner alten Position zu
     // tun) soll der alte Nachfolger die Lücke schließen.
     let is_insertion = repositioned
@@ -856,9 +852,8 @@ pub fn delete_event(root: &Path, id: &str) -> Result<Vec<PathBuf>, WriteError> {
 // damit die Id (nicht nur der Dateiname) typübergreifend eindeutig bleibt.
 // Frühere Versionen bekamen hier zusätzlich einen `prefix`-Parameter, der nur
 // in den Dateinamen einfloss, nicht in die Id -- das ließ z.B. ein Kapitel
-// und einen Charakter mit gleich benanntem Titel dieselbe Id teilen, siehe
-// docs/devlog.md. `type_` ist der YAML-`type`-Wert (bestimmt
-// zugleich den Zielordner).
+// und einen Charakter mit gleich benanntem Titel dieselbe ID teilen.
+// `type_` ist der YAML-`type`-Wert und bestimmt den Zielordner.
 pub fn create_entity(
     root: &Path,
     type_: &str,
@@ -2076,13 +2071,11 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    // Reproduziert den Bug aus dem Live-Report (docs/devlog.md,
-    // Timeline-Dualismus): ein Fork wird aufgelöst, indem event-b sich hinter
+    // Ein Fork wird aufgelöst, indem event-b sich hinter
     // die Szene einreiht, die bereits denselben Vorgänger (event-a)
     // beanspruchte. event-b "verlässt" seine Stelle dabei nicht wirklich --
     // event-c (sein echter Nachfolger) muss unangetastet bleiben, statt
-    // fälschlich auf event-a zurückzufallen (das war genau der Effekt, den
-    // der Reparaturversuch auf der echten Story hatte).
+    // auf event-a zurückzufallen.
     #[test]
     fn update_event_bei_einfuegung_laesst_alten_nachfolger_unangetastet() {
         let dir = std::env::temp_dir().join(format!("sweb_writer_upd_einfuegung_{}", std::process::id()));
@@ -3353,8 +3346,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    // Reproduziert den Fork aus der Praxis (docs/devlog.md,
-    // Timeline-Dualismus): Kette event-a -> event-b. Eine neue, eventlose
+    // Kette event-a -> event-b. Eine neue, eventlose
     // Szene wird "nach event-a" eingefügt -- vor dem Fix fand
     // find_scene_successor keinen Event-Nachfolger, event-b behielt sein
     // altes timeline-after, und beide (Szene + event-b) beanspruchten
