@@ -4,7 +4,7 @@ This guide takes you from an empty story to a first chapter with a few connected
 
 ## Create or open a story
 
-Click **New** in the top bar, enter a title, click **Create**, and choose a dedicated folder. Sweb stores your story as Markdown files inside that folder. To return to an existing story, click **Open** and choose its folder.
+Click **New** in the top bar and enter a title. Use **Choose folder…** to select or make a dedicated folder, then click **Create**. Sweb stores your story as Markdown files inside that folder. To return to an existing story, click **Open** and choose its folder.
 
 Start small: you can write a scene before building a complete cast, timeline, or world. Add structure and reference material when it helps your writing.
 

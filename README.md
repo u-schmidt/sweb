@@ -61,7 +61,7 @@ The command builds the frontend and the native app. Bundles are written to `src-
 
 For a short walkthrough of writing and organizing a story, see the [User guide](docs/user-guide.md).
 
-1. Click **New** in the top bar, enter a title, click **Create**, and select a dedicated folder for the story. To work on an existing Sweb story, click **Open** and select its folder.
+1. Click **New** in the top bar, enter a title, and use **Choose folder…** to select or make a dedicated folder. Click **Create**. To work on an existing Sweb story, click **Open** and select its folder.
 2. Open **Write** to create and arrange chapters and scenes and start writing.
 3. Add characters, places, and reference material through **Characters**, **Locations**, **Concepts**, and **Glossary**. Use **Timeline** to organize the sequence of events.
 4. Open **Settings** to choose an image pool, set a default story folder, or adjust the appearance. Click **Save** to save settings.

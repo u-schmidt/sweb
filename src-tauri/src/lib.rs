@@ -867,38 +867,16 @@ async fn open_story(app: tauri::AppHandle, state: State<'_, AppState>) -> Result
     Ok(picked)
 }
 
-// Legt eine neue Story an. Flow: Ordner-Dialog öffnen -> im gewählten Ordner
-// eine Story-Datei (type: story) mit dem übergebenen Titel erzeugen -> State +
-// Settings setzen. Gibt den Story-Ordnerpfad zurück (None = abgebrochen).
-// Gleiches oneshot-Muster wie `open_story`.
+// Legt die Story im zuvor ausgewählten Ordner an.
 #[tauri::command]
-async fn create_story(app: tauri::AppHandle, state: State<'_, AppState>, title: String) -> Result<Option<String>, WriteError> {
-    use tauri_plugin_dialog::DialogExt;
-
-    let (tx, rx) = tokio::sync::oneshot::channel::<Option<String>>();
-    let default_folder = load_settings(app.clone())
-        .ok()
-        .and_then(|s| s.default_story_folder)
-        .filter(|p| !p.is_empty());
-    let mut dialog = app.dialog().file();
-    if let Some(dir) = default_folder {
-        dialog = dialog.set_directory(dir);
-    }
-    dialog.pick_folder(move |picked| {
-        let _ = tx.send(picked.map(|p| p.to_string()));
-    });
-
-    let picked = rx.await.map_err(|e| format!("Dialog-Fehler: {e}"))?;
-    if let Some(dir) = &picked {
-        let root = PathBuf::from(dir);
-        sweb::writer::create_story(&root, &title)?;
-        // State + Settings setzen (wie open_story).
-        *state.story_path.lock().unwrap() = Some(root.clone());
-        let mut settings = load_settings(app.clone()).unwrap_or_default();
-        settings.last_story_path = Some(root.display().to_string());
-        let _ = save_settings(app, settings);
-    }
-    Ok(picked)
+async fn create_story(app: tauri::AppHandle, state: State<'_, AppState>, title: String, path: String) -> Result<(), WriteError> {
+    let root = PathBuf::from(&path);
+    sweb::writer::create_story(&root, &title)?;
+    *state.story_path.lock().unwrap() = Some(root);
+    let mut settings = load_settings(app.clone()).unwrap_or_default();
+    settings.last_story_path = Some(path);
+    let _ = save_settings(app, settings);
+    Ok(())
 }
 
 // Öffnet den nativen Ordner-Dialog für den Bild-Pool und speichert den gewählten
@@ -906,7 +884,7 @@ async fn create_story(app: tauri::AppHandle, state: State<'_, AppState>, title: 
 // damit der Dialog nicht den UI-Thread blockiert).
 #[tauri::command]
 async fn pick_image_pool(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<Option<String>, SettingsError> {
-    let picked = pick_folder(app.clone()).await?;
+    let picked = pick_folder(app.clone(), None).await?;
     if let Some(path) = &picked {
         let mut settings = load_settings(app.clone())?;
         settings.image_pool_path = Some(path.clone());
@@ -919,11 +897,22 @@ async fn pick_image_pool(app: tauri::AppHandle, state: State<'_, AppState>) -> R
 
 // Ordner wählen, ohne ihn in den Einstellungen zu speichern.
 #[tauri::command]
-async fn pick_folder(app: tauri::AppHandle) -> Result<Option<String>, SettingsError> {
+async fn pick_folder(app: tauri::AppHandle, for_story: Option<bool>) -> Result<Option<String>, SettingsError> {
     use tauri_plugin_dialog::DialogExt;
 
     let (tx, rx) = tokio::sync::oneshot::channel::<Option<String>>();
-    app.dialog().file().pick_folder(move |picked| {
+    let mut dialog = app.dialog().file();
+    if for_story == Some(true) {
+        dialog = dialog.set_can_create_directories(true);
+        let default_folder = load_settings(app.clone())
+            .ok()
+            .and_then(|settings| settings.default_story_folder)
+            .filter(|path| !path.is_empty());
+        if let Some(path) = default_folder {
+            dialog = dialog.set_directory(path);
+        }
+    }
+    dialog.pick_folder(move |picked| {
         let _ = tx.send(picked.map(|p| p.to_string()));
     });
     rx.await.map_err(|error| SettingsError {

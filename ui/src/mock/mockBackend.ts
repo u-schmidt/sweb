@@ -1308,7 +1308,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       entities = [{ type: "story", id: slug, title, slug, genre: "", "world-lore": [], guidelines: [], glossary: [], images: [] }];
       bodies = { [slug]: `\n# ${title}\n` };
       modifiedAt = { [slug]: nowTs() };
-      return "/mock/story";
+      return null;
     }
 
     case "start_chat": {

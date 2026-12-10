@@ -48,7 +48,7 @@ Starting Sweb requires no API key or agent server. Writing, organizing stories, 
 
 ## 4. Choose a story folder
 
-To create a story, click **New** in the top bar, enter a title, click **Create**, and select a dedicated folder. Sweb creates the story files inside the selected folder.
+Click **New** in the top bar and enter a title. Use **Choose folder…** to select or make a dedicated folder, then click **Create**. Sweb creates the story files inside the selected folder.
 
 To open an existing Sweb story, click **Open** and select its folder. Opening a folder of arbitrary Markdown notes does not convert those notes into a Sweb story; the files need Sweb's metadata format.
 

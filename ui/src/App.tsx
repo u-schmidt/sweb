@@ -152,7 +152,7 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
   }, []);
   // Globaler Ladezustand für den Header-Indikator (null = nichts lädt).
   const [loading, setLoading] = useState<
-    { key: "app.creatingStory" | "app.loadingStory" } | { text: string } | null
+    { key: "app.loadingStory" } | { text: string } | null
   >(null);
   const setImagePoolLoading = useCallback((text: string | null) => {
     setLoading(text === null ? null : { text });
@@ -468,22 +468,11 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
     }
   }
 
-  // Legt eine neue Story an: fragt den Titel ab, öffnet den Ordner-Dialog,
-  // erstellt die Story-Datei und lädt sie.
-  async function createStory(title: string) {
-    try {
-      setError(null);
-      setLoading({ key: "app.creatingStory" });
-      const path = await invoke<string | null>("create_story", { title });
-      if (path) {
-        selectStory(path);
-        await loadStory(path);
-      }
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setLoading(null);
-    }
+  async function createStory(title: string, path: string) {
+    await invoke("create_story", { title, path });
+    setNewStoryOpen(false);
+    selectStory(path);
+    await loadStory(path);
   }
 
   async function loadStory(path: string) {
@@ -930,40 +919,52 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
         />
       )}
 
-      {/* Neue-Story-Modal: Titel abfragen, dann Ordner wählen + anlegen */}
       {newStoryOpen && (
         <NewStoryModal
           onCancel={() => setNewStoryOpen(false)}
-          onCreate={async (title) => {
-            setNewStoryOpen(false);
-            await createStory(title);
-          }}
+          onCreate={createStory}
         />
       )}
     </div>
   );
 }
 
-// Modal, das den Titel einer neuen Story abfragt. Nach "Anlegen" wird der
-// Ordner-Dialog geöffnet (im Backend) und die Story erstellt.
 function NewStoryModal({
   onCancel,
   onCreate,
 }: {
   onCancel: () => void;
-  onCreate: (title: string) => Promise<void>;
+  onCreate: (title: string, path: string) => Promise<void>;
 }) {
   const { t } = useTranslation();
   const [title, setTitle] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [path, setPath] = useState<string | null>(null);
+  const [busy, setBusy] = useState<"folder" | "create" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function chooseFolder() {
+    setBusy("folder");
+    setError(null);
+    try {
+      const selected = await invoke<string | null>("pick_folder", { forStory: true });
+      if (selected) setPath(selected);
+    } catch (error) {
+      setError(String(error));
+    } finally {
+      setBusy(null);
+    }
+  }
 
   async function submit() {
-    if (!title.trim() || busy) return;
-    setBusy(true);
+    if (!title.trim() || !path || busy) return;
+    setBusy("create");
+    setError(null);
     try {
-      await onCreate(title.trim());
+      await onCreate(title.trim(), path);
+    } catch (error) {
+      setError(String(error));
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
@@ -972,32 +973,53 @@ function NewStoryModal({
       <div className="w-[26rem] max-w-[90vw] border border-line-strong bg-surface-1 rounded-lg shadow-xl p-5">
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-sm font-semibold text-ink">{t("app.newStory")}</h3>
-          <button onClick={onCancel} className="text-ink-muted hover:text-ink">
+          <button onClick={onCancel} disabled={busy !== null} aria-label={t("app.close")} className="text-ink-muted hover:text-ink">
             <X size={16} />
           </button>
         </div>
-        <label className="block text-xs text-ink-muted mb-1">{t("app.title")}</label>
+        <label htmlFor="new-story-title" className="block text-xs text-ink-muted mb-1">{t("app.title")}</label>
         <input
+          id="new-story-title"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && submit()}
           autoFocus
+          disabled={busy !== null}
           placeholder={t("app.titleExample")}
           className="w-full bg-surface-0 border border-line-strong rounded px-2 py-1.5 text-sm text-ink focus:border-ink-muted outline-none"
         />
+        <div className="mt-4" role="group" aria-labelledby="new-story-folder-label">
+          <p className="text-xs text-ink-muted mb-1" id="new-story-folder-label">{t("app.storyFolder")}</p>
+          <div className="flex items-center gap-2">
+            <p className="min-w-0 flex-1 truncate text-sm text-ink-secondary" title={path ?? undefined}>
+              {path ?? t("app.noStoryFolder")}
+            </p>
+            <button
+              onClick={chooseFolder}
+              disabled={busy !== null}
+              aria-describedby="new-story-folder-help"
+              className="shrink-0 rounded border border-line-strong px-2 py-1.5 text-xs text-ink hover:bg-surface-0 disabled:opacity-50"
+            >
+              {t("app.chooseStoryFolder")}
+            </button>
+          </div>
+          <p className="mt-1 text-xs text-ink-muted" id="new-story-folder-help">{t("app.storyFolderHelp")}</p>
+        </div>
+        {error && <p role="alert" className="mt-3 break-words text-xs text-red-400">{error}</p>}
         <div className="flex items-center justify-end gap-2 mt-5">
           <button
             onClick={onCancel}
+            disabled={busy !== null}
             className="text-xs text-ink-muted hover:text-ink-secondary px-3 py-1.5 rounded"
           >
             {t("app.cancel")}
           </button>
           <button
             onClick={submit}
-            disabled={!title.trim() || busy}
+            disabled={!title.trim() || !path || busy !== null}
             className="text-xs bg-zinc-200 hover:bg-white text-zinc-900 px-3 py-1.5 rounded font-medium disabled:opacity-50"
           >
-            {t(busy ? "app.creating" : "app.create")}
+            {t(busy === "create" ? "app.creating" : "app.create")}
           </button>
         </div>
       </div>
