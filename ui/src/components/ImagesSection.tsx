@@ -85,7 +85,7 @@ export default function ImagesSection({
 }: Props) {
   const { t } = useTranslation();
   const openInBilder = useContext(OpenImageInBilderContext);
-  const { all, loaded, error: loadError, resolve, reloadStoryImages } = useImagePool(imagePoolPath, storyPath, onLoading);
+  const { all, loaded, progress, error: loadError, resolve, reloadStoryImages } = useImagePool(imagePoolPath, storyPath, onLoading);
   const usage = useImageUsage();
   const [copyError, setCopyError] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
@@ -179,7 +179,7 @@ export default function ImagesSection({
             markLabel={t("imagePicker.attached")}
             emptyText={
               !loaded
-                ? t("imagePicker.loading")
+                ? progress ?? t("imagePicker.loading")
                 : error
                   ? t("imagePicker.loadError", { detail: error })
                   : t("imagePicker.emptyPool")

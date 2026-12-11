@@ -229,6 +229,7 @@
     "inheritedFromScenes": "Inherited from scenes",
     "openInBilder": "Open in Images",
     "loadingIndex": "Loading image index…",
+    "indexProgress": "Indexing images… {{processed}} of {{total}}",
     "chooseFromPool": "Choose an image from the pool",
     "done": "Done",
     "attached": "Attached",

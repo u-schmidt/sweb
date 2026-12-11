@@ -117,7 +117,7 @@ interface Props {
 export default function ImagesPage({ imagePoolPath, storyPath, reloadSignal, onPickImagePool, onImagePoolLoading, onNavigate, onNavigateToEntity, entities, onReload, focusRequestId, onConsumeFocusRequest, onChatImageChange, cullUsage }: Props) {
   const { t, i18n } = useTranslation();
   const number = useMemo(() => new Intl.NumberFormat(i18n.resolvedLanguage), [i18n.resolvedLanguage]);
-  const { all, loaded, error, reloadStoryImages } = useImagePool(imagePoolPath, storyPath, onImagePoolLoading);
+  const { all, loaded, progress, error, reloadStoryImages } = useImagePool(imagePoolPath, storyPath, onImagePoolLoading);
   const usage = useImageUsage();
   const cull = useCull(imagePoolPath);
   const [scope, setScope] = useState<ImageScope>(() => readStored(SCOPE_KEY, SCOPE_ORDER, "story"));
@@ -354,7 +354,7 @@ export default function ImagesPage({ imagePoolPath, storyPath, reloadSignal, onP
 
   const filtered = searchQuery.trim() !== "" || activeTypes.length > 0 || cullFilterActive(activeCullFilter);
   const emptyText = !loaded
-    ? t("images.loading")
+    ? progress ?? t("images.loading")
     : filtered
       ? t("images.noMatches")
       : scope === "story"

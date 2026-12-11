@@ -14,6 +14,7 @@ export interface ImagePoolState {
   pool: PoolImage[];
   storyImages: PoolImage[];
   loaded: boolean;
+  progress: string | null;
   error: string | null;
   // Alle bekannten Bilder (Pool + story-lokale Kopien), je Hash einmal,
   // neueste zuerst. Dateinamen im Pool sind oft Hashes, also kein sinnvoller
@@ -23,48 +24,81 @@ export interface ImagePoolState {
   reloadStoryImages: () => Promise<void>;
 }
 
+interface PoolScanProgress {
+  pool_path: string;
+  processed: number;
+  total: number;
+}
+
 export function useImagePool(imagePoolPath: string, storyPath: string, onLoading?: (msg: string | null) => void): ImagePoolState {
   const { i18n } = useTranslation();
   const [pool, setPool] = useState<PoolImage[]>([]);
   const [storyImages, setStoryImages] = useState<PoolImage[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [progress, setProgress] = useState<string | null>(null);
   const [poolError, setPoolError] = useState<string | null>(null);
   const [storyError, setStoryError] = useState<string | null>(null);
 
-  const loadPool = useCallback(async () => {
+  useEffect(() => {
     setPoolError(null);
+    setProgress(null);
     if (!imagePoolPath) {
       setPool([]);
       setLoaded(true);
       return;
     }
-    setLoaded(false);
-    onLoading?.(i18n.t("imagePicker.loadingIndex"));
-    try {
-      setPool(await invoke<PoolImage[]>("list_images", { poolPath: imagePoolPath }));
-    } catch (e) {
-      setPool([]);
-      setPoolError(String(e));
-    } finally {
-      setLoaded(true);
-      onLoading?.(null);
+
+    let active = true;
+    let request = 0;
+    let loading = false;
+
+    async function loadPool() {
+      if (!active) return;
+      const current = ++request;
+      if (!loading) {
+        setProgress(null);
+        onLoading?.(i18n.t("imagePicker.loadingIndex"));
+      }
+      loading = true;
+      setLoaded(false);
+      setPoolError(null);
+      try {
+        const images = await invoke<PoolImage[]>("list_images", { poolPath: imagePoolPath });
+        if (active && current === request) setPool(images);
+      } catch (error) {
+        if (active && current === request) {
+          setPool([]);
+          setPoolError(String(error));
+        }
+      } finally {
+        if (active && current === request) {
+          loading = false;
+          setProgress(null);
+          setLoaded(true);
+          onLoading?.(null);
+        }
+      }
     }
-  }, [imagePoolPath, onLoading, i18n]);
 
-  useEffect(() => {
-    void loadPool();
-  }, [loadPool]);
-
-  // Der Backend-Watcher beobachtet den Pool-Ordner live und feuert dieses
-  // Event bei jeder Bild-Änderung (siehe watcher_loop in src-tauri/src/lib.rs).
-  useEffect(() => {
-    const unlisten = listen("image-pool-changed", () => {
-      void loadPool();
+    const stopProgress = listen<PoolScanProgress>("image-pool-progress", ({ payload }) => {
+      if (!active || !loading || payload.pool_path !== imagePoolPath || payload.total === 0) return;
+      const message = i18n.t("imagePicker.indexProgress", {
+        processed: payload.processed.toLocaleString(i18n.language),
+        total: payload.total.toLocaleString(i18n.language),
+      });
+      setProgress(message);
+      onLoading?.(message);
     });
+    const stopWatcher = listen("image-pool-changed", () => { void loadPool(); });
+    // Listen before requesting the index, including for a scan that has already started.
+    void Promise.allSettled([stopProgress, stopWatcher]).then(() => loadPool());
     return () => {
-      unlisten.then((fn) => fn());
+      active = false;
+      if (loading) onLoading?.(null);
+      void stopProgress.then((stop) => stop()).catch(() => {});
+      void stopWatcher.then((stop) => stop()).catch(() => {});
     };
-  }, [loadPool]);
+  }, [imagePoolPath, onLoading, i18n]);
 
   const reloadStoryImages = useCallback(async () => {
     setStoryError(null);
@@ -94,5 +128,5 @@ export function useImagePool(imagePoolPath: string, storyPath: string, onLoading
   const all = useMemo(() => [...byHash.values()].sort((a, b) => b.created_at - a.created_at), [byHash]);
   const resolve = useCallback((hash: string) => byHash.get(hash), [byHash]);
 
-  return { pool, storyImages, loaded, error: poolError ?? storyError, all, resolve, reloadStoryImages };
+  return { pool, storyImages, loaded, progress, error: poolError ?? storyError, all, resolve, reloadStoryImages };
 }

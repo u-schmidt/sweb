@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 use std::io::Read;
 use sweb::graph::{Edge, TimelineIssue, TimelineItem};
-use sweb::images::ImageError;
+use sweb::images::{ImageError, ImagePool, PoolImage};
 use sweb::model::Entity;
 use sweb::versioning::GitError;
 use sweb::watcher;
@@ -14,8 +14,9 @@ use sweb::write_error::WriteError;
 use tauri::{Emitter, Manager, State};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 // ============ App-Zustand ============
 // Hält den aktuell geladenen Story-Ordner. Wird vom `open_story`-Command
@@ -23,7 +24,7 @@ use std::sync::{Arc, Mutex};
 // wissen, welchen Ordner er beobachten soll.
 struct AppState {
     story_path: Mutex<Option<PathBuf>>,
-    image_pool: Mutex<Option<(String, sweb::images::ImagePool)>>,
+    image_pools: Mutex<HashMap<PathBuf, Arc<PoolSlot>>>,
     // Gecachter Parse-Stand des aktuellen Story-Ordners (siehe read_entities/
     // patch_entity_cache unten). Jeder Read-Command (load_story,
     // full_timeline, ...) las früher bei JEDEM Aufruf den kompletten Ordner
@@ -889,8 +890,9 @@ async fn pick_image_pool(app: tauri::AppHandle, state: State<'_, AppState>) -> R
         let mut settings = load_settings(app.clone())?;
         settings.image_pool_path = Some(path.clone());
         save_settings(app, settings)?;
-        *state.image_pool.lock().unwrap() = None;
-        *state.image_pool_path.lock().unwrap() = Some(PathBuf::from(path));
+        let pool_path = PathBuf::from(path);
+        invalidate_pool(&state, &pool_path);
+        *state.image_pool_path.lock().unwrap() = Some(pool_path);
     }
     Ok(picked)
 }
@@ -1203,98 +1205,88 @@ fn delete_scene(state: State<'_, AppState>, path: String, scene_id: String) -> R
     result.map(|_| ())
 }
 
-// Listet alle Bilder im Pool-Ordner mit ihrem Content-Hash auf. Baut den
-// flüchtigen In-Memory-Index (Hash -> Pfad) und gibt ihn als Liste zurück.
-// WICHTIG: `async` — der Scan+Hash großer Bilder dauert Sekunden und darf
-// NICHT den Haupt-Thread blockieren (sonst friert die UI ein). Läuft auf dem
-// Tokio-Thread-Pool. Außerdem wird der Index gecacht: Nur bei einem geänderten
-// Pool-Pfad wird neu gescannt, nicht bei jedem View-Wechsel. Zusätzlich wird ein
-// serialisierter Cache-Index auf der Platte genutzt, damit beim App-Start nicht
-// alle Bilder neu gehasht werden müssen (nur geänderte/neue Dateien).
+#[derive(Default)]
+struct PoolSlot {
+    cached: Arc<tokio::sync::Mutex<Option<(u64, Arc<ImagePool>)>>>,
+    revision: AtomicU64,
+}
+
+impl PoolSlot {
+    async fn get_or_scan(
+        &self,
+        scan: impl FnOnce() -> Result<ImagePool, ImageError> + Send + 'static,
+        path: String,
+    ) -> Result<Arc<ImagePool>, ImageError> {
+        let mut cached = self.cached.clone().lock_owned().await;
+        let revision = self.revision.load(Ordering::Acquire);
+        if let Some((cached_revision, pool)) = &*cached {
+            if *cached_revision == revision {
+                return Ok(pool.clone());
+            }
+        }
+
+        // Der Hintergrundjob hält die Sperre auch dann, wenn sein Aufrufer
+        // verschwindet. Weitere Anfragen warten asynchron auf denselben Index.
+        tauri::async_runtime::spawn_blocking(move || {
+            let pool = Arc::new(scan()?);
+            *cached = Some((revision, pool.clone()));
+            Ok(pool)
+        })
+        .await
+        .map_err(|error| ImageError::ImagePoolUnavailable { path, detail: error.to_string() })?
+    }
+}
+
+fn invalidate_pool(state: &AppState, path: &Path) {
+    let key = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+    if let Some(slot) = state.image_pools.lock().unwrap().get(&key) {
+        slot.revision.fetch_add(1, Ordering::AcqRel);
+    }
+}
+
+#[derive(Clone, Serialize)]
+struct ImagePoolProgress<'a> {
+    pool_path: &'a str,
+    processed: usize,
+    total: usize,
+}
+
+async fn get_pool_index(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    pool_path: &str,
+) -> Result<Arc<ImagePool>, ImageError> {
+    let path = PathBuf::from(pool_path);
+    // Keep using the selected path for the watcher and on-disk cache. Resolve
+    // aliases for the in-flight lock so they cannot start independent scans.
+    *state.image_pool_path.lock().unwrap() = Some(path.clone());
+    let key = path.canonicalize().unwrap_or_else(|_| path.clone());
+    let slot = state.image_pools.lock().unwrap().entry(key).or_default().clone();
+    let app = app.clone();
+    let scan_path = pool_path.to_owned();
+    slot.get_or_scan(move || {
+        let cache_path = image_cache_path(&app, &scan_path);
+        let thumb_dir = thumbnail_dir_path(&app);
+        let mut last_update = Instant::now();
+        ImagePool::scan_cached(&path, cache_path.as_deref(), thumb_dir.as_deref(), |processed, total| {
+            if processed == 0 || processed == total || last_update.elapsed() >= Duration::from_millis(150) {
+                let _ = app.emit("image-pool-progress", ImagePoolProgress { pool_path: &scan_path, processed, total });
+                last_update = Instant::now();
+            }
+        })
+    }, pool_path.to_owned()).await
+}
+
 #[tauri::command]
 async fn list_images(
     app: tauri::AppHandle,
     pool_path: String,
     state: State<'_, AppState>,
-) -> Result<Vec<sweb::images::PoolImage>, ImageError> {
-    // Aktuellen Pool-Pfad live merken, damit die watcher_loop weiß, welchen
-    // Ordner sie zusätzlich zum Story-Ordner beobachten soll.
-    *state.image_pool_path.lock().unwrap() = Some(PathBuf::from(&pool_path));
-
-    // Cache-Hit: gleicher Pool-Pfad wie zuletzt -> gescannten Index wiederverwenden.
-    {
-        let guard = state.image_pool.lock().unwrap();
-        if let Some((cached_path, cached)) = &*guard {
-            if cached_path == &pool_path {
-                let mut items: Vec<_> = cached.index.values().cloned().collect();
-                items.sort_by(|a, b| a.filename.cmp(&b.filename));
-                return Ok(items);
-            }
-        }
-    }
-
-    // Cache-Miss: neu bauen. Nutzt den serialisierten Cache-Index, damit nur
-    // geänderte/neue Dateien neu gehasht werden. Das dauert beim ersten Mal
-    // (Hashen) — deshalb async (nicht Haupt-Thread).
-    let cache_path = image_cache_path(&app, &pool_path);
-    let thumb_dir = thumbnail_dir_path(&app);
-    let pool = sweb::images::ImagePool::new_cached(
-        &PathBuf::from(&pool_path),
-        cache_path.as_deref(),
-        thumb_dir.as_deref(),
-    )?;
-
+) -> Result<Vec<PoolImage>, ImageError> {
+    let pool = get_pool_index(&app, &state, &pool_path).await?;
     let mut items: Vec<_> = pool.index.values().cloned().collect();
     items.sort_by(|a, b| a.filename.cmp(&b.filename));
-
-    // Cache aktualisieren, damit der nächste Aufruf (View-Wechsel) sofort geht.
-    {
-        let mut guard = state.image_pool.lock().unwrap();
-        *guard = Some((pool_path, pool));
-    }
-
     Ok(items)
-}
-
-// Löst einen Hash im (gecachten) Pool-Index auf, baut den Index bei Bedarf neu
-// (Cache-Miss) und aktualisiert den State-Cache. Gemeinsame Logik für
-// `resolve_image` und `copy_image_to_story` (beide brauchen "wo liegt die
-// Pool-Datei zu diesem Hash").
-fn resolve_pool_image(
-    app: &tauri::AppHandle,
-    pool_path: &str,
-    hash: &str,
-    state: &State<'_, AppState>,
-) -> Result<Option<sweb::images::PoolImage>, ImageError> {
-    *state.image_pool_path.lock().unwrap() = Some(PathBuf::from(pool_path));
-
-    // Cache-Hit: gleicher Pool-Pfad -> im gecachten Index nachschlagen.
-    {
-        let guard = state.image_pool.lock().unwrap();
-        if let Some((cached_path, cached)) = &*guard {
-            if cached_path == pool_path {
-                return Ok(cached.get(hash).cloned());
-            }
-        }
-    }
-
-    // Cache-Miss: Pool bauen (nutzt den serialisierten Cache-Index) und suchen.
-    let cache_path = image_cache_path(app, pool_path);
-    let thumb_dir = thumbnail_dir_path(app);
-    let pool = sweb::images::ImagePool::new_cached(
-        &PathBuf::from(pool_path),
-        cache_path.as_deref(),
-        thumb_dir.as_deref(),
-    )?;
-    let result = pool.get(hash).cloned();
-
-    // Cache aktualisieren, damit der nächste Aufruf sofort geht.
-    {
-        let mut guard = state.image_pool.lock().unwrap();
-        *guard = Some((pool_path.to_string(), pool));
-    }
-
-    Ok(result)
 }
 
 // Löst einen einzelnen Content-Hash zu einem Bildpfad auf. Deutlich schlanker
@@ -1307,7 +1299,8 @@ async fn resolve_image(
     hash: String,
     state: State<'_, AppState>,
 ) -> Result<Option<sweb::images::PoolImage>, ImageError> {
-    resolve_pool_image(&app, &pool_path, &hash, &state)
+    let pool = get_pool_index(&app, &state, &pool_path).await?;
+    Ok(pool.get(&hash).cloned())
 }
 
 // Kopiert ein Pool-Bild (per Hash) in den story-lokalen Bilder-Ordner
@@ -1328,8 +1321,8 @@ async fn copy_image_to_story(
     if sweb::images::story_image_path(&PathBuf::from(&story_path), &hash).is_some() {
         return Ok(());
     }
-    let img = resolve_pool_image(&app, &pool_path, &hash, &state)?
-        .ok_or_else(|| ImageError::ImageNotInPool { id: hash.clone() })?;
+    let pool = get_pool_index(&app, &state, &pool_path).await?;
+    let img = pool.get(&hash).ok_or_else(|| ImageError::ImageNotInPool { id: hash.clone() })?;
     sweb::images::copy_to_story(&PathBuf::from(&story_path), &PathBuf::from(&img.path), &hash)
 }
 
@@ -1936,7 +1929,7 @@ pub fn run() {
         // Den App-Zustand bereitstellen (anfangs kein Story-Ordner gewählt).
         .manage(AppState {
             story_path: Mutex::new(None),
-            image_pool: Mutex::new(None),
+            image_pools: Mutex::new(HashMap::new()),
             entity_cache: Mutex::new(sweb::cache::EntityCache::new()),
             watcher: Mutex::new(None),
             image_pool_path: Mutex::new(None),
@@ -2112,6 +2105,7 @@ fn watcher_loop(handle: tauri::AppHandle) {
 
             if let Some(path) = &wanted_pool {
                 let h = handle.clone();
+                let watched_pool = path.clone();
                 match watcher::spawn_watcher_filtered(
                     path.clone(),
                     sweb::images::is_image_file,
@@ -2119,7 +2113,7 @@ fn watcher_loop(handle: tauri::AppHandle) {
                         // Gecachten Pool-Index verwerfen, damit der nächste
                         // list_images/resolve_image-Aufruf neu scannt.
                         let s = h.state::<AppState>();
-                        *s.image_pool.lock().unwrap() = None;
+                        invalidate_pool(&s, &watched_pool);
                         let _ = h.emit("image-pool-changed", "image pool changed");
                     },
                 ) {
@@ -2144,6 +2138,43 @@ fn watcher_loop(handle: tauri::AppHandle) {
     }
     {
         let _old = state.image_watcher.lock().unwrap().take();
+    }
+}
+
+#[cfg(test)]
+mod pool_index_tests {
+    use super::*;
+
+    #[test]
+    fn concurrent_requests_share_one_scan_and_invalidation_rebuilds() {
+        tauri::async_runtime::block_on(async {
+            let slot = Arc::new(PoolSlot::default());
+            let scans = Arc::new(AtomicU64::new(0));
+            let mut requests = Vec::new();
+            for _ in 0..10 {
+                let slot = slot.clone();
+                let scans = scans.clone();
+                requests.push(tauri::async_runtime::spawn(async move {
+                    slot.get_or_scan(move || {
+                        scans.fetch_add(1, Ordering::Relaxed);
+                        std::thread::sleep(Duration::from_millis(30));
+                        Ok(ImagePool { index: HashMap::new() })
+                    }, "/path/to/pool".into()).await.unwrap()
+                }));
+            }
+            let first = requests.remove(0).await.unwrap();
+            for request in requests {
+                assert!(Arc::ptr_eq(&first, &request.await.unwrap()));
+            }
+            assert_eq!(scans.load(Ordering::Relaxed), 1);
+
+            slot.revision.fetch_add(1, Ordering::AcqRel);
+            let rebuilt = slot.get_or_scan(
+                || Ok(ImagePool { index: HashMap::new() }),
+                "/path/to/pool".into(),
+            ).await.unwrap();
+            assert!(!Arc::ptr_eq(&first, &rebuilt));
+        });
     }
 }
 
