@@ -6,6 +6,8 @@ This guide takes you from an empty story to a first chapter with a few connected
 
 Click **New** in the top bar and enter a title. Use **Choose folder…** to select or make a dedicated folder, then click **Create**. Sweb stores your story as Markdown files inside that folder. To return to an existing story, click **Open** and choose its folder.
 
+![The New story dialog with The Lantern Watch as the title, an example folder selected, and the Create button enabled](../assets/screenshots/new-story.png)
+
 Start small: you can write a scene before building a complete cast, timeline, or world. Add structure and reference material when it helps your writing.
 
 ## Write a first chapter
@@ -44,7 +46,11 @@ Sweb has two independent orders:
 - **Chapters** is the order in which readers encounter scenes.
 - **Timeline** is the order in which things happen in the story world.
 
-For example, a scene about yesterday's arrival can appear after today's conversation as a flashback. Place it later in the chapter outline while keeping it earlier on the timeline.
+In the fictional example *The Lantern Watch*, **Dark Water** opens the chapter. **The Spare Lantern** comes next as a flashback. Switch the writing outline to **Timeline** to see the repair before the evening crossing.
+
+| Chapters | Timeline |
+|---|---|
+| ![Chapter order shows Dark Water before The Spare Lantern](../assets/screenshots/outline-chapters.png) | ![Timeline order shows The Spare Lantern on October 13 before Dark Water on October 14](../assets/screenshots/outline-timeline.png) |
 
 Open **Timeline** to create and edit events and inspect their scenes. An event can group several scenes around the same happening. Assign a scene to an event through **Context → Event**. To choose what comes before an event or scene, use **Place after (optional)** in the event editor or **After** in the scene details. A scene can also be placed on the timeline without belonging to an event.
 

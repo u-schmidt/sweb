@@ -4,6 +4,8 @@ Sweb is a desktop app for writing and organizing stories. Work on scenes and cha
 
 Your story lives in a folder of Markdown files with YAML metadata. You can read and edit those files outside Sweb; changes are picked up while the app is running.
 
+![Sweb's Write view with the chapter outline, a scene editor, and the Context panel for the fictional story The Lantern Watch](assets/screenshots/writing-workspace.jpg)
+
 ## Writing with Sweb
 
 - **Write scenes and arrange chapters** in a workspace with an outline, prose editor, notes, and story context.
