@@ -1251,12 +1251,36 @@ struct ImagePoolProgress<'a> {
     total: usize,
 }
 
+// Thumbnails have a static cache scope. Register each original explicitly so
+// the WebView cannot read unrelated files next to the images.
+fn allow_image_asset(scope: &tauri::scope::fs::Scope, root: &Path, image: &mut PoolImage) -> bool {
+    let Some(path) = sweb::images::contained_image(Path::new(&image.path), root) else {
+        return false;
+    };
+    if scope.allow_file(&path).is_err() {
+        return false;
+    }
+    let path = path.to_string_lossy().into_owned();
+    if image.thumb_path == image.path {
+        image.thumb_path = path.clone();
+    }
+    image.path = path;
+    true
+}
+
 async fn get_pool_index(
     app: &tauri::AppHandle,
     state: &AppState,
     pool_path: &str,
 ) -> Result<Arc<ImagePool>, ImageError> {
     let path = PathBuf::from(pool_path);
+    let configured_pool = load_settings(app.clone()).ok().and_then(|settings| settings.image_pool_path);
+    if configured_pool.as_deref().map(Path::new) != Some(path.as_path()) {
+        return Err(ImageError::ImagePoolUnavailable {
+            path: pool_path.to_owned(),
+            detail: "The path is not the configured image pool.".into(),
+        });
+    }
     // Keep using the selected path for the watcher and on-disk cache. Resolve
     // aliases for the in-flight lock so they cannot start independent scans.
     *state.image_pool_path.lock().unwrap() = Some(path.clone());
@@ -1268,12 +1292,19 @@ async fn get_pool_index(
         let cache_path = image_cache_path(&app, &scan_path);
         let thumb_dir = thumbnail_dir_path(&app);
         let mut last_update = Instant::now();
-        ImagePool::scan_cached(&path, cache_path.as_deref(), thumb_dir.as_deref(), |processed, total| {
+        let mut pool = ImagePool::scan_cached(&path, cache_path.as_deref(), thumb_dir.as_deref(), |processed, total| {
             if processed == 0 || processed == total || last_update.elapsed() >= Duration::from_millis(150) {
                 let _ = app.emit("image-pool-progress", ImagePoolProgress { pool_path: &scan_path, processed, total });
                 last_update = Instant::now();
             }
-        })
+        })?;
+        let root = path.canonicalize().map_err(|error| ImageError::ImagePoolUnavailable {
+            path: scan_path.clone(),
+            detail: error.to_string(),
+        })?;
+        let scope = app.asset_protocol_scope();
+        pool.index.retain(|_, image| allow_image_asset(&scope, &root, image));
+        Ok(pool)
     }, pool_path.to_owned()).await
 }
 
@@ -1483,10 +1514,12 @@ fn send_handoff(base: &str, handoff: &sweb::cull::Handoff) -> Result<(), sweb::c
 #[tauri::command]
 async fn pick_and_import_image(
     app: tauri::AppHandle,
+    state: State<'_, AppState>,
     story_path: String,
 ) -> Result<Option<sweb::images::PoolImage>, ImageError> {
     use tauri_plugin_dialog::DialogExt;
 
+    let story = active_story_for_images(&state, &story_path)?;
     let (tx, rx) = tokio::sync::oneshot::channel::<Option<PathBuf>>();
     app.dialog()
         .file()
@@ -1497,7 +1530,8 @@ async fn pick_and_import_image(
     let picked = rx.await.map_err(|error| ImageError::ImageDialogFailed { detail: error.to_string() })?;
     let Some(src) = picked else { return Ok(None) };
     let thumb_dir = thumbnail_dir_path(&app);
-    sweb::images::import_file_to_story(&PathBuf::from(&story_path), &src, thumb_dir.as_deref()).map(Some)
+    let image = sweb::images::import_file_to_story(&story, &src, thumb_dir.as_deref())?;
+    allow_imported_image(&app, &story, image).map(Some)
 }
 
 // Imports image contents dropped onto the window. The webview hands over the
@@ -1506,12 +1540,15 @@ async fn pick_and_import_image(
 #[tauri::command]
 async fn import_image_bytes(
     app: tauri::AppHandle,
+    state: State<'_, AppState>,
     story_path: String,
     name: String,
     data: Vec<u8>,
 ) -> Result<sweb::images::PoolImage, ImageError> {
     let thumb_dir = thumbnail_dir_path(&app);
-    sweb::images::import_bytes_to_story(&PathBuf::from(&story_path), &name, &data, thumb_dir.as_deref())
+    let story = active_story_for_images(&state, &story_path)?;
+    let image = sweb::images::import_bytes_to_story(&story, &name, &data, thumb_dir.as_deref())?;
+    allow_imported_image(&app, &story, image)
 }
 
 // Listet story-lokal kopierte Bilder (siehe copy_image_to_story). Der Hash
@@ -1520,13 +1557,39 @@ async fn import_image_bytes(
 #[tauri::command]
 async fn list_story_images(
     app: tauri::AppHandle,
+    state: State<'_, AppState>,
     story_path: String,
 ) -> Result<Vec<sweb::images::PoolImage>, ImageError> {
+    let story = active_story_for_images(&state, &story_path)?;
     let thumb_dir = thumbnail_dir_path(&app);
-    sweb::images::list_story_images(
-        &PathBuf::from(&story_path),
-        thumb_dir.as_deref(),
-    )
+    let mut images = sweb::images::list_story_images(&story, thumb_dir.as_deref())?;
+    if let Some(root) = sweb::images::story_image_root(&story)? {
+        let scope = app.asset_protocol_scope();
+        images.retain_mut(|image| allow_image_asset(&scope, &root, image));
+    }
+    Ok(images)
+}
+
+fn active_story_for_images(state: &AppState, story_path: &str) -> Result<PathBuf, ImageError> {
+    let path = PathBuf::from(story_path);
+    if state.story_path.lock().unwrap().as_ref() != Some(&path) {
+        return Err(ImageError::StoryImagesUnavailable {
+            path: story_path.to_owned(),
+            detail: "The path is not the open story.".into(),
+        });
+    }
+    Ok(path)
+}
+
+fn allow_imported_image(app: &tauri::AppHandle, story: &Path, mut image: PoolImage) -> Result<PoolImage, ImageError> {
+    let scope = app.asset_protocol_scope();
+    if sweb::images::story_image_root(story)?.is_some_and(|root| allow_image_asset(&scope, &root, &mut image)) {
+        return Ok(image);
+    }
+    Err(ImageError::ImageReadFailed {
+        name: image.filename,
+        detail: "The imported file is outside the story image scope.".into(),
+    })
 }
 
 // Liefert den Pfad zur serialisierten Cache-Datei für einen Pool-Ordner.

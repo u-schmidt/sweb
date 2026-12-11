@@ -106,8 +106,11 @@ impl ImagePool {
 
         let mut index = HashMap::new();
         let mut paths = Vec::new();
-        let mut ancestors = pool_dir.canonicalize().into_iter().collect::<Vec<_>>();
-        collect_image_paths(entries, &mut ancestors, &mut paths);
+        let root = pool_dir.canonicalize().map_err(|error| ImageError::ImagePoolUnavailable {
+            path: pool_dir.display().to_string(),
+            detail: error.to_string(),
+        })?;
+        collect_image_paths(entries, &root, &mut vec![root.clone()], &mut paths);
         let total = paths.len();
         progress(0, total);
         for (i, path) in paths.into_iter().enumerate() {
@@ -134,6 +137,7 @@ impl ImagePool {
 
 fn collect_image_paths(
     entries: std::fs::ReadDir,
+    root: &Path,
     ancestors: &mut Vec<PathBuf>,
     paths: &mut Vec<PathBuf>,
 ) {
@@ -141,13 +145,13 @@ fn collect_image_paths(
         let path = entry.path();
         if path.is_dir() {
             if let (Ok(canonical), Ok(children)) = (path.canonicalize(), std::fs::read_dir(&path)) {
-                if !ancestors.contains(&canonical) {
+                if canonical.starts_with(root) && !ancestors.contains(&canonical) {
                     ancestors.push(canonical);
-                    collect_image_paths(children, ancestors, paths);
+                    collect_image_paths(children, root, ancestors, paths);
                     ancestors.pop();
                 }
             }
-        } else if is_image_file(&path) {
+        } else if is_image_file(&path) && (!path.is_symlink() || contained_image(&path, root).is_some()) {
             paths.push(path);
         }
     }
@@ -270,6 +274,35 @@ fn ensure_thumbnail(path: &Path, hash: &str, thumb_dir: Option<&Path>) -> String
 
 const STORY_IMAGES_DIR: &str = "images";
 
+pub fn story_image_root(story_root: &Path) -> Result<Option<PathBuf>, ImageError> {
+    let images = story_root.join(STORY_IMAGES_DIR);
+    let unavailable = |detail| ImageError::StoryImagesUnavailable {
+        path: images.display().to_string(),
+        detail,
+    };
+    let root = match images.canonicalize() {
+        Ok(root) => root,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound && !images.is_symlink() => return Ok(None),
+        Err(error) => return Err(unavailable(error.to_string())),
+    };
+    let story = story_root.canonicalize().map_err(|error| unavailable(error.to_string()))?;
+    if !root.starts_with(&story) || root == story {
+        return Err(unavailable("The image directory is outside the story's image scope.".into()));
+    }
+    Ok(Some(root))
+}
+
+fn create_story_image_dir(story_root: &Path) -> Result<PathBuf, ImageError> {
+    let dir = story_root.join(STORY_IMAGES_DIR);
+    std::fs::create_dir_all(&dir)
+        .map_err(|error| ImageError::ImageCopyFailed { detail: format!("{}: {error}", dir.display()) })?;
+    story_image_root(story_root)?.ok_or_else(|| ImageError::StoryImagesUnavailable {
+        path: dir.display().to_string(),
+        detail: "The image directory is missing.".into(),
+    })?;
+    Ok(dir)
+}
+
 // Kopiert `src_path` nach <story_root>/images/<hash>.<ext>. No-op, wenn die
 // Kopie schon existiert (der Hash identifiziert den Inhalt eindeutig — eine
 // vorhandene Datei mit diesem Namen ist also bereits die richtige).
@@ -278,10 +311,11 @@ pub fn copy_to_story(story_root: &Path, src_path: &Path, hash: &str) -> Result<(
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or("jpg");
-    let dest_dir = story_root.join(STORY_IMAGES_DIR);
-    std::fs::create_dir_all(&dest_dir)
-        .map_err(|error| ImageError::ImageCopyFailed { detail: format!("{}: {error}", dest_dir.display()) })?;
+    let dest_dir = create_story_image_dir(story_root)?;
     let dest = dest_dir.join(format!("{hash}.{ext}"));
+    if dest.is_symlink() {
+        return Err(ImageError::ImageCopyFailed { detail: "The destination points outside the image scope.".into() });
+    }
     if dest.exists() {
         return Ok(());
     }
@@ -345,13 +379,14 @@ pub fn import_bytes_to_story(story_root: &Path, name: &str, bytes: &[u8], thumb_
         return Err(ImageError::ImageReadFailed { name: name.to_string(), detail: "empty file".to_string() });
     }
     let hash = hex_prefix(&Sha256::digest(bytes));
-    let dest_dir = story_root.join(STORY_IMAGES_DIR);
-    std::fs::create_dir_all(&dest_dir)
-        .map_err(|error| ImageError::ImageCopyFailed { detail: format!("{}: {error}", dest_dir.display()) })?;
+    let dest_dir = create_story_image_dir(story_root)?;
     let dest = match story_image_path(story_root, &hash) {
         Some(path) => path,
         None => {
             let dest = dest_dir.join(format!("{hash}.{ext}"));
+            if dest.is_symlink() {
+                return Err(ImageError::ImageCopyFailed { detail: "The destination points outside the image scope.".into() });
+            }
             std::fs::write(&dest, bytes)
                 .map_err(|error| ImageError::ImageCopyFailed { detail: format!("{}: {error}", dest.display()) })?;
             dest
@@ -363,8 +398,10 @@ pub fn import_bytes_to_story(story_root: &Path, name: &str, bytes: &[u8], thumb_
 // The story-local copy of an image, under any image extension. A file named
 // after the hash already holds exactly these contents.
 pub fn story_image_path(story_root: &Path, hash: &str) -> Option<std::path::PathBuf> {
+    let root = story_image_root(story_root).ok()??;
     std::fs::read_dir(story_root.join(STORY_IMAGES_DIR)).ok()?.flatten().map(|e| e.path()).find(|p| {
-        is_image_file(p) && p.file_stem().and_then(|s| s.to_str()) == Some(hash)
+        is_image_file(p) && p.file_stem().and_then(|s| s.to_str()) == Some(hash) &&
+            contained_image(p, &root).is_some()
     })
 }
 
@@ -390,8 +427,9 @@ fn story_image_entry(path: &Path, hash: String, thumb_dir: Option<&Path>) -> Poo
 // Bild, das sowohl im Pool als auch story-lokal liegt, teilt sich EIN
 // Thumbnail).
 pub fn list_story_images(story_root: &Path, thumb_dir: Option<&Path>) -> Result<Vec<PoolImage>, ImageError> {
-    let dir = story_root.join(STORY_IMAGES_DIR);
     let mut out = Vec::new();
+    let Some(root) = story_image_root(story_root)? else { return Ok(out) };
+    let dir = story_root.join(STORY_IMAGES_DIR);
     let entries = match std::fs::read_dir(&dir) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(out),
@@ -402,7 +440,7 @@ pub fn list_story_images(story_root: &Path, thumb_dir: Option<&Path>) -> Result<
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        if !is_image_file(&path) {
+        if !is_image_file(&path) || contained_image(&path, &root).is_none() {
             continue;
         }
         let Some(hash) = path.file_stem().and_then(|s| s.to_str()) else {
@@ -427,6 +465,13 @@ pub fn is_image_file(path: &Path) -> bool {
         extension_lower(path).as_deref(),
         Some("png") | Some("jpg") | Some("jpeg") | Some("gif") | Some("webp") | Some("svg")
     )
+}
+
+// Resolve an image for a filesystem grant. A symlink may only resolve to an
+// image inside the canonical root; the link's extension alone is insufficient.
+pub fn contained_image(path: &Path, canonical_root: &Path) -> Option<PathBuf> {
+    let path = path.canonicalize().ok()?;
+    (path.starts_with(canonical_root) && is_image_file(&path) && path.is_file()).then_some(path)
 }
 
 // Endungen ohne Rücksicht auf Groß-/Kleinschreibung: Kameras und
@@ -459,6 +504,35 @@ fn hex_prefix(digest: &[u8]) -> String {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[cfg(unix)]
+    #[test]
+    fn image_scans_skip_symlinks_outside_the_selected_folders() {
+        use std::os::unix::fs::symlink;
+
+        let parent = test_dir("image-scope");
+        let pool = parent.join("pool");
+        let story = parent.join("story");
+        let story_images = story.join("images");
+        std::fs::create_dir(&pool).unwrap();
+        std::fs::create_dir_all(&story_images).unwrap();
+        let outside = parent.join("outside.png");
+        std::fs::write(&outside, b"outside file").unwrap();
+        std::fs::write(pool.join("pool.png"), b"pool image").unwrap();
+        std::fs::write(story_images.join("story.png"), b"story image").unwrap();
+        symlink(&outside, pool.join("external.png")).unwrap();
+        symlink(&parent, pool.join("external-directory")).unwrap();
+        symlink(&outside, story_images.join("external.png")).unwrap();
+
+        let pool = ImagePool::new(&pool).unwrap();
+        assert_eq!(pool.index.len(), 1);
+        assert!(pool.index.values().any(|img| img.filename == "pool.png"));
+        let images = list_story_images(&story, None).unwrap();
+        assert_eq!(images.len(), 1);
+        assert_eq!(images[0].filename, "story.png");
+        assert!(story_image_path(&story, "external").is_none());
+        std::fs::remove_dir_all(parent).unwrap();
+    }
 
     #[test]
     fn scan_progress_counts_files_even_when_content_is_duplicated() {
