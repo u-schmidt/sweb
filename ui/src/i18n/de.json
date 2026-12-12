@@ -351,6 +351,7 @@
     "delete": "Ja, löschen"
   },
   "sceneContext": {
+    "offTimeline": "Nicht auf der Timeline",
     "context": "Kontext",
     "path": "Pfad",
     "empty": "Diese Szene hat noch keine verknüpften Charaktere oder Orte.",

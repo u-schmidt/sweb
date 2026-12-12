@@ -2,7 +2,7 @@
  *  its type as quiet rows (names are links), then its text. One shape for
  *  every type, so moving from a scene to its focus character in the Kontext
  *  panel looks the same. SceneProfile is the scene's own (its fields are
- *  focus, place, event, people present and tags; its text is its summary);
+ *  focus, place, event, place on the timeline, people present and tags; its text is its summary);
  *  EntityProfile covers characters, places, events, concepts and chapters.
  *  Used narrow in the Kontext panel (SceneContextRail) and wide as the
  *  overview in Schreiben (EditorView). */
@@ -19,7 +19,7 @@ import { renderMarkdown } from "../lib/markdown";
 import CodeMirrorEditor from "./CodeMirrorEditor";
 import ImagesSection from "./ImagesSection";
 import { useImagePoolSettings } from "../hooks/imagePoolContext";
-import type { Entity } from "../types";
+import type { Entity, TimelineItem } from "../types";
 import { useEntityDraft } from "../hooks/useEntityDraft";
 import DraftFeedback from "./shared/DraftFeedback";
 import EntityPickerField from "./shared/EntityPickerField";
@@ -28,6 +28,8 @@ import TagField from "./shared/TagField";
 import { tagsInUse } from "../lib/tags";
 import { slugify } from "../lib/slugify";
 import { uniqueId } from "../lib/outlineMove";
+import { withBases } from "../lib/metadataSave";
+import { planScenePlace, scenePlace } from "../lib/timelinePlace";
 import { parseGlossary } from "../lib/glossary";
 import { createFromGlossary, glossaryCandidates, glossaryDocument, glossaryWithout } from "../lib/glossaryPromote";
 
@@ -118,8 +120,9 @@ interface SceneCardProps {
 
 // Die Szene selbst: Kurzfassung (der Text der Szenen-Datei, nicht der
 // Version) plus die Verknüpfungen, aus denen die Karten darunter entstehen.
-// Jede Auswahl speichert sofort, wie Status/Rolle in EntityQuickCard. Die
-// Position auf der Timeline ("Nach") bleibt Sache der Timeline-Sicht.
+// Jede Auswahl speichert sofort, wie Status/Rolle in EntityQuickCard. "Nach"
+// ordnet die Szene auf der Timeline ein und rückt ihre Nachbarn mit (siehe
+// lib/timelinePlace).
 export function SceneProfile(props: SceneCardProps) {
   return <BoundSceneCard key={JSON.stringify([props.storyPath, props.scene.id])} {...props} />;
 }
@@ -143,12 +146,24 @@ function BoundSceneCard({ scene, entities, body, revision, bodies, revisions, st
   const [abstractEditing, setAbstractEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [timeline, setTimeline] = useState<TimelineItem[] | null>(null);
+
+  // `entities` is new after every reload, which keeps the order current.
+  useEffect(() => {
+    let cancelled = false;
+    invoke<TimelineItem[]>("full_timeline", { path: storyPath })
+      .then((items) => { if (!cancelled) setTimeline(items); })
+      .catch((e) => { if (!cancelled) setError(String(e)); });
+    return () => { cancelled = true; };
+  }, [storyPath, entities]);
+  const place = useMemo(() => timeline && scenePlace(scene, entities, timeline), [scene, entities, timeline]);
 
   // Characters carry their timeline colour on their icon, as in the outline.
-  const options = (type: string) => entities.filter((e) => e.type === type).map((e) => {
+  const options = (type: string) => toOptions(entities.filter((e) => e.type === type));
+  const toOptions = (list: Entity[]) => list.map((e) => {
     const meta = ENTITY_TYPE_META[e.type];
     const Icon = meta?.icon;
-    const color = (type === "character" ? characterColors.get(e.id)?.split(" ").find((c) => c.startsWith("text-")) : undefined) ?? meta?.color ?? "";
+    const color = (e.type === "character" ? characterColors.get(e.id)?.split(" ").find((c) => c.startsWith("text-")) : undefined) ?? meta?.color ?? "";
     return { id: e.id, title: e.title, icon: Icon ? <Icon size={11} className={`shrink-0 ${color}`} /> : undefined };
   });
 
@@ -191,12 +206,20 @@ function BoundSceneCard({ scene, entities, body, revision, bodies, revisions, st
   // The file repeats the scene title as its first heading; the card already names the scene.
   const abstract = sceneSummary(snapshot.body);
 
-  async function save(patch: Partial<Entity>) {
+  const save = (patch: Partial<Entity>) =>
+    write(() => invoke("update_entity", { path: storyPath, entity: { ...scene, ...patch }, base: scene }));
+
+  async function placeAfter(id: string) {
+    const updates = timeline && planScenePlace(scene, entities, timeline, id);
+    if (updates) await write(() => invoke("update_entities_batch", { path: storyPath, updates: withBases(updates, entities) }));
+  }
+
+  async function write(send: () => Promise<unknown>) {
     setSaving(true);
     setError(null);
     try {
       if (!await draft.flush()) throw new Error(t("sceneContext.saveDraftFirst"));
-      await invoke("update_entity", { path: storyPath, entity: { ...scene, ...patch }, base: scene });
+      await send();
       await onReload();
     } catch (e) {
       setError(String(e));
@@ -240,6 +263,10 @@ function BoundSceneCard({ scene, entities, body, revision, bodies, revisions, st
       <EntityPickerField quiet onOpenValue={onHop} label={t("entity.location")} value={scene.location ?? ""} options={options("location")} editing placeholder={t("sceneContext.noLocation")} onChange={(id) => save({ location: id || undefined })} onCreate={createLocation} createLabel={createLocationLabel} {...glossaryLocations} />
       {/* Ein bisheriges "Nach" gehört zum alten Event und wird mit gelöscht — dieselbe Regel wie in ScenesView. */}
       <EntityPickerField quiet onOpenValue={onHop} label={t("entity.event")} value={scene.event ?? ""} options={options("event")} editing placeholder={t("sceneContext.noEvent")} onChange={(id) => { if ((id || undefined) !== (scene.event || undefined)) void save({ event: id || undefined, "timeline-after": undefined }); }} />
+      {/* The only scene of an event has nothing to stand after; "no predecessor" puts a scene first in it. */}
+      {place && (place.options.length > 0 || place.value) && (
+        <EntityPickerField quiet onOpenValue={onHop} label={t("scenes.after")} value={place.value} options={toOptions(place.options)} editing placeholder={t(scene.event ? "scenes.noPredecessor" : "sceneContext.offTimeline")} onChange={(id) => void placeAfter(id)} />
+      )}
       <MultiEntityPickerField quiet onOpenValue={onHop} label={t("sceneContext.present")} value={scene.characters ?? []} options={options("character")} onChange={(ids) => save({ characters: ids })} onCreate={createCharacter} createLabel={createCharacterLabel} {...glossaryCharacters} />
       <div className="flex items-start gap-2 text-xs">
         <span className="text-ink-muted w-16 shrink-0 pt-0.5">{t("sceneContext.tags")}</span>

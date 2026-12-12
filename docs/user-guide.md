@@ -52,7 +52,7 @@ In the fictional example *The Lantern Watch*, **Dark Water** opens the chapter. 
 |---|---|
 | ![Chapter order shows Dark Water before The Spare Lantern](../assets/screenshots/outline-chapters.png) | ![Timeline order shows The Spare Lantern on October 13 before Dark Water on October 14](../assets/screenshots/outline-timeline.png) |
 
-Open **Timeline** to create and edit events and inspect their scenes. An event can group several scenes around the same happening. Assign a scene to an event through **Context → Event**. To choose what comes before an event or scene, use **Place after (optional)** in the event editor or **After** in the scene details. A scene can also be placed on the timeline without belonging to an event.
+Open **Timeline** to create and edit events and inspect their scenes. An event can group several scenes around the same happening. Assign a scene to an event through **Context → Event**. To choose what comes before an event or scene, use **Place after (optional)** in the event editor or **Context → After** for a scene: within an event it sets the order of that event's scenes, otherwise the place on the timeline. The neighbouring entries move up accordingly. A scene can also be placed on the timeline without belonging to an event.
 
 Use the **Timeline** tab in the writing outline to find scenes chronologically, then switch back to **Chapters** to work on the reading order.
 

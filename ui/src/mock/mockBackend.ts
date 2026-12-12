@@ -36,8 +36,8 @@ function freshEntities(): AnyEntity[] {
     // collapsedScenes-Set komplett statt nur die aktuelle Kapitel-Auswahl zu
     // verändern, was das jeweils andere Kapitel unsichtbar zurücksetzte.
     { type: "chapter", id: "kap-2", title: "Kapitel 2 — Streit", order: ["scene-106"], after: "kap-1", images: [] },
-    { type: "event", id: "raid", title: "Marktfest", description: "Der Stadtrat durchsucht das Viertel.", date: "2024-05-01", timeline_after: undefined, images: ["e5f6a7b8c9d0"] },
-    { type: "event", id: "stadtrat-treffen", title: "Treffen", description: "Tom wird vom Stadtrat kontaktiert.", date: "2024-05-04", timeline_after: "raid", images: [] },
+    { type: "event", id: "raid", title: "Marktfest", description: "Der Stadtrat durchsucht das Viertel.", date: "2024-05-01", "timeline-after": undefined, images: ["e5f6a7b8c9d0"] },
+    { type: "event", id: "stadtrat-treffen", title: "Treffen", description: "Tom wird vom Stadtrat kontaktiert.", date: "2024-05-04", "timeline-after": "raid", images: [] },
     {
       type: "scene", id: "scene-104", title: "Treffen in der Hafenbar",
       focus: "tom", characters: ["tom", "felix"], location: "hafenbar",
@@ -479,7 +479,7 @@ function buildGraphEdges(
         add(from, e.location, "located");
         add(from, e.chapter, "in_chapter");
         // Szenen tragen den Vorgänger unter dem wire-Key "timeline-after"
-        // (Bindestrich), nicht timeline_after (siehe fullTimeline()-Kommentar).
+        // (Bindestrich), nicht timeline_after.
         add(from, e["timeline-after"], "timeline_after");
         add(from, e.event, "marks");
         break;
@@ -493,7 +493,7 @@ function buildGraphEdges(
         addMany(from, e.order, "orders");
         break;
       case "event":
-        add(from, e.timeline_after, "timeline_after");
+        add(from, e["timeline-after"], "timeline_after");
         break;
       case "character":
         for (const rel of e.relationships ?? []) {
@@ -530,10 +530,8 @@ export function mockListen<T>(event: string, handler: (e: { payload: T }) => voi
 
 // ───────────────────────── full_timeline (Port von src/graph.rs::full_timeline)
 //
-// WICHTIG: Szenen tragen ihren Vorgänger unter dem wire-Key "timeline-after"
-// (Bindestrich, wie im Frontmatter/Entity-Typ), Events dagegen unter dem
-// internen Key timeline_after (Unterstrich) -- siehe Fixture-Daten oben. Wer
-// hier `scene.timeline_after` (Unterstrich) liest, bekommt still `undefined`.
+// Szenen und Events tragen ihren Vorgänger wie im echten Backend unter dem
+// wire-Key "timeline-after" (Bindestrich).
 // Frühere Version dieser Funktion kannte gar keine "standalone Szene ohne
 // Event, aber mit eigenem Vorgänger"-Kategorie -- jede eventlose Szene fiel
 // in den unassigned-Bucket, unabhängig von ihrem timeline-after. Echtes
@@ -600,7 +598,7 @@ function fullTimeline(): any[] {
   const eventIdSet = new Set(eventIds);
   function nodeAfter(id: string): string | undefined {
     return eventIdSet.has(id)
-      ? events.find((e) => e.id === id)?.timeline_after
+      ? events.find((e) => e.id === id)?.["timeline-after"]
       : sceneAfter(allScenes.find((s) => s.id === id)!);
   }
   function nodeDate(id: string): string {
@@ -651,7 +649,7 @@ function fullTimeline(): any[] {
         title: ev.title,
         date: ev.date ?? "",
         description: ev.description ?? "",
-        after: ev.timeline_after ?? "",
+        after: ev["timeline-after"] ?? "",
         importance: ev.importance ?? 3,
         category: ev.category ?? "",
         status: ev.status ?? "",
@@ -679,8 +677,8 @@ function fullTimeline(): any[] {
 // ───────────────────────── Event-Kette umhängen (vereinfachter Port von writer.rs)
 
 function repointSuccessor(afterId: string, newAfter: string | undefined) {
-  const successor = entities.find((e) => e.type === "event" && e.timeline_after === afterId);
-  if (successor) successor.timeline_after = newAfter;
+  const successor = entities.find((e) => e.type === "event" && e["timeline-after"] === afterId);
+  if (successor) successor["timeline-after"] = newAfter;
 }
 
 // ───────────────────────── Kapitel-Kette sortieren (Port von graph.rs::chapters_sorted)
@@ -1021,13 +1019,13 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       const { sceneId, story, title, focus, location, characters, after, event } = args;
       ensureNewId(sceneId);
       if (after) {
-        const successor = entities.find((e) => (e.type === "event" || e.type === "scene") && e.timeline_after === after);
-        if (successor) successor.timeline_after = sceneId;
+        const successor = entities.find((e) => (e.type === "event" || e.type === "scene") && e["timeline-after"] === after);
+        if (successor) successor["timeline-after"] = sceneId;
       }
       entities.push({
         type: "scene", id: sceneId, title, story,
         focus: focus || undefined, location: location || undefined,
-        timeline_after: after || undefined, event: event || undefined,
+        "timeline-after": after || undefined, event: event || undefined,
         characters: characters ?? [], images: [], date: "",
       });
       bodies[sceneId] = `\n# ${title}\n`;
@@ -1038,14 +1036,14 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     case "delete_scene": {
       const { sceneId } = args;
       const scene = requireEntity(sceneId, "scene");
-      const predecessor = scene.timeline_after;
+      const predecessor = scene["timeline-after"];
       // Referenzen bereinigen — spiegelt den Rust-Fix in writer.rs::delete_scene.
       for (const e of entities) {
         if (e.type === "chapter" && Array.isArray(e.order) && e.order.includes(sceneId)) {
           e.order = e.order.filter((id: string) => id !== sceneId);
         }
-        if (e.type === "scene" && e.id !== sceneId && e.timeline_after === sceneId) {
-          e.timeline_after = predecessor;
+        if (e.type === "scene" && e.id !== sceneId && e["timeline-after"] === sceneId) {
+          e["timeline-after"] = predecessor;
         }
       }
       entities = entities.filter((e) => !(e.id === sceneId && e.type === "scene") && !(e.type === "scene-version" && e.scene === sceneId));
@@ -1063,7 +1061,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       if (newId === sceneId) return null;
       for (const e of entities) {
         if (e.type === "chapter" && Array.isArray(e.order)) e.order = e.order.map((id: string) => (id === sceneId ? newId : id));
-        if ((e.type === "scene" || e.type === "event") && e.timeline_after === sceneId) e.timeline_after = newId;
+        if ((e.type === "scene" || e.type === "event") && e["timeline-after"] === sceneId) e["timeline-after"] = newId;
         if (e.type === "scene-version" && e.scene === sceneId) {
           bodies[`${newId}::${e.id}`] = bodies[`${sceneId}::${e.id}`];
           delete bodies[`${sceneId}::${e.id}`];
@@ -1105,10 +1103,10 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       if (!lines.slice(proseAt + 1, cut).join("\n").trim()) throw { code: "split_text_before_missing" };
       bodies[key] = [...lines.slice(0, cut), ...lines.slice(end)].join("\n");
       for (const e of entities) {
-        if ((e.type === "scene" || e.type === "event") && e.timeline_after === sceneId) e.timeline_after = newId;
+        if ((e.type === "scene" || e.type === "event") && e["timeline-after"] === sceneId) e["timeline-after"] = newId;
         if (e.type === "chapter" && Array.isArray(e.order) && e.order.includes(sceneId)) e.order = e.order.flatMap((id: string) => (id === sceneId ? [id, newId] : [id]));
       }
-      entities.push({ ...scene, id: newId, title: title.trim(), focus: focus || scene.focus, timeline_after: sceneId, date: "", selected_version: versionId });
+      entities.push({ ...scene, id: newId, title: title.trim(), focus: focus || scene.focus, "timeline-after": sceneId, date: "", selected_version: versionId });
       entities.push({ type: "scene-version", id: versionId, title: "", scene: newId, label: "", status: "draft" });
       bodies[newId] = `\n# ${title.trim()}\n`;
       bodies[`${newId}::${versionId}`] = `\n# Version ${versionId}\n\n## Beats\n\n## Ausformulierung\n\n${moved}\n`;
@@ -1144,7 +1142,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       entities.push({
         type: "event", id, title, story,
         description: description || "", date: date || "",
-        timeline_after: effectiveAfter || undefined, images: [],
+        "timeline-after": effectiveAfter || undefined, images: [],
         importance: importance ?? undefined,
         category: category || undefined,
         status: status || undefined,
@@ -1158,7 +1156,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       if (!ev) throw { code: "entity_not_found", id };
       // Mirrors writer::update_event_fields: with the form's opening state only changed fields
       // are taken, and a changed field stored with a third value refuses the save.
-      const current = { title: ev.title, description: ev.description, after: ev.timeline_after, date: ev.date, importance: ev.importance, category: ev.category, status: ev.status };
+      const current = { title: ev.title, description: ev.description, after: ev["timeline-after"], date: ev.date, importance: ev.importance, category: ev.category, status: ev.status };
       const keys = ["title", "description", "after", "date", "importance", "category", "status"] as const;
       const yamlKey = { title: "title", description: "description", after: "timeline-after", date: "date", importance: "importance", category: "category", status: "status" };
       const norm = (key: string, value: unknown) => key === "importance" ? String(value ?? 3) : String(value ?? "").trim();
@@ -1171,23 +1169,23 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
         for (const key of keys) if (!changed.includes(key)) fields[key] = current[key];
       }
       const { title, description, after, date, importance, category, status } = fields as Record<string, any>;
-      repointSuccessor(id, ev.timeline_after); // alte Position schließen
-      const newSuccessor = after ? entities.find((e) => e.type === "event" && e.timeline_after === after) : null;
+      repointSuccessor(id, ev["timeline-after"]); // alte Position schließen
+      const newSuccessor = after ? entities.find((e) => e.type === "event" && e["timeline-after"] === after) : null;
       ev.title = title;
       ev.description = description;
-      ev.timeline_after = after || undefined;
+      ev["timeline-after"] = after || undefined;
       ev.date = date;
       ev.importance = importance ?? undefined;
       ev.category = category || undefined;
       ev.status = status || undefined;
-      if (newSuccessor && newSuccessor.id !== id) newSuccessor.timeline_after = id;
+      if (newSuccessor && newSuccessor.id !== id) newSuccessor["timeline-after"] = id;
       return null;
     }
 
     case "delete_event": {
       const { id } = args;
       const ev = requireEntity(id, "event");
-      repointSuccessor(id, ev.timeline_after);
+      repointSuccessor(id, ev["timeline-after"]);
       entities = entities.filter((e) => !(e.type === "event" && e.id === id));
       return null;
     }

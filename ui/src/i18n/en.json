@@ -351,6 +351,7 @@
     "delete": "Yes, delete"
   },
   "sceneContext": {
+    "offTimeline": "Not on the timeline",
     "context": "Context",
     "path": "Path",
     "empty": "This scene has no linked characters or locations yet.",
