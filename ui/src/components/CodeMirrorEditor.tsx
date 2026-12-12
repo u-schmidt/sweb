@@ -21,7 +21,7 @@ import { splitMarkers } from "../lib/sceneSplit";
 import { useTranslation } from "react-i18next";
 import { codeMirrorPhrases } from "../i18n/codeMirror";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
-import { getSearchQuery, openSearchPanel, search, searchKeymap, searchPanelOpen, setSearchQuery } from "@codemirror/search";
+import { closeSearchPanel, getSearchQuery, openSearchPanel, search, searchKeymap, searchPanelOpen, setSearchQuery } from "@codemirror/search";
 
 export interface Selection {
   anchor: number;
@@ -33,6 +33,8 @@ export interface Selection {
 // fokussiert ist — ein Klick auf einen externen Button ist das nicht).
 export interface CodeMirrorEditorHandle {
   openSearch: () => void;
+  // Closes the search bar and puts the cursor back into the text.
+  closeSearch: () => void;
   getSearch: () => LocalSearchState | undefined;
 }
 
@@ -64,6 +66,8 @@ interface Props {
   // Erzeugen des EditorState übernimmt (anders als die Lese-Position, die
   // erst nach dem ersten Layout gesetzt werden kann, siehe unten).
   localSearch?: LocalSearchState;
+  // Follows the search bar however it opens or closes (button, Mod-f, Escape, ×, unmount).
+  onSearchOpenChange?: (open: boolean) => void;
   initialSelection?: Selection;
   onSelectionChange?: (selection: Selection) => void;
   // Verschiebt die angezeigten Zeilennummern um diesen Betrag (Default 0) —
@@ -89,6 +93,7 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
   initialScrollAnchor,
   onScrollAnchorChange,
   localSearch,
+  onSearchOpenChange,
   initialSelection,
   onSelectionChange,
   firstLineOffset = 0,
@@ -101,6 +106,12 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
   useImperativeHandle(ref, () => ({
     openSearch: () => {
       if (viewRef.current) openSearchPanel(viewRef.current);
+    },
+    closeSearch: () => {
+      const view = viewRef.current;
+      if (!view || !searchPanelOpen(view.state)) return;
+      closeSearchPanel(view);
+      view.focus();
     },
     getSearch: () => {
       const state = viewRef.current?.state;
@@ -132,6 +143,8 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
   onScrollAnchorChangeRef.current = onScrollAnchorChange;
   const onSelectionChangeRef = useRef(onSelectionChange);
   onSelectionChangeRef.current = onSelectionChange;
+  const onSearchOpenChangeRef = useRef(onSearchOpenChange);
+  onSearchOpenChangeRef.current = onSearchOpenChange;
   const onSplitMarkerRef = useRef(onSplitMarker);
   onSplitMarkerRef.current = onSplitMarker;
 
@@ -188,6 +201,8 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
             const { anchor, head } = update.state.selection.main;
             onSelectionChangeRef.current?.({ anchor, head });
           }
+          const searchOpen = searchPanelOpen(update.state);
+          if (searchOpen !== searchPanelOpen(update.startState)) onSearchOpenChangeRef.current?.(searchOpen);
         }),
         EditorView.domEventHandlers({
           scroll: (_event, view) => {
@@ -317,6 +332,7 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
       });
     }
     return () => {
+      if (searchPanelOpen(view.state)) onSearchOpenChangeRef.current?.(false);
       view.destroy();
       viewRef.current = null;
     };

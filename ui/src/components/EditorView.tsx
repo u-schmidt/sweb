@@ -1,4 +1,4 @@
-import type { LocalSearchState, TextMatchTarget } from "../lib/textSearch";
+import type { LocalSearchState, SearchField, TextMatchTarget } from "../lib/textSearch";
 import { useTranslation } from "react-i18next";
 /** EditorView — eingebettete Editor-Sicht (ersetzt den Hauptbereich), damit das
  *  globale Chat-Panel rechts sichtbar bleibt. Bearbeitet generisch den Body
@@ -131,6 +131,9 @@ function BoundEditorView({
   const beatsSearchRef = useRef<CodeMirrorEditorHandle>(null);
   const lastSearchField = useRef<"beats" | "prose">("prose");
   const readingSearchRef = useRef<ReadingSearchHandle>(null);
+  // Which editors currently show their search bar; scenes have two (Beats, Ausformulierung).
+  const [editorSearchOpen, setEditorSearchOpen] = useState<Partial<Record<SearchField, boolean>>>({});
+  const searchOpen = mode === "edit" ? Object.values(editorSearchOpen).some(Boolean) : readingSearchOpen;
 
   const setMode = (next: EditorMode) => {
     if (next === mode) return;
@@ -156,6 +159,28 @@ function BoundEditorView({
   function closeReadingSearch() {
     setReadingSearchOpen(false);
     setLocalSearch(undefined);
+  }
+  function reportEditorSearch(field: SearchField, open: boolean) {
+    setEditorSearchOpen((current) => ({ ...current, [field]: open }));
+  }
+  // One search button for all three modes. In a scene it opens the search of the
+  // field used last, or of the prose while the beats are folded away.
+  function toggleSearch() {
+    if (mode !== "edit") {
+      if (readingSearchOpen) closeReadingSearch();
+      else openReadingSearch();
+      return;
+    }
+    const beatsLast = lastSearchField.current === "beats";
+    if (searchOpen) {
+      setLocalSearch(undefined);
+      // The field used last closes last, so it ends up with the cursor.
+      const fields = beatsLast ? [proseSearchRef, beatsSearchRef] : [beatsSearchRef, proseSearchRef];
+      for (const ref of [plainEditorRef, ...fields]) ref.current?.closeSearch();
+      return;
+    }
+    const field = beatsLast && beatsSearchRef.current ? beatsSearchRef : proseSearchRef;
+    (plainEditorRef.current ?? field.current)?.openSearch();
   }
   useEffect(() => {
     if (mode === "edit" || !entity) return;
@@ -335,23 +360,13 @@ function BoundEditorView({
 
   return (
     <div className="h-full flex flex-col">
-      {/* Header: Titel + Modus + Neu-laden. Zurück/Übersicht sitzen jetzt im
+      {/* Header: Titel + Modus + Suchen + Neu-laden. Zurück/Übersicht sitzen jetzt im
           globalen App-Header (siehe Datei-Kommentar oben). */}
       <div className="flex flex-wrap items-center gap-2 px-4 py-2 border-b border-line shrink-0">
         <div className="min-w-0 w-full">
           <h2 className="text-sm font-semibold text-ink break-words" title={displayTitle}>{displayTitle}</h2>
           <SaveStatusLine status={status} />
         </div>
-        {(mode !== "edit" || !sceneVersionParts) && (
-          <button
-            onClick={mode === "edit" ? () => plainEditorRef.current?.openSearch() : openReadingSearch}
-            title={t("markdownEditor.searchTip")}
-            aria-label={t("nav.search")}
-            className="w-7 h-7 rounded inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-1 shrink-0"
-          >
-            <Search size={14} />
-          </button>
-        )}
         <button
           onClick={() => void flushSave()}
           disabled={status === "saved" || status === "conflict" || snapshot.isSaving}
@@ -390,6 +405,17 @@ function BoundEditorView({
             <LayoutList size={11} /> {t("overview.label")}
           </button>
         </div>
+        <button
+          onClick={toggleSearch}
+          title={t("editor.searchTip")}
+          aria-label={t("editor.search")}
+          aria-pressed={searchOpen}
+          className={`w-7 h-7 rounded inline-flex items-center justify-center shrink-0 ${
+            searchOpen ? "text-ink bg-surface-1" : "text-ink-muted hover:text-ink hover:bg-surface-1"
+          }`}
+        >
+          <Search size={15} />
+        </button>
         <button
           onClick={manualRefresh}
           disabled={refreshing}
@@ -500,6 +526,7 @@ function BoundEditorView({
                   beatsSearchRef={beatsSearchRef}
                   proseSearchRef={proseSearchRef}
                   onSearchFieldFocus={(field) => { lastSearchField.current = field; }}
+                  onSearchOpenChange={reportEditorSearch}
                   initialSelection={initialSelection}
                   onSelectionChange={onSelectionChange}
                   frontmatterLines={entityFrontmatterLines}
@@ -510,6 +537,7 @@ function BoundEditorView({
               ) : (
                 <CodeMirrorEditor
                   ref={plainEditorRef}
+                  onSearchOpenChange={(open) => reportEditorSearch("body", open)}
                   value={body.slice(hiddenLead.length)}
                   onChange={(value) => handleChange(hiddenLead + value)}
                   autoFocus

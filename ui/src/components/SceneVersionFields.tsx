@@ -10,8 +10,8 @@ import { useTranslation } from "react-i18next";
  * The open/closed choice is a preference and carries over between scenes.
  * Notizen live beside the prose as a side panel tab (SceneNotesTab). */
 
-import { useRef, useState, type RefObject } from "react";
-import { ChevronDown, ChevronRight, RotateCcw, Search } from "lucide-react";
+import { useState, type RefObject } from "react";
+import { ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
 import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from "./CodeMirrorEditor";
 import { sceneVersionLineOffsets, type SceneVersionField, type SceneVersionParts, type SceneVersionLineOffsets } from "../lib/sceneVersion";
 
@@ -26,6 +26,7 @@ interface Props {
   beatsSearchRef?: RefObject<CodeMirrorEditorHandle>;
   proseSearchRef?: RefObject<CodeMirrorEditorHandle>;
   onSearchFieldFocus?: (field: "beats" | "prose") => void;
+  onSearchOpenChange?: (field: "beats" | "prose", open: boolean) => void;
   initialSelection?: Selection;
   onSelectionChange?: (selection: Selection) => void;
   // Anzahl der Frontmatter-Zeilen vor diesem Body in der echten Datei — s.
@@ -42,12 +43,10 @@ interface Props {
 const BOX_CLASS = "border border-line rounded-md overflow-hidden";
 
 // Kopfzeile eines Abschnitts. Mit `onToggle` klappt sie den Abschnitt auf und
-// zu; das Suchen-Icon (öffnet CodeMirrors eingebaute Suche in genau dieser
-// Box) gibt es nur, solange die Box sichtbar ist.
-function FieldHeader({ label, meta, open = true, onToggle, onSearch, actions }: {
-  label: string; meta?: string; open?: boolean; onToggle?: () => void; onSearch: () => void; actions?: React.ReactNode;
+// zu. Gesucht wird über das Icon in der Editor-Kopfzeile (siehe EditorView).
+function FieldHeader({ label, meta, open = true, onToggle, actions }: {
+  label: string; meta?: string; open?: boolean; onToggle?: () => void; actions?: React.ReactNode;
 }) {
-  const { t } = useTranslation();
   const title = (
     <>
       <h3 className="text-xs text-ink-muted uppercase tracking-wide">{label}</h3>
@@ -55,26 +54,14 @@ function FieldHeader({ label, meta, open = true, onToggle, onSearch, actions }: 
     </>
   );
   return (
-    <div className={`flex items-center justify-between px-0.5 ${open ? "mb-1.5" : ""}`}>
+    <div className={`flex items-center justify-between gap-2 px-0.5 ${open ? "mb-1.5" : ""}`}>
       {onToggle ? (
         <button onClick={onToggle} aria-expanded={open} className="flex items-center gap-1.5 cursor-pointer text-ink-muted hover:text-ink-secondary">
           {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
           {title}
         </button>
       ) : <div className="flex items-center gap-1.5">{title}</div>}
-      {open && (
-        <div className="flex items-center gap-2">
-        {actions}
-        <button
-          onClick={onSearch}
-          title={t("markdownEditor.searchTip")}
-          aria-label={t("editor.findInField", { label })}
-          className="text-ink-faint hover:text-ink-secondary p-0.5 rounded"
-        >
-          <Search size={12} />
-        </button>
-        </div>
-      )}
+      {open && actions}
     </div>
   );
 }
@@ -94,6 +81,7 @@ export default function SceneVersionFields({
   beatsSearchRef,
   proseSearchRef,
   onSearchFieldFocus,
+  onSearchOpenChange,
   initialSelection,
   onSelectionChange,
   frontmatterLines = 0,
@@ -104,10 +92,6 @@ export default function SceneVersionFields({
   const { t, i18n } = useTranslation();
   const parts = initialParts;
   const [beatsOpen, toggleBeats] = usePersistedOpen("sweb.editorBeatsOpen", localSearch?.field === "beats");
-  const fallbackBeatsRef = useRef<CodeMirrorEditorHandle>(null);
-  const fallbackProseRef = useRef<CodeMirrorEditorHandle>(null);
-  const beatsRef = beatsSearchRef ?? fallbackBeatsRef;
-  const proseRef = proseSearchRef ?? fallbackProseRef;
   const beatCount = parts.beats.split("\n").filter((line) => /^\s*(?:\d+\.|[-*])\s+\S/.test(line)).length;
 
   // Live neu berechnet: Tippen in der Beats-Box
@@ -117,13 +101,14 @@ export default function SceneVersionFields({
   return (
     <div className="h-full w-full flex flex-col gap-3 overflow-y-auto">
       <div className="shrink-0">
-        <FieldHeader label={t("editor.beats")} meta={beatCount > 0 ? beatCount.toLocaleString(i18n.resolvedLanguage) : t("editor.empty")} open={beatsOpen} onToggle={toggleBeats} onSearch={() => beatsRef.current?.openSearch()} />
+        <FieldHeader label={t("editor.beats")} meta={beatCount > 0 ? beatCount.toLocaleString(i18n.resolvedLanguage) : t("editor.empty")} open={beatsOpen} onToggle={toggleBeats} />
         {beatsOpen && (
           <div className={`${BOX_CLASS} h-[32vh] min-h-40`} onFocusCapture={() => onSearchFieldFocus?.("beats")}>
             <CodeMirrorEditor
-              ref={beatsRef}
+              ref={beatsSearchRef}
               value={parts.beats}
               localSearch={localSearch?.field === "beats" ? localSearch : undefined}
+              onSearchOpenChange={(open) => onSearchOpenChange?.("beats", open)}
               onChange={(v) => onFieldChange("beats", v)}
               placeholder={"1. ..."}
               className="h-full w-full text-sm"
@@ -139,7 +124,6 @@ export default function SceneVersionFields({
       <div className="flex-1 min-h-48 flex flex-col">
         <FieldHeader
           label={t("editor.prose")}
-          onSearch={() => proseRef.current?.openSearch()}
           actions={onRewrite && parts.prose.trim() ? (
             <button
               onClick={onRewrite}
@@ -152,7 +136,7 @@ export default function SceneVersionFields({
         />
         <div className={`${BOX_CLASS} flex-1 min-h-0`} onFocusCapture={() => onSearchFieldFocus?.("prose")}>
           <CodeMirrorEditor
-            ref={proseRef}
+            ref={proseSearchRef}
             value={parts.prose}
             onChange={(v) => onFieldChange("prose", v)}
             autoFocus={localSearch?.field !== "beats"}
@@ -160,6 +144,7 @@ export default function SceneVersionFields({
             initialScrollAnchor={initialScrollAnchor}
             onScrollAnchorChange={onScrollAnchorChange}
             localSearch={localSearch?.field !== "beats" ? localSearch : undefined}
+            onSearchOpenChange={(open) => onSearchOpenChange?.("prose", open)}
             initialSelection={initialSelection}
             onSelectionChange={onSelectionChange}
             firstLineOffset={frontmatterLines + offsets.prose}

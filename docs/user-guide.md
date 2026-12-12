@@ -58,7 +58,7 @@ Use the **Timeline** tab in the writing outline to find scenes chronologically, 
 
 ## Find things and add images
 
-Click **Search**, or press `Cmd+K` on macOS (`Ctrl+K` on other platforms), to search the story. Use `Cmd+F` or `Ctrl+F` inside an editor to find text in that document.
+Click **Search**, or press `Cmd+K` on macOS (`Ctrl+K` on other platforms), to search the story. To find text in the open document, click the search icon next to the reload button in the editor, or press `Cmd+F` or `Ctrl+F`. Click the icon again to close the search. When a scene has its beats open, the search covers the field you used last.
 
 For images, choose an **Image pool folder** in **Settings → Images** and click **Save**. Open **Images**, choose **Entire pool** to browse available images, select an image, and use **Assign to…** to attach it to a character, place, scene, or other entry. You can reuse one image across entries.
 
