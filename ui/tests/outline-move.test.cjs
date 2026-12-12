@@ -13,7 +13,7 @@ const load = (file, deps = {}) => {
 };
 const slugModule = load('slugify.ts');
 const exports_ = load('outlineMove.ts', { './slugify': slugModule });
-const { planSceneMove, planSceneUnassignment, planChapterMove, uniqueId, renamedSceneId } = exports_;
+const { planSceneMove, planSceneUnassignment, planChapterMove, planChapterSplit, sceneStepTarget, uniqueId, renamedSceneId } = exports_;
 const plain = (value) => JSON.parse(JSON.stringify(value));
 const scene = (id, chapter) => ({ type: 'scene', id, title: id, chapter });
 const chapter = (id, order) => ({ chapter: { type: 'chapter', id, title: id, order }, sceneIds: order });
@@ -112,4 +112,31 @@ test('slugs spell out umlauts instead of dropping them, also in decomposed input
   assert.equal(slugModule.slugify('Die Gruppe wird größer'), 'die-gruppe-wird-groesser');
   assert.equal(slugModule.slugify('Café Übersee'), 'cafe-uebersee');
   assert.equal(slugModule.slugify('gro\u0308\u00dfer'), 'groesser');
+});
+
+test('a step up or down stays in reading order and crosses chapter borders', () => {
+  const three = () => [chapter('one', ['a', 'b', 'd']), chapter('empty', []), chapter('two', ['c'])];
+  const step = (id, direction, list = three()) => {
+    const target = sceneStepTarget(list, id, direction);
+    return target && orders(planSceneMove(list, [...scenes, scene('d', 'one')], id, target.chapterId, target.beforeSceneId));
+  };
+  assert.deepEqual(step('b', 'up'), { one: ['b', 'a', 'd'] });
+  assert.deepEqual(step('a', 'down'), { one: ['b', 'a', 'd'] });
+  assert.deepEqual(step('b', 'down'), { one: ['a', 'd', 'b'] });
+  assert.deepEqual(step('d', 'down'), { one: ['a', 'b'], empty: ['d'] });
+  assert.deepEqual(step('b', 'down', chapters()), { one: ['a'], two: ['b', 'c'] });
+  assert.deepEqual(step('c', 'up', chapters()), { one: ['a', 'b', 'c'], two: [] });
+  assert.equal(step('a', 'up'), null);
+  assert.equal(step('c', 'down'), null);
+  assert.equal(step('loose', 'up'), null);
+});
+
+test('a new chapter takes the scene and everything after it', () => {
+  const list = [chapter('one', ['a', 'b', 'd']), chapter('two', ['c'])];
+  const updates = planChapterSplit(list, [...scenes, scene('d', 'one')], 'b', { id: 'new', title: 'New', story: 'story' });
+  assert.deepEqual(orders(updates), { new: ['b', 'd'], one: ['a'] });
+  assert.equal(updates[0].entity.after, 'one');
+  assert.deepEqual(plain(updates).filter(u => u.entity.type === 'scene').map(u => [u.entity.id, u.entity.chapter]), [['b', 'new'], ['d', 'new']]);
+  assert.equal(planChapterSplit(list, scenes, 'a', { id: 'new', title: 'New', story: 'story' }), null);
+  assert.equal(planChapterSplit(list, scenes, 'loose', { id: 'new', title: 'New', story: 'story' }), null);
 });

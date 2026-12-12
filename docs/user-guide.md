@@ -16,7 +16,7 @@ Start small: you can write a scene before building a complete cast, timeline, or
 2. Click **+ Chapter**, enter a title, and press `Enter`.
 3. Use the **+** beside the chapter to add a scene. Enter its title and press `Enter`.
 4. Select the scene in the outline. Use the pencil button if the text is shown as a preview, then start writing.
-5. Add a second scene when you need it. Drag scenes within a chapter or into another chapter to change the reading order. You can also drag chapter headings to reorder chapters.
+5. Add a second scene when you need it. Drag scenes within a chapter or into another chapter to change the reading order. You can also drag chapter headings to reorder chapters. Point at a scene or chapter and click **⋯**, or right-click it, to rename, move, or delete it, to add a scene after it, or to start a new chapter from a scene.
 
 The main editor holds the scene's prose. The side panel has two tabs for working material: **Beats** for a rough plan, and **Notes** for reminders, removed passages, and earlier wording. These are separate from the prose you intend readers to see, so **Preview** leaves them out.
 

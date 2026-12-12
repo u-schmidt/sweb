@@ -21,18 +21,20 @@ import { useTranslation } from "react-i18next";
  *  (selected, otherwise the first one), but versions are no longer shown or
  *  managed here; the safety history replaced them. Scenes
  *  are reordered and moved between chapters by dragging them in the outline,
- *  and chapters by dragging their headings. Renaming is a double-click; a
- *  scene or chapter can be deleted from its row after a safety checkpoint. */
+ *  and chapters by dragging their headings. Every row has a menu ("⋯" in place
+ *  of the word count, or a right-click) with everything that can be done to it;
+ *  renaming is also a double-click. Deleting makes a safety checkpoint first. */
 
-import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import { invoke } from "../runtime/tauri";
-import { ChevronDown, ChevronRight, Pencil, Plus, Trash2, Unlink, X } from "lucide-react";
+import { ArrowDown, ArrowUp, BookPlus, ChevronDown, ChevronRight, CornerDownRight, MoreHorizontal, Pencil, Plus, Trash2, Unlink, X } from "lucide-react";
 import type { Edge, Entity, TimelineItem } from "../types";
 import { buildManuscript, resolveChapterScenes, type ManuscriptEntry } from "../lib/manuscriptChapter";
 import { sceneSummary } from "../lib/sceneSummary";
 import { statusStage } from "../lib/statusMeta";
-import { planChapterMove, planSceneMove, renamedSceneId, uniqueId } from "../lib/outlineMove";
+import { planChapterMove, planChapterSplit, planSceneMove, renamedSceneId, sceneStepTarget, uniqueId } from "../lib/outlineMove";
 import { editorDraftStore } from "../lib/draftStore";
+import ActionMenu, { type MenuAction, type MenuAnchor } from "./shared/ActionMenu";
 import ConfirmDeleteInline from "./shared/ConfirmDeleteInline";
 import { slugify } from "../lib/slugify";
 import { useCharacterColors } from "../lib/characterColors";
@@ -56,9 +58,17 @@ interface Props {
   children: ReactNode;
 }
 
-type Adding = { kind: "scene"; chapterId: string } | { kind: "chapter" } | { kind: "rename"; chapterId: string } | { kind: "renameScene"; sceneId: string };
+type Adding =
+  // Behind `afterSceneId`, otherwise at the end of the chapter.
+  | { kind: "scene"; chapterId: string; afterSceneId?: string }
+  | { kind: "chapter" }
+  // A new chapter that takes this scene and everything after it.
+  | { kind: "chapterFrom"; sceneId: string }
+  | { kind: "rename"; chapterId: string } | { kind: "renameScene"; sceneId: string };
 type OutlineMode = "timeline" | "chapters";
 const MODE_STORAGE_KEY = "sweb.deskOutlineMode";
+// "chapters" is the second step of "move to chapter": the list to choose from.
+type RowMenu = { row: { kind: "scene"; id: string; chapterId: string | null } | { kind: "chapter"; id: string }; step?: "chapters"; anchor: MenuAnchor };
 type DropTarget = { chapterId: string; beforeSceneId: string | null };
 
 // Survives leaving and re-entering the desk within one app session.
@@ -142,12 +152,18 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
   const [chapterDrop, setChapterDrop] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<{ kind: "scene" | "chapter"; id: string } | null>(null);
 
+  const [menu, setMenu] = useState<RowMenu | null>(null);
+
   const dragging = !!dragId || !!chapterDragId;
   useEffect(() => {
     if (mode !== "chapters" || !dragging || !outlineRef.current) return;
     return installDragAutoScroll(outlineRef.current);
   }, [mode, dragging, storyPath]);
 
+  const outlineChapters = useMemo(
+    () => chapters.map((c) => ({ chapter: c.chapter, sceneIds: c.entries.map((m) => m.scene.id) })),
+    [chapters],
+  );
   const activeSceneId = activeEntityId?.includes("::") ? activeEntityId.split("::")[0] : null;
   const allEntries = useMemo(() => [...chapters.flatMap((c) => c.entries), ...loose], [chapters, loose]);
   const entryFor = (sceneId: string) => allEntries.find((m) => m.scene.id === sceneId);
@@ -189,7 +205,7 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
   function submitAdding() {
     const name = title.trim();
     if (!adding || !name) return;
-    const id = uniqueId(slugify(name) || adding.kind, entities.map((e) => e.id));
+    const id = uniqueId(slugify(name) || (adding.kind === "chapterFrom" ? "chapter" : adding.kind), entities.map((e) => e.id));
     void run(async () => {
       if (adding.kind === "renameScene") {
         const target = scenes.find((s) => s.id === adding.sceneId);
@@ -220,6 +236,20 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
           await invoke("update_entities_batch", { path: storyPath, updates: withBases([{ entity: { ...target, title: name } }], entities) });
           await onReload();
         }
+      } else if (adding.kind === "chapterFrom") {
+        const source = outlineChapters.find(({ sceneIds }) => sceneIds.includes(adding.sceneId))?.chapter;
+        const updates = planChapterSplit(outlineChapters, scenes, adding.sceneId, { id, title: name, story: storySlug });
+        if (!source || !updates) return;
+        await invoke("create_chapter", { path: storyPath, chapterId: id, story: storySlug, title: name, after: source.id });
+        try {
+          await invoke("update_entities_batch", { path: storyPath, updates: withBases(updates, entities) });
+        } catch (e) {
+          // Without its scenes the new chapter would only be in the way.
+          await invoke("delete_entity", { path: storyPath, id }).catch(() => {});
+          await onReload();
+          throw e;
+        }
+        await onReload();
       } else if (adding.kind === "chapter") {
         const last = chapters[chapters.length - 1]?.chapter.id ?? "";
         await invoke("create_chapter", { path: storyPath, chapterId: id, story: storySlug, title: name, after: last });
@@ -227,13 +257,16 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
       } else {
         const target = chapters.find((c) => c.chapter.id === adding.chapterId);
         if (!target) return;
+        const order = target.entries.map((m) => m.scene.id);
+        const at = adding.afterSceneId ? order.indexOf(adding.afterSceneId) : -1;
+        order.splice(at === -1 ? order.length : at + 1, 0, id);
         // Timeline placement is planning work; a new scene starts unplaced.
         await invoke("create_scene", { path: storyPath, sceneId: id, story: storySlug, title: name, focus: "", location: "", characters: [], after: "", event: "" });
         await invoke("create_scene_version", { path: storyPath, sceneId: id, versionId: "v1", label: "", status: "draft" });
         await invoke("update_entities_batch", {
           path: storyPath,
           updates: withBases([
-            { entity: { ...target.chapter, order: [...target.entries.map((m) => m.scene.id), id] } },
+            { entity: { ...target.chapter, order } },
             { entity: { type: "scene", id, title: name, story: storySlug, characters: [], images: [], chapter: adding.chapterId } },
           ], entities),
         });
@@ -284,7 +317,10 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
     const chapterId = chapterDragId;
     setChapterDragId(null);
     setChapterDrop(null);
-    if (!chapterId) return;
+    if (chapterId) moveChapter(chapterId, beforeChapterId);
+  }
+
+  function moveChapter(chapterId: string, beforeChapterId: string | null) {
     const updates = planChapterMove(chapters.map((c) => c.chapter), chapterId, beforeChapterId);
     if (!updates) return;
     void run(async () => {
@@ -304,12 +340,14 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
     const sceneId = dragId;
     setDragId(null);
     setDropTarget(null);
-    if (!sceneId) return;
-    const updates = planSceneMove(
-      chapters.map((c) => ({ chapter: c.chapter, sceneIds: c.entries.map((m) => m.scene.id) })),
-      scenes, sceneId, target.chapterId, target.beforeSceneId,
-    );
+    if (sceneId) moveScene(sceneId, target);
+  }
+
+  function moveScene(sceneId: string, target: DropTarget) {
+    const updates = planSceneMove(outlineChapters, scenes, sceneId, target.chapterId, target.beforeSceneId);
     if (!updates) return;
+    // The scene stays in sight when it lands in a folded chapter.
+    if (collapsed.has(target.chapterId)) toggleChapter(target.chapterId);
     void run(async () => {
       await invoke("update_entities_batch", { path: storyPath, updates: withBases(updates, entities) });
       await onReload();
@@ -326,9 +364,100 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
   const isDrop = (chapterId: string, beforeSceneId: string | null) =>
     dropTarget?.chapterId === chapterId && dropTarget.beforeSceneId === beforeSceneId;
 
+  function openMenu(event: MouseEvent<HTMLElement>, row: RowMenu["row"]) {
+    event.preventDefault();
+    if (event.type === "contextmenu") {
+      setMenu({ row, anchor: { x: event.clientX, y: event.clientY, align: "left" } });
+      return;
+    }
+    const rect = event.currentTarget.getBoundingClientRect();
+    setMenu({ row, anchor: { x: rect.right, y: rect.bottom + 2, height: rect.height + 4, align: "right", trigger: event.currentTarget } });
+  }
+  const hasMenu = (kind: "scene" | "chapter", id: string) => menu?.row.kind === kind && menu.row.id === id;
+
+  function menuGroups({ row, step }: RowMenu): MenuAction[][] {
+    if (row.kind === "chapter") {
+      const at = chapters.findIndex((c) => c.chapter.id === row.id);
+      const chapter = chapters[at]?.chapter;
+      if (!chapter) return [];
+      return [
+        [{ label: t("writing.menuRename"), icon: Pencil, onSelect: () => { setTitle(chapter.title); setAdding({ kind: "rename", chapterId: chapter.id }); } }],
+        [
+          // Neighbours hidden by the tag filter would make a step look like nothing happened.
+          { label: t("writing.menuUp"), icon: ArrowUp, disabled: busy || !!activeFilter || at === 0, onSelect: () => moveChapter(chapter.id, chapters[at - 1].chapter.id) },
+          { label: t("writing.menuDown"), icon: ArrowDown, disabled: busy || !!activeFilter || at === chapters.length - 1, onSelect: () => moveChapter(chapter.id, chapters[at + 2]?.chapter.id ?? null) },
+        ],
+        [{ label: t("writing.menuDelete"), icon: Trash2, danger: true, disabled: busy, onSelect: () => setConfirmDelete({ kind: "chapter", id: chapter.id }) }],
+      ];
+    }
+    const scene = scenes.find((s) => s.id === row.id);
+    if (!scene) return [];
+    const home = outlineChapters.find(({ sceneIds }) => sceneIds.includes(scene.id));
+    if (step === "chapters") {
+      return [chapters.map(({ chapter }, index) => ({
+        label: `${index + 1} ${chapter.title}`,
+        disabled: busy || chapter.id === home?.chapter.id,
+        onSelect: () => moveScene(scene.id, { chapterId: chapter.id, beforeSceneId: null }),
+      }))];
+    }
+    const rename: MenuAction = { label: t("writing.menuRename"), icon: Pencil, onSelect: () => { setTitle(scene.title); setAdding({ kind: "renameScene", sceneId: scene.id }); } };
+    const remove: MenuAction = { label: t("writing.menuDelete"), icon: Trash2, danger: true, disabled: busy, onSelect: () => setConfirmDelete({ kind: "scene", id: scene.id }) };
+    const { chapterId } = row;
+    if (!chapterId) {
+      // Timeline and loose scenes are not in reading order, so there is no up or down.
+      return [
+        [rename],
+        [{ label: t("writing.menuToChapter"), icon: CornerDownRight, disabled: busy || chapters.length === 0, keepOpen: true, onSelect: () => setMenu((current) => current && { ...current, step: "chapters" }) }],
+        [remove],
+      ];
+    }
+    const up = sceneStepTarget(outlineChapters, scene.id, "up");
+    const down = sceneStepTarget(outlineChapters, scene.id, "down");
+    return [
+      [rename],
+      [
+        { label: t("writing.menuUp"), icon: ArrowUp, disabled: busy || !!activeFilter || !up, onSelect: () => { if (up) moveScene(scene.id, up); } },
+        { label: t("writing.menuDown"), icon: ArrowDown, disabled: busy || !!activeFilter || !down, onSelect: () => { if (down) moveScene(scene.id, down); } },
+      ],
+      [
+        { label: t("writing.menuSceneAfter"), icon: Plus, disabled: busy, onSelect: () => { setTitle(""); setAdding({ kind: "scene", chapterId, afterSceneId: scene.id }); } },
+        { label: t("writing.menuChapterFrom"), icon: BookPlus, disabled: busy || home?.sceneIds[0] === scene.id, onSelect: () => { setTitle(""); setAdding({ kind: "chapterFrom", sceneId: scene.id }); } },
+        { label: t("writing.menuRemoveFromChapter"), icon: Unlink, disabled: busy, onSelect: () => void unassignment.removeScene(scene.id, chapterId) },
+      ],
+      [remove],
+    ];
+  }
+
+  function menuButton(row: RowMenu["row"], title: string, className: string) {
+    return (
+      <button
+        onClick={(e) => openMenu(e, row)}
+        title={t("writing.menu")}
+        aria-label={t("writing.menuFor", { title })}
+        aria-haspopup="menu"
+        aria-expanded={hasMenu(row.kind, row.id)}
+        className={`p-1 rounded hover:text-ink hover:bg-surface-2 ${className}`}
+      >
+        <MoreHorizontal size={12} />
+      </button>
+    );
+  }
+
+  // The inputs a scene's menu opens sit where their result will appear.
+  function sceneRows(entries: ManuscriptEntry[], chapterId: string) {
+    return entries.map((entry) => (
+      <Fragment key={entry.scene.id}>
+        {adding?.kind === "chapterFrom" && adding.sceneId === entry.scene.id && titleInput(t("writing.newChapterTitle"))}
+        {sceneRow(entry, chapterId)}
+        {adding?.kind === "scene" && adding.afterSceneId === entry.scene.id && titleInput(t("writing.newSceneTitle"))}
+      </Fragment>
+    ));
+  }
+
   function sceneRow(entry: ManuscriptEntry, chapterId: string | null) {
     const { scene, words } = entry;
     const active = scene.id === activeSceneId;
+    const menuOpen = hasMenu("scene", scene.id);
     if (adding?.kind === "renameScene" && adding.sceneId === scene.id) return <div key={scene.id}>{titleInput(t("writing.titleScene"))}</div>;
     if (confirmDelete?.kind === "scene" && confirmDelete.id === scene.id) {
       return (
@@ -346,15 +475,16 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
         onDragEnd={() => { setDragId(null); setDropTarget(null); }}
         onDragOver={chapterId ? (e) => dragOver(e, { chapterId, beforeSceneId: scene.id }) : undefined}
         onDrop={chapterId ? (e) => { e.preventDefault(); e.stopPropagation(); dropOn({ chapterId, beforeSceneId: scene.id }); } : undefined}
-        className={`group relative flex items-center border-t-2 ${chapterId && isDrop(chapterId, scene.id) ? "border-ink-secondary" : "border-transparent"} ${dragId === scene.id ? "opacity-40" : ""}`}
+        onContextMenu={(e) => openMenu(e, { kind: "scene", id: scene.id, chapterId })}
+        className={`group flex items-center pr-2 border-t-2 bg-clip-padding ${active || menuOpen ? "bg-surface-1" : "hover:bg-surface-1/50"} ${chapterId && isDrop(chapterId, scene.id) ? "border-ink-secondary" : "border-transparent"} ${dragId === scene.id ? "opacity-40" : ""}`}
       >
         <button
           onClick={() => openScene(entry)}
           onDoubleClick={() => { setTitle(scene.title); setAdding({ kind: "renameScene", sceneId: scene.id }); }}
           aria-current={active ? "page" : undefined}
           title={sceneSummary(bodies[scene.id] ?? "").trim() || scene.title}
-          className={`flex-1 min-w-0 flex items-center gap-2 pl-5 pr-2 py-1.5 text-left text-sm cursor-pointer ${
-            active ? "bg-surface-1 text-ink" : "text-ink-muted hover:text-ink-secondary hover:bg-surface-1/50"
+          className={`flex-1 min-w-0 flex items-center gap-2 pl-5 py-1.5 text-left text-sm cursor-pointer ${
+            active ? "text-ink" : "text-ink-muted group-hover:text-ink-secondary"
           }`}
         >
           {scene.focus && (
@@ -367,20 +497,13 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
             <span key={tag} className="shrink-0 max-w-16 truncate rounded border border-line-strong px-1 text-[9px] text-ink-muted" title={t("writing.tag", { name: tag })}>{tag}</span>
           ))}
           {(scene.tags ?? []).length > 2 && <span className="shrink-0 text-[9px] text-ink-faint" title={(scene.tags ?? []).join(", ")}>+{(scene.tags ?? []).length - 2}</span>}
-          {words > 0 && <span className="text-[10px] text-ink-faint tabular-nums shrink-0">{number.format(words)}</span>}
         </button>
-        <div className={`absolute right-1 hidden group-hover:flex group-focus-within:flex items-center rounded ${active ? "bg-surface-1" : "bg-surface-0"}`}>
-          {chapterId && (
-            <button onClick={() => { if (!busy) void unassignment.removeScene(scene.id, chapterId); }} disabled={busy} title={t("writing.removeTip")} aria-label={t("writing.removeFromChapter", { title: scene.title })} className="p-1 rounded text-ink-faint hover:text-ink-secondary hover:bg-surface-2 disabled:opacity-30">
-              <Unlink size={11} />
-            </button>
-          )}
-          <button onClick={() => { setTitle(scene.title); setAdding({ kind: "renameScene", sceneId: scene.id }); }} title={t("writing.rename", { title: scene.title })} aria-label={t("writing.rename", { title: scene.title })} className="p-1 rounded text-ink-faint hover:text-ink-secondary hover:bg-surface-2">
-            <Pencil size={11} />
-          </button>
-          <button onClick={() => setConfirmDelete({ kind: "scene", id: scene.id })} title={t("writing.delete", { title: scene.title })} aria-label={t("writing.delete", { title: scene.title })} className="p-1 rounded text-ink-faint hover:text-red-400 hover:bg-surface-2">
-            <Trash2 size={11} />
-          </button>
+        {/* One fixed place for both: the word count, and the menu while the row is in use. */}
+        <div className="shrink-0 w-9 h-5 flex items-center justify-end">
+          <span className={`text-[10px] text-ink-faint tabular-nums ${menuOpen ? "hidden" : "group-hover:hidden group-has-[:focus-visible]:hidden"}`}>
+            {words > 0 && number.format(words)}
+          </span>
+          {menuButton({ kind: "scene", id: scene.id, chapterId }, scene.title, menuOpen ? "bg-surface-2 text-ink" : "hidden text-ink-muted group-hover:block group-has-[:focus-visible]:block")}
         </div>
       </div>
     );
@@ -506,6 +629,7 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
                   onDragEnd={() => { setChapterDragId(null); setChapterDrop(null); }}
                   onDragOver={(e) => chapterDragOver(e, chapter.id)}
                   onDrop={(e) => { if (!chapterDragId) return; e.preventDefault(); e.stopPropagation(); dropChapter(chapter.id); }}
+                  onContextMenu={(e) => openMenu(e, { kind: "chapter", id: chapter.id })}
                   className={`group flex items-center pr-2 border-t-2 ${chapterDrop === chapter.id ? "border-ink-secondary" : "border-transparent"} ${chapterDragId === chapter.id ? "opacity-40" : ""}`}
                 >
                   {/* The arrow folds the chapter; its name opens the chapter's
@@ -536,22 +660,7 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
                       title={t(`status.${statusStage(chapter.status).key || "new"}`)}
                     />
                   </button>
-                  <button
-                    onClick={() => { setTitle(chapter.title); setAdding({ kind: "rename", chapterId: chapter.id }); }}
-                    title={t("writing.rename", { title: chapter.title })}
-                    aria-label={t("writing.rename", { title: chapter.title })}
-                    className="shrink-0 p-1 rounded text-ink-faint opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-ink-secondary hover:bg-surface-2"
-                  >
-                    <Pencil size={11} />
-                  </button>
-                  <button
-                    onClick={() => setConfirmDelete({ kind: "chapter", id: chapter.id })}
-                    title={t("writing.delete", { title: chapter.title })}
-                    aria-label={t("writing.delete", { title: chapter.title })}
-                    className="shrink-0 p-1 rounded text-ink-faint opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-red-400 hover:bg-surface-2"
-                  >
-                    <Trash2 size={11} />
-                  </button>
+                  {menuButton({ kind: "chapter", id: chapter.id }, chapter.title, hasMenu("chapter", chapter.id) ? "shrink-0 bg-surface-2 text-ink" : "shrink-0 text-ink-muted opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100")}
                   <button
                     onClick={() => { if (!open) toggleChapter(chapter.id); setTitle(""); setAdding({ kind: "scene", chapterId: chapter.id }); }}
                     title={t("writing.addScene", { title: chapter.title })}
@@ -562,11 +671,11 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
                   </button>
                 </div>
                 )}
-                {open && entries.map((entry) => sceneRow(entry, chapter.id))}
+                {open && sceneRows(entries, chapter.id)}
                 {open && entries.length === 0 && adding?.kind !== "scene" && (
                   <p className="pl-7 pr-2 py-1 text-xs text-ink-faint">{t("writing.emptyChapter")}</p>
                 )}
-                {adding?.kind === "scene" && adding.chapterId === chapter.id && titleInput(t("writing.newSceneTitle"))}
+                {adding?.kind === "scene" && !adding.afterSceneId && adding.chapterId === chapter.id && titleInput(t("writing.newSceneTitle"))}
               </div>
             );
           })}
@@ -600,6 +709,7 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
             <button onClick={() => { if (!busy) void unassignment.undoRemoval(); }} disabled={busy} className="block mt-1 underline underline-offset-2 disabled:opacity-30">{t("writing.undo")}</button>
           </div>
         )}
+        {menu && <ActionMenu label={t("writing.menu")} anchor={menu.anchor} groups={menuGroups(menu)} onClose={() => setMenu(null)} />}
         {(error || unassignment.error) && <p role="alert" className="px-3 py-2 text-xs text-red-400 border-t border-line break-words">{error || unassignment.error}</p>}
       </aside>
 

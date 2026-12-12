@@ -51,6 +51,42 @@ export function planSceneMove(
   return updates.length > 0 ? updates : null;
 }
 
+// Where one step up or down in the reading order takes a scene, for
+// planSceneMove. At the edge of its chapter it crosses into the neighbouring
+// one. null when there is nowhere to go.
+export function sceneStepTarget(
+  chapters: OutlineChapter[], sceneId: string, direction: "up" | "down",
+): { chapterId: string; beforeSceneId: string | null } | null {
+  const at = chapters.findIndex(({ sceneIds }) => sceneIds.includes(sceneId));
+  if (at === -1) return null;
+  const { chapter, sceneIds } = chapters[at];
+  const index = sceneIds.indexOf(sceneId);
+  if (direction === "up") {
+    if (index > 0) return { chapterId: chapter.id, beforeSceneId: sceneIds[index - 1] };
+    return at > 0 ? { chapterId: chapters[at - 1].chapter.id, beforeSceneId: null } : null;
+  }
+  if (index < sceneIds.length - 1) return { chapterId: chapter.id, beforeSceneId: sceneIds[index + 2] ?? null };
+  const next = chapters[at + 1];
+  return next ? { chapterId: next.chapter.id, beforeSceneId: next.sceneIds[0] ?? null } : null;
+}
+
+// Plans the batch that moves `sceneId` and everything after it in its chapter
+// into `created`, a chapter that already exists on disk right behind it. null
+// when the scene opens its chapter, which would only leave an empty one.
+export function planChapterSplit(
+  chapters: OutlineChapter[], scenes: Entity[], sceneId: string, created: { id: string; title: string; story: string },
+): { entity: Entity }[] | null {
+  const source = chapters.find(({ sceneIds }) => sceneIds.includes(sceneId));
+  const index = source?.sceneIds.indexOf(sceneId) ?? -1;
+  if (!source || index <= 0) return null;
+  const moving = source.sceneIds.slice(index);
+  return [
+    { entity: { type: "chapter", ...created, after: source.chapter.id, order: moving, images: [] } },
+    { entity: { ...source.chapter, order: source.sceneIds.slice(0, index) } },
+    ...scenes.filter((scene) => moving.includes(scene.id)).map((scene) => ({ entity: { ...scene, chapter: created.id } })),
+  ];
+}
+
 // First free ID for a new entity; IDs must be unique across entity types.
 export function uniqueId(base: string, taken: Iterable<string>): string {
   const used = new Set(taken);
