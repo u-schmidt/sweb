@@ -72,11 +72,11 @@ function editorHarness(invokeOverride) {
     '../lib/editorDraft': identity, '../lib/commandError': load('lib/commandError.ts'), '../lib/editorEntity': resolution,
     '../lib/sceneVersion': versionBody, '../lib/markdown': { renderMarkdown: body => body },
     './SceneContextRail': { useSceneContextRailTabs: () => [] },
-    '../lib/sidePanel': { usePublishSidePanelTabs: () => {}, requestSidePanelTab: id => tabRequests.push(id) }, './SceneNotesTab': { default: 'SceneNotesTab' }, './EntityOverview': { default: 'EntityOverview' }, '../lib/editorMode': { storedEditorMode: () => 'edit', storeEditorMode: () => {} }, '../lib/outlineMove': { splitSceneId: () => 'scene-new' },
+    '../lib/sidePanel': { usePublishSidePanelTabs: () => {}, requestSidePanelTab: id => tabRequests.push(id) }, './SceneFieldTab': { default: 'SceneFieldTab' }, './EntityOverview': { default: 'EntityOverview' }, '../lib/editorMode': { storedEditorMode: () => 'edit', storeEditorMode: () => {} }, '../lib/outlineMove': { splitSceneId: () => 'scene-new' },
     '@codemirror/search': require('@codemirror/search'),
     './ReadingSearch': { default: 'ReadingSearch' },
     './CodeMirrorEditor': { default: 'CodeMirrorEditor' }, './SceneVersionFields': { default: 'SceneVersionFields' },
-    'lucide-react': Object.fromEntries(['AlertCircle', 'Check', 'Eye', 'Loader2', 'Pencil', 'RefreshCw', 'Search', 'StickyNote', 'RotateCcw', 'Scissors'].map(name => [name, name])),
+    'lucide-react': Object.fromEntries(['AlertCircle', 'Check', 'Eye', 'Loader2', 'Pencil', 'RefreshCw', 'Search', 'StickyNote', 'ListOrdered', 'RotateCcw', 'Scissors'].map(name => [name, name])),
   };
   component = load('components/EditorView.tsx', dependencies, {
     setTimeout(fn) { const id = ++nextTimer; timers.set(id, fn); return id; },

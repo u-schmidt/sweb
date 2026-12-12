@@ -1,19 +1,16 @@
 import type { LocalSearchState } from "../lib/textSearch";
 import { useTranslation } from "react-i18next";
-/** Structured scene fields project the shared body draft. Each input reports only
- * its own field; the parent applies it to the latest draft, so edits from another
- * surface cannot be replaced by stale sibling fields. Local state only controls
- * which sections are expanded.
+/** The writing surface of a scene: its prose, and nothing else. It projects the
+ * shared body draft and reports only its own field; the parent applies it to the
+ * latest draft, so edits from another surface cannot be replaced by stale ones.
  *
- * The prose gets the page. Beats are reference material while writing:
- * closed by default as a one-line header, and given real room when opened.
- * The open/closed choice is a preference and carries over between scenes.
- * Notizen live beside the prose as a side panel tab (SceneNotesTab). */
+ * Beats and Notizen are working material and live beside the prose as side panel
+ * tabs (SceneFieldTab). */
 
-import { useState, type RefObject } from "react";
-import { ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
+import type { RefObject } from "react";
+import { RotateCcw } from "lucide-react";
 import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from "./CodeMirrorEditor";
-import { sceneVersionLineOffsets, type SceneVersionField, type SceneVersionParts, type SceneVersionLineOffsets } from "../lib/sceneVersion";
+import type { SceneVersionField, SceneVersionParts } from "../lib/sceneVersion";
 
 interface Props {
   initialParts: SceneVersionParts;
@@ -23,136 +20,64 @@ interface Props {
   initialScrollAnchor?: number;
   onScrollAnchorChange?: (pos: number) => void;
   localSearch?: LocalSearchState;
-  beatsSearchRef?: RefObject<CodeMirrorEditorHandle>;
-  proseSearchRef?: RefObject<CodeMirrorEditorHandle>;
-  onSearchFieldFocus?: (field: "beats" | "prose") => void;
-  onSearchOpenChange?: (field: "beats" | "prose", open: boolean) => void;
+  editorRef?: RefObject<CodeMirrorEditorHandle>;
+  onSearchOpenChange?: (open: boolean) => void;
   initialSelection?: Selection;
   onSelectionChange?: (selection: Selection) => void;
-  // Anzahl der Frontmatter-Zeilen vor diesem Body in der echten Datei — s.
-  // CodeMirrorEditor firstLineOffset. Wird zu den lokal berechneten
-  // Beats/Ausformulierung/Notizen-Offsets addiert.
-  frontmatterLines?: number;
-  lineOffsets?: SceneVersionLineOffsets;
+  // Zeilen der echten Datei vor dem Text — s. CodeMirrorEditor firstLineOffset.
+  firstLineOffset?: number;
   // Kopiert den Text als alte Fassung in die Notizen und zeigt sie daneben.
   onRewrite?: () => void;
   // Teilen an einer Trennlinie der Ausformulierung (siehe EditorView).
   onSplitMarker?: (index: number, wordsAfter: number, prose: string) => void;
 }
 
-const BOX_CLASS = "border border-line rounded-md overflow-hidden";
-
-// Kopfzeile eines Abschnitts. Mit `onToggle` klappt sie den Abschnitt auf und
-// zu. Gesucht wird über das Icon in der Editor-Kopfzeile (siehe EditorView).
-function FieldHeader({ label, meta, open = true, onToggle, actions }: {
-  label: string; meta?: string; open?: boolean; onToggle?: () => void; actions?: React.ReactNode;
-}) {
-  const title = (
-    <>
-      <h3 className="text-xs text-ink-muted uppercase tracking-wide">{label}</h3>
-      {meta && <span className="text-[11px] text-ink-faint">{meta}</span>}
-    </>
-  );
-  return (
-    <div className={`flex items-center justify-between gap-2 px-0.5 ${open ? "mb-1.5" : ""}`}>
-      {onToggle ? (
-        <button onClick={onToggle} aria-expanded={open} className="flex items-center gap-1.5 cursor-pointer text-ink-muted hover:text-ink-secondary">
-          {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-          {title}
-        </button>
-      ) : <div className="flex items-center gap-1.5">{title}</div>}
-      {open && actions}
-    </div>
-  );
-}
-
-function usePersistedOpen(key: string, initiallyOpen = false): [boolean, () => void] {
-  const storage = typeof window === "undefined" ? undefined : window.localStorage;
-  const [open, setOpen] = useState(() => initiallyOpen || storage?.getItem(key) === "1");
-  return [open, () => setOpen((prev) => { storage?.setItem(key, prev ? "0" : "1"); return !prev; })];
-}
-
 export default function SceneVersionFields({
-  initialParts,
+  initialParts: { prose },
   onFieldChange,
   initialScrollAnchor,
   onScrollAnchorChange,
   localSearch,
-  beatsSearchRef,
-  proseSearchRef,
-  onSearchFieldFocus,
+  editorRef,
   onSearchOpenChange,
   initialSelection,
   onSelectionChange,
-  frontmatterLines = 0,
-  lineOffsets,
+  firstLineOffset,
   onRewrite,
   onSplitMarker,
 }: Props) {
-  const { t, i18n } = useTranslation();
-  const parts = initialParts;
-  const [beatsOpen, toggleBeats] = usePersistedOpen("sweb.editorBeatsOpen", localSearch?.field === "beats");
-  const beatCount = parts.beats.split("\n").filter((line) => /^\s*(?:\d+\.|[-*])\s+\S/.test(line)).length;
-
-  // Live neu berechnet: Tippen in der Beats-Box
-  // verschiebt die realen Zeilennummern der Ausformulierung-/Notizen-Box.
-  const offsets = lineOffsets ?? sceneVersionLineOffsets(parts);
-
+  const { t } = useTranslation();
   return (
-    <div className="h-full w-full flex flex-col gap-3 overflow-y-auto">
-      <div className="shrink-0">
-        <FieldHeader label={t("editor.beats")} meta={beatCount > 0 ? beatCount.toLocaleString(i18n.resolvedLanguage) : t("editor.empty")} open={beatsOpen} onToggle={toggleBeats} />
-        {beatsOpen && (
-          <div className={`${BOX_CLASS} h-[32vh] min-h-40`} onFocusCapture={() => onSearchFieldFocus?.("beats")}>
-            <CodeMirrorEditor
-              ref={beatsSearchRef}
-              value={parts.beats}
-              localSearch={localSearch?.field === "beats" ? localSearch : undefined}
-              onSearchOpenChange={(open) => onSearchOpenChange?.("beats", open)}
-              onChange={(v) => onFieldChange("beats", v)}
-              placeholder={"1. ..."}
-              className="h-full w-full text-sm"
-              firstLineOffset={frontmatterLines + offsets.beats}
-            />
-          </div>
+    <div className="h-full w-full flex flex-col">
+      <div className="flex items-center justify-between gap-2 px-0.5 mb-1.5">
+        <h3 className="text-xs text-ink-muted uppercase tracking-wide">{t("editor.prose")}</h3>
+        {onRewrite && prose.trim() && (
+          <button
+            onClick={onRewrite}
+            title={t("editor.rewriteTip")}
+            className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] text-ink-faint hover:text-ink-secondary"
+          >
+            <RotateCcw size={11} /> {t("editor.rewrite")}
+          </button>
         )}
       </div>
-
-      {/* Ausformulierung — der eigentliche Prosa-Text, bekommt den Platz und
-          den Autofokus — hier wird tatsächlich geschrieben. Einzige Box mit
-          Scroll-/Cursor-Persistenz (siehe EditorView). */}
-      <div className="flex-1 min-h-48 flex flex-col">
-        <FieldHeader
-          label={t("editor.prose")}
-          actions={onRewrite && parts.prose.trim() ? (
-            <button
-              onClick={onRewrite}
-              title={t("editor.rewriteTip")}
-              className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] text-ink-faint hover:text-ink-secondary"
-            >
-              <RotateCcw size={11} /> {t("editor.rewrite")}
-            </button>
-          ) : undefined}
+      <div className="flex-1 min-h-0 border border-line rounded-md overflow-hidden">
+        <CodeMirrorEditor
+          ref={editorRef}
+          value={prose}
+          onChange={(value) => onFieldChange("prose", value)}
+          autoFocus
+          className="h-full w-full"
+          initialScrollAnchor={initialScrollAnchor}
+          onScrollAnchorChange={onScrollAnchorChange}
+          localSearch={localSearch}
+          onSearchOpenChange={onSearchOpenChange}
+          initialSelection={initialSelection}
+          onSelectionChange={onSelectionChange}
+          firstLineOffset={firstLineOffset}
+          onSplitMarker={onSplitMarker}
         />
-        <div className={`${BOX_CLASS} flex-1 min-h-0`} onFocusCapture={() => onSearchFieldFocus?.("prose")}>
-          <CodeMirrorEditor
-            ref={proseSearchRef}
-            value={parts.prose}
-            onChange={(v) => onFieldChange("prose", v)}
-            autoFocus={localSearch?.field !== "beats"}
-            className="h-full w-full"
-            initialScrollAnchor={initialScrollAnchor}
-            onScrollAnchorChange={onScrollAnchorChange}
-            localSearch={localSearch?.field !== "beats" ? localSearch : undefined}
-            onSearchOpenChange={(open) => onSearchOpenChange?.("prose", open)}
-            initialSelection={initialSelection}
-            onSelectionChange={onSelectionChange}
-            firstLineOffset={frontmatterLines + offsets.prose}
-            onSplitMarker={onSplitMarker}
-          />
-        </div>
       </div>
-
     </div>
   );
 }

@@ -58,13 +58,13 @@ function harness(writeOverride) {
     '../lib/sceneVersion': fields, '../../lib/sceneVersion': fields, '../lib/editorDraft': identity, '../lib/commandError': load('lib/commandError.ts'),
     '../lib/markdown': { renderMarkdown: value => value }, '../../lib/markdown': { renderMarkdown: value => value },
     '../lib/editorEntity': load('lib/editorEntity.ts'), './SceneContextRail': { useSceneContextRailTabs: () => [] },
-    '../lib/sidePanel': { usePublishSidePanelTabs: () => {}, requestSidePanelTab: id => tabRequests.push(id) }, './SceneNotesTab': { default: 'SceneNotesTab' }, './EntityOverview': { default: 'EntityOverview' }, '../lib/editorMode': { storedEditorMode: () => 'edit', storeEditorMode: () => {} }, '../lib/outlineMove': { splitSceneId: () => 'scene-new' }, './SceneVersionFields': { default: 'SceneVersionFields' },
+    '../lib/sidePanel': { usePublishSidePanelTabs: () => {}, requestSidePanelTab: id => tabRequests.push(id) }, './SceneFieldTab': { default: 'SceneFieldTab' }, './EntityOverview': { default: 'EntityOverview' }, '../lib/editorMode': { storedEditorMode: () => 'edit', storeEditorMode: () => {} }, '../lib/outlineMove': { splitSceneId: () => 'scene-new' }, './SceneVersionFields': { default: 'SceneVersionFields' },
     '@codemirror/search': require('@codemirror/search'),
     './ReadingSearch': { default: 'ReadingSearch' },
     './shared/DraftFeedback': { default: 'DraftFeedback' }, './DraftFeedback': { default: 'DraftFeedback' },
     './CodeMirrorEditor': { default: 'CodeMirrorEditor' }, '../CodeMirrorEditor': { default: 'CodeMirrorEditor' },
     '../lib/statusMeta': { statusStage: () => ({ key: '' }) }, '../hooks/useEscapeKey': { useEscapeKey: () => {} },
-    'lucide-react': Object.fromEntries(['AlertCircle','Check','Loader2','Eye','Pencil','X','Search','BookOpen','ChevronDown','ChevronRight','Star','Edit3','MoreHorizontal','Scissors','ArrowRight','ArrowLeft','Plus', 'StickyNote', 'RotateCcw', 'Scissors'].map(name => [name, name])) };
+    'lucide-react': Object.fromEntries(['AlertCircle','Check','Loader2','Eye','Pencil','X','Search','BookOpen','ChevronDown','ChevronRight','Star','Edit3','MoreHorizontal','Scissors','ArrowRight','ArrowLeft','Plus', 'StickyNote', 'ListOrdered', 'RotateCcw', 'Scissors'].map(name => [name, name])) };
   const prose = load('components/ManuscriptSceneCard.tsx', common).default;
   const notes = load('components/shared/InlineNotesCard.tsx', common).default;
   const modal = load('components/MarkdownEditor.tsx', common).default;
@@ -171,19 +171,43 @@ test('field replacement preserves unrelated bytes and typed whitespace, and reje
   const next = fields.replaceSceneVersionField(missing, 'notes', 'note'); assert.ok(next.startsWith(missing)); assert.equal(fields.editableSceneVersionParts(next).notes, 'note');
 });
 
-test('structured fields display shared changes and report only the field being edited', () => {
+test('the scene editor shows only the prose and reports edits to it', () => {
   const h = harness(), changes = [];
   const props = { initialParts: fields.editableSceneVersionParts(base), resetKey: 0, onFieldChange: (...args) => changes.push(args) };
   const full = h.mount(h.structured, props);
-  const shared = { ...props, initialParts: { ...props.initialParts, beats: '1. shared beat' } };
-  full.render(shared);
-  const isBeats = node => node.type === 'CodeMirrorEditor' && node.props.value === '1. shared beat';
-  // Beats are closed until asked for; the prose is always there; Notizen live in the side panel.
-  assert.equal(full.find(isBeats), null); assert.ok(full.find(node => node.type === 'CodeMirrorEditor' && node.props.value === 'base prose'));
-  assert.equal(full.find(node => node.props?.label === 'editor.notes'), null);
-  full.find(node => node.props?.label === 'editor.beats').props.onToggle(); full.render(shared);
-  const beats = full.find(isBeats); assert.ok(beats);
-  beats.props.onChange('typed'); assert.deepEqual(changes, [['beats', 'typed']]);
+  full.render({ ...props, initialParts: { ...props.initialParts, prose: 'shared prose' } });
+  assert.equal(full.input().props.value, 'shared prose');
+  assert.equal(full.find(node => node.type === 'CodeMirrorEditor' && node.props.value !== 'shared prose'), null);
+  full.input().props.onChange('typed'); assert.deepEqual(changes, [['prose', 'typed']]);
+});
+
+const scattered = '# Version\n\n## Beats\n\n1. \n\n## Notizen (Ablauf)\n\n- early\n\n## Ausformulierung\n\nprose\n\n## Notizen (intern)\n\nlate\n';
+
+test('notes are found before and after the prose, and never count as beats or prose', () => {
+  const parts = fields.editableSceneVersionParts(scattered);
+  assert.equal(parts.prose, 'prose');
+  assert.equal(parts.notes, '### Ablauf\n\n- early\n\nlate\n');
+  assert.equal(fields.hasBeats(parts.beats), false);
+  assert.equal(fields.extractBeats(scattered).join('|'), '');
+  assert.equal(fields.extractProse(scattered), 'prose');
+  assert.equal(fields.hasBeats('1. \n2. arrive'), true);
+});
+
+test('editing scattered notes gathers them after the prose without losing text', () => {
+  const value = `${fields.editableSceneVersionParts(scattered).notes}typed `;
+  const next = fields.replaceSceneVersionField(scattered, 'notes', value);
+  assert.equal(next, `# Version\n\n## Beats\n\n1. \n\n## Ausformulierung\n\nprose\n\n## Notizen (intern)\n\n${value}`);
+  assert.equal(fields.editableSceneVersionParts(next).notes, value);
+
+  // Without a section at the end, one is added there.
+  const onlyEarly = '## Beats\n\n1. go\n\n## Notizen\n\nearly\n\n## Ausformulierung\n\nprose';
+  assert.equal(fields.editableSceneVersionParts(onlyEarly).notes, 'early');
+  assert.equal(fields.replaceSceneVersionField(onlyEarly, 'notes', 'early!'), '## Beats\n\n1. go\n\n## Ausformulierung\n\nprose\n\n## Notizen\n\nearly!');
+});
+
+test('editing beats or prose leaves scattered notes where they are', () => {
+  assert.equal(fields.replaceSceneVersionField(scattered, 'prose', 'new'), scattered.replace('\n\nprose\n', '\n\nnew\n'));
+  assert.equal(fields.replaceSceneVersionField(scattered, 'beats', '1. go'), scattered.replace('1. \n', '1. go\n'));
 });
 
 test('app-wide save is story scoped and leaves unconfigured recovery drafts untouched', async () => {

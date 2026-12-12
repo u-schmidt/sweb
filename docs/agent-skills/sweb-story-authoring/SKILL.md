@@ -88,7 +88,7 @@ label: "Zweiter Entwurf"          # optional
 status: entwurf                   # optional
 ```
 
-`scene-version` (mit Bindestrich!) ist der Typ. Beats + Ausformulierung stehen atomar im Body (Markdown unter dem Frontmatter). Versionen werden über `scene-version.id` referenziert; die Scene kennt umgekehrt KEINE `versions:`-Liste (umgekehrt wäre Redundanz).
+`scene-version` (mit Bindestrich!) ist der Typ. Beats + Ausformulierung stehen atomar im Body (Markdown unter dem Frontmatter), in der Reihenfolge `## Beats`, `## Ausformulierung`, `## Notizen` (optional). Es gibt höchstens einen Notizen-Abschnitt, immer am Ende; unter `## Ausformulierung` steht nur der Text der Szene. Versionen werden über `scene-version.id` referenziert; die Scene kennt umgekehrt KEINE `versions:`-Liste (umgekehrt wäre Redundanz).
 
 ### Character (`type: character`)
 

@@ -18,7 +18,7 @@ Start small: you can write a scene before building a complete cast, timeline, or
 4. Select the scene in the outline. Use the pencil button if the text is shown as a preview, then start writing.
 5. Add a second scene when you need it. Drag scenes within a chapter or into another chapter to change the reading order. You can also drag chapter headings to reorder chapters.
 
-The main editor holds the scene's prose. Use **Beats** for a rough plan and **Notes** in the side panel for reminders, removed passages, and earlier wording. These are separate from the prose you intend readers to see.
+The main editor holds the scene's prose. The side panel has two tabs for working material: **Beats** for a rough plan, and **Notes** for reminders, removed passages, and earlier wording. These are separate from the prose you intend readers to see, so **Preview** leaves them out.
 
 Use **Context** in the side panel for a scene's short summary and links to its characters, location, and event. The summary describes the scene itself.
 
@@ -58,7 +58,7 @@ Use the **Timeline** tab in the writing outline to find scenes chronologically, 
 
 ## Find things and add images
 
-Click **Search**, or press `Cmd+K` on macOS (`Ctrl+K` on other platforms), to search the story. To find text in the open document, click the search icon next to the reload button in the editor, or press `Cmd+F` or `Ctrl+F`. Click the icon again to close the search. When a scene has its beats open, the search covers the field you used last.
+Click **Search**, or press `Cmd+K` on macOS (`Ctrl+K` on other platforms), to search the story. To find text in the open document, click the search icon next to the reload button in the editor, or press `Cmd+F` or `Ctrl+F`. Click the icon again to close the search.
 
 For images, choose an **Image pool folder** in **Settings → Images** and click **Save**. Open **Images**, choose **Entire pool** to browse available images, select an image, and use **Assign to…** to attach it to a character, place, scene, or other entry. You can reuse one image across entries.
 

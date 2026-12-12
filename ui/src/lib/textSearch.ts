@@ -5,7 +5,7 @@ export interface TextMatchTarget {
   occurrence: number;
 }
 
-export type SearchField = "body" | "beats" | "prose";
+export type SearchField = "body" | "prose";
 
 export interface LocalSearchState {
   query: SearchQuery;

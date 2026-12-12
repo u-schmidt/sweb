@@ -1,11 +1,11 @@
-import type { LocalSearchState, SearchField, TextMatchTarget } from "../lib/textSearch";
+import type { LocalSearchState, TextMatchTarget } from "../lib/textSearch";
 import { useTranslation } from "react-i18next";
 /** EditorView — eingebettete Editor-Sicht (ersetzt den Hauptbereich), damit das
  *  globale Chat-Panel rechts sichtbar bleibt. Bearbeitet generisch den Body
  *  einer Entität (Character/Location/Concept/Chapter-Notizen/world-lore) als
  *  einen rohen Text-Block — AUSSER bei Scene-Versionen mit erkennbarer
- *  Beats/Ausformulierung/Notizen-Struktur: dafür rendert SceneVersionFields
- *  drei eigene Boxen (siehe dort). Body/Autosave/Speicher-Status bleiben in
+ *  Beats/Ausformulierung/Notizen-Struktur: dafür zeigt SceneVersionFields nur
+ *  die Prosa, Beats und Notizen sind Tabs der Seitenleiste (SceneFieldTab). Body/Autosave/Speicher-Status bleiben in
  *  beiden Fällen identisch — nur die Editier-Oberfläche unterscheidet sich.
  *
  *  Autosave, Obsidian-Stil (wie MarkdownEditor): Änderungen werden nach einer
@@ -23,17 +23,17 @@ import { useTranslation } from "react-i18next";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "../runtime/tauri";
 import { SearchQuery } from "@codemirror/search";
-import { AlertCircle, Check, Eye, Loader2, StickyNote, Pencil, RefreshCw, Scissors, Search, LayoutList } from "lucide-react";
+import { AlertCircle, Check, Eye, ListOrdered, Loader2, StickyNote, Pencil, RefreshCw, Scissors, Search, LayoutList } from "lucide-react";
 import { renderMarkdown } from "../lib/markdown";
 import { editorDraftStore, type DraftStatus } from "../lib/draftStore";
 import { editorDraftKey } from "../lib/editorDraft";
 import { CommandError, draftErrorMessage } from "../lib/commandError";
 import { resolveEditorEntity } from "../lib/editorEntity";
-import { editableSceneVersionParts, editableSceneVersionLineOffsets, replaceSceneVersionField, sceneVersionFieldRanges } from "../lib/sceneVersion";
+import { editableSceneVersionParts, editableSceneVersionLineOffsets, replaceSceneVersionField } from "../lib/sceneVersion";
 import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from "./CodeMirrorEditor";
 import SceneVersionFields from "./SceneVersionFields";
 import { useSceneContextRailTabs } from "./SceneContextRail";
-import SceneNotesTab from "./SceneNotesTab";
+import SceneFieldTab from "./SceneFieldTab";
 import EntityOverview from "./EntityOverview";
 import ReadingSearch, { type ReadingSearchHandle } from "./ReadingSearch";
 import { storedEditorMode, storeEditorMode, type EditorMode } from "../lib/editorMode";
@@ -126,24 +126,16 @@ function BoundEditorView({
   const searchToOpen = globalSearch ?? localSearch;
   const [readingSearchOpen, setReadingSearchOpen] = useState(false);
   const [readingSearchFocus, setReadingSearchFocus] = useState(0);
-  const plainEditorRef = useRef<CodeMirrorEditorHandle>(null);
-  const proseSearchRef = useRef<CodeMirrorEditorHandle>(null);
-  const beatsSearchRef = useRef<CodeMirrorEditorHandle>(null);
-  const lastSearchField = useRef<"beats" | "prose">("prose");
+  const editorRef = useRef<CodeMirrorEditorHandle>(null);
   const readingSearchRef = useRef<ReadingSearchHandle>(null);
-  // Which editors currently show their search bar; scenes have two (Beats, Ausformulierung).
-  const [editorSearchOpen, setEditorSearchOpen] = useState<Partial<Record<SearchField, boolean>>>({});
-  const searchOpen = mode === "edit" ? Object.values(editorSearchOpen).some(Boolean) : readingSearchOpen;
+  const [editorSearchOpen, setEditorSearchOpen] = useState(false);
+  const searchOpen = mode === "edit" ? editorSearchOpen : readingSearchOpen;
 
   const setMode = (next: EditorMode) => {
     if (next === mode) return;
     if (mode === "edit") {
-      const bodySearch = plainEditorRef.current?.getSearch();
-      const prose = proseSearchRef.current?.getSearch();
-      const beats = beatsSearchRef.current?.getSearch();
-      const search: LocalSearchState | undefined = bodySearch ? { ...bodySearch, field: "body" }
-        : beats && (!prose || lastSearchField.current === "beats") ? { ...beats, field: "beats" }
-        : prose ? { ...prose, field: "prose" } : undefined;
+      const current = editorRef.current?.getSearch();
+      const search: LocalSearchState | undefined = current && { ...current, field: sceneVersionParts ? "prose" : "body" };
       setLocalSearch(search);
       setReadingSearchOpen(!!search);
     } else if (next === "edit") {
@@ -160,27 +152,17 @@ function BoundEditorView({
     setReadingSearchOpen(false);
     setLocalSearch(undefined);
   }
-  function reportEditorSearch(field: SearchField, open: boolean) {
-    setEditorSearchOpen((current) => ({ ...current, [field]: open }));
-  }
-  // One search button for all three modes. In a scene it opens the search of the
-  // field used last, or of the prose while the beats are folded away.
+  // One search button for all three modes.
   function toggleSearch() {
     if (mode !== "edit") {
       if (readingSearchOpen) closeReadingSearch();
       else openReadingSearch();
-      return;
-    }
-    const beatsLast = lastSearchField.current === "beats";
-    if (searchOpen) {
+    } else if (editorSearchOpen) {
       setLocalSearch(undefined);
-      // The field used last closes last, so it ends up with the cursor.
-      const fields = beatsLast ? [proseSearchRef, beatsSearchRef] : [beatsSearchRef, proseSearchRef];
-      for (const ref of [plainEditorRef, ...fields]) ref.current?.closeSearch();
-      return;
+      editorRef.current?.closeSearch();
+    } else {
+      editorRef.current?.openSearch();
     }
-    const field = beatsLast && beatsSearchRef.current ? beatsSearchRef : proseSearchRef;
-    (plainEditorRef.current ?? field.current)?.openSearch();
   }
   useEffect(() => {
     if (mode === "edit" || !entity) return;
@@ -281,10 +263,14 @@ function BoundEditorView({
     onReload,
     onNavigateToEntity,
   });
-  // Notizen leben neben der Prosa in der Seitenleiste, nicht mehr darunter.
+  // Beats und Notizen leben neben der Prosa in der Seitenleiste.
   const hasSceneFields = sceneVersionParts !== null;
   const panelTabs = useMemo<SidePanelTab[]>(() => hasSceneFields
-    ? [...railTabs, { id: "notes", label: t("editor.notes"), icon: StickyNote, render: () => <SceneNotesTab draft={draft} frontmatterLines={entityFrontmatterLines} /> }]
+    ? [
+        ...railTabs,
+        { id: "beats", label: t("editor.beats"), icon: ListOrdered, render: () => <SceneFieldTab key="beats" field="beats" draft={draft} frontmatterLines={entityFrontmatterLines} /> },
+        { id: "notes", label: t("editor.notes"), icon: StickyNote, render: () => <SceneFieldTab key="notes" field="notes" draft={draft} frontmatterLines={entityFrontmatterLines} /> },
+      ]
     : railTabs,
   [hasSceneFields, railTabs, draft, entityFrontmatterLines, t]);
   usePublishSidePanelTabs("editor-scene-context", panelTabs);
@@ -304,6 +290,9 @@ function BoundEditorView({
     draft.edit(next);
     requestSidePanelTab("notes");
   }
+
+  // The preview shows what a reader gets: for a scene only its prose.
+  const previewText = sceneVersionParts?.prose ?? body;
 
   const parentScene = entity?.type === "scene-version" ? entities.find((e) => e.type === "scene" && e.id === entity.scene) : undefined;
   const characters = entities.filter((e) => e.type === "character");
@@ -523,21 +512,18 @@ function BoundEditorView({
                   initialScrollAnchor={initialScrollAnchor}
                   onScrollAnchorChange={onScrollAnchorChange}
                   localSearch={searchToOpen}
-                  beatsSearchRef={beatsSearchRef}
-                  proseSearchRef={proseSearchRef}
-                  onSearchFieldFocus={(field) => { lastSearchField.current = field; }}
-                  onSearchOpenChange={reportEditorSearch}
+                  editorRef={editorRef}
+                  onSearchOpenChange={setEditorSearchOpen}
                   initialSelection={initialSelection}
                   onSelectionChange={onSelectionChange}
-                  frontmatterLines={entityFrontmatterLines}
+                  firstLineOffset={entityFrontmatterLines + (editableSceneVersionLineOffsets(body)?.prose ?? 0)}
                   onRewrite={startRewrite}
                   onSplitMarker={parentScene ? startSplit : undefined}
-                  lineOffsets={editableSceneVersionLineOffsets(body) ?? undefined}
                 />
               ) : (
                 <CodeMirrorEditor
-                  ref={plainEditorRef}
-                  onSearchOpenChange={(open) => reportEditorSearch("body", open)}
+                  ref={editorRef}
+                  onSearchOpenChange={setEditorSearchOpen}
                   value={body.slice(hiddenLead.length)}
                   onChange={(value) => handleChange(hiddenLead + value)}
                   autoFocus
@@ -576,7 +562,7 @@ function BoundEditorView({
               onNavigateToEntity={onNavigateToEntity}
               versionBody={body}
               versionParts={sceneVersionParts}
-            /> : body.trim() ? <VersionPreview body={body} structured={!!sceneVersionParts} /> : <p className="text-ink-faint">{t("markdownEditor.emptyPreview")}</p>}
+            /> : previewText.trim() ? <div data-search-field={sceneVersionParts ? "prose" : "body"}>{renderMarkdown(previewText)}</div> : <p className="text-ink-faint">{t("markdownEditor.emptyPreview")}</p>}
           </div>
         </ReadingSearch>
       )}
@@ -600,21 +586,6 @@ function BoundEditorView({
         </div>
       )}
     </div>
-  );
-}
-
-function VersionPreview({ body, structured }: { body: string; structured: boolean }) {
-  const fields = structured ? sceneVersionFieldRanges(body) : null;
-  if (!fields) return <div data-search-field="body">{renderMarkdown(body)}</div>;
-  const { beats, prose } = fields;
-  return (
-    <>
-      {renderMarkdown(body.slice(0, beats.start))}
-      <div data-search-field="beats">{renderMarkdown(body.slice(beats.start, beats.end))}</div>
-      {renderMarkdown(body.slice(beats.end, prose.start))}
-      <div data-search-field="prose">{renderMarkdown(body.slice(prose.start, prose.end))}</div>
-      {renderMarkdown(body.slice(prose.end))}
-    </>
   );
 }
 

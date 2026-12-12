@@ -1579,13 +1579,15 @@ pub fn split_scene(
     let body_start = parser::body_offset(&version_original).ok_or_else(|| WriteError::InvalidFrontmatter { path: version_entry.path.display().to_string() })?;
     let mut offset = body_start;
     let mut beats_start = None;
+    let mut beats_end = None;
     let mut prose_start = None;
     let mut prose_end = version_original.len();
     let mut markers = Vec::new();
     for line in version_original[body_start..].split_inclusive('\n') {
         let text = line.trim_end_matches(['\r', '\n']);
         if prose_start.is_none() {
-            if text == "## Beats" { beats_start = Some(offset + line.len()); }
+            if beats_start.is_some() && beats_end.is_none() && text.starts_with("## ") { beats_end = Some(offset); }
+            if beats_start.is_none() && text == "## Beats" { beats_start = Some(offset + line.len()); }
             if text == "## Ausformulierung" { prose_start = Some(offset + line.len()); }
         } else if text.starts_with("## ") {
             prose_end = offset;
@@ -1602,11 +1604,10 @@ pub fn split_scene(
     if version_original[prose_start..cut].trim().is_empty() { return Err(WriteError::SplitTextBeforeMissing); }
     let rest = &version_original[prose_end..];
     let kept = format!("{}\n{}{}", version_original[..cut].trim_end(), if rest.is_empty() { "" } else { "\n" }, rest);
-    let beats = beats_start.filter(|start| *start <= prose_start)
-        .map(|start| {
-            let end = version_original[..prose_start].rfind("## Ausformulierung").unwrap_or(prose_start);
-            version_original[start..end].trim().to_string()
-        })
+    // Beats enden an der nächsten Überschrift: Notizen davor wie dahinter gehören
+    // zur ursprünglichen Szene.
+    let beats = beats_start.zip(beats_end)
+        .map(|(start, end)| version_original[start..end].trim())
         .unwrap_or_default();
 
     // Neue Szene: Eigenschaften der alten, eigene Identität, direkt danach.
@@ -3101,6 +3102,22 @@ mod tests {
 
         assert!(std::fs::read_to_string(dir.join("scene-danach.md")).unwrap().contains("timeline-after: scene-garage"));
         assert!(std::fs::read_to_string(dir.join("k1.md")).unwrap().contains("- scene-gross\n- scene-garage\n- scene-danach"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn split_scene_nimmt_notizen_vor_der_ausformulierung_nicht_als_beats_mit() {
+        let dir = split_story("early-notes");
+        let version_path = dir.join("scene-gross_V1.md");
+        let original = std::fs::read_to_string(&version_path).unwrap()
+            .replace("## Ausformulierung", "## Notizen (Ablauf)\n\nBleibt hier.\n\n## Ausformulierung");
+        std::fs::write(&version_path, original).unwrap();
+        split_scene(&dir, "scene-gross", "V1", 0, &split_revision(&dir), "scene-garage", "Die Garage", "").unwrap();
+
+        assert!(std::fs::read_to_string(&version_path).unwrap().contains("Bleibt hier."));
+        let version = std::fs::read_to_string(dir.join("Versions/scene-garage_V1.md")).unwrap();
+        assert!(version.contains("## Beats\n\n1. Ankunft\n2. Garage\n\n## Ausformulierung"), "{version}");
+        assert!(!version.contains("Bleibt hier."));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

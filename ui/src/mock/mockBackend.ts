@@ -80,7 +80,7 @@ function freshBodies(): Record<string, string> {
     "scene-105": "",
     "scene-105::v1": "\n# Version v1\n\n## Beats\n\n1. Felix warnt Tom vor der Vereinigung.\n\n## Ausformulierung\n\nFelix' Stimme war leiser als sonst.\n",
     "scene-106": "",
-    "scene-106::v1": "\n# Version v1\n\n## Beats\n\n1. Tom findet die Beweise.\n\n## Ausformulierung\n\nDas Foto zeigte, was er nicht sehen wollte.\n",
+    "scene-106::v1": "\n# Version v1\n\n## Beats\n\n1. \n\n## Notizen (Ablauf)\n\nErst das Foto, dann der Streit.\n\n## Ausformulierung\n\nDas Foto zeigte, was er nicht sehen wollte.\n\n## Notizen\n\nDas Foto liegt im Lager.\n",
     "tom-arc": "\n# Tom-Arc\n\nVom ahnungslosen Zivilisten zum Mitwisser.\n",
     "concept-vereinigung": "\n# Die Vereinigung\n\nOperiert seit Jahrzehnten im Verborgenen.\n",
   };

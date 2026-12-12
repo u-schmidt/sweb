@@ -10,7 +10,7 @@ import { useCharacterColors } from "../lib/characterColors";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
 import { renderMarkdown } from "../lib/markdown";
 import { buildManuscript, resolveChapterScenes } from "../lib/manuscriptChapter";
-import type { SceneVersionParts } from "../lib/sceneVersion";
+import { hasBeats, type SceneVersionParts } from "../lib/sceneVersion";
 import type { Entity, Edge } from "../types";
 import { EntityProfile, OverviewBlock, SceneProfile } from "./EntityProfile";
 
@@ -73,7 +73,7 @@ export default function EntityOverview({
             {versionParts.notes.trim() && (
               <OverviewBlock label={t("editor.notes")}>{reading(versionParts.notes, "")}</OverviewBlock>
             )}
-            <OverviewBlock label={t("overview.beats")}><div data-search-field="beats">{reading(versionParts.beats, t("overview.noBeats"))}</div></OverviewBlock>
+            <OverviewBlock label={t("overview.beats")}>{reading(hasBeats(versionParts.beats) ? versionParts.beats : "", t("overview.noBeats"))}</OverviewBlock>
             <OverviewBlock label={t("overview.text")}><div data-search-field="prose">{reading(versionParts.prose, t("overview.noText"))}</div></OverviewBlock>
           </>
         ) : (
