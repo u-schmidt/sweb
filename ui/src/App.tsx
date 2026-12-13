@@ -5,6 +5,7 @@ import { invoke, listen, isMacTauriWindow } from "./runtime/tauri";
 import { editorDraftStore } from "./lib/draftStore";
 import { editorDraftKey, patchDraftSave, StoryLoadScope, type StorySnapshot } from "./lib/editorDraft";
 import { resolveEditorEntity } from "./lib/editorEntity";
+import { isOutlineText, openSideTexts } from "./lib/deskEntry";
 import { FolderOpen, Plus, Loader2, RefreshCw, Search, X, PanelRight } from "lucide-react";
 import NavHistoryButtons from "./components/NavHistoryButtons";
 import { EMPTY_HISTORY, pushStation, stepBack, stepForward, type NavEntry, type NavHistory } from "./lib/navHistory";
@@ -207,10 +208,19 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
   const [textMatch, setTextMatch] = useState<{ editorKey: string; target: TextMatchTarget } | null>(null);
   const clearTextMatch = useCallback(() => setTextMatch(null), []);
   const activeEditorKey = editorDraftKey(storyPath ?? "", activeEntityId ?? "");
-  // "Schreiben" setzt beim zuletzt bearbeiteten Text dieser Story wieder an.
+  // "Schreiben" setzt bei der zuletzt offenen Szene bzw. dem zuletzt offenen
+  // Kapitel dieser Story wieder an. Andere Texte (Charaktere, Orte, …) zählen
+  // nicht, sie haben ihren eigenen Eintrag in der Sidebar (siehe deskEntry.ts).
   useEffect(() => {
-    if (storyPath && activeEntityId) window.localStorage.setItem(DESK_RESUME_KEY + storyPath, activeEntityId);
-  }, [storyPath, activeEntityId]);
+    if (storyPath && story && activeEntityId && isOutlineText(story.entities, activeEntityId)) {
+      window.localStorage.setItem(DESK_RESUME_KEY + storyPath, activeEntityId);
+    }
+  }, [storyPath, story, activeEntityId]);
+  function deskResumeTarget(): string | null {
+    if (!story) return null;
+    const stored = window.localStorage.getItem(DESK_RESUME_KEY + (storyPath ?? ""));
+    return stored && isOutlineText(story.entities, stored) ? stored : firstDeskTarget(story.entities);
+  }
 
   // Die Entität, die in der aktuell sichtbaren Sicht gerade ausgewählt/offen
   // ist — wird beim Drilldown auf den Stack gelegt, damit "Zurück" genau dorthin
@@ -311,20 +321,11 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
     setCurrentView("editor");
   }
 
-  // Schließt einen offenen Editor-Tab (× in der Sidebar). War er gerade aktiv,
-  // übernimmt ein Nachbar-Tab (erst der nächste, sonst der vorherige) wie bei
-  // Browser-Tabs; bleibt keiner übrig und man ist gerade im Editor, geht es
-  // zurück zur Story-Startseite.
+  // Schließt einen offenen Nebentext (× in der Sidebar). War er gerade aktiv,
+  // übernimmt wieder die zuletzt offene Szene bzw. das Kapitel.
   function closeEntity(id: string) {
-    const idx = openEntityIds.indexOf(id);
-    if (idx === -1) return;
-    const next = openEntityIds.filter((eid) => eid !== id);
-    setOpenEntityIds(next);
-    if (activeEntityId === id) {
-      const neighbor = next[idx] ?? next[idx - 1] ?? null;
-      setActiveEntityId(neighbor);
-      if (currentView === "editor" && !neighbor) setCurrentView("story");
-    }
+    setOpenEntityIds((prev) => prev.filter((eid) => eid !== id));
+    if (activeEntityId === id) setActiveEntityId(deskResumeTarget());
   }
 
   // Manche Views haben ungespeicherte, debounced Änderungen (aktuell nur der
@@ -381,12 +382,9 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
   // Zurück führt also wieder dorthin, wo man vorher war.
   function navigateToView(view: string) {
     let editorTarget = activeEntityId;
-    if (view === "editor" && story && !(activeEntityId && resolveEditorEntity(story.entities, activeEntityId).entity)) {
-      const stored = window.localStorage.getItem(DESK_RESUME_KEY + (storyPath ?? ""));
-      const resume = stored && resolveEditorEntity(story.entities, stored).entity ? stored : firstDeskTarget(story.entities);
-      editorTarget = resume ?? null;
-      if (resume) switchDeskEntity(resume);
-      else setActiveEntityId(null);
+    if (view === "editor" && story && !(activeEntityId && isOutlineText(story.entities, activeEntityId))) {
+      editorTarget = deskResumeTarget();
+      switchDeskEntity(editorTarget);
     }
     recordJump({ view, entityId: view === "editor" ? editorTarget : lastSelectedByView[view] ?? null });
     setCurrentView(view);
@@ -608,13 +606,13 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
     ? resolveEditorEntity(story.entities, activeEntityId) : null;
   const editorEntity = editorResolution?.entity;
   // Unabhängig von currentView (anders als editorEntity oben): die
-  // Sidebar-Einträge "offene Editor-Tabs" sollen auch sichtbar bleiben,
+  // Sidebar-Einträge der offenen Nebentexte sollen auch sichtbar bleiben,
   // während man gerade eine ANDERE Sicht durchsucht — genau dafür sind sie da.
+  // Szenen und Kapitel stehen in der Gliederung und nicht hier.
   const openEditorEntities = story
-    ? openEntityIds.filter((id) => !id.includes("::")).map((id) => ({
-        id,
-        title: resolveEditorEntity(story.entities, id).displayTitle || id,
-        active: currentView === "editor" && id === activeEntityId,
+    ? openSideTexts(story.entities, openEntityIds).map((text) => ({
+        ...text,
+        active: currentView === "editor" && text.id === activeEntityId,
       }))
     : [];
   // The image selected on the Bilder page goes with every chat message while

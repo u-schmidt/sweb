@@ -84,6 +84,8 @@ Start with a specific request, such as checking continuity in one scene or sugge
 
 **Restore** beside a chat request restores the entire story folder to the checkpoint before that request. Later changes, including changes made outside that conversation, are rolled back in the working files and remain in Git history.
 
+Scenes and chapters open directly in **Write**, next to the outline. The text of any other entry, such as a character or a place, is listed below **Write** in the sidebar while it is open, so you can switch between it and your scene. Click **Write** to return to the last scene or chapter, or **×** to close the other text.
+
 For everyday work, use **Write**, **Context**, and the reference pages. **More views** in the sidebar provides additional manuscript and chapter views.
 
 The arrows at the top left go back and forward through the places you visited, like in a browser: sidebar clicks, links to entries and opened texts all count; picking another entry in a list does not, but going back returns to the one picked last. Right-click or hold an arrow to jump several steps at once. **⌘[** and **⌘]** do the same outside text fields, and so do a mouse's back and forward buttons.

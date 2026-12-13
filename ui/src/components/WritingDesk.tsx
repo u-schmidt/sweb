@@ -305,7 +305,12 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
 
   function deleteChapter(chapter: Entity) {
     void run(async () => {
+      if (!await editorDraftStore.flushStory(storyPath)) throw new Error(t("writing.deleteBlocked"));
       await checkpoint(`Vor dem Löschen des Kapitels „${chapter.title}“`);
+      if (chapter.id === activeEntityId) {
+        const next = chapters.find((c) => c.chapter.id === chapter.id)?.entries[0] ?? allEntries[0];
+        onOpen(next ? entryKey(next) : null);
+      }
       // The scenes stay; they move to "Ohne Kapitel", and the next chapter takes this one's place.
       await invoke("delete_entity", { path: storyPath, id: chapter.id });
       setConfirmDelete(null);
@@ -630,7 +635,7 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
                   onDragOver={(e) => chapterDragOver(e, chapter.id)}
                   onDrop={(e) => { if (!chapterDragId) return; e.preventDefault(); e.stopPropagation(); dropChapter(chapter.id); }}
                   onContextMenu={(e) => openMenu(e, { kind: "chapter", id: chapter.id })}
-                  className={`group flex items-center pr-2 border-t-2 ${chapterDrop === chapter.id ? "border-ink-secondary" : "border-transparent"} ${chapterDragId === chapter.id ? "opacity-40" : ""}`}
+                  className={`group flex items-center pr-2 border-t-2 bg-clip-padding ${activeEntityId === chapter.id || hasMenu("chapter", chapter.id) ? "bg-surface-1" : "hover:bg-surface-1/50"} ${chapterDrop === chapter.id ? "border-ink-secondary" : "border-transparent"} ${chapterDragId === chapter.id ? "opacity-40" : ""}`}
                 >
                   {/* The arrow folds the chapter; its name opens the chapter to
                       read (and unfolds it). */}
@@ -648,6 +653,7 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
                       if (onOpenChapter) onOpenChapter(chapter.id);
                     }}
                     onDoubleClick={() => { setTitle(chapter.title); setAdding({ kind: "rename", chapterId: chapter.id }); }}
+                    aria-current={activeEntityId === chapter.id ? "page" : undefined}
                     title={t("writing.openChapter", { title: chapter.title })}
                     className={`flex-1 min-w-0 flex items-center gap-1.5 pl-1 py-1.5 text-left text-xs font-semibold cursor-pointer ${
                       activeEntityId === chapter.id ? "text-ink" : "text-ink-secondary hover:text-ink"
