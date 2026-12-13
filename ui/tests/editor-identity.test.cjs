@@ -72,7 +72,7 @@ function editorHarness(invokeOverride) {
     '../lib/editorDraft': identity, '../lib/commandError': load('lib/commandError.ts'), '../lib/editorEntity': resolution,
     '../lib/sceneVersion': versionBody, '../lib/markdown': { renderMarkdown: body => body },
     './SceneContextRail': { useSceneContextRailTabs: () => [] },
-    '../lib/sidePanel': { usePublishSidePanelTabs: () => {}, requestSidePanelTab: id => tabRequests.push(id) }, './SceneFieldTab': { default: 'SceneFieldTab' }, './EntityOverview': { default: 'EntityOverview' }, '../lib/editorMode': { storedEditorMode: () => 'edit', storeEditorMode: () => {} }, '../lib/outlineMove': { splitSceneId: () => 'scene-new' },
+    '../lib/sidePanel': { usePublishSidePanelTabs: () => {}, requestSidePanelTab: id => tabRequests.push(id) }, './SceneFieldTab': { default: 'SceneFieldTab' }, './EntityOverview': { default: 'EntityOverview' }, './ChapterReading': { default: 'ChapterReading' }, '../lib/editorMode': { storedEditorMode: () => 'edit', storeEditorMode: () => {} }, '../lib/outlineMove': { splitSceneId: () => 'scene-new' },
     '@codemirror/search': require('@codemirror/search'),
     './ReadingSearch': { default: 'ReadingSearch' },
     './CodeMirrorEditor': { default: 'CodeMirrorEditor' }, './SceneVersionFields': { default: 'SceneVersionFields' },

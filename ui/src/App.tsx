@@ -243,10 +243,18 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
     return version ? `${id}::${version.id}` : null;
   }
 
+  // Opening something in a certain mode. The count tells an editor that already
+  // shows it to switch as well.
+  const [modeRequest, setModeRequest] = useState(0);
+  function requestEditorMode(...args: Parameters<typeof storeEditorMode>) {
+    storeEditorMode(...args);
+    setModeRequest((n) => n + 1);
+  }
+
   function goToEntity(view: string, id: string) {
     const overview = overviewKey(view, id);
     if (overview) {
-      storeEditorMode("overview");
+      requestEditorMode("overview", view === "chapters" ? "chapter" : undefined);
       openEditor(overview);
       return;
     }
@@ -823,7 +831,7 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
               storySlug={storySlug}
               activeEntityId={activeEntityId}
               onOpen={switchDeskEntity}
-              onOpenChapter={(id) => { storeEditorMode("overview"); switchDeskEntity(id); }}
+              onOpenChapter={(id) => { requestEditorMode("preview", "chapter"); switchDeskEntity(id); }}
               onReload={() => loadStory(storyPath ?? "")}
             >
               {activeEntityId ? (
@@ -839,6 +847,8 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
                   onContentSaved={patchSavedBody}
                   registerBeforeNavigate={registerBeforeNavigate}
                   onNavigateToEntity={goToEntity}
+                  onWrite={(id) => { requestEditorMode("edit"); openEditor(id); }}
+                  modeRequest={modeRequest}
                   textMatchTarget={textMatch?.editorKey === activeEditorKey ? textMatch.target : undefined}
                   onTextMatchConsumed={clearTextMatch}
                   initialScrollAnchor={editorScrollRef.current[activeEditorKey]}

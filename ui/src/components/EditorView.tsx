@@ -35,6 +35,7 @@ import SceneVersionFields from "./SceneVersionFields";
 import { useSceneContextRailTabs } from "./SceneContextRail";
 import SceneFieldTab from "./SceneFieldTab";
 import EntityOverview from "./EntityOverview";
+import ChapterReading from "./ChapterReading";
 import ReadingSearch, { type ReadingSearchHandle } from "./ReadingSearch";
 import { storedEditorMode, storeEditorMode, type EditorMode } from "../lib/editorMode";
 import { splitSceneId } from "../lib/outlineMove";
@@ -65,6 +66,10 @@ interface Props {
   // abwarten können — siehe Datei-Kommentar oben.
   registerBeforeNavigate?: (fn: (() => Promise<void>) | null) => void;
   onNavigateToEntity?: (view: string, id: string) => void;
+  // Opens a scene's text to write, from a chapter's preview.
+  onWrite?: (editorId: string) => void;
+  // Changes when App wants the stored mode shown, also for the open entry.
+  modeRequest?: number;
   // Scroll- und Cursor-Position im Editor-Inhalt (nur Bearbeiten-Modus) über
   // Mounts hinweg erhalten — z.B. für den Sidebar-Sprung "Zurück zum Editor"
   // nach dem Wegnavigieren, siehe App.tsx.
@@ -95,6 +100,8 @@ function BoundEditorView({
   onContentSaved,
   registerBeforeNavigate,
   onNavigateToEntity,
+  onWrite,
+  modeRequest,
   initialScrollAnchor,
   onScrollAnchorChange,
   textMatchTarget,
@@ -117,7 +124,7 @@ function BoundEditorView({
   const hiddenLead = body.startsWith("\r\n") ? "\r\n" : body.startsWith("\n") ? "\n" : "";
   const structuredResetKey = snapshot.resetVersion;
   // Remembered across texts (see lib/editorMode.ts).
-  const [mode, setModeState] = useState<EditorMode>(() => storedEditorMode());
+  const [mode, setModeState] = useState<EditorMode>(() => storedEditorMode(entity?.type));
   const [localSearch, setLocalSearch] = useState<LocalSearchState>();
   const globalSearch = useMemo<LocalSearchState | undefined>(() => textMatchTarget && ({
     query: new SearchQuery({ search: textMatchTarget.query, literal: true }),
@@ -142,8 +149,12 @@ function BoundEditorView({
       setLocalSearch(readingSearchRef.current?.getSearch());
     }
     setModeState(next);
-    storeEditorMode(next);
+    storeEditorMode(next, entity?.type);
   };
+  useEffect(() => {
+    setMode(storedEditorMode(entity?.type));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modeRequest]);
   function openReadingSearch() {
     setReadingSearchOpen(true);
     setReadingSearchFocus((current) => current + 1);
@@ -182,6 +193,8 @@ function BoundEditorView({
     if (!globalSearch) return;
     setLocalSearch(globalSearch);
     if (mode !== "edit") setReadingSearchOpen(true);
+    // The match is in the chapter's own text, which its preview leaves out.
+    if (entity?.type === "chapter" && mode === "preview") setMode("overview");
     onTextMatchConsumed?.();
   }, [mode, globalSearch, onTextMatchConsumed]);
   const [refreshing, setRefreshing] = useState(false);
@@ -291,7 +304,8 @@ function BoundEditorView({
     requestSidePanelTab("notes");
   }
 
-  // The preview shows what a reader gets: for a scene only its prose.
+  // The preview shows what a reader gets: for a scene only its prose, for a
+  // chapter its scenes (see ChapterReading).
   const previewText = sceneVersionParts?.prose ?? body;
 
   const parentScene = entity?.type === "scene-version" ? entities.find((e) => e.type === "scene" && e.id === entity.scene) : undefined;
@@ -562,7 +576,8 @@ function BoundEditorView({
               onNavigateToEntity={onNavigateToEntity}
               versionBody={body}
               versionParts={sceneVersionParts}
-            /> : previewText.trim() ? <div data-search-field={sceneVersionParts ? "prose" : "body"}>{renderMarkdown(previewText)}</div> : <p className="text-ink-faint">{t("markdownEditor.emptyPreview")}</p>}
+            /> : entity.type === "chapter" ? <ChapterReading chapter={entity} entities={entities} bodies={bodies} onWrite={onWrite} />
+              : previewText.trim() ? <div data-search-field={sceneVersionParts ? "prose" : "body"}>{renderMarkdown(previewText)}</div> : <p className="text-ink-faint">{t("markdownEditor.emptyPreview")}</p>}
           </div>
         </ReadingSearch>
       )}

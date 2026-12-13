@@ -52,7 +52,7 @@ interface Props {
   activeEntityId: string | null;
   // null closes the editor (e.g. after deleting the only scene).
   onOpen: (entityKey: string | null) => void;
-  // A chapter's name opens its overview (images, status, description, scenes).
+  // A chapter's name opens the chapter to read (see ChapterReading).
   onOpenChapter?: (chapterId: string) => void;
   onReload: () => Promise<void>;
   children: ReactNode;
@@ -632,8 +632,8 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
                   onContextMenu={(e) => openMenu(e, { kind: "chapter", id: chapter.id })}
                   className={`group flex items-center pr-2 border-t-2 ${chapterDrop === chapter.id ? "border-ink-secondary" : "border-transparent"} ${chapterDragId === chapter.id ? "opacity-40" : ""}`}
                 >
-                  {/* The arrow folds the chapter; its name opens the chapter's
-                      overview (and unfolds it). */}
+                  {/* The arrow folds the chapter; its name opens the chapter to
+                      read (and unfolds it). */}
                   <button
                     onClick={() => toggleChapter(chapter.id)}
                     aria-expanded={open}
