@@ -28,7 +28,7 @@ export interface UseEntityCrudArgs {
   applyDrafts: (entity: Entity, drafts: Record<string, string>) => Entity;
   // Cross-View-Deep-Link: wenn gesetzt (und ein Item mit dieser ID existiert),
   // wird es sofort ausgewählt — z.B. wenn man von der Orte-Detailseite auf
-  // eine verknüpfte Szene klickt und dabei zur Szenen-Sicht wechselt.
+  // eine verknüpfte Szene klickt und dabei zu Schreiben wechselt.
   focusRequestId?: string | null;
   onConsumeFocusRequest?: () => void;
   // Zuletzt gewählte ID dieser Sicht (von App.tsx über onFocusChange gemerkt),

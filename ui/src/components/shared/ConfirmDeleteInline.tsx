@@ -1,11 +1,11 @@
 import { useTranslation } from "react-i18next";
 /** ConfirmDeleteInline — die 2-stufige Lösch-Bestätigung ("Wirklich löschen?"
- *  + "Ja, löschen"/"Abbrechen"). War in EntityDetailHeader, EventModal und
- *  ScenesView (Versions-Löschen) mit leicht abweichendem Wortlaut ("Nein"
+ *  + "Ja, löschen"/"Abbrechen"). War an mehreren
+ *  Stellen mit leicht abweichendem Wortlaut ("Nein"
  *  statt "Abbrechen", "Löschen?" statt "Wirklich löschen?") separat
  *  implementiert — jetzt eine gemeinsame Komponente mit einheitlichem Text.
  *  `variant="text"` ist die kompakte Textlink-Variante für enge Zeilen (z.B.
- *  neben den Versions-Tabs), `variant="buttons"` (Default) die Button-
+ *  in der Gliederung), `variant="buttons"` (Default) die Button-
  *  Variante für Kopfzeilen/Modal-Footer. */
 
 interface Props {

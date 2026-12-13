@@ -45,7 +45,7 @@ interface Props {
   // Springt zu einem bestimmten Kapitel, auch wenn ChaptersPage schon
   // gemountet ist (anders als initialSelectedId, das nur beim ersten Mount
   // greift) — z.B. Klick auf den Kapitel-Titel in ManuscriptView. Fehlte
-  // hier bisher (CharactersPage/ScenesView haben es), weil bis jetzt nichts
+  // hier bisher (CharactersPage hat es), weil bis jetzt nichts
   // gezielt zu einem einzelnen Kapitel navigiert hat.
   focusRequestId?: string | null;
   onConsumeFocusRequest?: () => void;
@@ -169,9 +169,9 @@ export default function ChaptersPage({ entities, bodies, revisions, storyPath, s
   // "Szene hinzufügen"-Auswahl: der Titel allein sagt oft nicht, welche Szene das
   // ist — "wer/wann" hilft mehr als Suche nach einem Namen, den man gerade
   // nicht weiß. Reihenfolge kommt aus `full_timeline` (dieselbe Quelle wie
-  // ScenesView/TimelinePage, keine zweite Sortierlogik). `entities` steht
+  // TimelinePage, keine zweite Sortierlogik). `entities` steht
   // bewusst in der Abhängigkeitsliste, obwohl der Effekt selbst nichts
-  // daraus liest — reines "Story neu geladen"-Signal (siehe ScenesView).
+  // daraus liest — reines "Story neu geladen"-Signal.
   const [timeline, setTimeline] = useState<TimelineItem[] | null>(null);
   useEffect(() => {
     let cancelled = false;
@@ -232,8 +232,7 @@ export default function ChaptersPage({ entities, bodies, revisions, storyPath, s
   const totalWords = manuscript.reduce((sum, m) => sum + m.words, 0);
   // Nur bei echter Mehrdeutigkeit warnen (2+ Versionen, keine markiert) — bei
   // genau einer Version ist der Fallback (sceneVersions[0]) keine Lücke,
-  // sondern die einzig mögliche Wahl (siehe ScenesView, dort entfällt die
-  // Auswahl-UI aus demselben Grund für den Regelfall).
+  // sondern die einzig mögliche Wahl.
   const missingSelectionCount = manuscript.filter((m) => m.sceneVersions.length > 1 && !m.selectedVersion).length;
 
   // Schreibt die neue order-Liste ins Chapter UND hält scene.chapter synchron.

@@ -114,7 +114,7 @@ Why Sweb is built the way it is. Each entry records a choice, its reason and the
 
 **Why:** Writing used to require a round trip through several views. The Git safety history covers most of what visible versions were needed for.
 
-**Cost:** The older manuscript, chapter and scene views remain as secondary screens until it is clear whether they are still needed.
+**Cost:** The older manuscript and chapter views remain as secondary screens until it is clear whether they are still needed.
 
 ### 14. The side panel shows one tab at a time
 

@@ -100,7 +100,7 @@ function BoundManuscriptSceneCard({
 }) {
   const { draft: sharedDraft, snapshot, editField } = useEntityDraft({ storyPath, entityKey: `${s.id}::${effectiveVersion?.id ?? ""}`, entity: effectiveVersion, body: rawBody, revision, onReload });
   const { t, i18n } = useTranslation();
-  const stage = statusStage(effectiveVersion?.status);
+  const stage = statusStage(s.status);
   // `null` = Body folgt nicht der Beats/Ausformulierung-Konvention (siehe
   // splitSceneVersionBody) — dann bleibt es beim reinen Lesen + Verweis auf
   // den vollen Editor, statt einen Body zu erraten/zu verstümmeln.

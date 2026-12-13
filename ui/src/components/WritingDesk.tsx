@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 /** WritingDesk — the one writing screen: chapter/scene outline on the left,
  *  the editor for the chosen text beside it (passed as children, see App.tsx),
  *  Kontext/Pfad/Chat in the global side panel. Replaces the round trip through
- *  Manuskript, Kapitel and Szenen for everyday writing; those views still exist
+ *  Manuskript and Kapitel for everyday writing; those views still exist
  *  under "Weitere Ansichten" in the sidebar.
  *
  *  Many scenes are written long before they get a chapter, so scenes without
@@ -106,7 +106,7 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
   const outline = useMemo(() => buildOutline(entities, bodies), [entities, bodies]);
   const { scenes, chapters } = outline;
   // Chronological scene order from the backend; `entities` is a dependency so
-  // the order follows reloads (same pattern as ScenesView).
+  // the order follows reloads.
   const [timeline, setTimeline] = useState<TimelineItem[]>([]);
   const [mode, setModeState] = useState<OutlineMode>(() => window.localStorage.getItem(MODE_STORAGE_KEY) === "chapters" ? "chapters" : "timeline");
   function setMode(next: OutlineMode) {

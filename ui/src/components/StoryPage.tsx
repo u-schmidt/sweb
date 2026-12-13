@@ -150,15 +150,15 @@ export default function StoryPage({
   const allVersions = entities.filter((e) => e.type === "scene-version");
   const manuscript = buildManuscript(allScenes, allVersions, bodies);
   const manuscriptWords = manuscript.reduce((sum, m) => sum + m.words, 0);
-  // Status der effektiven Version zählt für den Fortschritt einer Szene —
-  // eine Szene ohne jede Version ist "Neu" (effectiveVersion null -> "").
+  // Es zählt der Status der Szene, derselbe, den der Kontext in Schreiben
+  // setzt — nicht der ihrer Textdatei.
   // Über statusStage() normalisiert, nicht den Rohwert als Key benutzt: ein
   // unbekannter/alter Status (z.B. ein früheres freies "active") landet sonst
   // in keiner der vier Stufen und verschwindet still aus Balken UND Legende,
   // statt wie überall sonst in der App auf "Neu" zurückzufallen.
   const statusCounts: Record<string, number> = {};
   for (const m of manuscript) {
-    const key = statusStage(m.effectiveVersion?.status).key;
+    const key = statusStage(m.scene.status).key;
     statusCounts[key] = (statusCounts[key] ?? 0) + 1;
   }
 
@@ -190,8 +190,7 @@ export default function StoryPage({
       )
     : 0;
 
-  // Fortschritts-Status der Story (sofort gespeichert, wie die Version-Status-
-  // Auswahl in ScenesView — ein einzelnes Feld, kein Metadaten-Formular gibt
+  // Fortschritts-Status der Story (sofort gespeichert — ein einzelnes Feld, kein Metadaten-Formular gibt
   // es auf dieser Seite ohnehin nicht).
   async function saveStoryStatus(status: string) {
     if (!story) return;
@@ -296,7 +295,7 @@ export default function StoryPage({
             return (
               <button
                 key={view}
-                onClick={() => onNavigate(view)}
+                onClick={() => onNavigate(view === "scenes" ? "editor" : view)}
                 className="group flex items-center justify-between border border-line hover:border-ink-muted bg-surface-1/50 hover:bg-surface-2/50 rounded-lg p-3 transition-colors text-left"
               >
                 <div className="flex items-center gap-3">

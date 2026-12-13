@@ -37,7 +37,7 @@ import {
 } from "lucide-react";
 import type { Entity, Edge, TimelineItem, TimelineIssue } from "../types";
 import EventModal from "./EventModal";
-import { CreateSceneModal } from "./ScenesView";
+import CreateSceneModal from "./CreateSceneModal";
 import Dropdown from "./Dropdown";
 import { statusStage } from "../lib/statusMeta";
 import { useCharacterColors } from "../lib/characterColors";
@@ -251,8 +251,8 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, bo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Fokus-Request von außen konsumieren (z.B. "In Timeline anzeigen" von einer
-  // Szene aus, siehe ScenesView). Wartet auf geladene `items`, weil erst dann
+  // Fokus-Request von außen konsumieren (z.B. ein Event aus dem
+  // Kontext-Panel). Wartet auf geladene `items`, weil erst dann
   // klar ist, ob die Ziel-ID ein Event, eine standalone-Szene oder eine unter
   // einem Event hängende Szene ist. Wählt nur aus (Ring-Highlight + Scroll-Ziel)
   // — öffnet bewusst KEINE Vorschau/Modal automatisch, das wäre beim reinen

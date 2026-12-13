@@ -5,7 +5,7 @@
 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Home, BookOpen, Map, MapPin, Users, Lightbulb, Globe, Images, Layers, NotebookText, Settings, Pencil, FileText, X, Search, ChevronDown, ChevronRight, LucideIcon } from "lucide-react";
+import { Home, Map, MapPin, Users, Lightbulb, Globe, Images, Layers, NotebookText, Settings, Pencil, FileText, X, Search, ChevronDown, ChevronRight, LucideIcon } from "lucide-react";
 import { isMacTauriWindow } from "../runtime/tauri";
 import HistoryNavItem from "./HistoryNavItem";
 
@@ -36,7 +36,6 @@ const REFERENCE_ITEMS: NavItem[] = [
 const LEGACY_ITEMS: NavItem[] = [
   { icon: NotebookText, view: "manuscript", description: "manuscriptTip" },
   { icon: Layers, view: "chapters", description: "chaptersTip" },
-  { icon: BookOpen, view: "scenes", description: "scenesTip" },
 ];
 const LEGACY_STORAGE_KEY = "sweb.legacyNavOpen";
 const BOTTOM_ITEMS: NavItem[] = [

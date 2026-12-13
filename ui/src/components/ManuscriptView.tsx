@@ -4,8 +4,8 @@ import { useTranslation } from "react-i18next";
  *  ChaptersPage bleibt für die Arbeit an der Kapitelstruktur verfügbar
  *  (Reihenfolge/Notizen/Metadaten); diese Sicht ist bewusst NUR Lesen +
  *  Ausformulierung inline editieren (ManuscriptSceneCard, geteilt mit
- *  ChaptersPage). Ob ChaptersPage/ScenesView neben dieser Sicht langfristig
- *  noch gebraucht werden, ist eine offene, bewusst nicht jetzt entschiedene
+ *  ChaptersPage). Ob ChaptersPage neben dieser Sicht langfristig
+ *  noch gebraucht wird, ist eine offene, bewusst nicht jetzt entschiedene
  *  Frage — siehe Notizen.
  *
  *  Kapitel kommen bereits vom Backend in Lese-Reihenfolge (Graph::
@@ -53,7 +53,7 @@ import { useTranslation } from "react-i18next";
  *  Szene als "sichtbar" hängen blieb — direktes Nachmessen hat keinen
  *  mitgeführten Zustand, der veralten kann.
  *
- *  "Neue Szene hier"-Button im Kapitel-Header: derselbe Weg wie ScenesView/
+ *  "Neue Szene hier"-Button im Kapitel-Header: derselbe Weg wie
  *  TimelinePage, dasselbe `CreateSceneModal` — nur direkt gefolgt von einer
  *  `update_entities_batch`, die die neue Szene ans Ende dieses Kapitels
  *  hängt (order + scene.chapter), statt das separat in ChaptersPage
@@ -66,7 +66,7 @@ import { invoke } from "../runtime/tauri";
 import { List, Plus, X } from "lucide-react";
 import type { Entity } from "../types";
 import ManuscriptSceneCard from "./ManuscriptSceneCard";
-import { CreateSceneModal } from "./ScenesView";
+import CreateSceneModal from "./CreateSceneModal";
 import { resolveChapterScenes, buildManuscript } from "../lib/manuscriptChapter";
 import { manuscriptSelection } from "../lib/manuscriptSelection";
 import { slugify } from "../lib/slugify";
@@ -246,7 +246,7 @@ export default function ManuscriptView({
   }
 
   // "Neue Szene hier" im Kapitel-Header (siehe Datei-Kommentar): legt die
-  // Szene über denselben `create_scene`-Weg wie ScenesView/TimelinePage an
+  // Szene über denselben `create_scene`-Weg wie TimelinePage an
   // (die dortige Timeline-Kette/Repointing läuft dabei unverändert mit) und
   // hängt sie danach in EINER Batch ans Ende dieses Kapitels — ohne das
   // müsste man wie bisher extra nach ChaptersPage wechseln, um die neue

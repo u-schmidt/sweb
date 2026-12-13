@@ -13,7 +13,6 @@ import SidePanel from "./components/SidePanel";
 import CommandPalette from "./components/CommandPalette";
 import StoryPage from "./components/StoryPage";
 import TimelinePage from "./components/TimelinePage";
-import ScenesView from "./components/ScenesView";
 import CharactersPage from "./components/CharactersPage";
 import LocationsPage from "./components/LocationsPage";
 import ChaptersPage from "./components/ChaptersPage";
@@ -60,7 +59,6 @@ function usePersistedBoolean(key: string, defaultValue: boolean): [boolean, () =
 
 const VIEW_LABELS: Record<string, string> = {
   story: "Story",
-  scenes: "Szenen",
   manuscript: "Manuskript",
   timeline: "Timeline",
   chapters: "Kapitel",
@@ -232,7 +230,7 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
 
   // Scenes and chapters are looked at in Schreiben now: a link to one opens
   // its overview there (a scene through the text it shows, its selected
-  // version). Without such a text the old page still takes it.
+  // version; null without such a text).
   function overviewKey(view: string, id: string): string | null {
     if (!story) return null;
     if (view === "chapters") return story.entities.some((e) => e.type === "chapter" && e.id === id) ? id : null;
@@ -251,11 +249,33 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
     setModeRequest((n) => n + 1);
   }
 
+  // A scene without any text file gets an empty one, as when it is opened from
+  // the outline (see WritingDesk).
+  const creatingTextRef = useRef(false);
+  async function openSceneWithoutText(sceneId: string) {
+    if (creatingTextRef.current || !storyPath || !story?.entities.some((e) => e.type === "scene" && e.id === sceneId)) return;
+    creatingTextRef.current = true;
+    try {
+      await invoke("create_scene_version", { path: storyPath, sceneId, versionId: "v1", label: "", status: "draft" });
+      await loadStory(storyPath);
+      requestEditorMode("overview");
+      openEditor(`${sceneId}::v1`);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      creatingTextRef.current = false;
+    }
+  }
+
   function goToEntity(view: string, id: string) {
     const overview = overviewKey(view, id);
     if (overview) {
       requestEditorMode("overview", view === "chapters" ? "chapter" : undefined);
       openEditor(overview);
+      return;
+    }
+    if (view === "scenes") {
+      void openSceneWithoutText(id);
       return;
     }
     recordJump({ view, entityId: id });
@@ -778,10 +798,6 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
             <TimelinePage {...entityViewProps} storySlug={storySlug} reloadSignal={reloadSignal} edges={story.edges} />
           )}
 
-          {story && currentView === "scenes" && entityViewProps && (
-            <ScenesView {...entityViewProps} storySlug={storySlug} />
-          )}
-
           {story && currentView === "chapters" && entityViewProps && (
             <ChaptersPage
               {...entityViewProps}
@@ -886,7 +902,7 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
 
           {story && storyPath && currentView === "history" && <HistoryPage storyPath={storyPath} refreshKey={story} />}
 
-          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "scenes" && currentView !== "manuscript" && currentView !== "characters" && currentView !== "locations" && currentView !== "chapters" && currentView !== "concepts" && currentView !== "glossary" && currentView !== "images" && currentView !== "settings" && currentView !== "history" && currentView !== "editor" && (
+          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "manuscript" && currentView !== "characters" && currentView !== "locations" && currentView !== "chapters" && currentView !== "concepts" && currentView !== "glossary" && currentView !== "images" && currentView !== "settings" && currentView !== "history" && currentView !== "editor" && (
             <div className="p-6 text-ink-muted">
               {t("app.notImplemented", { view: currentView })}
             </div>

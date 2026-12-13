@@ -2,15 +2,13 @@ import { useTranslation } from "react-i18next";
 /** EntityListColumn — linke Spalte der Master-Detail-Sichten: Kopfzeile
  *  (Icon, Label, Anzahl, "Neu"-Button + optional Sort-Icon), Suche + Liste.
  *  War identisch in CharactersPage/LocationsPage/ChaptersPage/ConceptsPage
- *  dupliziert; jetzt eine gemeinsame Komponente (auch ScenesView
- *  nutzt sie). Der Zeilen-Untertitel (Rolle/Parent/Szenenzahl/...) bleibt pro
+ *  dupliziert; jetzt eine gemeinsame Komponente. Der Zeilen-Untertitel (Rolle/Parent/Szenenzahl/...) bleibt pro
  *  Seite verschieden -> `renderSubtitle`.
  *
  *  Die Suche filtert lokal nach Titel — ohne sie werden Listen ab einer
  *  Handvoll Einträgen schnell unhandlich (kein Scroll-Ersatz, aber ein Anfang).
  *
- *  Optional zuschaltbar (alle default false → altes Verhalten für ScenesView
- *  & Co.):
+ *  Optional zuschaltbar (alle default false):
  *   - `showSort`              Sortier-Icon in der Kopfzeile (kompaktes
  *                             Popover mit den zwei Optionen, kein Dropdown-
  *                             Container-Block in der Liste)
@@ -45,7 +43,7 @@ interface Props {
   renderPrefix?: (item: Entity) => ReactNode;
 
   // Phase-A-Features (siehe Kommentar oben). Default off — bestehende Aufrufer
-  // (ScenesView, andere Pages) verhalten sich exakt wie vorher.
+  // verhalten sich exakt wie vorher.
   showSort?: boolean;
   showStatusFilter?: boolean;
   showStatusDot?: boolean;
@@ -58,11 +56,6 @@ interface Props {
   // Anzeigename für die "chain"-Option in Tooltip/Popover. Default
   // "Kapitelreihenfolge" (Kapitel-Seite). Szenen setzen "Chronologisch".
   chainLabel?: string;
-
-  // Optionaler Slot in der Kopfzeile (vor dem "+"-Button) für seiten-spezifische
-  // Steuerelemente, die die Liste betreffen (z.B. ScenesView-Filter-Popover).
-  // Default undefined → keine Änderung für bestehende Aufrufer.
-  headerActions?: ReactNode;
 }
 
 export default function EntityListColumn({
@@ -81,7 +74,6 @@ export default function EntityListColumn({
   showStatusDot = false,
   defaultSortKey = "title",
   chainLabel: chainLabelProp,
-  headerActions,
 }: Props) {
   const { t, i18n } = useTranslation();
   const chainLabel = chainLabelProp ?? t("entryList.chain");
@@ -207,10 +199,6 @@ export default function EntityListColumn({
             )}
           </div>
         )}
-        {/* Seiten-spezifische Aktionen (z.B. ScenesView-Filter). Bewusst direkt
-            vor dem "+"-Button — teilt dessen kompakten Icon-Look in der
-            Kopfzeile, bläht die Liste nicht auf. */}
-        {headerActions}
         <button
           onClick={onCreate}
           title={createTitle}

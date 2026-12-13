@@ -261,7 +261,7 @@ function BoundSceneCard({ scene, entities, body, revision, bodies, revisions, st
       <StatusField value={scene.status} onChange={(status) => save({ status })} />
       <EntityPickerField quiet onOpenValue={onHop} label={t("editor.focus")} value={scene.focus ?? ""} options={options("character")} editing placeholder={t("sceneContext.noFocus")} onChange={(id) => save({ focus: id || undefined })} onCreate={createCharacter} createLabel={createCharacterLabel} {...glossaryCharacters} />
       <EntityPickerField quiet onOpenValue={onHop} label={t("entity.location")} value={scene.location ?? ""} options={options("location")} editing placeholder={t("sceneContext.noLocation")} onChange={(id) => save({ location: id || undefined })} onCreate={createLocation} createLabel={createLocationLabel} {...glossaryLocations} />
-      {/* Ein bisheriges "Nach" gehört zum alten Event und wird mit gelöscht — dieselbe Regel wie in ScenesView. */}
+      {/* Ein bisheriges "Nach" gehört zum alten Event und wird mit gelöscht. */}
       <EntityPickerField quiet onOpenValue={onHop} label={t("entity.event")} value={scene.event ?? ""} options={options("event")} editing placeholder={t("sceneContext.noEvent")} onChange={(id) => { if ((id || undefined) !== (scene.event || undefined)) void save({ event: id || undefined, "timeline-after": undefined }); }} />
       {/* The only scene of an event has nothing to stand after; "no predecessor" puts a scene first in it. */}
       {place && (place.options.length > 0 || place.value) && (

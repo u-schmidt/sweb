@@ -6,7 +6,7 @@
  *  Die erste Stufe hat den Wert "" (kein `status:` im Frontmatter nötig) —
  *  eine frisch angelegte Entität ist einfach "Neu", ohne dass jede neue Datei
  *  eine Zeile dafür bräuchte. "draft"/"final" waren vorher schon feste Werte
- *  bei scene-version (siehe ScenesView.createVersion) — hier übernommen,
+ *  bei scene-version — hier übernommen,
  *  damit bestehende Daten sich sofort einordnen statt "unbekannt" zu wirken. */
 
 import type { DropdownOption } from "../components/Dropdown";
@@ -33,8 +33,7 @@ export function statusStage(key: string | undefined | null): StatusStage {
 }
 
 // Die 4 Stufen als Optionen für das app-weite Dropdown (siehe Dropdown.tsx),
-// mit einem farbigen Punkt statt Icon — dieselbe Optik wie die Status-Punkte
-// auf den Versions-Tabs in ScenesView.
+// mit einem farbigen Punkt statt Icon.
 export const STATUS_DROPDOWN_OPTIONS: DropdownOption[] = STATUS_STAGES.map((s) => ({
   value: s.key,
   label: s.label,
