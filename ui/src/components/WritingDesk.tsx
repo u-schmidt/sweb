@@ -52,8 +52,6 @@ interface Props {
   activeEntityId: string | null;
   // null closes the editor (e.g. after deleting the only scene).
   onOpen: (entityKey: string | null) => void;
-  // A chapter's name opens the chapter to read (see ChapterReading).
-  onOpenChapter?: (chapterId: string) => void;
   onReload: () => Promise<void>;
   children: ReactNode;
 }
@@ -100,7 +98,7 @@ export function firstDeskTarget(entities: Entity[]): string | null {
   return null;
 }
 
-export default function WritingDesk({ entities, edges, bodies, storyPath, storySlug, activeEntityId, onOpen, onOpenChapter, onReload, children }: Props) {
+export default function WritingDesk({ entities, edges, bodies, storyPath, storySlug, activeEntityId, onOpen, onReload, children }: Props) {
   const { t, i18n } = useTranslation();
   const number = useMemo(() => new Intl.NumberFormat(i18n.resolvedLanguage), [i18n.resolvedLanguage]);
   const outline = useMemo(() => buildOutline(entities, bodies), [entities, bodies]);
@@ -637,8 +635,8 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
                   onContextMenu={(e) => openMenu(e, { kind: "chapter", id: chapter.id })}
                   className={`group flex items-center pr-2 border-t-2 bg-clip-padding ${activeEntityId === chapter.id || hasMenu("chapter", chapter.id) ? "bg-surface-1" : "hover:bg-surface-1/50"} ${chapterDrop === chapter.id ? "border-ink-secondary" : "border-transparent"} ${chapterDragId === chapter.id ? "opacity-40" : ""}`}
                 >
-                  {/* The arrow folds the chapter; its name opens the chapter to
-                      read (and unfolds it). */}
+                  {/* The arrow folds the chapter; its name opens the chapter
+                      (and unfolds it). */}
                   <button
                     onClick={() => toggleChapter(chapter.id)}
                     aria-expanded={open}
@@ -650,7 +648,7 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
                   <button
                     onClick={() => {
                       if (!open) toggleChapter(chapter.id);
-                      if (onOpenChapter) onOpenChapter(chapter.id);
+                      onOpen(chapter.id);
                     }}
                     onDoubleClick={() => { setTitle(chapter.title); setAdding({ kind: "rename", chapterId: chapter.id }); }}
                     aria-current={activeEntityId === chapter.id ? "page" : undefined}

@@ -20,7 +20,7 @@ Start small: you can write a scene before building a complete cast, timeline, or
 
 The main editor holds the scene's prose. The side panel has two tabs for working material: **Beats** for a rough plan, and **Notes** for reminders, removed passages, and earlier wording. These are separate from the prose you intend readers to see, so **Preview** leaves them out.
 
-Click a chapter's name in the outline to read its scenes one after another. A scene's title there opens the scene for writing, and the back button returns to the chapter. Its images, status, description, and scene list are under **Overview**.
+Click a chapter's name in the outline to read its scenes one after another. A scene's title there opens the scene for writing, and the back button returns to the chapter. Its images, status, description, and scene list are under **Overview**. Scenes and chapters each remember the tab you used last, so you can go through the outline without switching again.
 
 Use **Context** in the side panel for a scene's short summary and links to its characters, location, and event. The summary describes the scene itself.
 

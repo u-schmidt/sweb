@@ -845,7 +845,6 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
               storySlug={storySlug}
               activeEntityId={activeEntityId}
               onOpen={switchDeskEntity}
-              onOpenChapter={(id) => { requestEditorMode("preview", "chapter"); switchDeskEntity(id); }}
               onReload={() => loadStory(storyPath ?? "")}
             >
               {activeEntityId ? (

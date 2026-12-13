@@ -297,7 +297,7 @@
     "undoReassigned": "Die Szene wurde inzwischen einem Kapitel zugeordnet.",
     "start": "Lege links ein Kapitel an, um mit dem Schreiben zu beginnen.",
     "chooseScene": "Wähle links eine Szene.",
-    "openChapter": "Kapitel lesen: {{title}}",
+    "openChapter": "Kapitel öffnen: {{title}}",
     "expandChapter": "{{title}} aufklappen",
     "collapseChapter": "{{title}} zuklappen",
     "menu": "Aktionen",

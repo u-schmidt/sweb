@@ -2,9 +2,9 @@
  *  ("edit"), rendered to read ("preview") or the entry's Steckbrief
  *  ("overview", see EntityOverview). Remembered across texts and restarts, so
  *  going through scenes in the overview stays in the overview. Chapters have
- *  their own: reading one between two scenes must not turn the next scene into
- *  a preview. App sets it before opening something in a certain mode (a
- *  chapter from the outline, a link from another page). */
+ *  their own, starting with the preview: reading one between two scenes must not
+ *  turn the next scene into a preview. App sets it before opening something in
+ *  a certain mode (a link from another page). */
 
 export type EditorMode = "edit" | "preview" | "overview";
 
