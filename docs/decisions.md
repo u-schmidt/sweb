@@ -12,11 +12,11 @@ Why Sweb is built the way it is. Each entry records a choice, its reason and the
 
 **Cost:** Sweb must expect files to change underneath it at any moment. Most of the save design follows from this.
 
-### 2. IDs are global, scene versions are compound
+### 2. IDs are global, beats and notes belong to their scene
 
-**Decision:** Ordinary entities share one ID namespace. Scene versions are identified by scene and version together. Ambiguous targets are rejected, and existing duplicates are reported rather than renamed.
+**Decision:** Ordinary entities share one ID namespace. Beats and notes have no ID and are identified by their type and scene. Ambiguous targets are rejected, and existing duplicates are reported rather than renamed.
 
-**Why:** References in frontmatter stay short and unambiguous, while every scene can have its own `v1`. Guessing a target could silently write to the wrong file.
+**Why:** References in frontmatter stay short and unambiguous, and a scene's beats and notes cannot be mistaken for entries of their own. Guessing a target could silently write to the wrong file.
 
 **Cost:** A duplicate created outside Sweb blocks saves to that entity until it is fixed by hand.
 
@@ -36,9 +36,17 @@ Why Sweb is built the way it is. Each entry records a choice, its reason and the
 
 **Cost:** Sweb must index the available images to map hashes to paths. A missing pool leaves references unresolved when there is no local copy.
 
+### 5. The scene file holds only the scene's text
+
+**Decision:** The body of a scene file is its prose. The summary is a metadata field, and beats and notes have files beside it. An earlier format kept beats, prose and notes as sections of one version file.
+
+**Why:** Sections had to be found by their headings, so a heading in the prose or a missing one could put text in the wrong place. With one text per file, the scene file reads as a plain manuscript page in any editor, and saving notes cannot touch the prose.
+
+**Cost:** A scene can have three files that must be renamed and deleted together. Existing stories need a one-time conversion, and an agent that still writes version files makes a story need it again.
+
 ## Saving
 
-### 5. Write into the existing file instead of replacing it
+### 6. Write into the existing file instead of replacing it
 
 **Decision:** Saves overwrite the file in place. An earlier design used a temporary file and an atomic rename.
 
@@ -46,7 +54,7 @@ Why Sweb is built the way it is. Each entry records a choice, its reason and the
 
 **Cost:** A crash during a write can leave one file with mixed content. Private Git checkpoints are the accepted recovery path.
 
-### 6. A revision is a hash of the exact file bytes
+### 7. A revision is a hash of the exact file bytes
 
 **Decision:** Conflict detection compares SHA-256 hashes of the complete file. Timestamps are never used for it.
 
@@ -54,7 +62,7 @@ Why Sweb is built the way it is. Each entry records a choice, its reason and the
 
 **Cost:** Every guarded save reads the whole file, which is negligible at the size of a scene.
 
-### 7. Text and metadata are saved separately
+### 8. Text and metadata are saved separately
 
 **Decision:** Text saves replace only the body and require a revision. Metadata saves replace only the frontmatter and never accept text from the UI.
 
@@ -64,15 +72,15 @@ Why Sweb is built the way it is. Each entry records a choice, its reason and the
 
 ## Editing
 
-### 8. One draft per file, independent of the editor on screen
+### 9. One draft per file, independent of the editor on screen
 
 **Decision:** Drafts live in a shared store keyed by story and entity. Editors only attach to them.
 
 **Why:** Tying text to mounted components caused the most dangerous class of bug: a pending save could read the next tab's content and write it to the wrong file. Separate editors for one file could also overwrite each other.
 
-**Cost:** Scene fields must be projected out of one whole-file draft, and a conflict always applies to the whole file.
+**Cost:** A conflict always applies to the whole text of a file. Beats and notes have files of their own, so a conflict there leaves the scene's text alone.
 
-### 9. Sweb never resolves a conflict on its own
+### 10. Sweb never resolves a conflict on its own
 
 **Decision:** When a text changes in its file during editing, autosave stops and the user chooses which text to keep. Failed saves and recovered copies are retained in the same way.
 
@@ -82,7 +90,7 @@ Why Sweb is built the way it is. Each entry records a choice, its reason and the
 
 ## Safety and integration
 
-### 10. Every story gets a private Git history
+### 11. Every story gets a private Git history
 
 **Decision:** Sweb keeps a local repository per story, using `gix` and a fixed `Sweb` commit signature. Restoring adds new commits instead of rewriting history.
 
@@ -90,7 +98,7 @@ Why Sweb is built the way it is. Each entry records a choice, its reason and the
 
 **Cost:** Only the stable part of `gix` is used, so Sweb contains its own tree-building and index handling.
 
-### 11. The agent server owns the conversation
+### 12. The agent server owns the conversation
 
 **Decision:** Chat uses the session streaming endpoint and sends only the new message.
 
@@ -98,7 +106,7 @@ Why Sweb is built the way it is. Each entry records a choice, its reason and the
 
 **Cost:** This endpoint has no dedicated stop command, so stopping is a soft stop.
 
-### 12. The backend is a library with thin shells
+### 13. The backend is a library with thin shells
 
 **Decision:** Backend logic lives in the `sweb` crate. The Tauri app only adds IPC and windowing, and a browser mock implements the same commands for UI work.
 
@@ -108,15 +116,15 @@ Why Sweb is built the way it is. Each entry records a choice, its reason and the
 
 ## Interface
 
-### 13. One writing desk, with scene versions out of sight
+### 14. One writing desk, one text per scene
 
-**Decision:** Everyday writing happens on one screen. A scene simply has its text, while version files remain the storage format.
+**Decision:** Everyday writing happens on one screen, and a scene has exactly one text. Earlier wording goes to the notes or is found in the history.
 
-**Why:** Writing used to require a round trip through several views. The Git safety history covers most of what visible versions were needed for.
+**Why:** Writing used to require a round trip through several views. The Git safety history covers most of what several versions per scene were needed for.
 
 **Cost:** The older manuscript view remains as a secondary screen until there is a replacement for it.
 
-### 14. The side panel shows one tab at a time
+### 15. The side panel shows one tab at a time
 
 **Decision:** Chat and contextual tools share a single tabbed column with one close button.
 

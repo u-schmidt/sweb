@@ -1,6 +1,6 @@
 ---
 name: sweb-story-authoring
-description: "Sweb-Story-Konventionen für den Hermes-Agenten. Trigger: Sweb, Story-Authoring, Szenen/Charaktere/Locations/Events/Chapters/Concepts/Glossar/Dokumente/Images anlegen oder lesen, Frontmatter, Timeline, Verknüpfungen, Datei-Layout unter Scenes/Characters/..., Hash-Bilder."
+description: "Sweb-Story-Konventionen für den Hermes-Agenten. Trigger: Sweb, Story-Authoring, Szenen schreiben, Beats, Notizen, Zusammenfassung, Szenen/Charaktere/Locations/Events/Chapters/Concepts/Glossar/Dokumente/Images anlegen oder lesen, Frontmatter, Timeline, Verknüpfungen, Datei-Layout unter Scenes/Characters/..., Hash-Bilder."
 ---
 
 # Sweb — Story-Authoring aus Agentensicht
@@ -29,13 +29,15 @@ Eine Story ist ein Ordner. Sweb scannt beim Lesen **rekursiv** alle `.md`-Dateie
 ├── World-Lore.md           # type: document, Rolle world-lore (genau EINE; Story.world-lore: [<id>])
 ├── Guidelines.md           # type: document, Rolle guidelines (optional; Story.guidelines: [<id>])
 ├── Glossar.md              # type: document, Rolle glossary (optional; Story.glossary: [<id>])
-├── Scenes/                 # type: scene  (eine Datei pro Szene)
+├── Scenes/
+│   ├── <id>.md             # type: scene  (eine Datei pro Szene, Body = der Szenentext)
+│   ├── <id>-beats.md       # type: scene-beats  (nur wenn es Beats gibt)
+│   └── <id>-notes.md       # type: scene-notes  (nur wenn es Notizen gibt)
 ├── Characters/             # type: character  (eine Datei pro Charakter)
 ├── Locations/              # type: location  (eine Datei pro Location)
 ├── Events/                 # type: event  (eine Datei pro Event)
 ├── Chapters/                # type: chapter  (eine Datei pro Kapitel)
 ├── Concepts/               # type: concept  (eine Datei pro Concept)
-├── Versions/                # type: scene-version  (EINE Datei pro Version, referenziert ihre Scene)
 └── images/                  # optional: story-lokale Bildkopien (<hash>.<ext>); nur wenn "Auto-Copy" in Settings aktiv
 ```
 
@@ -47,17 +49,17 @@ Eine Story ist ein Ordner. Sweb scannt beim Lesen **rekursiv** alle `.md`-Dateie
 
 Die Beispiele gehören zur erfundenen Geschichte „Die Dachsternwarte“.
 
-Jede Datei beginnt mit YAML-Frontmatter (zwischen `---`). Das Entity-Enum serialisiert flach — `type` ist das Tag, die übrigen Felder stehen direkt auf der Root-Ebene. Serialisierungs-Pitfall: Frontmatter-Feldnamen MÜSSEN exakt so heißen wie unten (z.B. `timeline-after`, `selected-version`, `scene-version` mit Bindestrich, nicht Snake-Case).
+Jede Datei beginnt mit YAML-Frontmatter (zwischen `---`). Das Entity-Enum serialisiert flach — `type` ist das Tag, die übrigen Felder stehen direkt auf der Root-Ebene. Serialisierungs-Pitfall: Frontmatter-Feldnamen MÜSSEN exakt so heißen wie unten (z.B. `timeline-after`, `world-lore`, `scene-beats` mit Bindestrich, nicht Snake-Case).
 
-### Gemeinsam (alle Entitäten)
+### Gemeinsam (alle Entitäten außer `scene-beats` und `scene-notes`)
 
 ```yaml
 type: scene                       # Pflicht; bestimmt den Typ
 id: scene-104                     # Pflicht; stabiler Slug, pro Story gescoped
 title: Das Teleskop ausrichten     # optional, oft=""
-story: dachsternwarte-demo                      # optional, Pflicht bei top-level Entitäten; scene-version erbt über scene:
+story: dachsternwarte-demo                      # optional, Pflicht bei top-level Entitäten
 created: 2026-08-05               # optional; Sortierschlüssel
-status: entwurf                   # optional; UI-Vokabular, frei aber konsistent halten
+status: draft                     # optional; draft (Entwurf), reviewed (Geprüft), final (Fertig); ohne Feld = Neu
 ```
 
 ### Scene (`type: scene`)
@@ -75,20 +77,42 @@ timeline-after: scene-103         # direkter Vorgänger auf der Timeline (singly
 event: beobachtungsabend      # id eines Event (optional)
 images: ["a1b2c3d4e5f6"]          # Content-Hashes (siehe Abschnitt 5)
 date: ""                          # optionales absolutes Datum; leer = folgt timeline-after
-selected-version: v2              # id einer scene-version; None = noch keine gewählt
+summary: Mara richtet mit Nils das Teleskop aus und bemerkt, dass eine Linse fehlt.   # optional; kurze Zusammenfassung
 ```
 
-### Scene-Version (`type: scene-version`) — atomar
+**Der Body einer Szenendatei ist der Szenentext, sonst nichts.** Er beginnt direkt nach dem Frontmatter:
+
+- Keine Überschrift mit dem Titel, kein `## Ausformulierung`, keine Beats, keine Notizen, keine Zusammenfassung. Alles im Body gilt als Text der Geschichte und wird im Manuskript mitgelesen und mitgezählt.
+- Eine Zeile aus `---` im Text ist eine Trennlinie. Sweb bietet dort an, die Szene zu teilen. Setze sie nur, wenn im Text wirklich ein Schnitt gemeint ist.
+- Eine Szene ohne Text hat einen leeren Body.
+- Die Zusammenfassung steht im Feld `summary`. Sie sagt in ein bis drei Sätzen, was in der Szene passiert. Bei Doppelpunkt, Anführungszeichen oder mehreren Absätzen als YAML-Blocktext (`summary: |-`) schreiben.
+
+### Beats und Notizen (`type: scene-beats`, `type: scene-notes`)
+
+Arbeitsmaterial zu einer Szene liegt in eigenen Dateien neben ihr. Beide haben genau zwei Felder:
 
 ```yaml
-type: scene-version
-id: v2                            # beliebig, muss nur pro Scene eindeutig sein
-scene: scene-104                  # Pflicht: referenziert ihre Scene
-label: "Zweiter Entwurf"          # optional
-status: entwurf                   # optional
+type: scene-beats                 # oder scene-notes
+scene: scene-104                  # Pflicht: id der Szene
 ```
 
-`scene-version` (mit Bindestrich!) ist der Typ. Beats + Ausformulierung stehen atomar im Body (Markdown unter dem Frontmatter), in der Reihenfolge `## Beats`, `## Ausformulierung`, `## Notizen` (optional). Es gibt höchstens einen Notizen-Abschnitt, immer am Ende; unter `## Ausformulierung` steht nur der Text der Szene. Versionen werden über `scene-version.id` referenziert; die Scene kennt umgekehrt KEINE `versions:`-Liste (umgekehrt wäre Redundanz).
+| Datei | Inhalt des Bodys |
+|---|---|
+| `Scenes/scene-104-beats.md` | Der grobe Plan der Szene, meist als nummerierte Liste. |
+| `Scenes/scene-104-notes.md` | Hinweise, offene Fragen, herausgenommene Passagen, frühere Fassungen. |
+
+- **Keine `id`, kein `title`.** Was die Datei ist, sagen `type` und `scene` zusammen.
+- **Höchstens eine Datei je Sorte und Szene.** Vor dem Anlegen nach `scene: <id>` suchen. Gibt es die Datei schon, ergänze sie.
+- **Nur anlegen, wenn etwas darin steht.** Wird der Text ganz entfernt, lösche die Datei.
+- Keine Überschrift `## Beats` oder `## Notizen` am Anfang; eigene Zwischenüberschriften sind erlaubt.
+
+### Frühere Fassungen einer Szene
+
+Eine Szene hat genau einen Text. Schreibst du ihn auf Wunsch neu, setze die bisherige Fassung oben in die Notizen, unter `### Alte Fassung (<Datum>)`. Nur bei kleinen Korrekturen ist das nicht nötig: Sweb legt vor und nach jeder Chat-Nachricht einen Sicherungspunkt an, wenn die Versionierung an ist.
+
+### Stories im alten Format
+
+Früher lagen Text, Beats und Notizen zusammen in Dateien mit `type: scene-version` (Ordner `Versions/`), und die Szene verwies mit `selected-version` darauf. **Lege solche Dateien nie an:** Schon eine einzige sperrt die ganze Story in Sweb, bis sie umgestellt ist. Findest du welche, ändere nichts an der Story und stelle sie nicht selbst um. Bitte den Nutzer, sie in Sweb zu öffnen und dort **Jetzt umstellen** zu wählen.
 
 ### Character (`type: character`)
 
@@ -226,11 +250,11 @@ Bilder liegen **extern** in einem Pool-Ordner, den der User in den Sweb-Settings
 
 ## 6. Workflow-Regeln
 
-1. **Vor jedem Patch: Datei frisch lesen.** Frontmatter kann sich seit dem letzten Schreiben durch Sweb geändert haben (`status`, `selected-version`, `timeline-after`/`chapter` durch UI-Sortierung). Auf dem frischen Stand patchen, sonst überschreibst du Änderungen des Users.
+1. **Vor jedem Patch: Datei frisch lesen.** Frontmatter kann sich seit dem letzten Schreiben durch Sweb geändert haben (`status`, `summary`, `timeline-after`/`chapter` durch UI-Sortierung). Auf dem frischen Stand patchen, sonst überschreibst du Änderungen des Users. Das gilt genauso für den Text: Der User schreibt möglicherweise gerade daran. Ändere nur die gewünschte Stelle.
 2. **`scene.chapter` immer setzen**, wenn die Szene erzählt werden soll — sonst fehlt sie im Manuskript.
 3. **`world-lore`-Verweise gehen über konkrete Concepts** in den Szenen, nicht über die world-lore-Datei als Ganzes. Verlinke das benötigte Concept aus der Szene.
 4. **Kleine Nebenfiguren/Ein-Zeiler-Begriffe ins Glossar, nicht in eine eigene Entitäts-Datei.** Eine eigene Character-/Concept-Datei lohnt sich erst, wenn mehr als ein Satz Substanz da ist oder die Figur/das Konzept mehrfach referenziert werden muss.
-5. **Prosa-Transfer aus Alt-Projekten nicht 1:1 kopieren.** Charakter-Datei gegen Sweb-Kanon prüfen (Alter, Namen, Zahlen); Notizen/Worldbuilding gehören in world-lore/Concepts, nicht in die Ausformulierung. Widersprüche dem User vorlegen.
+5. **Prosa-Transfer aus Alt-Projekten nicht 1:1 kopieren.** Charakter-Datei gegen Sweb-Kanon prüfen (Alter, Namen, Zahlen); Notizen/Worldbuilding gehören in world-lore/Concepts oder in die Notizen der Szene, nicht in den Szenentext. Widersprüche dem User vorlegen.
 6. **Dual-Identität in EINER Character-Datei** (z.B. zwei Namen/Alter für dieselbe Figur). Nicht splitten.
 7. **Keine leere `event`-Referenz erfinden.** Wenn die Szene zu keinem Event gehört, lass das Feld weg — Sweb kann die Szene trotzdem positionieren (`timeline-after`).
 
@@ -248,11 +272,15 @@ Bilder liegen **extern** in einem Pool-Ordner, den der User in den Sweb-Settings
 ## 8. Häufige "wo/was/wie"-Fragen — Direkt-Antworten
 
 - „Was bedeutet `chapter.after`?" → Direkter Vorgänger-KAPITEL (nicht Szene) in der Kapitel-Kette; daraus leitet Sweb die Kapitelnummer ab. Nicht verwechseln mit `chapter.order` (Szenen-Liste innerhalb eines Kapitels).
-- „Wie lege ich eine zweite Version einer Szene an?" → Neue Datei `Versions/<szene-id>-v2.md` mit `type: scene-version`, `scene: <szene-id>`, eigener `id`. Dann in der Scene `selected-version: v2` setzen.
+- „Wie schreibe ich den Text einer Szene?" → In den Body von `Scenes/<id>.md`, ohne Überschriften davor. Das Frontmatter bleibt unverändert.
+- „Wohin mit Plan, Ideen und alten Fassungen?" → Plan in `Scenes/<id>-beats.md`, alles andere in `Scenes/<id>-notes.md`. Nie in den Szenentext.
+- „Wie ändere ich die `id` einer Szene?" → Am besten benennt der Nutzer die Szene in Sweb um, dann werden alle Verweise angepasst. Von Hand musst du auch `scene:` in Beats und Notizen, `chapter.order` und jedes `timeline-after` ändern.
+- „Wie lösche ich eine Szene?" → Nur auf ausdrücklichen Wunsch. Beats- und Notizendatei gehören dazu, ebenso der Eintrag in `chapter.order` und das `timeline-after` des Nachfolgers.
 - „Wie trage ich eine benannte Beziehung zwischen zwei Charakteren ein?" → `character.relationships: [{target: <andere-id>, label: "...", reverse_label: "..." (optional)}]`. Kein eigener Dateityp, lebt im Frontmatter des Characters.
 
 ## 9. Wenn etwas nicht passt
 
+- **Sweb zeigt „Szenen umstellen"** — in der Story liegt mindestens eine Datei mit `type: scene-version`, siehe „Stories im alten Format" in Abschnitt 3.
 - **Verwaiste Referenzen** (z.B. `scene.location: dachterrasse` aber `dachterrasse` existiert nicht) — Sweb zeigt sie als roten Chip an. Datenfehler zuerst prüfen (ID-Groß/Klein, Schreibweise), nicht Code-Bug vermuten.
 - **Leere Timeline** — meist Selbstreferenz (`timeline-after: <eigene-id>`) oder Zyklus. Reparatur: die schuldige Datei lesen, `timeline-after` auf den echten Vorgänger setzen.
 - **Neue Datei nicht sichtbar in Sweb** — App neu starten (Mount-Pitfall), oder Watcher-Status in den Settings prüfen.

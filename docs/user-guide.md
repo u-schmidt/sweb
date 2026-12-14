@@ -18,11 +18,11 @@ Start small: you can write a scene before building a complete cast, timeline, or
 4. Select the scene in the outline. Use the pencil button if the text is shown as a preview, then start writing.
 5. Add a second scene when you need it. Drag scenes within a chapter or into another chapter to change the reading order. You can also drag chapter headings to reorder chapters. Point at a scene or chapter and click **⋯**, or right-click it, to rename, move, or delete it, to add a scene after it, or to start a new chapter from a scene.
 
-The main editor holds the scene's prose. The side panel has two tabs for working material: **Beats** for a rough plan, and **Notes** for reminders, removed passages, and earlier wording. These are separate from the prose you intend readers to see, so **Preview** leaves them out.
+The main editor holds the scene's prose. The side panel has two tabs for working material: **Beats** for a rough plan, and **Notes** for reminders, removed passages, and earlier wording. These are separate from the prose you intend readers to see, so **Preview** leaves them out. **Overview** shows a scene's summary, notes, beats, and text together.
 
 Click a chapter's name in the outline to read its scenes one after another. A scene's title there opens the scene for writing, and the back button returns to the chapter. Its images, status, description, and scene list are under **Overview**. Scenes and chapters each remember the tab you used last, so you can go through the outline without switching again.
 
-Use **Context** in the side panel for a scene's short summary and links to its characters, location, and event. The summary describes the scene itself.
+Use **Context** in the side panel for a scene's short summary and links to its characters, location, and event. The summary describes the scene itself. You can edit it there or under **Overview**.
 
 Scenes under **Without a chapter** are kept in the story but are outside the manuscript's chapter order. Drag one into a chapter when you want to include it. Removing a scene from a chapter keeps its text; deleting a scene is a separate action.
 
@@ -74,7 +74,22 @@ The story folder and its history live on your computer. Back up that folder, inc
 
 ### Editing outside Sweb
 
-You can also edit the Markdown files in another editor. Sweb watches for changes. If an external change overlaps with an unsaved draft, automatic saving pauses and offers **Use external version** or **Save local draft**. Review both versions before choosing, since the choice affects the whole text of that file.
+You can also edit the Markdown files in another editor. A scene's file in `Scenes/` contains its details at the top and then only its text. Its beats and notes, if there are any, are in files beside it that end in `-beats.md` and `-notes.md`.
+
+Sweb watches for changes. If an external change overlaps with an unsaved draft, automatic saving pauses and offers **Use external version** or **Save local draft**. Review both versions before choosing, since the choice affects the whole text of that file.
+
+### Convert an older story
+
+Earlier versions of Sweb kept a scene's text, beats, and notes together in a separate file. When you open such a story, Sweb shows **Convert scenes** instead of the usual views. You can read the scenes there, but changing the story and using the chat have to wait.
+
+1. Make sure **Enable Git history for stories** is on in settings. Sweb saves a checkpoint before it converts anything.
+2. Check what the page lists: what moves to the notes, what is dropped, and which of your files mention the old ones.
+3. If unsaved scene texts are listed, copy what you want to keep, then discard them there.
+4. Click **Convert now**.
+
+Sweb does not start if any text would be lost. If you later restore the whole story to a checkpoint from before the conversion, the page appears again.
+
+If you work with an agent, update its copy of the [story authoring skill](agent-skills/sweb-story-authoring/SKILL.md) as well. With the older instructions it would write files in the old format, and Sweb would ask you to convert the story again.
 
 ## Optional: work with an agent
 

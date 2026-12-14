@@ -11,6 +11,9 @@ the wrapper calls Tauri commands in `src-tauri/src/lib.rs`. In a browser,
 `src/mock/mockBackend.ts` answers the same commands with in-memory examples.
 When a command changes, update its mock counterpart alongside it.
 
+Add `?scenes=old` to the address to start with the example story in the earlier
+scene format and try the conversion.
+
 See the [setup guide](../docs/setup.md) for running the desktop app, starting
 the browser preview, and building and testing the frontend.
 

@@ -35,30 +35,50 @@ The desktop shell depends on the root `sweb` crate via a Cargo path dependency. 
 | Persistence | `src/persistence.rs` | All low-level file writes and the write lock |
 | Watcher | `src/watcher.rs` | Debounced file events |
 | Versioning | `src/versioning.rs` | Private per-story Git checkpoints |
+| Scene format | `src/scene_format.rs` | Conversion of stories in the earlier scene format |
 | Diff | `src/diff.rs` | Entity-level diff between two checkpoints |
 | Images | `src/images.rs` | Image pool index, content hashes, thumbnails |
 | IPC | `src-tauri/src/lib.rs` | Commands, settings, chat transport, watcher wiring |
 | App shell | `ui/src/App.tsx` | Story loading, navigation stack, view switching |
 | Drafts | `ui/src/lib/draftStore.ts`, `ui/src/hooks/useEntityDraft.ts` | Unsaved text, autosave, recovery, conflicts |
+| Scene texts | `ui/src/lib/sceneText.ts`, `ui/src/hooks/useSceneTexts.ts` | Keys and drafts of beats, notes and summary |
 
 ## Story data
 
 A story is a folder. Sweb scans it recursively and classifies each Markdown file by the `type:` in its frontmatter, so folder names do not affect reading. New entities are created in canonical subfolders.
 
-Entity types are story, scene, scene version, character, location, chapter, event, concept and document. World lore, guidelines and the glossary are documents with a role on the story.
+Entity types are story, scene, scene beats, scene notes, character, location, chapter, event, concept and document. World lore, guidelines and the glossary are documents with a role on the story.
+
+### Scene files
+
+| File | Content |
+|---|---|
+| `Scenes/<id>.md` | Metadata, with the summary as the field `summary`. The body is the scene's text and nothing else. |
+| `Scenes/<id>-beats.md` | Beats, `type: scene-beats` |
+| `Scenes/<id>-notes.md` | Notes, `type: scene-notes` |
+
+Beats and notes name their scene in `scene:` and have no ID or title. Their file exists only while it holds text: the first text creates it, emptying it removes it. Renaming and deleting a scene carry them along. Splitting a scene copies the beats to the new one, while notes and summary stay with the original.
+
+### Earlier scene format
+
+Stories used to keep beats, prose and notes together in version files (`type: scene-version`). Sweb still reads them, for the conversion and for older checkpoints, but every command that writes story entries refuses such a story with `story_needs_migration`. The UI shows `MigrationPage` in place of all views except the history and the settings, and the chat cannot send.
+
+`preview_scene_migration` names what would move and what stands in the way. `migrate_scenes` needs versioning and runs between two checkpoints. It refuses to start if any line of text would be missing afterwards. It writes the new files, reads them back, and only then removes the old ones, so an aborted run can be repeated.
+
+Restoring the whole story to a checkpoint from before the conversion brings the earlier format back, and with it the conversion page. Restoring a single scene from such a checkpoint converts it.
 
 ### Identity
 
 - Ordinary entities share one global ID namespace across all types.
-- Scene versions are identified by `(scene, id)`, so `v1` can exist once per scene.
-- Ordinary lookups exclude scene versions. A version needs its exact compound key.
+- Beats and notes are identified by type and scene together. The UI and the load result use the keys `<scene>::beats` and `<scene>::notes`.
+- Ordinary lookups exclude them.
 - Saves and deletes reject ambiguous targets and mismatched entity types.
 - New IDs cannot contain path separators or control characters, and cannot be `.` or `..`.
 - Existing duplicate IDs are reported, never renamed automatically.
 
 ### Graph and timeline
 
-`build_graph` turns entity references into typed edges: focus, presence, location, chapter membership, timeline order, event membership, version ownership, location nesting, chapter order and character relationships.
+`build_graph` turns entity references into typed edges: focus, presence, location, chapter membership, timeline order, event membership, location nesting, chapter order and character relationships.
 
 Events are the primary points in time. `full_timeline` sorts them topologically by their predecessor chain and places each event's scenes inside it. A scene without an event can join the chain as a standalone node through its own predecessor. All other scenes are collected in an unassigned group.
 
@@ -88,7 +108,7 @@ Every save goes through `persistence.rs`, and one process-wide lock serializes t
 
 | Save | Command | Changes | Protection |
 |---|---|---|---|
-| Text | `update_entity_body` | Body only, frontmatter stays byte for byte | Mandatory expected revision |
+| Text | `update_entity_body` | Body only, frontmatter stays byte for byte | Mandatory expected revision, empty for beats or notes without a file |
 | Metadata | `update_entity` without body | Changed fields only, body stays byte for byte | Field-wise against the entity the UI read; file must not change between read and write |
 | Metadata batch | `update_entities_batch` | Changed fields of several files | Field-wise per entry; every file is checked before and during the batch |
 | Creation | `create_*` commands | New files | Exclusive creation, never overwrites |
@@ -117,6 +137,8 @@ If a write fails, for example on a full disk, the original content is restored f
 
 A revision is the SHA-256 hash of the exact file bytes, including frontmatter and line endings. Timestamps are for display only.
 
+For beats and notes, an empty revision stands for "no file". Saving against it creates the file and is a conflict if there is one by now. Saving blank text removes the file.
+
 A text save resolves the exact entity, compares its expected revision, then compares the file bytes once more under the write lock. A mismatch returns a conflict with the current body and revision. Deleted, unparseable, ambiguous or reidentified targets fail without modifying anything.
 
 ### Batches
@@ -127,11 +149,11 @@ Each batch entry carries the bytes its replacement was prepared from. Nothing is
 
 ## Editor drafts
 
-All text surfaces use the same draft system: the full editor, inline manuscript prose, scene and chapter notes, context-card descriptions, the Markdown modals and the glossary.
+All text surfaces use the same draft system: the full editor, inline manuscript prose, beats, notes, scene summaries, context-card descriptions, the Markdown modals and the glossary.
 
 ### Draft identity
 
-One `EditorDraft` exists per `(story path, entity key)`. A scene-version key contains both scene and version. Every surface showing the same file shares one whole-file draft. Structured scene fields such as prose and notes are projections of that draft, and an edit replaces only its own field in the latest text.
+One `EditorDraft` exists per `(story path, entity key)`. A scene has up to four: its text under the scene ID, and beats, notes and summary under `<scene>::beats`, `<scene>::notes` and `<scene>::summary`. Every surface showing the same text shares its draft. The summary draft saves through `update_entity`, because the summary is a metadata field.
 
 ### Lifecycle
 
@@ -156,7 +178,7 @@ A draft enters `conflict` when the backend or the watcher reports a different te
 
 A change to the metadata alone, such as a new status, is no conflict: the draft takes over the new revision, and a save refused for it is repeated against that revision. The text save keeps whatever frontmatter the file holds, so neither side is lost.
 
-Another external change before that retry produces a new conflict. The choice applies to the whole file, even when the surface edits only one section.
+Another external change before that retry produces a new conflict. The choice applies to the whole text of that file.
 
 ### Recovery
 

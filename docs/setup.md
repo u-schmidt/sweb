@@ -126,7 +126,7 @@ The repository includes a [story authoring skill](agent-skills/sweb-story-author
 Read the sweb-story-authoring skill before reading or editing story files.
 ```
 
-Sweb sends the additional instructions as context; it does not install the skill on the server.
+Sweb sends the additional instructions as context; it does not install the skill on the server. If your agent uses its own copy, replace that copy whenever the skill changes in this repository.
 
 With cull switched on (**Settings → Images**), the chat can also hand image prompts to cull: the agent writes them as a `cull` code block, and Sweb shows it as a card with a **Send to cull** button. The [cull prompt skill](agent-skills/sweb-cull-prompt/SKILL.md) describes the format; copy it to the agent the same way. On the card you can still pick the preset and the cull project (remembered per story) and change the collection (who or what is in the image) and the tags (`sweb` by default). Sending starts `Cull.app` if cull doesn't answer at the **cull address** (default `http://127.0.0.1:8280`) and fills cull's Generate form; nothing is generated until you start it there. Every image generated from it goes into the collection and gets the tags. The image selected on the **Bilder** page also goes into the chat context, with what cull knows about it; to let the agent open the file itself, add a path mapping for the image pool folder. While cull runs, Sweb also tells it which images the open story uses, so cull marks them and warns before deleting one; Sweb changes nothing else in cull. This needs a cull version with the handoff endpoint (`POST /api/handoff`).
 
