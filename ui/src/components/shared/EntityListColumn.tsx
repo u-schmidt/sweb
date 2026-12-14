@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 /** EntityListColumn — linke Spalte der Master-Detail-Sichten: Kopfzeile
  *  (Icon, Label, Anzahl, "Neu"-Button + optional Sort-Icon), Suche + Liste.
- *  War identisch in CharactersPage/LocationsPage/ChaptersPage/ConceptsPage
+ *  War identisch in CharactersPage/LocationsPage/ConceptsPage
  *  dupliziert; jetzt eine gemeinsame Komponente. Der Zeilen-Untertitel (Rolle/Parent/Szenenzahl/...) bleibt pro
  *  Seite verschieden -> `renderSubtitle`.
  *
@@ -27,7 +27,7 @@ import { ArrowUpDown, Plus, Search, X } from "lucide-react";
 import type { Entity } from "../../types";
 import { STATUS_STAGES, statusStage } from "../../lib/statusMeta";
 
-type SortKey = "title" | "created" | "chain";
+type SortKey = "title" | "created";
 
 interface Props {
   icon: ReactNode;
@@ -39,23 +39,12 @@ interface Props {
   createTitle: string; // z.B. "Neuer Charakter"
   emptyText: string; // z.B. "Noch keine Charaktere."
   renderSubtitle?: (item: Entity) => ReactNode;
-  // Optionaler Slot VOR dem Titel (z.B. Kapitel-Nummer). Default undefined.
-  renderPrefix?: (item: Entity) => ReactNode;
 
   // Phase-A-Features (siehe Kommentar oben). Default off — bestehende Aufrufer
   // verhalten sich exakt wie vorher.
   showSort?: boolean;
   showStatusFilter?: boolean;
   showStatusDot?: boolean;
-  // Start-Sortierkey. Default "title". "chain" heißt: `items` kommt bereits in
-  // der gewünschten Reihenfolge an (Aufrufer hat schon sortiert) — hier nur
-  // stabil halten, nicht neu sortieren. Was diese Reihenfolge bedeutet,
-  // variiert je nach Seite (Kapitel: after:-Kette; Szenen: Timeline-Position)
-  // und wird über `chainLabel` benannt.
-  defaultSortKey?: SortKey;
-  // Anzeigename für die "chain"-Option in Tooltip/Popover. Default
-  // "Kapitelreihenfolge" (Kapitel-Seite). Szenen setzen "Chronologisch".
-  chainLabel?: string;
 }
 
 export default function EntityListColumn({
@@ -68,18 +57,14 @@ export default function EntityListColumn({
   createTitle,
   emptyText,
   renderSubtitle,
-  renderPrefix,
   showSort = false,
   showStatusFilter = false,
   showStatusDot = false,
-  defaultSortKey = "title",
-  chainLabel: chainLabelProp,
 }: Props) {
   const { t, i18n } = useTranslation();
-  const chainLabel = chainLabelProp ?? t("entryList.chain");
-  const sortLabels = { title: t("entryList.sortTitle"), created: t("entryList.sortCreated"), chain: chainLabel };
+  const sortLabels = { title: t("entryList.sortTitle"), created: t("entryList.sortCreated") };
   const [query, setQuery] = useState("");
-  const [sortKey, setSortKey] = useState<SortKey>(defaultSortKey);
+  const [sortKey, setSortKey] = useState<SortKey>("title");
   // Status-Filter: leeres Set = "Alle" (kein Filter aktiv). Multi-Select.
   const [statusFilter, setStatusFilter] = useState<Set<string>>(new Set());
 
@@ -113,12 +98,6 @@ export default function EntityListColumn({
       out = [...out].sort((a, b) => {
         if (sortKey === "created") {
           return (b.created ?? "").localeCompare(a.created ?? "");
-        }
-        if (sortKey === "chain") {
-          // Kapitelreihenfolge: Ankunftsreihenfolge beibehalten (das Backend
-          // liefert die Kapitel bereits nach after:-Kette sortiert). Kein
-          // Umsortieren — nur stabil halten.
-          return 0;
         }
         // title
         return (a.title || a.id).localeCompare(b.title || b.id, undefined, { sensitivity: "base" });
@@ -163,18 +142,6 @@ export default function EntityListColumn({
             </button>
             {sortOpen && (
               <div className="absolute right-0 top-full mt-1 z-20 bg-surface-1 border border-line-strong rounded shadow-xl overflow-hidden min-w-[10rem]">
-                {defaultSortKey === "chain" && (
-                  <button
-                    onClick={() => { setSortKey("chain"); setSortOpen(false); }}
-                    className={`block w-full text-left px-3 py-1.5 text-xs ${
-                      sortKey === "chain"
-                        ? "bg-surface-2 text-ink"
-                        : "text-ink-secondary hover:bg-surface-2 hover:text-ink"
-                    }`}
-                  >
-                    {chainLabel}
-                  </button>
-                )}
                 <button
                   onClick={() => { setSortKey("title"); setSortOpen(false); }}
                   className={`block w-full text-left px-3 py-1.5 text-xs ${
@@ -279,7 +246,6 @@ export default function EntityListColumn({
                     className={`w-2 h-2 rounded-full shrink-0 ${stage.dotClass}`}
                   />
                 )}
-                {renderPrefix?.(item)}
                 <span className="text-sm font-medium truncate">{item.title}</span>
               </div>
               {renderSubtitle?.(item)}

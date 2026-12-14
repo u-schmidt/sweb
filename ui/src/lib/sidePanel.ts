@@ -1,8 +1,7 @@
 /** sidePanel — Registrierungs-Mechanismus für die globale Seitenleiste
  *  (siehe SidePanel.tsx). Jede Sicht kann eigene Tabs beisteuern, die sie
  *  nicht in ihrer Hauptfläche zeigen will. Ein Beispiel ist der
- *  Editor-Kontext (siehe useSceneContextRailTabs in SceneContextRail.tsx),
- *  perspektivisch z.B. auch ein "Notizen"-Tab von ChaptersPage.
+ *  Editor-Kontext (siehe useSceneContextRailTabs in SceneContextRail.tsx).
  *
  *  Bewusst ein externer Store statt React-Context-State: Context-State lebt
  *  in App.tsx (ein Vorfahre jeder Sicht), jede Änderung würde also die ganze

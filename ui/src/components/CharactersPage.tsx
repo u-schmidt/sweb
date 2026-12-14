@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 /** CharactersPage — Master-Detail: Charaktere-Liste links, Detail + Szenen rechts.
  *  Editierfunktion (2 Ebenen): Inline-Edit der kurzen Metadaten + "Open in Editor"
  *  für den langen Markdown-Body. CRUD-Zustand kommt aus useEntityCrud (geteilt
- *  mit LocationsPage/ChaptersPage/ConceptsPage). */
+ *  mit LocationsPage/ConceptsPage). */
 
 import { useEffect, useMemo, useState } from "react";
 import { Users, ExternalLink, Route } from "lucide-react";

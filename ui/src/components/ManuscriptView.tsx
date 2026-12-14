@@ -1,12 +1,8 @@
 import { useTranslation } from "react-i18next";
 /** ManuscriptView — das ganze Buch als EIN durchgehender Lesefluss (alle
- *  Kapitel, in Lese-Reihenfolge), statt Kapitel für Kapitel wie ChaptersPage.
- *  ChaptersPage bleibt für die Arbeit an der Kapitelstruktur verfügbar
- *  (Reihenfolge/Notizen/Metadaten); diese Sicht ist bewusst NUR Lesen +
- *  Ausformulierung inline editieren (ManuscriptSceneCard, geteilt mit
- *  ChaptersPage). Ob ChaptersPage neben dieser Sicht langfristig
- *  noch gebraucht wird, ist eine offene, bewusst nicht jetzt entschiedene
- *  Frage — siehe Notizen.
+ *  Kapitel, in Lese-Reihenfolge). Bewusst NUR Lesen + Ausformulierung inline
+ *  editieren (ManuscriptSceneCard) und die Struktur-Werkzeuge unten; Notizen
+ *  und Metadaten eines Kapitels stehen in Schreiben.
  *
  *  Kapitel kommen bereits vom Backend in Lese-Reihenfolge (Graph::
  *  chapters_sorted() wird in load_story serverseitig angewandt, siehe
@@ -20,9 +16,7 @@ import { useTranslation } from "react-i18next";
  *
  *  Struktur-Werkzeuge im Lesefluss: beim
  *  Lesen fällt oft erst auf, dass eine Szene eigentlich ein eigenes Kapitel
- *  sein sollte, oder dass sie zum Nachbar-Kapitel gehört — dafür bräuchte man
- *  sonst ChaptersPage (Kapitel wechseln, Reihenfolge-Panel, Szene entfernen/
- *  hinzufügen). Die Aktionen im Drei-Punkte-Menü jeder Karte
+ *  sein sollte, oder dass sie zum Nachbar-Kapitel gehört. Die Aktionen im Drei-Punkte-Menü jeder Karte
  *  (ManuscriptSceneCard.chapterActions) erledigen das direkt hier:
  *  Kapitel-Split nutzt `create_chapter` (repointet die `after`-Kette
  *  automatisch, siehe writer::create_chapter) + EINE `update_entities_batch`
@@ -41,7 +35,7 @@ import { useTranslation } from "react-i18next";
  *  dieselben `chapterManuscripts`-Daten in der Seitenleiste gespiegelt, mit
  *  Klick = zur Stelle scrollen (`scrollToChapter`/`scrollToScene`) statt zu
  *  navigieren. Umbenennen/Verschieben/Neu-Anlegen bleiben bewusst außen vor —
- *  die gibt es schon (ChaptersPage, das Drei-Punkte-Menü oben) und ein
+ *  die gibt es schon (Schreiben, das Drei-Punkte-Menü oben) und ein
  *  zweiter Ort dafür wäre nur eine zweite Bedienung fürs Gleiche.
  *
  *  "Wo bin ich"-Indikator: bei jedem Scroll-Tick wird direkt nachgemessen,
@@ -56,10 +50,8 @@ import { useTranslation } from "react-i18next";
  *  "Neue Szene hier"-Button im Kapitel-Header: derselbe Weg wie
  *  TimelinePage, dasselbe `CreateSceneModal` — nur direkt gefolgt von einer
  *  `update_entities_batch`, die die neue Szene ans Ende dieses Kapitels
- *  hängt (order + scene.chapter), statt das separat in ChaptersPage
- *  nachholen zu müssen (Szene anlegen → Kapitel wechseln → Reihenfolge-Panel
- *  → Szene hinzufügen war der ursprüngliche Umweg, den dieser Button
- *  einspart). */
+ *  hängt (order + scene.chapter), statt das separat
+ *  nachholen zu müssen. */
 
 import { useEffect, useMemo, useRef, useState, type MutableRefObject, type UIEvent } from "react";
 import { invoke } from "../runtime/tauri";
@@ -84,7 +76,7 @@ interface Props {
   onNavigateToEntity?: (view: string, id: string) => void;
   onOpenEditor?: (id: string) => void;
   // App.tsx-owned Refs, die den Unmount/Remount dieser Seite beim
-  // Sicht-Wechsel überleben (siehe editorScrollRef-/chaptersCollapsedRef-
+  // Sicht-Wechsel überleben (siehe editorScrollRef-
   // Muster in App.tsx) — hier EIN durchgehender Scroll-Wert statt einer
   // Kapitel-Map, weil das ganze Buch EIN Scroll-Bereich ist.
   // `null` = "noch nie angefasst" (seedet die erste Szene), ein leeres Set
@@ -148,7 +140,6 @@ export default function ManuscriptView({
   // Verschiebt eine Szene an den Anfang/das Ende eines Nachbar-Kapitels
   // ("ins nächste/vorherige Kapitel verschieben"). Kapitel-Kette (after)
   // bleibt unberührt, nur order + scene.chapter — eine einzige Batch-Schreibung
-  // wie ChaptersPage.saveOrder, nur über zwei Kapitel statt eines.
   async function moveSceneToChapter(
     scene: Entity,
     fromChapter: Entity,
@@ -248,9 +239,7 @@ export default function ManuscriptView({
   // "Neue Szene hier" im Kapitel-Header (siehe Datei-Kommentar): legt die
   // Szene über denselben `create_scene`-Weg wie TimelinePage an
   // (die dortige Timeline-Kette/Repointing läuft dabei unverändert mit) und
-  // hängt sie danach in EINER Batch ans Ende dieses Kapitels — ohne das
-  // müsste man wie bisher extra nach ChaptersPage wechseln, um die neue
-  // Szene überhaupt einem Kapitel zuzuordnen.
+  // hängt sie danach in EINER Batch ans Ende dieses Kapitels.
   async function createSceneInChapter(chapterId: string, sceneId: string, title: string, after: string, event: string) {
     const entry = chapterManuscripts.find((c) => c.chapter.id === chapterId);
     if (!entry) return;
@@ -308,7 +297,7 @@ export default function ManuscriptView({
   );
   const firstSceneId = chapterManuscripts.find((c) => c.manuscript.length > 0)?.manuscript[0]?.scene.id;
 
-  // "Aufgeklappt" statt (wie in ChaptersPage) "eingeklappt" geführt: ein
+  // "Aufgeklappt" statt "eingeklappt" geführt: ein
   // leeres Set bedeutet dadurch von selbst "alles eingeklappt" — genau der
   // gewünschte Startzustand für ein ganzes Buch. Ob das Set jemals angefasst
   // wurde, wird über `null` vs. ein (ggf. leeres) Set unterschieden, NICHT
@@ -477,7 +466,7 @@ export default function ManuscriptView({
     // sich einfach auf Inhaltshöhe aufbläht und den App-Wrapper darüber
     // scrollen lässt (gefunden beim Testen von scrollToScene/scrollToChapter:
     // die tatsächlich scrollende Box war nicht diese hier). `h-full` +
-    // `overflow-auto` (wie ChaptersPage.tsx's Root-Div) macht diese Box selbst
+    // `overflow-auto` macht diese Box selbst
     // zur scrollenden Box, wie `scrollTopRef`/`attachScrollRef` es voraussetzen.
     <div ref={attachScrollRef} onScroll={handleScroll} className="h-full overflow-auto">
       <div className="max-w-3xl mx-auto px-6 pb-6">
@@ -547,17 +536,15 @@ export default function ManuscriptView({
                   {t("manuscript.noScenes")}
                 </p>
               ) : (
-                // Kein eigenes space-y hier — die Karte im readingMode
+                // Kein eigenes space-y hier — die Karte
                 // bringt ihren Abstand/Trenner (border-t + pt-3) selbst mit,
                 // ein zusätzliches space-y würde sich damit aufaddieren.
                 <div>
-                  {manuscript.map(({ scene: s, sceneVersions, selectedVersion, effectiveVersion }, index) => (
+                  {manuscript.map(({ scene: s, sceneVersions, effectiveVersion }, index) => (
                     <ManuscriptSceneCard
                       key={s.id}
-                      index={index}
                       scene={s}
                       sceneVersions={sceneVersions}
-                      selectedVersion={selectedVersion}
                       effectiveVersion={effectiveVersion}
                       isCollapsed={!expandedScenes.has(s.id)}
                       onToggleCollapsed={() => toggleExpanded(s.id)}
@@ -568,7 +555,6 @@ export default function ManuscriptView({
                       onReload={onReload}
                       onNavigateToEntity={onNavigateToEntity}
                       onOpenEditor={onOpenEditor}
-                      readingMode
                       chapterActions={{
                         removeFromChapter: !busy ? () => { void unassignment.removeScene(s.id, chapter.id); } : null,
                         splitAfter:

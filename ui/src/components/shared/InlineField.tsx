@@ -1,5 +1,5 @@
 /** InlineField — kurzes Metadatenfeld (Titel, Rolle, ...), lesend oder als
- *  Input. War identisch in CharactersPage/LocationsPage/ChaptersPage/
+ *  Input. War identisch in CharactersPage/LocationsPage/
  *  ConceptsPage dupliziert; jetzt eine gemeinsame Komponente.
  *
  *  Wichtig: reiner controlled input, speichert NICHT selbst (kein

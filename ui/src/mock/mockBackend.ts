@@ -30,11 +30,6 @@ function freshEntities(): AnyEntity[] {
     { type: "location", id: "hafenbar", title: "Hafenbar", parent: undefined, images: ["c3d4e5f6a7b8"] },
     { type: "location", id: "lager", title: "Bibliothek", parent: "hafenbar", images: [] },
     { type: "chapter", id: "kap-1", title: "Kapitel 1 — Anfang", order: ["scene-104"], images: [] },
-    // Zweites Kapitel — testet Kapitel-Wechsel INNERHALB von ChaptersPage
-    // (ohne Unmount).
-    // die frühere Implementierung ersetzte das kapitelübergreifende
-    // collapsedScenes-Set komplett statt nur die aktuelle Kapitel-Auswahl zu
-    // verändern, was das jeweils andere Kapitel unsichtbar zurücksetzte.
     { type: "chapter", id: "kap-2", title: "Kapitel 2 — Streit", order: ["scene-106"], after: "kap-1", images: [] },
     { type: "event", id: "raid", title: "Marktfest", description: "Der Stadtrat durchsucht das Viertel.", date: "2024-05-01", "timeline-after": undefined, images: ["e5f6a7b8c9d0"] },
     { type: "event", id: "stadtrat-treffen", title: "Treffen", description: "Tom wird vom Stadtrat kontaktiert.", date: "2024-05-04", "timeline-after": "raid", images: [] },
@@ -45,9 +40,7 @@ function freshEntities(): AnyEntity[] {
       images: [], date: "",
     },
     { type: "scene-version", id: "v1", title: "", scene: "scene-104", label: "Erster Entwurf", status: "draft" },
-    // Unzugeordnete Szene (kein `chapter`) — testet den "Szene hinzufügen"-
-    // Picker in ChaptersPage (Fokus/Status als Untertitel, chronologisch
-    // sortiert über `timeline-after`).
+    // Unzugeordnete Szene (kein `chapter`).
     {
       type: "scene", id: "scene-105", title: "Felix' Hinweis",
       focus: "felix", characters: ["felix"], location: "lager",
@@ -715,7 +708,7 @@ function chaptersSortedIds(list: AnyEntity[]): string[] {
 // den Anfang der Entity-Liste sortiert, damit "Nummer = Array-Index" im
 // Frontend stimmt. Ohne das würde z.B. ein per create_chapter mitten in die
 // Kette eingehängtes Kapitel an seiner Einfüge-Position im Array landen statt
-// an seiner tatsächlichen Lese-Reihenfolge-Position (siehe ManuscriptView und ChaptersPage).
+// an seiner tatsächlichen Lese-Reihenfolge-Position.
 function sortEntitiesByChapterChain(list: AnyEntity[]): AnyEntity[] {
   const order = chaptersSortedIds(list);
   const pos = new Map(order.map((id, i) => [id, i]));

@@ -5,7 +5,7 @@
 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Home, Map, MapPin, Users, Lightbulb, Globe, Images, Layers, NotebookText, Settings, Pencil, FileText, X, Search, ChevronDown, ChevronRight, LucideIcon } from "lucide-react";
+import { Home, Map, MapPin, Users, Lightbulb, Globe, Images, NotebookText, Settings, Pencil, FileText, X, Search, ChevronDown, ChevronRight, LucideIcon } from "lucide-react";
 import { isMacTauriWindow } from "../runtime/tauri";
 import HistoryNavItem from "./HistoryNavItem";
 
@@ -18,9 +18,8 @@ type NavItem = {
 // Schreiben ist der eine Schreibtisch (Gliederung + Editor, siehe
 // WritingDesk.tsx). Die vier Nachschlage-Sichten bleiben direkt erreichbar —
 // eine gebündelte "Welt"-Sicht mit Tabs kostete nur einen Klick mehr, ohne
-// dass die Leiste dafür zu voll gewesen wäre. Die früheren Einzelsichten fürs
-// Manuskript bleiben unter "Weitere Ansichten", bis sich zeigt, ob sie noch
-// jemand braucht.
+// dass die Leiste dafür zu voll gewesen wäre. Das Manuskript
+// bleibt unter "Weitere Ansichten", bis es dafür einen Ersatz gibt.
 const MAIN_ITEMS: NavItem[] = [
   { icon: Home, view: "story", description: "storyTip" },
   { icon: Pencil, view: "editor", description: "editorTip" },
@@ -35,7 +34,6 @@ const REFERENCE_ITEMS: NavItem[] = [
 ];
 const LEGACY_ITEMS: NavItem[] = [
   { icon: NotebookText, view: "manuscript", description: "manuscriptTip" },
-  { icon: Layers, view: "chapters", description: "chaptersTip" },
 ];
 const LEGACY_STORAGE_KEY = "sweb.legacyNavOpen";
 const BOTTOM_ITEMS: NavItem[] = [

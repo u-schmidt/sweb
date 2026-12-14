@@ -1,7 +1,4 @@
-// Macht aus einem Titel einen menschenlesbaren Slug (nur [a-z0-9-]). War
-// ursprünglich lokal in ChaptersPage (CreateChapterModal), hierher
-// ausgelagert, damit ManuscriptView beim Kapitel-Split dieselbe Logik für neu erzeugte Kapitel-IDs
-// nutzt statt sie ein zweites Mal zu schreiben.
+// Macht aus einem Titel einen menschenlesbaren Slug (nur [a-z0-9-]).
 // Umlaute werden umschrieben statt verschluckt ("größer" -> "groesser", nicht
 // "gr-er"), sonstige Akzente fallen weg ("Café" -> "cafe").
 export function slugify(s: string): string {

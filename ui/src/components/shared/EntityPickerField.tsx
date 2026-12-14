@@ -30,8 +30,8 @@ export interface PickerOption {
 
 interface Props extends PickerExtrasProps {
   // Optional: ohne Label wird kein "Label: Wert"-Feld gerendert, sondern nur
-  // der bloße Auswahl-Button — für reine Aktions-Trigger (z.B. "Szene
-  // hinzufügen…" in ChaptersPage) statt eines Formularfelds.
+  // der bloße Auswahl-Button — für reine Aktions-Trigger (z.B.
+  // "Hinzufügen…") statt eines Formularfelds.
   label?: string;
   value: string; // aktuelle ID, "" = keine Auswahl
   options: PickerOption[];

@@ -16,7 +16,6 @@ import StoryPage from "./components/StoryPage";
 import TimelinePage from "./components/TimelinePage";
 import CharactersPage from "./components/CharactersPage";
 import LocationsPage from "./components/LocationsPage";
-import ChaptersPage from "./components/ChaptersPage";
 import ManuscriptView from "./components/ManuscriptView";
 import ConceptsPage from "./components/ConceptsPage";
 import GlossaryPage from "./components/GlossaryPage";
@@ -62,7 +61,6 @@ const VIEW_LABELS: Record<string, string> = {
   story: "Story",
   manuscript: "Manuskript",
   timeline: "Timeline",
-  chapters: "Kapitel",
   locations: "Orte",
   characters: "Charaktere",
   concepts: "Konzepte",
@@ -288,6 +286,8 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
       void openSceneWithoutText(id);
       return;
     }
+    // A chapter that no longer exists has no page to fall back to.
+    if (view === "chapters") return;
     recordJump({ view, entityId: id });
     setFocusRequest({ view, id });
     setCurrentView(view);
@@ -433,20 +433,9 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
   const editorScrollRef = useRef<Record<string, number>>({});
   const editorSelectionRef = useRef<Record<string, Selection>>({});
 
-  // Scroll-Position (je Kapitel) und eingeklappte Manuskript-Szenen fürs
-  // Kapitel-Manuskript — dieselbe Ref-statt-State-Begründung wie oben: beide
-  // überleben so den Unmount/Remount von ChaptersPage beim Sichtwechsel, ohne ein Re-Render
-  // pro Scroll-Event zu erzwingen.
-  const chaptersScrollRef = useRef<Record<string, number>>({});
-  const chaptersCollapsedRef = useRef<Set<string>>(new Set());
-
   // Dieselbe Ref-statt-State-Begründung wie oben, für ManuscriptView (das
   // ganze Buch als EIN durchgehender Lesefluss, siehe dort) — EIN
-  // Scroll-Wert statt einer Kapitel-Map, weil hier nur ein einziger
-  // Scroll-Bereich existiert, und ein eigenes, von chaptersCollapsedRef
-  // getrenntes Set: das ganze Buch lesen und an EINEM Kapitel strukturell
-  // arbeiten sind unterschiedliche Sitzungen, die sich nicht gegenseitig
-  // beim Ein-/Ausklappen beeinflussen sollen.
+  // Scroll-Wert, weil hier nur ein einziger Scroll-Bereich existiert.
   const manuscriptScrollRef = useRef<number>(0);
   // null = noch nie angefasst (seedet die erste Szene beim ersten Mount);
   // ein leeres Set ist ein eigener, gültiger Zustand ("alles zugeklappt"),
@@ -796,15 +785,6 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
             <TimelinePage {...entityViewProps} storySlug={storySlug} reloadSignal={reloadSignal} edges={story.edges} />
           )}
 
-          {story && currentView === "chapters" && entityViewProps && (
-            <ChaptersPage
-              {...entityViewProps}
-              storySlug={storySlug}
-              scrollPositionsRef={chaptersScrollRef}
-              collapsedScenesRef={chaptersCollapsedRef}
-            />
-          )}
-
           {story && currentView === "characters" && entityViewProps && (
             <CharactersPage {...entityViewProps} storySlug={storySlug} edges={story.edges} />
           )}
@@ -899,7 +879,7 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
 
           {story && storyPath && currentView === "history" && <HistoryPage storyPath={storyPath} refreshKey={story} />}
 
-          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "manuscript" && currentView !== "characters" && currentView !== "locations" && currentView !== "chapters" && currentView !== "concepts" && currentView !== "glossary" && currentView !== "images" && currentView !== "settings" && currentView !== "history" && currentView !== "editor" && (
+          {story && currentView !== "story" && currentView !== "timeline" && currentView !== "manuscript" && currentView !== "characters" && currentView !== "locations" && currentView !== "concepts" && currentView !== "glossary" && currentView !== "images" && currentView !== "settings" && currentView !== "history" && currentView !== "editor" && (
             <div className="p-6 text-ink-muted">
               {t("app.notImplemented", { view: currentView })}
             </div>

@@ -34,9 +34,7 @@ export default function CreateSceneModal({
 
   useEscapeKey(onCancel);
 
-  // Titel zuerst, ID daraus abgeleitet (wie CreateChapterModal in
-  // ChaptersPage.tsx) — dieses Modal war das letzte mit ID-Feld vor dem
-  // Titel und ohne Auto-Slug, ein Rest aus der Zeit vor diesem Muster.
+  // Titel zuerst, ID daraus abgeleitet.
   function onTitleChange(v: string) {
     setTitle(v);
     setSceneId(slugify(v));

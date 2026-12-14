@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 /** EntityDetailHeader — Titel + Bearbeiten/Löschen-Buttons mit
  *  2-Stufen-Löschbestätigung. War identisch in CharactersPage/LocationsPage/
- *  ChaptersPage/ConceptsPage dupliziert; jetzt eine
+ *  ConceptsPage dupliziert; jetzt eine
  *  gemeinsame Komponente.
  *
  *  Kein "Editor"-Button mehr — redundant zum "Im Editor öffnen"-Link bei

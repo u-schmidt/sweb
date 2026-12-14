@@ -18,3 +18,15 @@ export function openSideTexts(entities: Entity[], openIds: string[]): { id: stri
     return entity && !isOutlineText(entities, id) ? [{ id, title: displayTitle || id }] : [];
   });
 }
+
+/** Whether the outline follows the timeline or the chapters. */
+export type OutlineMode = "timeline" | "chapters";
+const OUTLINE_MODE_KEY = "sweb.deskOutlineMode";
+
+export function storedOutlineMode(): OutlineMode {
+  return window.localStorage.getItem(OUTLINE_MODE_KEY) === "chapters" ? "chapters" : "timeline";
+}
+
+export function storeOutlineMode(mode: OutlineMode) {
+  window.localStorage.setItem(OUTLINE_MODE_KEY, mode);
+}

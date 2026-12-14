@@ -17,6 +17,7 @@ import ImagesSection from "./ImagesSection";
 import MarkdownEditor from "./MarkdownEditor";
 import DocumentModal from "./DocumentModal";
 import Dropdown from "./Dropdown";
+import { storeOutlineMode } from "../lib/deskEntry";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
 import { parseGlossary } from "../lib/glossary";
 import { renderMarkdown } from "../lib/markdown";
@@ -295,7 +296,11 @@ export default function StoryPage({
             return (
               <button
                 key={view}
-                onClick={() => onNavigate(view === "scenes" ? "editor" : view)}
+                onClick={() => {
+                  // Scenes and chapters live in the outline of Schreiben.
+                  if (view === "chapters") storeOutlineMode("chapters");
+                  onNavigate(view === "scenes" || view === "chapters" ? "editor" : view);
+                }}
                 className="group flex items-center justify-between border border-line hover:border-ink-muted bg-surface-1/50 hover:bg-surface-2/50 rounded-lg p-3 transition-colors text-left"
               >
                 <div className="flex items-center gap-3">

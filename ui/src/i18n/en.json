@@ -77,7 +77,6 @@
     "editorTip": "Write: outline and text",
     "timelineTip": "Plan the sequence of events",
     "manuscriptTip": "Read the manuscript",
-    "chaptersTip": "Organize chapters and reading order",
     "search": "Search",
     "searchTip": "Search ({{shortcut}})",
     "storyNav": "Story navigation",
@@ -502,7 +501,6 @@
     "add": "Add"
   },
   "entryList": {
-    "chain": "Chapter order",
     "sortLabel": "Sort order",
     "sortBy": "Sort by: {{order}}",
     "sortTitle": "Title (A–Z)",
@@ -718,34 +716,7 @@
     "movePrev": "Move to previous chapter",
     "moveNext": "Move to next chapter",
     "keepScene": "Keep the scene and its text",
-    "remove": "Remove from chapter",
-    "notSelectedHint": "This version is not explicitly selected for the manuscript. The scene file sets it under `selected-version`.",
-    "notSelected": "not selected",
-    "noSelection": "No version selected"
-  },
-  "inlineNotes": {
-    "noVersion": "No version available.",
-    "none": "No notes.",
-    "unsupported": "This text format can only be edited in the full editor."
-  },
-  "chapters": {
-    "order": "Order",
-    "new": "New chapter",
-    "empty": "No chapters yet.",
-    "choose": "Choose a chapter.",
-    "addScene": "Add scene…",
-    "noAssignedScenes": "No scenes assigned yet.",
-    "up": "Move up",
-    "down": "Move down",
-    "afterReading": "After (reading order)",
-    "after": "After:",
-    "first": "At the beginning",
-    "collapseAll": "Collapse all scenes",
-    "expandAll": "Expand all scenes",
-    "manuscript": "Manuscript ({{summary}})",
-    "missingSelection_one": "{{count}} scene has no selected version. The first available version is shown.",
-    "missingSelection_other": "{{count}} scenes have no selected version. The first available version for each is shown.",
-    "noScenesHint": "No scenes are assigned to this chapter yet. Add a scene from the order tab."
+    "remove": "Remove from chapter"
   },
   "scenes": {
     "after": "After",

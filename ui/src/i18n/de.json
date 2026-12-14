@@ -77,7 +77,6 @@
     "editorTip": "Schreiben: Gliederung und Text",
     "timelineTip": "Zeitliche Abfolge planen",
     "manuscriptTip": "Manuskript lesen",
-    "chaptersTip": "Kapitel und Lesereihenfolge organisieren",
     "search": "Suchen",
     "searchTip": "Suchen ({{shortcut}})",
     "storyNav": "Story-Navigation",
@@ -502,7 +501,6 @@
     "add": "Hinzufügen"
   },
   "entryList": {
-    "chain": "Kapitelreihenfolge",
     "sortLabel": "Sortierung",
     "sortBy": "Sortieren: {{order}}",
     "sortTitle": "Titel (A–Z)",
@@ -718,34 +716,7 @@
     "movePrev": "Ins vorherige Kapitel verschieben",
     "moveNext": "Ins nächste Kapitel verschieben",
     "keepScene": "Szene und Text bleiben erhalten",
-    "remove": "Aus Kapitel entfernen",
-    "notSelectedHint": "Nicht explizit als finale Version markiert (`selected-version` in der Szenendatei)",
-    "notSelected": "nicht ausgewählt",
-    "noSelection": "Keine Version ausgewählt"
-  },
-  "inlineNotes": {
-    "noVersion": "Keine Version vorhanden.",
-    "none": "Keine Notizen.",
-    "unsupported": "Body-Format hier nicht editierbar — im vollen Editor bearbeiten."
-  },
-  "chapters": {
-    "order": "Reihenfolge",
-    "new": "Neues Kapitel",
-    "empty": "Noch keine Kapitel.",
-    "choose": "Wähle ein Kapitel.",
-    "addScene": "Szene hinzufügen…",
-    "noAssignedScenes": "Noch keine Szenen zugeordnet.",
-    "up": "Nach oben",
-    "down": "Nach unten",
-    "afterReading": "Nach (Lese-Reihenfolge)",
-    "after": "Nach:",
-    "first": "Anfang (vor allem)",
-    "collapseAll": "Alle Szenen einklappen",
-    "expandAll": "Alle Szenen ausklappen",
-    "manuscript": "Manuskript ({{summary}})",
-    "missingSelection_one": "{{count}} Szene ohne explizit ausgewählte Version. Die erste verfügbare Version wird angezeigt.",
-    "missingSelection_other": "{{count}} Szenen ohne explizit ausgewählte Version. Jeweils die erste verfügbare Version wird angezeigt.",
-    "noScenesHint": "Diesem Kapitel sind noch keine Szenen zugeordnet. Füge oben eine Szene hinzu."
+    "remove": "Aus Kapitel entfernen"
   },
   "scenes": {
     "after": "Nach",

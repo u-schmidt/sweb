@@ -29,6 +29,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type Mo
 import { invoke } from "../runtime/tauri";
 import { ArrowDown, ArrowUp, BookPlus, ChevronDown, ChevronRight, CornerDownRight, MoreHorizontal, Pencil, Plus, Trash2, Unlink, X } from "lucide-react";
 import type { Edge, Entity, TimelineItem } from "../types";
+import { storedOutlineMode, storeOutlineMode, type OutlineMode } from "../lib/deskEntry";
 import { buildManuscript, resolveChapterScenes, type ManuscriptEntry } from "../lib/manuscriptChapter";
 import { sceneSummary } from "../lib/sceneSummary";
 import { statusStage } from "../lib/statusMeta";
@@ -63,8 +64,6 @@ type Adding =
   // A new chapter that takes this scene and everything after it.
   | { kind: "chapterFrom"; sceneId: string }
   | { kind: "rename"; chapterId: string } | { kind: "renameScene"; sceneId: string };
-type OutlineMode = "timeline" | "chapters";
-const MODE_STORAGE_KEY = "sweb.deskOutlineMode";
 // "chapters" is the second step of "move to chapter": the list to choose from.
 type RowMenu = { row: { kind: "scene"; id: string; chapterId: string | null } | { kind: "chapter"; id: string }; step?: "chapters"; anchor: MenuAnchor };
 type DropTarget = { chapterId: string; beforeSceneId: string | null };
@@ -106,9 +105,9 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
   // Chronological scene order from the backend; `entities` is a dependency so
   // the order follows reloads.
   const [timeline, setTimeline] = useState<TimelineItem[]>([]);
-  const [mode, setModeState] = useState<OutlineMode>(() => window.localStorage.getItem(MODE_STORAGE_KEY) === "chapters" ? "chapters" : "timeline");
+  const [mode, setModeState] = useState<OutlineMode>(storedOutlineMode);
   function setMode(next: OutlineMode) {
-    window.localStorage.setItem(MODE_STORAGE_KEY, next);
+    storeOutlineMode(next);
     setModeState(next);
   }
   const characterColors = useCharacterColors(entities, edges);

@@ -43,6 +43,7 @@ function harness(writeOverride) {
       if (!owner.slots[i] || !equal(owner.slots[i].deps, deps)) effects.push(() => { owner.slots[i]?.cleanup?.(); owner.slots[i] = { deps, cleanup: fn() }; });
     },
   };
+  react.useLayoutEffect = react.useEffect;
   const jsx = (type, props, key) => ({ type, props, key });
   const ipc = { invoke: async (command, args) => {
     if (command === 'git_checkpoint' || command === 'split_scene') {
@@ -60,13 +61,14 @@ function harness(writeOverride) {
     '../lib/editorEntity': load('lib/editorEntity.ts'), './SceneContextRail': { useSceneContextRailTabs: () => [] },
     '../lib/sidePanel': { usePublishSidePanelTabs: () => {}, requestSidePanelTab: id => tabRequests.push(id) }, './SceneFieldTab': { default: 'SceneFieldTab' }, './EntityOverview': { default: 'EntityOverview' }, './ChapterReading': { default: 'ChapterReading' }, '../lib/editorMode': { storedEditorMode: () => 'edit', storeEditorMode: () => {} }, '../lib/outlineMove': { splitSceneId: () => 'scene-new' }, './SceneVersionFields': { default: 'SceneVersionFields' },
     '@codemirror/search': require('@codemirror/search'),
+    './EntityProfile': { PanelMarkdown: 'PanelMarkdown' },
     './ReadingSearch': { default: 'ReadingSearch' },
     './shared/DraftFeedback': { default: 'DraftFeedback' }, './DraftFeedback': { default: 'DraftFeedback' },
     './CodeMirrorEditor': { default: 'CodeMirrorEditor' }, '../CodeMirrorEditor': { default: 'CodeMirrorEditor' },
     '../lib/statusMeta': { statusStage: () => ({ key: '' }) }, '../hooks/useEscapeKey': { useEscapeKey: () => {} },
     'lucide-react': Object.fromEntries(['AlertCircle','Check','Loader2','Eye','Pencil','X','Search','BookOpen','ChevronDown','ChevronRight','Star','Edit3','MoreHorizontal','Scissors','ArrowRight','ArrowLeft','Plus', 'StickyNote', 'ListOrdered', 'RotateCcw', 'Scissors'].map(name => [name, name])) };
   const prose = load('components/ManuscriptSceneCard.tsx', common).default;
-  const notes = load('components/shared/InlineNotesCard.tsx', common).default;
+  const notes = load('components/SceneFieldTab.tsx', common).default;
   const modal = load('components/MarkdownEditor.tsx', common).default;
   const fullEditor = load('components/EditorView.tsx', common).default;
   const structured = load('components/SceneVersionFields.tsx', common).default;
@@ -100,9 +102,9 @@ function harness(writeOverride) {
         assert.ok(toggle); toggle.props.onClick(); render();
       } };
   }
-  const proseProps = (overrides = {}) => ({ index: 0, scene: { type: 'scene', id: 'scene', title: 'Scene' }, sceneVersions: [version], selectedVersion: version, effectiveVersion: version,
+  const proseProps = (overrides = {}) => ({ scene: { type: 'scene', id: 'scene', title: 'Scene' }, sceneVersions: [version], effectiveVersion: version,
     isCollapsed: false, onToggleCollapsed: () => {}, focusName: null, rawBody: base, revision: 'r0', storyPath: '/story', onReload: async () => {}, ...overrides });
-  const notesProps = (overrides = {}) => ({ entity: version, entityKey: 'scene::v1', body: base, revision: 'r0', storyPath: '/story', onReload: async () => {}, sceneVersion: true, ...overrides });
+  const notesProps = () => ({ field: 'notes', draft: store.open('/story', 'scene::v1', base, 'r0'), frontmatterLines: 0 });
   return { store, writes, recovery, tabRequests, splitCommands, mount, prose, notes, modal, structured, fullEditor, proseProps, notesProps,
     async tick() { const pending = [...timers.values()]; timers.clear(); await Promise.all(pending.map(fn => fn())); await settle(); } };
 }
@@ -135,16 +137,16 @@ test('scene/story/version changes flush the departing inline draft to its origin
     ['/story', 'scene', 'old scene'], ['/other-story', 'other-scene', 'other draft'] ]);
 });
 
-test('clean inline notes follow external updates; dirty notes pause on foreign text, not on metadata', async () => {
-  const h = harness(), props = h.notesProps(), card = h.mount(h.notes, props);
-  const external = fields.replaceSceneVersionField(base, 'notes', 'external notes');
-  card.render({ ...props, body: external, revision: 'external' }); card.render(); card.edit(); assert.equal(card.input().props.value, 'external notes');
-  card.change('local notes'); card.render({ ...props, body: external, revision: 'metadata changed' }); card.render();
-  assert.equal(card.feedback().snapshot.status, 'pending'); assert.equal(card.input().props.value, 'local notes');
-  const foreign = fields.replaceSceneVersionField(base, 'notes', 'foreign notes');
-  card.render({ ...props, body: foreign, revision: 'foreign' }); card.render();
+test('a clean inline text follows external updates; a dirty one pauses on foreign text, not on metadata', async () => {
+  const h = harness(), props = h.proseProps(), card = h.mount(h.prose, props);
+  const external = fields.replaceSceneVersionField(base, 'prose', 'external prose');
+  card.render({ ...props, rawBody: external, revision: 'external' }); card.render(); card.edit(); assert.equal(card.input().props.value, 'external prose');
+  card.change('local prose'); card.render({ ...props, rawBody: external, revision: 'metadata changed' }); card.render();
+  assert.equal(card.feedback().snapshot.status, 'pending'); assert.equal(card.input().props.value, 'local prose');
+  const foreign = fields.replaceSceneVersionField(base, 'prose', 'foreign prose');
+  card.render({ ...props, rawBody: foreign, revision: 'foreign' }); card.render();
   assert.equal(card.feedback().snapshot.status, 'conflict'); await h.tick(); assert.equal(h.writes.length, 0);
-  card.feedback().draft.adoptExternal(); card.render(); assert.equal(card.input().props.value, 'foreign notes');
+  card.feedback().draft.adoptExternal(); card.render(); assert.equal(card.input().props.value, 'foreign prose');
 });
 
 test('closing a failed Markdown modal keeps its draft available to the full editor identity', async () => {
@@ -158,8 +160,8 @@ test('closing a failed Markdown modal keeps its draft available to the full edit
 });
 
 test('a failed post-save reload does not repeat an acknowledged text write', async () => {
-  const h = harness(); const card = h.mount(h.notes, h.notesProps({ onReload: async () => { throw Error('reload failed'); } }));
-  card.edit(); card.change('saved notes'); await h.tick(); card.render();
+  const h = harness(); const card = h.mount(h.prose, h.proseProps({ onReload: async () => { throw Error('reload failed'); } }));
+  card.edit(); card.change('saved prose'); await h.tick(); card.render();
   assert.equal(card.feedback().snapshot.status, 'saved'); card.unmount(); await settle(); assert.equal(h.writes.length, 1);
 });
 
@@ -309,18 +311,16 @@ test('partial edits retain actual field line offsets for legacy separator layout
   assert.equal(fields.editableSceneVersionLineOffsets(next).prose, 5);
 });
 
-for (const readingMode of [true, false]) {
-  test(`scene-row keyboard shortcuts leave child controls usable (${readingMode ? 'manuscript' : 'chapter'})`, () => {
-    const h = harness(); let toggles = 0;
-    const card = h.mount(h.prose, h.proseProps({ readingMode, onToggleCollapsed: () => toggles++ }));
-    const row = card.find(node => node.props?.role === 'button');
-    const currentTarget = {}, child = {};
-    let prevented = false;
-    row.props.onKeyDown({ key: 'Enter', target: child, currentTarget, preventDefault() { prevented = true; } });
-    assert.equal(toggles, 0);
-    assert.equal(prevented, false);
-    row.props.onKeyDown({ key: 'Enter', target: currentTarget, currentTarget, preventDefault() { prevented = true; } });
-    assert.equal(toggles, 1);
-    assert.equal(prevented, true);
-  });
-}
+test('scene-row keyboard shortcuts leave child controls usable', () => {
+  const h = harness(); let toggles = 0;
+  const card = h.mount(h.prose, h.proseProps({ onToggleCollapsed: () => toggles++ }));
+  const row = card.find(node => node.props?.role === 'button');
+  const currentTarget = {}, child = {};
+  let prevented = false;
+  row.props.onKeyDown({ key: 'Enter', target: child, currentTarget, preventDefault() { prevented = true; } });
+  assert.equal(toggles, 0);
+  assert.equal(prevented, false);
+  row.props.onKeyDown({ key: 'Enter', target: currentTarget, currentTarget, preventDefault() { prevented = true; } });
+  assert.equal(toggles, 1);
+  assert.equal(prevented, true);
+});

@@ -1,9 +1,7 @@
 /** Ableitet aus einem Chapter + allen Szenen/Versionen genau die Daten, die
  *  eine Manuskript-Ansicht pro Szene braucht (effektive Version, Ausformu-
- *  lierung, Wortzahl). Ursprünglich inline in ChaptersPage — hierher
- *  ausgelagert, damit ManuscriptView (das ganze Buch als durchgehender
- *  Lesefluss) dieselbe Herleitung nutzt statt
- *  sie ein zweites Mal zu schreiben und beide Stellen driften zu lassen. */
+ *  lierung, Wortzahl). Eine Stelle
+ *  für alle Ansichten, damit die Herleitungen nicht auseinanderlaufen. */
 
 import type { Entity } from "../types";
 import { extractProse, wordCount } from "./sceneVersion";

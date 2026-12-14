@@ -186,7 +186,7 @@ Images live in an external pool folder chosen in the settings. Entities store sh
 
 ### Navigation
 
-The sidebar opens Story, Schreiben, Timeline, Charaktere, Orte, Konzepte, Glossar, Bilder and Verlauf. Manuskript and Kapitel are grouped under "Weitere Ansichten". The header provides back and forward navigation across views. The Kontext tab has its own navigation history for following links between entries.
+The sidebar opens Story, Schreiben, Timeline, Charaktere, Orte, Konzepte, Glossar, Bilder and Verlauf. Manuskript sits under "Weitere Ansichten". The header provides back and forward navigation across views. The Kontext tab has its own navigation history for following links between entries.
 
 `WritingDesk` is the main writing screen, with a chapter and scene outline beside the editor. The outline can follow timeline order or chapter order. Scenes and chapters belong to the outline and open in place; other texts opened in the editor get an entry below "Schreiben" in the sidebar (`ui/src/lib/deskEntry.ts`).
 
