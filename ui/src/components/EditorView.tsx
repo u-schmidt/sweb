@@ -1,12 +1,11 @@
 import type { LocalSearchState, TextMatchTarget } from "../lib/textSearch";
 import { useTranslation } from "react-i18next";
 /** EditorView — eingebettete Editor-Sicht (ersetzt den Hauptbereich), damit das
- *  globale Chat-Panel rechts sichtbar bleibt. Bearbeitet generisch den Body
- *  einer Entität (Character/Location/Concept/Chapter-Notizen/world-lore) als
- *  einen rohen Text-Block — AUSSER bei Scene-Versionen mit erkennbarer
- *  Beats/Ausformulierung/Notizen-Struktur: dafür zeigt SceneVersionFields nur
- *  die Prosa, Beats und Notizen sind Tabs der Seitenleiste (SceneFieldTab). Body/Autosave/Speicher-Status bleiben in
- *  beiden Fällen identisch — nur die Editier-Oberfläche unterscheidet sich.
+ *  globale Chat-Panel rechts sichtbar bleibt. Bearbeitet den Body einer
+ *  Entität (Szene, Charakter, Ort, Konzept, Kapitel-Notizen, Dokument) als
+ *  einen Text. Eine Szene hat dazu "Neu schreiben" und das Teilen an
+ *  Trennlinien (SceneTextEditor) sowie Beats und Notizen als Tabs der
+ *  Seitenleiste (SceneFieldTab), die eigene Dateien und Entwürfe haben.
  *
  *  Autosave, Obsidian-Stil (wie MarkdownEditor): Änderungen werden nach einer
  *  kurzen Schreibpause automatisch gespeichert; Schließen/Zurück speichert
@@ -29,9 +28,10 @@ import { editorDraftStore, type DraftStatus } from "../lib/draftStore";
 import { editorDraftKey } from "../lib/editorDraft";
 import { CommandError, draftErrorMessage } from "../lib/commandError";
 import { resolveEditorEntity } from "../lib/editorEntity";
-import { editableSceneVersionParts, editableSceneVersionLineOffsets, replaceSceneVersionField } from "../lib/sceneVersion";
+import { hiddenLead, scenePartKey } from "../lib/sceneText";
+import { useSideTextDraft } from "../hooks/useSceneTexts";
 import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from "./CodeMirrorEditor";
-import SceneVersionFields from "./SceneVersionFields";
+import SceneTextEditor from "./SceneTextEditor";
 import { useSceneContextRailTabs } from "./SceneContextRail";
 import SceneFieldTab from "./SceneFieldTab";
 import EntityOverview from "./EntityOverview";
@@ -109,20 +109,18 @@ function BoundEditorView({
   initialSelection,
   onSelectionChange,
 }: Props) {
-  const { entity, displayTitle, bodyKey } = resolveEditorEntity(entities, entityId);
+  const { entity, displayTitle } = resolveEditorEntity(entities, entityId);
+  const scene = entity?.type === "scene" ? entity : null;
   const { t, i18n } = useTranslation();
-  const initialRevision = revisions[bodyKey] ?? null;
-  const initialBody = entity ? bodies[bodyKey] ?? "" : "";
-  const entityFrontmatterLines = entity ? frontmatterLines[bodyKey] ?? 0 : 0;
+  const initialRevision = revisions[entityId] ?? null;
+  const initialBody = entity ? bodies[entityId] ?? "" : "";
+  const entityFrontmatterLines = entity ? frontmatterLines[entityId] ?? 0 : 0;
 
   const [draft] = useState(() => editorDraftStore.open(storyPath, entityId, initialBody, initialRevision));
   const [snapshot, setSnapshot] = useState(() => draft.snapshot());
   const { body, status, error, externalChange, recoveryError } = snapshot;
-  // The blank line that conventionally follows the frontmatter is file layout,
-  // not text: the plain editor hides it and puts it back on every change, so
-  // documents don't open with an empty first line and the file stays as it was.
-  const hiddenLead = body.startsWith("\r\n") ? "\r\n" : body.startsWith("\n") ? "\n" : "";
-  const structuredResetKey = snapshot.resetVersion;
+  const lead = hiddenLead(body);
+  const text = body.slice(lead.length);
   // Remembered across texts (see lib/editorMode.ts).
   const [mode, setModeState] = useState<EditorMode>(() => storedEditorMode(entity?.type));
   const [localSearch, setLocalSearch] = useState<LocalSearchState>();
@@ -142,7 +140,7 @@ function BoundEditorView({
     if (next === mode) return;
     if (mode === "edit") {
       const current = editorRef.current?.getSearch();
-      const search: LocalSearchState | undefined = current && { ...current, field: sceneVersionParts ? "prose" : "body" };
+      const search: LocalSearchState | undefined = current && { ...current, field: scene ? "prose" : "body" };
       setLocalSearch(search);
       setReadingSearchOpen(!!search);
     } else if (next === "edit") {
@@ -214,16 +212,16 @@ function BoundEditorView({
   useEffect(() => {
     draft.configure(async (currentBody, expectedRevision) => {
       if (!entity) throw { code: "entity_not_found", id: entityId };
-      if (!expectedRevision) throw { code: "revision_missing" };
+      if (expectedRevision === null) throw { code: "revision_missing" };
       const receipt = await invoke<{ modified_at: string; revision: string }>("update_entity_body", { path: storyPath, entity, body: currentBody, expectedRevision });
-      onContentSaved(storyPath, bodyKey, currentBody, receipt.modified_at, receipt.revision);
+      onContentSaved(storyPath, entityId, currentBody, receipt.modified_at, receipt.revision);
       return receipt.revision;
     });
-  }, [draft, entity, entityId, storyPath, bodyKey, onContentSaved]);
+  }, [draft, entity, entityId, storyPath, onContentSaved]);
 
   useEffect(() => { draft.observe(initialBody, initialRevision); }, [draft, initialBody, initialRevision]);
 
-  function handleChange(value: string) { draft.edit(value); }
+  function handleChange(value: string) { draft.edit(lead + value); }
   function flushSave() { return draft.flush(); }
   function adoptExternalChange() { draft.adoptExternal(); }
   function dismissExternalChange() { draft.keepLocal(); }
@@ -252,22 +250,11 @@ function BoundEditorView({
     }
   }
 
-  // Nur für Scene-Versionen relevant: liefert null (→ Fallback auf den
-  // rohen Editor unten), wenn der Body nicht der erwarteten
-  // Beats/Ausformulierung(/Notizen)-Struktur folgt. Felder zeigen den gemeinsamen
-  // Entwurf, einschließlich Änderungen aus anderen Ansichten.
-  const sceneVersionParts = useMemo(() => {
-    if (!entity || entity.type !== "scene-version") return null;
-    return editableSceneVersionParts(body);
-  }, [body, entity?.type]);
-
-  // Seitenleisten-Tabs (Kontext/Pfad) nur bei einer Scene-Version mit
-  // erkannter Struktur. Beide
-  // Hooks müssen unbedingt (vor jedem Return) aufgerufen werden; `sceneId:
-  // null` lässt useSceneContextRailTabs bewusst leer zurückkehren.
-  const contextSceneId = sceneVersionParts && entity?.scene ? entity.scene : null;
+  // Seitenleisten-Tabs (Kontext/Pfad) nur bei einer Szene. Die Hooks müssen
+  // unbedingt (vor jedem Return) aufgerufen werden; `sceneId: null` lässt
+  // useSceneContextRailTabs bewusst leer zurückkehren.
   const railTabs = useSceneContextRailTabs({
-    sceneId: contextSceneId,
+    sceneId: scene?.id ?? null,
     entities,
     edges,
     bodies,
@@ -276,71 +263,70 @@ function BoundEditorView({
     onReload,
     onNavigateToEntity,
   });
-  // Beats und Notizen leben neben der Prosa in der Seitenleiste.
-  const hasSceneFields = sceneVersionParts !== null;
-  const panelTabs = useMemo<SidePanelTab[]>(() => hasSceneFields
+  // Beats und Notizen leben neben dem Text in der Seitenleiste.
+  const sideText = { storyPath, scene, bodies, revisions, onReload, onContentSaved };
+  const { draft: beatsDraft } = useSideTextDraft({ ...sideText, part: "beats" });
+  const { draft: notesDraft } = useSideTextDraft({ ...sideText, part: "notes" });
+  const isScene = scene !== null;
+  const beatsLines = frontmatterLines[scenePartKey(entityId, "beats")] ?? 0;
+  const notesLines = frontmatterLines[scenePartKey(entityId, "notes")] ?? 0;
+  const panelTabs = useMemo<SidePanelTab[]>(() => isScene
     ? [
         ...railTabs,
-        { id: "beats", label: t("editor.beats"), icon: ListOrdered, render: () => <SceneFieldTab key="beats" field="beats" draft={draft} frontmatterLines={entityFrontmatterLines} /> },
-        { id: "notes", label: t("editor.notes"), icon: StickyNote, render: () => <SceneFieldTab key="notes" field="notes" draft={draft} frontmatterLines={entityFrontmatterLines} /> },
+        { id: "beats", label: t("editor.beats"), icon: ListOrdered, render: () => <SceneFieldTab key="beats" field="beats" draft={beatsDraft} frontmatterLines={beatsLines} /> },
+        { id: "notes", label: t("editor.notes"), icon: StickyNote, render: () => <SceneFieldTab key="notes" field="notes" draft={notesDraft} frontmatterLines={notesLines} /> },
       ]
     : railTabs,
-  [hasSceneFields, railTabs, draft, entityFrontmatterLines, t]);
+  [isScene, railTabs, beatsDraft, notesDraft, beatsLines, notesLines, t]);
   usePublishSidePanelTabs("editor-scene-context", panelTabs);
 
-  // "Neu schreiben": der bisherige Text bleibt in der Ausformulierung zum
-  // Umschreiben und Kürzen stehen; eine unveränderte Kopie kommt oben in die
+  // "Neu schreiben": der bisherige Text bleibt im Editor zum Umschreiben
+  // und Kürzen stehen; eine unveränderte Kopie kommt oben in die
   // Notizen und wird daneben gezeigt. Nichts geht verloren.
   function startRewrite() {
-    const current = draft.snapshot().body;
-    const parts = editableSceneVersionParts(current);
-    if (!parts || !parts.prose.trim()) return;
+    const current = draft.snapshot().body.trim();
+    if (!current) return;
     const date = new Date().toLocaleDateString("de-DE");
-    const oldVersion = `### Alte Fassung (${date})\n\n${parts.prose.trim()}`;
-    const notes = parts.notes.trim() ? `${oldVersion}\n\n${parts.notes}` : oldVersion;
-    const next = replaceSceneVersionField(current, "notes", notes);
-    if (next === null) return;
-    draft.edit(next);
+    const oldVersion = `### Alte Fassung (${date})\n\n${current}`;
+    const notes = notesDraft.snapshot().body;
+    const lead = hiddenLead(notes);
+    notesDraft.edit(lead + (notes.trim() ? `${oldVersion}\n\n${notes.slice(lead.length)}` : oldVersion));
     requestSidePanelTab("notes");
   }
 
-  // The preview shows what a reader gets: for a scene only its prose, for a
-  // chapter its scenes (see ChapterReading).
-  const previewText = sceneVersionParts?.prose ?? body;
-
-  const parentScene = entity?.type === "scene-version" ? entities.find((e) => e.type === "scene" && e.id === entity.scene) : undefined;
   const characters = entities.filter((e) => e.type === "character");
 
-  function startSplit(marker: number, words: number, prose: string) {
+  function startSplit(marker: number, words: number, shownText: string) {
     if (split?.busy || draft.snapshot().body !== body
-        || sceneVersionParts?.prose.replace(/\r\n?/g, "\n") !== prose) return;
+        || text.replace(/\r\n?/g, "\n") !== shownText) return;
     setSplit({
       marker, words, sourceBody: body, revision: draft.savedRevisionFor(body),
-      title: "", focus: parentScene?.focus ?? "", busy: false, error: null,
+      title: "", focus: scene?.focus ?? "", busy: false, error: null,
     });
   }
 
   // Teilen ersetzt Dateien: erst den Text sichern, dann einen Sicherungspunkt;
   // scheitert eins davon, wird nichts geteilt.
   async function confirmSplit() {
-    if (!split || !entity || !parentScene || !split.title.trim() || split.busy) return;
+    if (!split || !scene || !split.title.trim() || split.busy) return;
     setSplit({ ...split, busy: true, error: null });
     try {
       if (draft.snapshot().body !== split.sourceBody) throw new Error(t("editor.splitSourceChanged"));
-      if (!await draft.flush()) throw new Error(t("editor.splitFailed"));
+      // The new scene gets a copy of the beats, so they go to disk as well.
+      if (!await draft.flush() || !await beatsDraft.flush()) throw new Error(t("editor.splitFailed"));
       const expectedRevision = draft.savedRevisionFor(split.sourceBody);
       if (!expectedRevision || (split.revision !== null && split.revision !== expectedRevision)) {
         throw new Error(t("editor.splitSourceChanged"));
       }
       try {
-        await invoke("git_checkpoint", { path: storyPath, message: `Vor dem Teilen der Szene „${parentScene.title}“` });
+        await invoke("git_checkpoint", { path: storyPath, message: `Vor dem Teilen der Szene „${scene.title}“` });
       } catch (e) {
         throw new Error(t("editor.splitCheckpointFailed", { detail: String(e) }));
       }
       if (draft.savedRevisionFor(split.sourceBody) !== expectedRevision) throw new Error(t("editor.splitSourceChanged"));
-      const newId = splitSceneId(parentScene.id, split.title, entities.map((e) => e.id));
+      const newId = splitSceneId(scene.id, split.title, entities.map((e) => e.id));
       await invoke("split_scene", {
-        path: storyPath, sceneId: parentScene.id, versionId: entity.id, marker: split.marker,
+        path: storyPath, sceneId: scene.id, marker: split.marker,
         expectedRevision, newId, title: split.title.trim(), focus: split.focus,
       });
       setSplit(null);
@@ -379,13 +365,13 @@ function BoundEditorView({
         <div className="flex items-center border border-line-strong rounded overflow-hidden shrink-0">
           <button
             onClick={() => setMode("edit")}
-            title={t(entity?.type === "scene-version" ? "nav.editor" : "markdownEditor.edit")}
+            title={t(scene ? "nav.editor" : "markdownEditor.edit")}
             aria-pressed={mode === "edit"}
             className={`px-2 py-1 text-xs inline-flex items-center gap-1 ${
               mode === "edit" ? "bg-surface-2 text-ink" : "text-ink-muted hover:text-ink-secondary"
             }`}
           >
-            <Pencil size={11} /> {t(entity?.type === "scene-version" ? "nav.editor" : "markdownEditor.edit")}
+            <Pencil size={11} /> {t(scene ? "nav.editor" : "markdownEditor.edit")}
           </button>
           <button
             onClick={() => setMode("preview")}
@@ -509,20 +495,15 @@ function BoundEditorView({
           `p-6` matcht das Padding der anderen Content-Spalten (siehe z.B.
           CharactersPage) — ohne eigenes Padding klebten die Boxen direkt an
           Sidebar-/Fensterkante, kaum auffällig beim alten Ein-Box-Editor,
-          aber deutlich sichtbar seit SceneVersionFields dort umrandete
-          Boxen zeigt. */}
+          aber deutlich sichtbar an der umrandeten Box von SceneTextEditor. */}
       {mode === "edit" ? (
         <div className="flex-1 min-h-0 w-full flex">
           <div className="flex-1 min-h-0 flex p-6">
             <div className="w-full max-w-3xl h-full">
-              {sceneVersionParts ? (
-                <SceneVersionFields
-                  initialParts={sceneVersionParts}
-                  resetKey={structuredResetKey}
-                  onFieldChange={(field, value) => {
-                    const next = replaceSceneVersionField(draft.snapshot().body, field, value);
-                    if (next !== null) draft.edit(next);
-                  }}
+              {scene ? (
+                <SceneTextEditor
+                  value={text}
+                  onChange={handleChange}
                   initialScrollAnchor={initialScrollAnchor}
                   onScrollAnchorChange={onScrollAnchorChange}
                   localSearch={searchToOpen}
@@ -530,16 +511,16 @@ function BoundEditorView({
                   onSearchOpenChange={setEditorSearchOpen}
                   initialSelection={initialSelection}
                   onSelectionChange={onSelectionChange}
-                  firstLineOffset={entityFrontmatterLines + (editableSceneVersionLineOffsets(body)?.prose ?? 0)}
+                  firstLineOffset={entityFrontmatterLines + (lead ? 1 : 0)}
                   onRewrite={startRewrite}
-                  onSplitMarker={parentScene ? startSplit : undefined}
+                  onSplitMarker={startSplit}
                 />
               ) : (
                 <CodeMirrorEditor
                   ref={editorRef}
                   onSearchOpenChange={setEditorSearchOpen}
-                  value={body.slice(hiddenLead.length)}
-                  onChange={(value) => handleChange(hiddenLead + value)}
+                  value={text}
+                  onChange={handleChange}
                   autoFocus
                   className="h-full w-full"
                   placeholder={t("markdownEditor.placeholder")}
@@ -548,7 +529,7 @@ function BoundEditorView({
                   localSearch={searchToOpen}
                   initialSelection={initialSelection}
                   onSelectionChange={onSelectionChange}
-                  firstLineOffset={entityFrontmatterLines + (hiddenLead ? 1 : 0)}
+                  firstLineOffset={entityFrontmatterLines + (lead ? 1 : 0)}
                 />
               )}
             </div>
@@ -574,10 +555,9 @@ function BoundEditorView({
               storyPath={storyPath}
               onReload={onReload}
               onNavigateToEntity={onNavigateToEntity}
-              versionBody={body}
-              versionParts={sceneVersionParts}
+              sceneTexts={{ text: body, beats: beatsDraft.snapshot().body, notes: notesDraft.snapshot().body }}
             /> : entity.type === "chapter" ? <ChapterReading chapter={entity} entities={entities} bodies={bodies} onWrite={onWrite} />
-              : previewText.trim() ? <div data-search-field={sceneVersionParts ? "prose" : "body"}>{renderMarkdown(previewText)}</div> : <p className="text-ink-faint">{t("markdownEditor.emptyPreview")}</p>}
+              : body.trim() ? <div data-search-field={scene ? "prose" : "body"}>{renderMarkdown(body)}</div> : <p className="text-ink-faint">{t("markdownEditor.emptyPreview")}</p>}
           </div>
         </ReadingSearch>
       )}

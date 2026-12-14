@@ -26,22 +26,20 @@ import { ChevronDown, ChevronRight, Star, Edit3, Pencil, MoreHorizontal, Scissor
 import type { Entity } from "../types";
 import CodeMirrorEditor from "./CodeMirrorEditor";
 import { renderMarkdown } from "../lib/markdown";
-import { extractProse, editableSceneVersionParts } from "../lib/sceneVersion";
+import { hiddenLead } from "../lib/sceneText";
 
 
 
 export default function ManuscriptSceneCard(props: Parameters<typeof BoundManuscriptSceneCard>[0]) {
-  return <BoundManuscriptSceneCard key={JSON.stringify([props.storyPath, props.scene.id, props.effectiveVersion?.id])} {...props} />;
+  return <BoundManuscriptSceneCard key={JSON.stringify([props.storyPath, props.scene.id])} {...props} />;
 }
 
 function BoundManuscriptSceneCard({
   scene: s,
-  sceneVersions,
-  effectiveVersion,
   isCollapsed,
   onToggleCollapsed,
   focusName,
-  rawBody,
+  body,
   revision,
   storyPath,
   onReload,
@@ -50,12 +48,10 @@ function BoundManuscriptSceneCard({
   chapterActions,
 }: {
   scene: Entity;
-  sceneVersions: Entity[];
-  effectiveVersion: Entity | null;
   isCollapsed: boolean;
   onToggleCollapsed: () => void;
   focusName: string | null;
-  rawBody: string;
+  body: string;
   revision: string | null;
   storyPath: string;
   onReload: () => Promise<void>;
@@ -69,17 +65,12 @@ function BoundManuscriptSceneCard({
     removeFromChapter: (() => void) | null;
   };
 }) {
-  const { draft: sharedDraft, snapshot, editField } = useEntityDraft({ storyPath, entityKey: `${s.id}::${effectiveVersion?.id ?? ""}`, entity: effectiveVersion, body: rawBody, revision, onReload });
+  const { draft: sharedDraft, snapshot } = useEntityDraft({ storyPath, entityKey: s.id, entity: s, body, revision, onReload });
   const { t } = useTranslation();
-  // `null` = Body folgt nicht der Beats/Ausformulierung-Konvention (siehe
-  // splitSceneVersionBody) — dann bleibt es beim reinen Lesen + Verweis auf
-  // den vollen Editor, statt einen Body zu erraten/zu verstümmeln.
-  const parts = effectiveVersion ? editableSceneVersionParts(snapshot.body) : null;
-  const canEditInline = !!parts;
-  const staticProse = parts ? parts.prose : extractProse(snapshot.body);
+  const lead = hiddenLead(snapshot.body);
+  const draft = snapshot.body.slice(lead.length);
 
   const [editing, setEditing] = useState(false);
-  const draft = staticProse;
 
   // Drei-Punkte-Menü (siehe Datei-Kommentar). Eigenes,
   // schlichtes Menü statt des generischen Dropdown.tsx, weil das eine
@@ -101,14 +92,9 @@ function BoundManuscriptSceneCard({
     fn?.();
   }
 
-  function handleChange(value: string) { editField("prose", value); }
+  function handleChange(value: string) { sharedDraft.edit(lead + value); }
 
-  const proseBody = !effectiveVersion ? (
-    <p className="text-xs text-ink-faint italic">
-      {t(sceneVersions.length === 0 ? "manuscriptCard.noVersions" : "manuscriptCard.noProse")}
-    </p>
-  ) : canEditInline ? (
-    editing ? (
+  const proseBody = editing ? (
       <>
         <CodeMirrorEditor
           compact
@@ -150,12 +136,7 @@ function BoundManuscriptSceneCard({
           </p>
         )}
       </div>
-    )
-  ) : staticProse ? (
-    <div className="text-sm text-ink-secondary leading-relaxed">{renderMarkdown(staticProse)}</div>
-  ) : (
-    <p className="text-xs text-ink-faint italic">{t("manuscriptCard.noProse")}</p>
-  );
+    );
 
   return (
     // `scroll-mt-12`: Ausgleich für den sticky Kapitel-Header (siehe
@@ -200,29 +181,22 @@ function BoundManuscriptSceneCard({
         >
           {s.title}
         </button>
-        {(effectiveVersion || chapterActions) && (
-          // Beide Icons in EINEM rechtsgeschobenen Container statt ml-auto
-          // auf "welches auch immer zuletzt gerendert wird" zu setzen — sonst
-          // rutscht die Gruppe je nachdem, ob effectiveVersion/chapterActions
-          // gerade vorhanden sind, an unterschiedliche Stellen (sah bei
-          // eingeklappten Szenen mit wechselnd langen Titeln inkonsistent
-          // aus). So stehen beide Icons in jeder Zeile am selben rechten Rand.
-          // onClick hier stoppt die Propagation fürs ganze Cluster (inkl.
-          // Dropdown-Menü) auf einmal, statt an jedem der Menüpunkte
-          // einzeln -- die Zeile selbst togglet jetzt Ein-/Ausklappen.
+        {/* Beide Icons in EINEM rechtsgeschobenen Container, damit sie in
+            jeder Zeile am selben rechten Rand stehen. onClick
+            hier stoppt die Propagation fürs ganze Cluster (inkl.
+          Dropdown-Menü) auf einmal, statt an jedem der Menüpunkte
+          einzeln -- die Zeile selbst togglet Ein-/Ausklappen. */}
           <div
             onClick={(e) => e.stopPropagation()}
             className="ml-auto flex items-center gap-1 shrink-0">
-            {effectiveVersion && (
               <button
-                onClick={() => onOpenEditor?.(`${s.id}::${effectiveVersion.id}`)}
-                title={t("manuscriptCard.writeSceneVersion", { title: s.title, version: effectiveVersion.label || effectiveVersion.id })}
+                onClick={() => onOpenEditor?.(s.id)}
+                title={t("manuscriptCard.writeScene", { title: s.title })}
                 aria-label={t("manuscriptCard.writeScene", { title: s.title })}
                 className="inline-flex items-center gap-1 text-ink-secondary hover:text-ink px-2 py-1 rounded border border-line hover:bg-surface-2 focus-visible:outline focus-visible:outline-2"
               >
                 <Edit3 size={12} /> {t("nav.editor")}
               </button>
-            )}
             {chapterActions && (
               <div ref={menuRef} className="relative">
                 <button
@@ -278,7 +252,6 @@ function BoundManuscriptSceneCard({
               </div>
             )}
           </div>
-        )}
       </div>
       {!isCollapsed && <div className="pb-1">{proseBody}</div>}
       <DraftFeedback draft={sharedDraft} snapshot={snapshot} showSaved={editing && !isCollapsed} />

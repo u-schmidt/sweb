@@ -10,9 +10,7 @@ import { useTranslation } from "react-i18next";
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { sceneSummary } from "../lib/sceneSummary";
 import { renderMarkdown } from "../lib/markdown";
-import { sceneWritingTarget } from "../lib/writingTarget";
 import { invoke, convertFileSrc } from "../runtime/tauri";
 import { useImagePool } from "../hooks/useImagePool";
 import { FramedImage } from "./ImageFrame";
@@ -92,7 +90,6 @@ interface Props {
   // (derselbe State, den auch Szenen/Charaktere/Orte lesen).
   entities: Entity[];
   edges: Edge[];
-  bodies: Record<string, string>;
   // Wird nach jeder Änderung aufgerufen, damit der zentrale `story`-State in
   // App.tsx (den Story-/Szenen-/Charaktere-/Orte-Views lesen) mitzieht. Ohne
   // das bliebe der App-State veraltet, wenn hier ein Event geändert wird.
@@ -141,7 +138,7 @@ interface Thumb {
   inherited: boolean;
 }
 
-export default function TimelinePage({ storyPath, storySlug, entities, edges, bodies, onReload, onNavigateToEntity, onOpenEditor, onFocusChange, initialSelectedId, focusRequestId, onConsumeFocusRequest, reloadSignal, imagePoolPath, onImagePoolLoading }: Props) {
+export default function TimelinePage({ storyPath, storySlug, entities, edges, onReload, onNavigateToEntity, onOpenEditor, onFocusChange, initialSelectedId, focusRequestId, onConsumeFocusRequest, reloadSignal, imagePoolPath, onImagePoolLoading }: Props) {
   const { t } = useTranslation();
   const [items, setItems] = useState<TimelineItem[]>([]);
   const [issues, setIssues] = useState<TimelineIssue[]>([]);
@@ -1033,9 +1030,8 @@ export default function TimelinePage({ storyPath, storySlug, entities, edges, bo
         <ScenePreview
           scene={scenePreview}
           {...scenePreviewDetails}
-          summary={sceneSummary(bodies[scenePreview.id] ?? "").trim()}
-          writingTarget={sceneWritingTarget(entities, scenePreview.id)}
-          onWrite={onOpenEditor ? (entityKey) => { onOpenEditor(entityKey); setScenePreview(null); } : undefined}
+          summary={entities.find((e) => e.type === "scene" && e.id === scenePreview.id)?.summary?.trim() ?? ""}
+          onWrite={onOpenEditor ? () => { onOpenEditor(scenePreview.id); setScenePreview(null); } : undefined}
           onClose={() => setScenePreview(null)}
           onOpen={() => {
             onNavigateToEntity?.("scenes", scenePreview.id);
@@ -1457,7 +1453,6 @@ function ScenePreview({
   focusName,
   locationName,
   characterNames,
-  writingTarget,
   onWrite,
   onClose,
   onOpen,
@@ -1467,8 +1462,7 @@ function ScenePreview({
   focusName: string | null;
   locationName: string | null;
   characterNames: string[];
-  writingTarget: ReturnType<typeof sceneWritingTarget>;
-  onWrite?: (entityKey: string) => void;
+  onWrite?: () => void;
   onClose: () => void;
   onOpen: () => void;
 }) {
@@ -1524,8 +1518,7 @@ function ScenePreview({
             <p className="text-ink-faint">{t("timeline.noSceneDetails")}</p>
           )}
         </div>
-        {!writingTarget && onWrite && <p className="shrink-0 px-4 pb-3 text-xs text-ink-muted">{t("timeline.ambiguousScene")}</p>}
-        <div className="flex shrink-0 justify-end gap-2 px-4 py-3 border-t border-line">
+                <div className="flex shrink-0 justify-end gap-2 px-4 py-3 border-t border-line">
           <button
             onClick={onOpen}
             className="text-xs border border-line-strong text-ink-secondary hover:text-ink px-3 py-1.5 rounded font-medium inline-flex items-center gap-1.5"
@@ -1533,7 +1526,7 @@ function ScenePreview({
             <ExternalLink size={12} />
             {t("timeline.sceneDetails")}
           </button>
-          {writingTarget && onWrite && <button onClick={() => onWrite(writingTarget.entityKey)} title={t("timeline.writeScene")} className="text-xs bg-ink text-surface-0 px-3 py-1.5 rounded font-medium inline-flex items-center gap-1.5 hover:opacity-90"><Pencil size={12} /> {t("nav.editor")}</button>}
+          {onWrite && <button onClick={onWrite} title={t("timeline.writeScene")} className="text-xs bg-ink text-surface-0 px-3 py-1.5 rounded font-medium inline-flex items-center gap-1.5 hover:opacity-90"><Pencil size={12} /> {t("nav.editor")}</button>}
         </div>
       </div>
     </div>

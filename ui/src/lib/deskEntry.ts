@@ -8,7 +8,7 @@ import { resolveEditorEntity } from "./editorEntity";
 
 export function isOutlineText(entities: Entity[], entityId: string): boolean {
   const type = resolveEditorEntity(entities, entityId).entity?.type;
-  return type === "scene-version" || type === "chapter";
+  return type === "scene" || type === "chapter";
 }
 
 /** The open texts to list in the sidebar, without entries that are gone. */

@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
  *  Hinzugefügt/Entfernt-Chips). Referenzierte IDs (z.B. Szenen-Charaktere)
  *  werden bewusst NICHT auf Titel aufgelöst — siehe Plan, explizit v1-Scope. */
 
-import { useState } from "react";
+import { createContext, useCallback, useContext, useState } from "react";
 import {
   ChevronDown,
   ChevronRight,
@@ -19,6 +19,8 @@ import {
   CalendarClock,
   Lightbulb,
   GitCommit,
+  ListOrdered,
+  StickyNote,
   Home,
   FileText,
   LucideIcon,
@@ -53,6 +55,8 @@ const TYPE_ICONS: Record<string, LucideIcon> = {
   chapter: Layers,
   event: CalendarClock,
   concept: Lightbulb,
+  "scene-beats": ListOrdered,
+  "scene-notes": StickyNote,
   "scene-version": GitCommit,
   story: Home,
   document: FileText,
@@ -77,6 +81,7 @@ const DIFF_FIELD_KEYS: Record<string, string> = {
   "Beziehungen": "relationships",
   "Übergeordneter Ort": "parentLocation",
   "Szene": "scene",
+  "Zusammenfassung": "summary",
   "Label": "label",
   "Genre": "genre",
   "Welt-Lore": "worldLore",
@@ -92,6 +97,15 @@ const DIFF_FIELD_KEYS: Record<string, string> = {
 
 // Auch von der Verlauf-Seite genutzt (HistoryPage.tsx); `actions` erscheint
 // rechts in der Kopfzeile des Eintrags.
+// Titel der Szenen nach ID: eine geänderte Beats- oder Notizendatei nennt nur
+// die ID ihrer Szene.
+export const SceneTitlesContext = createContext<ReadonlyMap<string, string>>(new Map());
+
+export function useChangeTitle(): (change: EntityDiff) => string {
+  const titles = useContext(SceneTitlesContext);
+  return useCallback((change) => change.title || titles.get(change.entity_id) || change.entity_id, [titles]);
+}
+
 export function EntityCard({
   change,
   onShowDiff,
@@ -104,7 +118,7 @@ export function EntityCard({
   const { t } = useTranslation();
   const Icon = TYPE_ICONS[change.entity_type] ?? FileText;
   const label = t(change.entity_type === "story" ? "nav.story" : `entity.${change.entity_type}`, { defaultValue: change.entity_type });
-  const title = change.title || change.entity_id;
+  const title = useChangeTitle()(change);
   // Bei added/removed ist genau einer der beiden Stände vorhanden (siehe
   // EntityDiff.body_before/body_after in src/diff.rs) — der Diff-Button zeigt
   // dann den kompletten Text als reine Hinzufügung/Entfernung. Explizit auf
@@ -212,6 +226,7 @@ export default function EntityDiffView({
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [diffTarget, setDiffTarget] = useState<EntityDiff | null>(null);
+  const changeTitle = useChangeTitle();
   if (changes.length === 0) return null;
 
   return (
@@ -232,13 +247,13 @@ export default function EntityDiffView({
       {open && (
         <div className="mt-1">
           {changes.map((c) => (
-            <EntityCard key={c.entity_id} change={c} onShowDiff={setDiffTarget} />
+            <EntityCard key={c.path ?? c.entity_id} change={c} onShowDiff={setDiffTarget} />
           ))}
         </div>
       )}
       {diffTarget && (
         <BodyDiffModal
-          title={diffTarget.title || diffTarget.entity_id}
+          title={changeTitle(diffTarget)}
           before={diffTarget.body_before}
           after={diffTarget.body_after}
           onClose={() => setDiffTarget(null)}

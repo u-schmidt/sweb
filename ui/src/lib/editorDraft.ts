@@ -1,6 +1,6 @@
 import type { StoryData } from "../types";
 
-/** JSON tuples avoid collisions between story paths and scene/version keys. */
+/** JSON tuples avoid collisions between story paths and text keys. */
 export function editorDraftKey(storyPath: string, entityId: string): string {
   return JSON.stringify([storyPath, entityId]);
 }

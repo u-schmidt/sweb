@@ -1,16 +1,12 @@
-/** Ableitet aus einem Chapter + allen Szenen/Versionen genau die Daten, die
- *  eine Manuskript-Ansicht pro Szene braucht (effektive Version, Ausformu-
- *  lierung, Wortzahl). Eine Stelle
- *  für alle Ansichten, damit die Herleitungen nicht auseinanderlaufen. */
+/** Leitet aus einem Kapitel und allen Szenen die Daten ab, die eine Ansicht pro
+ *  Szene braucht (Text, Wortzahl). Eine Stelle für alle Ansichten, damit die
+ *  Herleitungen nicht auseinanderlaufen. */
 
 import type { Entity } from "../types";
-import { extractProse, wordCount } from "./sceneVersion";
+import { wordCount } from "./sceneText";
 
 export interface ManuscriptEntry {
   scene: Entity;
-  sceneVersions: Entity[];
-  selectedVersion: Entity | null;
-  effectiveVersion: Entity | null;
   prose: string;
   words: number;
 }
@@ -27,19 +23,9 @@ export function resolveChapterScenes(chapter: Entity, allScenes: Entity[]): Enti
   return [...ordered, ...extra];
 }
 
-// Für jede Szene die effektive Version (die ausgewählte, sonst die erste
-// vorhandene als Fallback — damit das Kapitel trotzdem durchgängig lesbar
-// bleibt) + deren Ausformulierung + Wortzahl.
-export function buildManuscript(
-  scenes: Entity[],
-  allVersions: Entity[],
-  bodies: Record<string, string>
-): ManuscriptEntry[] {
-  return scenes.map((s) => {
-    const sceneVersions = allVersions.filter((v) => v.scene === s.id);
-    const selectedVersion = sceneVersions.find((v) => v.id === s["selected-version"]) ?? null;
-    const effectiveVersion = selectedVersion ?? sceneVersions[0] ?? null;
-    const prose = effectiveVersion ? extractProse(bodies[`${s.id}::${effectiveVersion.id}`] ?? "") : "";
-    return { scene: s, sceneVersions, selectedVersion, effectiveVersion, prose, words: wordCount(prose) };
+export function buildManuscript(scenes: Entity[], bodies: Record<string, string>): ManuscriptEntry[] {
+  return scenes.map((scene) => {
+    const prose = (bodies[scene.id] ?? "").trim();
+    return { scene, prose, words: wordCount(prose) };
   });
 }

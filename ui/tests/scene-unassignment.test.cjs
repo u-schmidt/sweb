@@ -24,7 +24,7 @@ function harness(writeOverride, reloadOverride) {
     { type: 'chapter', id: 'one', title: 'One', order: ['a', 'b'] },
     { type: 'scene', id: 'a', title: 'A', chapter: 'one', event: 'arrival' },
     { type: 'scene', id: 'b', title: 'B', chapter: 'one' },
-    { type: 'scene-version', id: 'v1', scene: 'a', title: 'Text' },
+    { type: 'scene-notes', id: 'a::notes', scene: 'a', title: 'Text' },
   ];
   const react = {
     useState(initial) {
@@ -38,11 +38,11 @@ function harness(writeOverride, reloadOverride) {
       return slots[at];
     },
   };
-  const fields = load('lib/sceneVersion.ts');
+  const fields = load('lib/sceneText.ts');
   const { useSceneUnassignment } = load('hooks/useSceneUnassignment.ts', {
     react,
     'react-i18next': { useTranslation: () => ({ t: key => key }) },
-    '../lib/manuscriptChapter': load('lib/manuscriptChapter.ts', { './sceneVersion': fields }),
+    '../lib/manuscriptChapter': load('lib/manuscriptChapter.ts', { './sceneText': fields }),
     '../lib/outlineMove': load('lib/outlineMove.ts', { './slugify': load('lib/slugify.ts') }),
     '../lib/metadataSave': load('lib/metadataSave.ts'),
     '../runtime/tauri': { invoke: async (command, args) => {
@@ -75,7 +75,7 @@ test('remove and undo write only metadata and preserve edits made after removal'
   assert.equal(h.scene().event, 'arrival');
   assert.equal(h.render().pendingUndo, null);
   assert.equal(h.writes.length, 2);
-  assert.ok(h.writes.every(w => w.updates.every(u => !('body' in u) && u.entity.type !== 'scene-version')));
+  assert.ok(h.writes.every(w => w.updates.every(u => !('body' in u) && u.entity.type !== 'scene-notes')));
 });
 
 test('each batch entry carries the entity it was planned from', async () => {

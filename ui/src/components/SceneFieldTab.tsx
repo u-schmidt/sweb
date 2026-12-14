@@ -1,47 +1,48 @@
 import { useTranslation } from "react-i18next";
-/** Beats oder Notizen einer Szene als Tab der Seitenleiste, neben der Prosa.
+/** Beats oder Notizen einer Szene als Tab der Seitenleiste, neben dem Text.
  *  Beides ist Arbeitsmaterial: Beats der Plan, Notizen die Ablage für
  *  herausgenommene Passagen und alte Fassungen. Man holt es dazu, wenn man es
  *  braucht, und sieht es dann gleichzeitig mit dem Text. Wie die übrige
  *  Seitenleiste öffnet der Tab zum Lesen; der Stift schaltet auf Bearbeiten.
  *
- *  Liest und schreibt denselben Entwurf wie der Editor (EditorDraft), nur
- *  den eigenen Abschnitt; der Rest des Bodys bleibt unverändert. Abonniert
- *  den Entwurf selbst, damit der Tab-Eintrag stabil bleiben kann und nicht
- *  bei jedem Tastendruck neu veröffentlicht wird. */
+ *  Beide haben ihre eigene Datei und damit ihren eigenen Entwurf
+ *  (EditorDraft, siehe useSideTextDraft); die Datei gibt es nur, solange etwas
+ *  darin steht. Abonniert den Entwurf selbst, damit der Tab-Eintrag stabil
+ *  bleiben kann und nicht bei jedem Tastendruck neu veröffentlicht wird. */
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Eye, Pencil, Search } from "lucide-react";
 import type { EditorDraft } from "../lib/draftStore";
-import { editableSceneVersionLineOffsets, editableSceneVersionParts, hasBeats, replaceSceneVersionField } from "../lib/sceneVersion";
+import { hasBeats, hiddenLead, type SideText } from "../lib/sceneText";
 import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from "./CodeMirrorEditor";
 import { PanelMarkdown } from "./EntityProfile";
+import DraftFeedback from "./shared/DraftFeedback";
 
 // Die Seitenleiste zeigt nur den aktiven Tab; beim Tab-Wechsel wird dieser
-// hier also abgebaut. Scroll-Position und Cursor je Szene und Abschnitt überleben das hier,
-// für die Dauer der Sitzung (am Entwurf hängend, der eine Szene identifiziert).
+// hier also abgebaut. Scroll-Position und Cursor je Text überleben das hier,
+// für die Dauer der Sitzung (am Entwurf hängend, der einen Text identifiziert).
 type ViewState = { readScroll?: number; scrollAnchor?: number; selection?: Selection };
-const viewState = new WeakMap<EditorDraft, { beats: ViewState; notes: ViewState }>();
+const viewState = new WeakMap<EditorDraft, ViewState>();
 
 const TEXT = {
   beats: { none: "editor.noBeats", hint: "editor.beatsHint", search: "editor.searchBeats", placeholder: "editor.beatsPlaceholder" },
   notes: { none: "editor.noNotes", hint: "editor.notesHint", search: "editor.searchNotes", placeholder: "editor.notesPlaceholder" },
 } as const;
 
-export default function SceneFieldTab({ field, draft, frontmatterLines }: { field: "beats" | "notes"; draft: EditorDraft; frontmatterLines: number }) {
+export default function SceneFieldTab({ field, draft, frontmatterLines }: { field: SideText; draft: EditorDraft; frontmatterLines: number }) {
   const { t } = useTranslation();
   const text = TEXT[field];
-  const [body, setBody] = useState(() => draft.snapshot().body);
+  const [snapshot, setSnapshot] = useState(() => draft.snapshot());
   const [editing, setEditing] = useState(false);
   const editorRef = useRef<CodeMirrorEditorHandle>(null);
   const readRef = useRef<HTMLDivElement>(null);
   const [remembered] = useState(() => {
-    if (!viewState.has(draft)) viewState.set(draft, { beats: {}, notes: {} });
-    return viewState.get(draft)![field];
+    if (!viewState.has(draft)) viewState.set(draft, {});
+    return viewState.get(draft)!;
   });
 
   useEffect(() => {
-    const update = () => setBody(draft.snapshot().body);
+    const update = () => setSnapshot(draft.snapshot());
     const unsubscribe = draft.subscribe(update);
     update();
     return unsubscribe;
@@ -56,11 +57,9 @@ export default function SceneFieldTab({ field, draft, frontmatterLines }: { fiel
     setEditing(!editing);
   }
 
-  const parts = editableSceneVersionParts(body);
-  if (!parts) return <p className="p-4 text-xs text-ink-muted">{t(text.none)}</p>;
-  const value = parts[field];
+  const lead = hiddenLead(snapshot.body);
+  const value = snapshot.body.slice(lead.length);
   const readText = field === "beats" && !hasBeats(value) ? "" : value;
-  const offsets = editableSceneVersionLineOffsets(body);
 
   return (
     <div className="flex-1 min-h-0 flex flex-col p-3 gap-1.5">
@@ -99,20 +98,18 @@ export default function SceneFieldTab({ field, draft, frontmatterLines }: { fiel
         <CodeMirrorEditor
           ref={editorRef}
           value={value}
-          onChange={(value) => {
-            const next = replaceSceneVersionField(draft.snapshot().body, field, value);
-            if (next !== null) draft.edit(next);
-          }}
+          onChange={(value) => draft.edit(lead + value)}
           autoFocus
           placeholder={t(text.placeholder)}
           className="h-full w-full text-sm"
-          firstLineOffset={frontmatterLines + (offsets?.[field] ?? 0)}
+          firstLineOffset={frontmatterLines + (lead ? 1 : 0)}
           initialScrollAnchor={remembered.scrollAnchor}
           onScrollAnchorChange={(pos) => { remembered.scrollAnchor = pos; }}
           initialSelection={remembered.selection}
           onSelectionChange={(selection) => { remembered.selection = selection; }}
         />
       </div>}
+      {(editing || snapshot.status !== "saved") && <DraftFeedback draft={draft} snapshot={snapshot} showSaved />}
     </div>
   );
 }

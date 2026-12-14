@@ -14,18 +14,18 @@ const load = (file, deps = {}) => {
 const { isOutlineText, openSideTexts } = load('deskEntry.ts', { './editorEntity': load('editorEntity.ts') });
 const entities = [
   { type: 'scene', id: 's', title: 'Scene' },
-  { type: 'scene-version', id: 'v1', scene: 's' },
+  { type: 'scene-notes', id: 's::notes', scene: 's', title: 'Scene' },
   { type: 'chapter', id: 'one', title: 'One' },
   { type: 'character', id: 'ada', title: 'Ada' },
   { type: 'location', id: 'harbour', title: 'Harbour' },
 ];
 
 test('only scene texts and chapters belong to the outline', () => {
-  assert.deepEqual(['s::v1', 'one', 'ada', 'harbour', 'gone', 's::gone'].map(id => isOutlineText(entities, id)),
+  assert.deepEqual(['s', 'one', 'ada', 'harbour', 'gone', 's::notes'].map(id => isOutlineText(entities, id)),
     [true, true, false, false, false, false]);
 });
 
 test('the sidebar lists other open texts in order and leaves out deleted entries', () => {
-  const listed = openSideTexts(entities, ['harbour', 's::v1', 'one', 'gone', 'ada']);
+  const listed = openSideTexts(entities, ['harbour', 's', 'one', 'gone', 'ada']);
   assert.deepEqual(JSON.parse(JSON.stringify(listed)), [{ id: 'harbour', title: 'Harbour' }, { id: 'ada', title: 'Ada' }]);
 });

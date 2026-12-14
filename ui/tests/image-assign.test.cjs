@@ -28,7 +28,7 @@ test('candidates are entries that can carry images, matched on every word of the
     { type: 'character', id: 'lea', title: 'Lea Ben-Freundin' },
     { type: 'character', id: 'ben', title: 'Ben Lorenz' },
     { type: 'location', id: 'dock', title: 'Hafen Dock' },
-    { type: 'scene-version', id: 'v1', title: 'Ben am Dock (v2)', scene: 's1' },
+    { type: 'scene-notes', id: 's1::notes', title: 'Ben am Dock', scene: 's1' },
     { type: 'document', id: 'notes', title: 'Ben Notizen' },
   ];
   assert.deepEqual(plain(assignCandidates(entities, 'ben').map((e) => e.id)), ['ben', 'lea', 's1']);

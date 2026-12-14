@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { invoke } from "../runtime/tauri";
 import { editorDraftStore } from "../lib/draftStore";
-import { replaceSceneVersionField, type SceneVersionField } from "../lib/sceneVersion";
 import type { Entity } from "../types";
 
 interface Args {
@@ -11,10 +10,12 @@ interface Args {
   body: string;
   revision: string | null;
   onReload: () => Promise<void>;
+  // Writes a text that is not the body of `entity` (see useSceneTexts) and returns its new revision.
+  save?: (body: string, expectedRevision: string) => Promise<string>;
 }
 
 /** Every text surface for an identity uses the same whole-file draft and revision. */
-export function useEntityDraft({ storyPath, entityKey, entity, body, revision, onReload }: Args) {
+export function useEntityDraft({ storyPath, entityKey, entity, body, revision, onReload, save }: Args) {
   const draft = useMemo(() => editorDraftStore.open(storyPath, entityKey, body, revision), [storyPath, entityKey]);
   const [observed, setObserved] = useState(() => ({ draft, snapshot: draft.snapshot() }));
   const snapshot = observed.draft === draft ? observed.snapshot : draft.snapshot();
@@ -28,7 +29,8 @@ export function useEntityDraft({ storyPath, entityKey, entity, body, revision, o
   useEffect(() => {
     if (!entity) return;
     draft.configure(async (currentBody, expectedRevision) => {
-      if (!expectedRevision) throw { code: "revision_missing" };
+      if (expectedRevision === null) throw { code: "revision_missing" };
+      if (save) return save(currentBody, expectedRevision);
       const receipt = await invoke<{ revision: string; modified_at: string }>("update_entity_body", {
         path: storyPath, entity, body: currentBody, expectedRevision,
       });
@@ -36,14 +38,9 @@ export function useEntityDraft({ storyPath, entityKey, entity, body, revision, o
       void Promise.resolve().then(onReload).catch(() => {});
       return receipt.revision;
     });
-  }, [draft, entity, storyPath, onReload]);
+  }, [draft, entity, storyPath, onReload, save]);
   useEffect(() => { draft.observe(body, revision); }, [draft, body, revision]);
   useEffect(() => () => { void draft.flush(); }, [draft]);
 
-  function editField(field: SceneVersionField, value: string): void {
-    // Read at the event boundary: another surface may have edited since this render.
-    const next = replaceSceneVersionField(draft.snapshot().body, field, value);
-    if (next !== null) draft.edit(next);
-  }
-  return { draft, snapshot, editField };
+  return { draft, snapshot };
 }

@@ -14,13 +14,13 @@ import { invoke } from "../runtime/tauri";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
 import { STATUS_STAGES, statusStage } from "../lib/statusMeta";
 import { locationCover } from "../lib/storyImages";
-import { sceneSummary } from "../lib/sceneSummary";
 import { renderMarkdown } from "../lib/markdown";
 import CodeMirrorEditor from "./CodeMirrorEditor";
 import ImagesSection from "./ImagesSection";
 import { useImagePoolSettings } from "../hooks/imagePoolContext";
 import type { Entity, TimelineItem } from "../types";
 import { useEntityDraft } from "../hooks/useEntityDraft";
+import { useSummaryDraft } from "../hooks/useSceneTexts";
 import DraftFeedback from "./shared/DraftFeedback";
 import EntityPickerField from "./shared/EntityPickerField";
 import MultiEntityPickerField from "./shared/MultiEntityPickerField";
@@ -101,8 +101,6 @@ function withoutTitleHeading(body: string, title: string): string {
 interface SceneCardProps {
   scene: Entity;
   entities: Entity[];
-  body: string;
-  revision: string | null;
   // For the glossary document, whose entries the pickers offer.
   bodies: Record<string, string>;
   revisions: Record<string, string>;
@@ -118,8 +116,7 @@ interface SceneCardProps {
   wide?: boolean;
 }
 
-// Die Szene selbst: Kurzfassung (der Text der Szenen-Datei, nicht der
-// Version) plus die Verknüpfungen, aus denen die Karten darunter entstehen.
+// Die Szene selbst: Zusammenfassung (ein Feld der Szene) plus die Verknüpfungen, aus denen die Karten darunter entstehen.
 // Jede Auswahl speichert sofort, wie Status/Rolle in EntityQuickCard. "Nach"
 // ordnet die Szene auf der Timeline ein und rückt ihre Nachbarn mit (siehe
 // lib/timelinePlace).
@@ -127,9 +124,9 @@ export function SceneProfile(props: SceneCardProps) {
   return <BoundSceneCard key={JSON.stringify([props.storyPath, props.scene.id])} {...props} />;
 }
 
-function BoundSceneCard({ scene, entities, body, revision, bodies, revisions, storyPath, onReload, onOpen, onHop, characterColors, wide = false }: SceneCardProps) {
+function BoundSceneCard({ scene, entities, bodies, revisions, storyPath, onReload, onOpen, onHop, characterColors, wide = false }: SceneCardProps) {
   const { t } = useTranslation();
-  const { draft, snapshot } = useEntityDraft({ storyPath, entityKey: scene.id, entity: scene, body, revision, onReload });
+  const { draft, snapshot } = useSummaryDraft({ storyPath, scene, onReload });
   const pool = useImagePoolSettings();
   // The glossary shares its draft with the Glossar page, so an entry taken
   // over here leaves the glossary the same way, with the same conflict checks.
@@ -143,7 +140,7 @@ function BoundSceneCard({ scene, entities, body, revision, bodies, revisions, st
     onReload,
   });
   const parsedGlossary = useMemo(() => parseGlossary(glossary.snapshot.body), [glossary.snapshot.body]);
-  const [abstractEditing, setAbstractEditing] = useState(false);
+  const [abstractEditing, setAbstractEditing] = useState(() => snapshot.status !== "saved");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [timeline, setTimeline] = useState<TimelineItem[] | null>(null);
@@ -170,7 +167,6 @@ function BoundSceneCard({ scene, entities, body, revision, bodies, revisions, st
   // Creates a character or place under the typed name, with the same kind of
   // id as on its own page ("char-…", "loc-…"), and reloads so it can be linked.
   async function createLinked(type: "character" | "location", title: string): Promise<string> {
-    if (!await draft.flush()) throw new Error(t("sceneContext.saveDraftFirst"));
     const prefix = type === "character" ? "char" : "loc";
     const id = uniqueId(`${prefix}-${slugify(title) || type}`, entities.map((e) => e.id));
     const story = entities.find((e) => e.type === "story")?.slug ?? scene.story ?? "";
@@ -183,7 +179,6 @@ function BoundSceneCard({ scene, entities, body, revision, bodies, revisions, st
   async function promoteLinked(type: "character" | "location", key: string): Promise<string> {
     const entry = glossaryCandidates(parsedGlossary, type).find((c) => `${c.sectionIndex}:${c.itemIndex}` === key);
     if (!entry || !glossaryDoc) throw new Error(t("sceneContext.glossaryEntryGone"));
-    if (!await draft.flush()) throw new Error(t("sceneContext.saveDraftFirst"));
     if (!await glossary.draft.flush()) throw new Error(t("glossary.saveConflict"));
     const prefix = type === "character" ? "char" : "loc";
     const id = uniqueId(`${prefix}-${slugify(entry.name) || type}`, entities.map((e) => e.id));
@@ -203,8 +198,6 @@ function BoundSceneCard({ scene, entities, body, revision, bodies, revisions, st
   const createLocation = (title: string) => createLinked("location", title);
   const createCharacterLabel = (title: string) => t("sceneContext.createCharacter", { title });
   const createLocationLabel = (title: string) => t("sceneContext.createLocation", { title });
-  // The file repeats the scene title as its first heading; the card already names the scene.
-  const abstract = sceneSummary(snapshot.body);
 
   const save = (patch: Partial<Entity>) =>
     write(() => invoke("update_entity", { path: storyPath, entity: { ...scene, ...patch }, base: scene }));
@@ -274,11 +267,10 @@ function BoundSceneCard({ scene, entities, body, revision, bodies, revisions, st
       </div>
     </div>
   );
-  // Its text: the scene's summary (the text of the scene file).
   const summary = abstractEditing ? (
     <CodeMirrorEditor compact value={snapshot.body} onChange={(value) => draft.edit(value)} autoFocus className={`${wide ? "h-48 text-sm" : "h-32 text-xs"} w-full`} />
   ) : (
-    <PanelMarkdown wide={wide} text={abstract} empty={t("sceneContext.noSummary")} />
+    <PanelMarkdown wide={wide} text={snapshot.body} empty={t("sceneContext.noSummary")} />
   );
   const feedback = (
     <>

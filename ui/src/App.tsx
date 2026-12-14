@@ -6,6 +6,8 @@ import { editorDraftStore } from "./lib/draftStore";
 import { editorDraftKey, patchDraftSave, StoryLoadScope, type StorySnapshot } from "./lib/editorDraft";
 import { resolveEditorEntity } from "./lib/editorEntity";
 import { isOutlineText, openSideTexts } from "./lib/deskEntry";
+import { draftTexts, needsMigration, parseScenePart, withSceneTextIds } from "./lib/sceneText";
+import { requestSidePanelTab } from "./lib/sidePanel";
 import { FolderOpen, Plus, Loader2, RefreshCw, Search, X, PanelRight } from "lucide-react";
 import NavHistoryButtons from "./components/NavHistoryButtons";
 import { EMPTY_HISTORY, pushStation, stepBack, stepForward, type NavEntry, type NavHistory } from "./lib/navHistory";
@@ -20,7 +22,9 @@ import ManuscriptView from "./components/ManuscriptView";
 import ConceptsPage from "./components/ConceptsPage";
 import GlossaryPage from "./components/GlossaryPage";
 import SettingsPage from "./components/SettingsPage";
+import { SceneTitlesContext } from "./components/chat/EntityDiffView";
 import HistoryPage from "./components/HistoryPage";
+import MigrationPage from "./components/MigrationPage";
 import ImagesPage from "./components/ImagesPage";
 import { ImageUsageContext } from "./hooks/useImageUsage";
 import { ImageFramesContext, useStoryImageFrames } from "./hooks/useImageFrames";
@@ -105,7 +109,9 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
   }
 
   useEffect(() => {
-    if (loadedStory?.path === storyPath) editorDraftStore.restoreStory(loadedStory.path, loadedStory.data.bodies, loadedStory.data.revisions);
+    if (loadedStory?.path !== storyPath) return;
+    const texts = draftTexts(loadedStory.data);
+    editorDraftStore.restoreStory(loadedStory.path, texts.bodies, texts.revisions);
   }, [loadedStory, storyPath]);
   // Der Story-Pfad in der Sicht des Agenten (Container-Pfad, über die
   // konfigurierten agent_path_mappings umgerechnet). Wird bei jeder
@@ -216,7 +222,8 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
   }, [storyPath, story, activeEntityId]);
   function deskResumeTarget(): string | null {
     if (!story) return null;
-    const stored = window.localStorage.getItem(DESK_RESUME_KEY + (storyPath ?? ""));
+    // Older entries name a version file behind the scene.
+    const stored = window.localStorage.getItem(DESK_RESUME_KEY + (storyPath ?? ""))?.split("::")[0];
     return stored && isOutlineText(story.entities, stored) ? stored : firstDeskTarget(story.entities);
   }
 
@@ -236,19 +243,6 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
     setNavHistory((h) => pushStation(h, here(), target));
   }
 
-  // Scenes and chapters are looked at in Schreiben now: a link to one opens
-  // its overview there (a scene through the text it shows, its selected
-  // version; null without such a text).
-  function overviewKey(view: string, id: string): string | null {
-    if (!story) return null;
-    if (view === "chapters") return story.entities.some((e) => e.type === "chapter" && e.id === id) ? id : null;
-    if (view !== "scenes") return null;
-    const scene = story.entities.find((e) => e.type === "scene" && e.id === id);
-    const versions = story.entities.filter((e) => e.type === "scene-version" && e.scene === id);
-    const version = versions.find((v) => v.id === scene?.["selected-version"]) ?? versions[0];
-    return version ? `${id}::${version.id}` : null;
-  }
-
   // Opening something in a certain mode. The count tells an editor that already
   // shows it to switch as well.
   const [modeRequest, setModeRequest] = useState(0);
@@ -257,37 +251,16 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
     setModeRequest((n) => n + 1);
   }
 
-  // A scene without any text file gets an empty one, as when it is opened from
-  // the outline (see WritingDesk).
-  const creatingTextRef = useRef(false);
-  async function openSceneWithoutText(sceneId: string) {
-    if (creatingTextRef.current || !storyPath || !story?.entities.some((e) => e.type === "scene" && e.id === sceneId)) return;
-    creatingTextRef.current = true;
-    try {
-      await invoke("create_scene_version", { path: storyPath, sceneId, versionId: "v1", label: "", status: "draft" });
-      await loadStory(storyPath);
-      requestEditorMode("overview");
-      openEditor(`${sceneId}::v1`);
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      creatingTextRef.current = false;
-    }
-  }
-
   function goToEntity(view: string, id: string) {
-    const overview = overviewKey(view, id);
-    if (overview) {
-      requestEditorMode("overview", view === "chapters" ? "chapter" : undefined);
-      openEditor(overview);
+    // Scenes and chapters are looked at in Schreiben: a link to one opens its
+    // overview there. One that no longer exists has no page to fall back to.
+    if (view === "scenes" || view === "chapters") {
+      const type = view === "scenes" ? "scene" : "chapter";
+      if (!story?.entities.some((e) => e.type === type && e.id === id)) return;
+      requestEditorMode("overview", type);
+      openEditor(id);
       return;
     }
-    if (view === "scenes") {
-      void openSceneWithoutText(id);
-      return;
-    }
-    // A chapter that no longer exists has no page to fall back to.
-    if (view === "chapters") return;
     recordJump({ view, entityId: id });
     setFocusRequest({ view, id });
     setCurrentView(view);
@@ -297,15 +270,20 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
   // Verlauf (auch wenn man schon im Editor ist und zu einer weiteren
   // Entität weiterspringt, z.B. Szene -> Fokus-Charakter -> Location). Bereits
   // offene Entitäten werden nur aktiviert, nicht dupliziert; neue kommen ans
-  // Ende der Tab-Leiste (Einfügereihenfolge).
-  function openEditor(entityId: string) {
+  // Ende der Tab-Leiste (Einfügereihenfolge). Beats, Notizen und die
+  // Zusammenfassung einer Szene öffnen die Szene und zeigen sie dort.
+  function openEditor(key: string) {
+    const scenePart = parseScenePart(key);
+    const entityId = scenePart?.sceneId ?? key;
+    if (scenePart?.part === "summary") requestEditorMode("overview");
+    else if (scenePart) requestSidePanelTab(scenePart.part);
     recordJump({ view: "editor", entityId });
     setOpenEntityIds((prev) => (prev.includes(entityId) ? prev : [...prev, entityId]));
     setActiveEntityId(entityId);
     setCurrentView("editor");
   }
 
-  // Textwechsel innerhalb des Schreibtischs (Gliederung, Versionsumschalter):
+  // Textwechsel innerhalb des Schreibtischs (Gliederung):
   // keine Station im Verlauf — Szene für Szene durchzugehen soll keine
   // Zurück-Kette aufbauen.
   function switchDeskEntity(entityId: string | null) {
@@ -497,7 +475,7 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
     try {
       setError(null);
       const result = await invoke<StoryData>("load_story", { path });
-      if (loadScope.current.isCurrent(path, generation)) setLoadedStory({ path, data: result });
+      if (loadScope.current.isCurrent(path, generation)) setLoadedStory({ path, data: withSceneTextIds(result) });
     } catch (e) {
       if (loadScope.current.isCurrent(path, generation)) setError(String(e));
     } finally {
@@ -615,7 +593,7 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
     // nicht mehr raten, wo die Story liegt.
     storyPath ? `Story-Pfad: ${agentStoryPath ?? storyPath}` : null,
     editorEntity
-      ? `Offene Datei: ${editorEntity.type} "${editorResolution?.displayTitle}" (${editorResolution?.bodyKey})`
+      ? `Offene Datei: ${editorEntity.type} "${editorResolution?.displayTitle}" (${editorEntity.id})`
       : focused
         ? `Fokussierte Entität: ${focused.type} "${focused.title}" (${focused.id})`
         : null,
@@ -635,11 +613,21 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
     storyEntity ? `Story: ${storyEntity.title}` : null,
     storyPath ? t("chat.storyPath", { path: agentStoryPath ?? storyPath }) : null,
     editorEntity
-      ? t("chat.openFile", { type: editorEntity.type, title: editorResolution?.displayTitle, id: editorResolution?.bodyKey })
+      ? t("chat.openFile", { type: editorEntity.type, title: editorResolution?.displayTitle, id: editorEntity.id })
       : focused
         ? t("chat.focusedEntry", { type: focused.type, title: focused.title, id: focused.id })
         : null,
   ].filter(Boolean).join(" | ") + (shownChatImage ? `\n\n${imageContextText(shownChatImage)}` : "");
+
+  const sceneTitles = useMemo(
+    () => new Map((story?.entities ?? []).flatMap((e) => (e.type === "scene" ? [[e.id, e.title] as const] : []))),
+    [story?.entities],
+  );
+
+  // Scenes in the earlier format can be read and converted, nothing else. The
+  // history and the settings do not depend on the format.
+  const migrating = story !== null && needsMigration(story.entities);
+  const showMigration = migrating && currentView !== "settings" && currentView !== "history";
 
   return (
     <div className="h-screen overflow-hidden flex flex-col bg-surface-0 text-ink">
@@ -751,6 +739,7 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
           storyRefreshKey={story}
         />
 
+        <SceneTitlesContext.Provider value={sceneTitles}>
         <ImageUsageContext.Provider value={imageUsage}>
         <ImageFramesContext.Provider value={imageFrames}>
         <ImagePoolContext.Provider value={imagePoolContext}>
@@ -764,6 +753,17 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
             </div>
           )}
 
+          {story && showMigration && (
+            <MigrationPage
+              key={storyPath}
+              storyPath={storyPath ?? ""}
+              story={story}
+              onReload={() => loadStory(storyPath ?? "")}
+              onOpenSettings={() => navigateToView("settings")}
+            />
+          )}
+
+          {!showMigration && <>
           {story && currentView === "story" && (
             <StoryPage
               entities={story.entities}
@@ -884,6 +884,7 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
               {t("app.notImplemented", { view: currentView })}
             </div>
           )}
+          </>}
         </div>
 
         {/* Globale Seitenleiste (siehe SidePanel.tsx; innerhalb der
@@ -899,15 +900,17 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
           chatContextDetails={chatContextDetails}
           chatContext={chatContext}
           chatStoryPath={storyPath ?? ""}
+          chatBlocked={migrating ? t("migration.chatBlocked") : null}
         />
         </OpenImageInBilderContext.Provider>
         </ImagePoolContext.Provider>
         </ImageFramesContext.Provider>
         </ImageUsageContext.Provider>
+        </SceneTitlesContext.Provider>
       </div>
 
       {/* Globale Suche (Cmd/Ctrl+K) — siehe CommandPalette.tsx */}
-      {story && (
+      {story && !migrating && (
         <CommandPalette
           open={paletteOpen}
           onClose={() => setPaletteOpen(false)}

@@ -5,10 +5,8 @@ import type { Entity } from "../types";
 // as the file holds it now; a changed field that someone else changed differently since is
 // refused as `fields_changed` (see writer::merge_changes).
 
-/** Same file: ordinary ids are global, scene versions are scoped to their scene. */
 export function sameEntity(a: Entity, b: Entity): boolean {
-  if (a.type !== b.type || a.id !== b.id) return false;
-  return a.type !== "scene-version" || a.scene === b.scene;
+  return a.type === b.type && a.id === b.id;
 }
 
 /** Batch entries with the entity each was planned from, where the UI knows it. */

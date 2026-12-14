@@ -21,7 +21,7 @@ import type { TFunction } from "i18next";
 import { ChevronDown, ChevronRight, RotateCcw, Save, Undo2 } from "lucide-react";
 import { invoke } from "../runtime/tauri";
 import { editorDraftStore } from "../lib/draftStore";
-import { EntityCard, type EntityDiff } from "./chat/EntityDiffView";
+import { EntityCard, useChangeTitle, type EntityDiff } from "./chat/EntityDiffView";
 import BodyDiffModal from "./chat/BodyDiffModal";
 import { GIT_CHANGED_EVENT } from "./HistoryNavItem";
 
@@ -51,6 +51,7 @@ interface Props {
 
 export default function HistoryPage({ storyPath, refreshKey }: Props) {
   const { t, i18n } = useTranslation();
+  const changeTitle = useChangeTitle();
   const [worktree, setWorktree] = useState<WorktreeDiff | null>(null);
   const [log, setLog] = useState<LogEntry[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
@@ -133,7 +134,7 @@ export default function HistoryPage({ storyPath, refreshKey }: Props) {
     }
   }
 
-  const suggestion = useMemo(() => suggestMessage(worktree, t), [worktree, t]);
+  const suggestion = useMemo(() => suggestMessage(worktree, changeTitle, t), [worktree, changeTitle, t]);
 
   function commit() {
     void run(async () => {
@@ -153,9 +154,9 @@ export default function HistoryPage({ storyPath, refreshKey }: Props) {
         commitId,
         filePath: change.path ?? "",
         entityId: change.entity_id,
-        title: change.title,
+        title: changeTitle(change),
       });
-      return t("history.entryRestored", { title: change.title || change.entity_id });
+      return t("history.entryRestored", { title: changeTitle(change) });
     });
   }
 
@@ -337,7 +338,7 @@ export default function HistoryPage({ storyPath, refreshKey }: Props) {
 
       {diffTarget && (
         <BodyDiffModal
-          title={diffTarget.title || diffTarget.entity_id}
+          title={changeTitle(diffTarget)}
           before={diffTarget.body_before}
           after={diffTarget.body_after}
           onClose={() => setDiffTarget(null)}
@@ -389,6 +390,7 @@ function PointRow({
   onRestoreEntry: (commitId: string, change: EntityDiff) => void;
   onRestoreAll: (entry: LogEntry) => void;
 }) {
+  const changeTitle = useChangeTitle();
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [changes, setChanges] = useState<EntityDiff[] | null>(null);
@@ -446,7 +448,7 @@ function PointRow({
                           label={t(removed ? "history.bringBack" : "history.restoreEntry")}
                           confirmLabel={t("history.restoreConfirm")}
                           title={t(removed ? "history.bringBackTip" : "history.restoreEntryTip", {
-                            title: change.title || change.entity_id,
+                            title: changeTitle(change),
                           })}
                           disabled={busy}
                           onConfirm={() => onRestoreEntry(removed ? entry.parent! : entry.id, change)}
@@ -564,8 +566,8 @@ function groupByDay(entries: LogEntry[], t: TFunction, language: string) {
 }
 
 // Vorschlag für die Nachricht aus den geänderten Einträgen.
-function suggestMessage(worktree: WorktreeDiff | null, t: TFunction) {
-  const titles = [...new Set((worktree?.entities ?? []).map((e) => e.title || e.entity_id))];
+function suggestMessage(worktree: WorktreeDiff | null, changeTitle: (change: EntityDiff) => string, t: TFunction) {
+  const titles = [...new Set((worktree?.entities ?? []).map(changeTitle))];
   if (titles.length === 0) return t("history.defaultMessage");
   const shown = titles.slice(0, 3).join(", ");
   return titles.length > 3 ? t("history.suggestionMore", { titles: shown, count: titles.length - 3 }) : shown;

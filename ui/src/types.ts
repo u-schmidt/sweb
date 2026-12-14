@@ -20,20 +20,20 @@ export interface Entity {
   characters?: string[];
   location?: string;
   chapter?: string;
-  // Rust serialisiert diese beiden Felder über `#[serde(rename = "...")]`
+  // Rust serialisiert dieses Feld über `#[serde(rename = "...")]`
   // mit Bindestrich (passend zum YAML-Frontmatter, wie bei "world-lore"
   // weiter unten). Das Frontend muss deshalb exakt diese Bindestrich-Keys
   // lesen UND senden — ein Unterstrich-Key wird von serde beim Deserialisieren
-  // stillschweigend ignoriert (führte zu einem Bug: der "Version auswählen"-
-  // Stern hatte scheinbar keine Wirkung, weil update_entity das Feld nie sah).
+  // stillschweigend ignoriert.
   "timeline-after"?: string;
   event?: string;
   images?: string[];
   // Chapter-spezifisch: relativer Vorgänger in der Kapitel-Kette (Lese-Reihenfolge)
   after?: string;
-  // Welche scene-version (per ID) für den finalen Text ausgewählt ist.
-  "selected-version"?: string;
-  // Scene-Version-spezifisch
+  // Scene-spezifisch: Zusammenfassung. Der Body der Datei ist der Szenentext.
+  summary?: string;
+  // Beats und Notizen einer Szene (scene-beats, scene-notes), im früheren
+  // Format auch scene-version; siehe lib/sceneText.ts.
   scene?: string;
   label?: string;
   // Character-spezifisch

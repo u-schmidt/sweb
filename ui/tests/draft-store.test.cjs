@@ -59,11 +59,11 @@ test('failure during a queued save retains the newer draft rather than the attem
 });
 
 test('a new store recovers unsaved text and errors after restart', async () => {
-  const storage = memoryStorage(), first = fixture(storage), d = first.store.open('/story', 'scene::v1', 'base');
+  const storage = memoryStorage(), first = fixture(storage), d = first.store.open('/story', 'scene::beats', 'base');
   d.configure(async () => { throw Error('offline disk'); }); d.edit('recover me'); await d.flush();
-  const second = fixture(storage), recovered = second.store.open('/story', 'scene::v1', 'base');
+  const second = fixture(storage), recovered = second.store.open('/story', 'scene::beats', 'base');
   assert.equal(recovered.snapshot().body, 'recover me'); assert.match(recovered.snapshot().error, /offline disk/);
-  assert.equal(second.store.open('/other', 'scene::v1', 'other').snapshot().body, 'other');
+  assert.equal(second.store.open('/other', 'scene::beats', 'other').snapshot().body, 'other');
 });
 
 test('recovery against changed disk content pauses writes and preserves both choices', async () => {

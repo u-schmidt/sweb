@@ -142,7 +142,9 @@
     "event": "Event",
     "concept": "Konzept",
     "scene-version": "Version",
-    "document": "Dokument"
+    "document": "Dokument",
+    "scene-beats": "Beats",
+    "scene-notes": "Notizen"
   },
   "checkpoint": {
     "dirtyTip": "Ungesicherte Änderungen seit dem letzten Commit",
@@ -316,7 +318,7 @@
     "saveTip": "Jetzt speichern (Strg/⌘+S)",
     "reloadTip": "Neu laden (z.B. wenn der Agent die Datei geändert hat)",
     "splitFailed": "Text konnte nicht gespeichert werden; nichts geteilt.",
-    "splitSourceChanged": "Die Szenenversion hat sich geändert. Lade die Story bei Bedarf neu und wähle die Trennlinie erneut.",
+    "splitSourceChanged": "Der Szenentext hat sich geändert. Lade die Story bei Bedarf neu und wähle die Trennlinie erneut.",
     "splitCheckpointFailed": "Sicherungspunkt fehlgeschlagen, nichts geteilt: {{detail}}",
     "splitHint": "Ab dieser Linie wird eine neue Szene direkt danach ({{words}} bis zur nächsten Linie). Notizen bleiben hier.",
     "focus": "Fokus",
@@ -474,8 +476,7 @@
     "inheritedImages": "Noch kein eigenes Bild — Orte der Szenen",
     "sceneDetails": "Szenendetails",
     "writeScene": "Szene schreiben",
-    "noSceneDetails": "Keine weiteren Details.",
-    "ambiguousScene": "Der Text dieser Szene ist nicht eindeutig zugeordnet — bitte in den Szenendetails prüfen."
+    "noSceneDetails": "Keine weiteren Details."
   },
   "sceneCreate": {
     "new": "Neue Szene",
@@ -665,7 +666,8 @@
     "importance": "Wichtigkeit",
     "category": "Kategorie",
     "images": "Bilder",
-    "glossary": "Glossar"
+    "glossary": "Glossar",
+    "summary": "Zusammenfassung"
   },
   "diff": {
     "added": "Neu",
@@ -679,22 +681,15 @@
     "summary_other": "{{count}} Entitäten geändert",
     "otherDetails": "Andere Angaben geändert"
   },
-  "manuscriptSelection": {
-    "missingOrAmbiguous": "Manuskript-Auswahl fehlt oder ist mehrdeutig",
-    "noVersions": "Keine Version vorhanden",
-    "noSelection": "Keine Manuskript-Version gewählt"
-  },
   "manuscript": {
     "toc": "Inhalt",
     "chapterCount_one": "{{formatted}} Kapitel",
     "chapterCount_other": "{{formatted}} Kapitel",
-    "intro": "Lesen oder direkt weiterschreiben. „Schreiben“ öffnet Beats, Ausformulierung und Notizen der angezeigten Version.",
-    "review": "Manuskript prüfen: {{versions}} · {{unassigned}}",
-    "openSelections_one": "{{count}} Versionsauswahl offen",
-    "openSelections_other": "{{count}} Versionsauswahlen offen",
+    "intro": "Lesen oder direkt weiterschreiben. „Schreiben“ öffnet die Szene mit Beats und Notizen.",
+    "review": "Manuskript prüfen: {{unassigned}}",
     "outside_one": "{{count}} Szene außerhalb der Kapitel",
     "outside_other": "{{count}} Szenen außerhalb der Kapitel",
-    "reviewHelp": "Szenen außerhalb der Kapitel werden hier nicht gelesen oder mitgezählt. Bei fehlender Auswahl zeigt der Lesefluss die erste vorhandene Version als Vorschau. Welche Version zählt, steht in der Szenendatei unter `selected-version`.",
+    "reviewHelp": "Szenen außerhalb der Kapitel werden hier nicht gelesen oder mitgezählt.",
     "missingChapter": "keinem vorhandenen Kapitel zugeordnet",
     "editChapters": "Kapitelzuordnung bearbeiten",
     "empty": "Noch keine Kapitel angelegt.",
@@ -702,13 +697,10 @@
     "noScenes": "Diesem Kapitel sind noch keine Szenen zugeordnet."
   },
   "manuscriptCard": {
-    "noVersions": "Noch keine Version angelegt.",
-    "noProse": "Diese Version hat noch keine Ausformulierung.",
-    "noProseEdit": "Diese Version hat noch keine Ausformulierung — über das Stift-Symbol schreiben.",
+    "noProseEdit": "Diese Szene hat noch keinen Text. Über das Stift-Symbol schreiben.",
     "editProse": "Ausformulierung bearbeiten",
     "showProse": "Ausformulierung einblenden",
     "hideProse": "Ausformulierung ausblenden",
-    "writeSceneVersion": "Szene schreiben: {{title}} — {{version}}",
     "writeScene": "Szene schreiben: {{title}}",
     "editStructure": "Struktur bearbeiten",
     "splitAfter": "Kapitel nach dieser Szene teilen",
@@ -745,7 +737,6 @@
     "chat_stream_interrupted": "Die Verbindung wurde unterbrochen, bevor Hermes die Antwort beendet hat.",
     "chat_server_error": "Hermes hat beim Erstellen der Antwort einen Fehler gemeldet.",
     "empty_scene_title": "Gib der Szene einen Titel.",
-    "split_prose_missing": "Diese Szenenversion enthält keine Ausformulierung.",
     "split_marker_missing": "Die ausgewählte Trennlinie wurde nicht gefunden. Lade die Story neu und wähle die Trennlinie erneut.",
     "split_text_before_missing": "Vor der Trennlinie muss Text stehen, damit die Szene geteilt werden kann.",
     "split_text_after_missing": "Nach der Trennlinie muss Text stehen, damit die Szene geteilt werden kann.",
@@ -767,7 +758,6 @@
     "git_checkpoint_unavailable": "Der Sicherungspunkt „{{id}}“ konnte nicht gelesen werden. Details stehen in der Konsole.",
     "invalid_entity_id": "Die ID „{{id}}“ ist ungültig.",
     "entity_id_taken": "Die ID „{{id}}“ ist bereits vergeben.",
-    "version_id_taken": "Die Szene „{{sceneId}}“ hat bereits eine Version mit der ID „{{id}}“.",
     "entity_not_found": "Der Eintrag „{{id}}“ wurde nicht gefunden. Lade die Story neu.",
     "ambiguous_entity": "Mehrere Dateien verwenden die ID „{{id}}“. Prüfe die Dateien im Story-Ordner.",
     "entity_type_mismatch": "„{{id}}“ ist vom Typ „{{actual}}“. Erwartet wurde „{{expected}}“.",
@@ -970,5 +960,47 @@
     "loadMore": "Ältere laden",
     "entryRestored": "„{{title}}“ zurückgeholt",
     "storyRestored": "Story auf den Stand von {{time}} zurückgesetzt"
+  },
+  "migration": {
+    "title": "Szenen umstellen",
+    "intro": "Die Szenen dieser Story haben noch das frühere Dateiformat. Danach steht jeder Szenentext direkt in der Szenendatei; Beats und Notizen bekommen eigene Dateien. Bis dahin kannst du die Szenen hier lesen, aber nichts an der Story ändern.",
+    "safety": "Vorher legt Sweb einen Sicherungspunkt an. Über den Verlauf kommst du zu diesem Stand zurück.",
+    "checking": "Dateien werden geprüft …",
+    "result": "Ergebnis der Umstellung",
+    "sceneFiles_one": "{{formatted}} Szene mit zusammen {{words}} Wörtern Text",
+    "sceneFiles_other": "{{formatted}} Szenen mit zusammen {{words}} Wörtern Text",
+    "sideFiles": "{{beats}} Dateien mit Beats, {{notes}} mit Notizen (nur wo etwas darin steht)",
+    "versionFiles_one": "{{formatted}} bisherige Textdatei entfällt",
+    "versionFiles_other": "{{formatted}} bisherige Textdateien entfallen",
+    "problems": "Das musst du vorher klären",
+    "problem": {
+      "unreadable_file": "{{file}} lässt sich nicht lesen.",
+      "scene_missing": "{{file}} gehört zur Szene „{{scene}}“, die es nicht gibt.",
+      "duplicate_scene": "Die Szene „{{scene}}“ gibt es mehrfach: {{files}}",
+      "text_lost": "Bei „{{scene}}“ würden {{lines}} Zeilen Text fehlen."
+    },
+    "unsaved": "Ungespeicherte Szenentexte",
+    "unsavedHelp": "Diese Texte stehen noch nicht in den Dateien und passen danach nicht mehr dazu. Kopiere, was du behalten willst, und verwirf sie dann hier.",
+    "copy": "Text kopieren",
+    "discard": "Verwerfen",
+    "notices_one": "{{count}} Szene mit Besonderheiten",
+    "notices_other": "{{count}} Szenen mit Besonderheiten",
+    "noticesHelp": "Hier wird mehr getan, als den Text zu übernehmen.",
+    "notice": {
+      "section_to_notes": "Abschnitt „{{heading}}“ kommt in die Notizen ({{words}} Wörter).",
+      "version_to_notes": "Der andere Text „{{version}}“ kommt in die Notizen.",
+      "heading_dropped": "Die Überschrift „{{heading}}“ entfällt, es gilt der Titel der Szene.",
+      "field_dropped": "Die Angabe {{field}}: {{value}} der Textdatei entfällt, die Szene hat eine eigene.",
+      "status_taken": "Der Status „{{status}}“ der Textdatei gilt jetzt für die Szene."
+    },
+    "mentions_one": "{{count}} Datei erwähnt bisherige Textdateien",
+    "mentions_other": "{{count}} Dateien erwähnen bisherige Textdateien",
+    "mentionsHelp": "Sie bleiben unverändert. Die Verweise darin führen danach ins Leere.",
+    "openSettings": "Einstellungen öffnen",
+    "start": "Jetzt umstellen",
+    "running": "Stellt um …",
+    "read": "Szenen lesen",
+    "readHelp": "Die Dateien, wie sie jetzt sind.",
+    "chatBlocked": "Stelle zuerst die Szenen um. Der Agent soll nicht in die alten Dateien schreiben."
   }
 }

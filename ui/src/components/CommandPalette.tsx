@@ -6,9 +6,9 @@ import { useTranslation } from "react-i18next";
  *
  *  Auswahlverhalten spiegelt die bestehende Navigation: Entitäten mit eigener
  *  Listen-/Detailseite (Szene, Charakter, Ort, Kapitel, Konzept, Event)
- *  springen dorthin (wie ein Sidebar-Klick); Dokumente und einzelne
- *  Szenen-Versionen haben keine solche Seite und öffnen direkt den
- *  Editor-Tab. */
+ *  springen dorthin (wie ein Sidebar-Klick); Dokumente sowie Beats und
+ *  Notizen einer Szene haben keine solche Seite und öffnen direkt in
+ *  Schreiben. */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Search, FileText, type LucideIcon } from "lucide-react";
@@ -155,14 +155,15 @@ export default function CommandPalette({ open, onClose, entities, bodies, onOpen
   );
 }
 
-// scene-version/document tauchen nicht in ENTITY_TYPE_META auf (keine eigene
-// Listen-Sicht, siehe Modul-Kommentar oben) — hier die naheliegenden Fallbacks.
+// Beats, Notizen und Dokumente tauchen nicht in ENTITY_TYPE_META auf (keine
+// eigene Sicht, siehe Modul-Kommentar oben) — hier die naheliegenden Fallbacks.
+const SCENE_TEXT_TYPES = ["scene-beats", "scene-notes"];
 function iconFor(type: string): LucideIcon {
-  if (type === "scene-version") return ENTITY_TYPE_META.scene.icon;
+  if (SCENE_TEXT_TYPES.includes(type)) return ENTITY_TYPE_META.scene.icon;
   return ENTITY_TYPE_META[type]?.icon ?? FileText;
 }
 function colorFor(type: string): string {
-  if (type === "scene-version") return ENTITY_TYPE_META.scene.color;
+  if (SCENE_TEXT_TYPES.includes(type)) return ENTITY_TYPE_META.scene.color;
   return ENTITY_TYPE_META[type]?.color ?? "text-ink-faint";
 }
 function ResultHeading({ result, className = "" }: { result: FuseResult<SearchRecord>; className?: string }) {

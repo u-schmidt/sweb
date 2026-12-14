@@ -21,7 +21,6 @@ export default function ChapterReading({ chapter, entities, bodies, onWrite }: {
   const { t, i18n } = useTranslation();
   const rows = useMemo(() => buildManuscript(
     resolveChapterScenes(chapter, entities.filter((e) => e.type === "scene")),
-    entities.filter((e) => e.type === "scene-version"),
     bodies,
   ), [chapter, entities, bodies]);
   const root = useRef<HTMLDivElement>(null);
@@ -41,15 +40,15 @@ export default function ChapterReading({ chapter, entities, bodies, onWrite }: {
       <p className="text-xs text-ink-faint">
         {t("overview.chapterScenes", { count: rows.length, words: words.toLocaleString(i18n.resolvedLanguage) })}
       </p>
-      {rows.map(({ scene, effectiveVersion, prose }) => (
+      {rows.map(({ scene, prose }) => (
         <section key={scene.id} data-scene={scene.id} className="pt-8">
           <h3 className="mb-3 text-base font-semibold text-ink">
-            {effectiveVersion && onWrite ? (
+            {onWrite ? (
               <button
                 type="button"
                 onClick={() => {
                   returnTo = { chapterId: chapter.id, sceneId: scene.id };
-                  onWrite(`${scene.id}::${effectiveVersion.id}`);
+                  onWrite(scene.id);
                 }}
                 title={t("manuscriptCard.writeScene", { title: scene.title })}
                 className="text-left cursor-pointer hover:underline underline-offset-4"

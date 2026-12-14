@@ -2,7 +2,7 @@
  *  MarkdownEditor, TimelinePage (Event-/Szenen-Vorschau) und der
  *  Bild-Lightbox jeweils als eigener useEffect dupliziert; jetzt ein
  *  gemeinsamer Hook, den auch die bisher ohne Escape-Handling implementierten
- *  Modals (EntityModal, DocumentModal, EventModal, Szene/Version anlegen,
+ *  Modals (EntityModal, DocumentModal, EventModal, Szene anlegen,
  *  Bild-Pool-Picker) nutzen. */
 
 import { useEffect } from "react";

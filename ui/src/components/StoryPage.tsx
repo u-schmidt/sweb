@@ -22,7 +22,7 @@ import { ENTITY_TYPE_META } from "../lib/entityMeta";
 import { parseGlossary } from "../lib/glossary";
 import { renderMarkdown } from "../lib/markdown";
 import { STATUS_STAGES, statusStage } from "../lib/statusMeta";
-import { extractProse, wordCount } from "../lib/sceneVersion";
+import { wordCount } from "../lib/sceneText";
 import { buildManuscript } from "../lib/manuscriptChapter";
 
 interface Props {
@@ -103,14 +103,8 @@ function formatDayLabel(unixSeconds: string, locale: string, t: TFunction): stri
 
 // Wortzahl einer Entität für die "Zuletzt bearbeitet"-Liste — nur eine
 // Momentaufnahme des aktuellen Stands, kein Verlauf (dafür gibt es keine
-// historischen Daten). scene-version liegt
-// unter dem zusammengesetzten Body-Key `${scene}::${id}` und zählt nur die
-// Ausformulierung (Beats/Notizen sind kein Fließtext); alles andere zählt
-// seinen Body direkt.
+// historischen Daten).
 function entityWordCount(e: Entity, bodies: Record<string, string>): number {
-  if (e.type === "scene-version") {
-    return wordCount(extractProse(bodies[`${e.scene}::${e.id}`] ?? ""));
-  }
   return wordCount(bodies[e.id] ?? "");
 }
 
@@ -143,16 +137,13 @@ export default function StoryPage({
     .filter((e) => e.type !== "story" && modifiedAt[e.id])
     .sort((a, b) => parseInt(modifiedAt[b.id], 10) - parseInt(modifiedAt[a.id], 10)), [entities, modifiedAt]);
 
-  // Manuskript-Fortschritt: dieselbe Herleitung wie Chapters/ManuscriptView
-  // (effektive Version pro Szene = ausgewählte, sonst erste vorhandene), nur
+  // Manuskript-Fortschritt: dieselbe Herleitung wie ManuscriptView, nur
   // über ALLE Szenen der Story statt eines einzelnen Kapitels — reine
   // Momentaufnahme des aktuellen Stands, keine Verlaufsdaten.
   const allScenes = entities.filter((e) => e.type === "scene");
-  const allVersions = entities.filter((e) => e.type === "scene-version");
-  const manuscript = buildManuscript(allScenes, allVersions, bodies);
+  const manuscript = buildManuscript(allScenes, bodies);
   const manuscriptWords = manuscript.reduce((sum, m) => sum + m.words, 0);
-  // Es zählt der Status der Szene, derselbe, den der Kontext in Schreiben
-  // setzt — nicht der ihrer Textdatei.
+  // Es zählt der Status der Szene, derselbe, den der Kontext in Schreiben setzt.
   // Über statusStage() normalisiert, nicht den Rohwert als Key benutzt: ein
   // unbekannter/alter Status (z.B. ein früheres freies "active") landet sonst
   // in keiner der vier Stufen und verschwindet still aus Balken UND Legende,
@@ -325,7 +316,7 @@ export default function StoryPage({
       </section>
 
       {/* Manuskript-Fortschritt: Gesamtwortzahl + Status-Verteilung der Szenen
-          (nach effektiver Version). Reine Momentaufnahme, kein Verlauf über
+          Reine Momentaufnahme, kein Verlauf über
           Zeit — dafür gibt es keine gespeicherten Daten. */}
       {manuscript.length > 0 && (
         <section className="mt-6">
@@ -397,9 +388,10 @@ export default function StoryPage({
                   {group.items.map((e) => {
                     const meta = TYPE_META[e.type];
                     const Icon = meta?.icon ?? BookOpen;
-                    // scene-version hat keine eigene Sicht — zur Eltern-Szene springen.
-                    const targetView = meta?.view ?? (e.type === "scene-version" ? "scenes" : null);
-                    const targetId = e.type === "scene-version" ? e.scene : e.id;
+                    // Beats und Notizen haben keine eigene Sicht — zu ihrer Szene springen.
+                    const isSideText = e.type === "scene-beats" || e.type === "scene-notes";
+                    const targetView = meta?.view ?? (isSideText ? "scenes" : null);
+                    const targetId = isSideText ? e.scene : e.id;
                     const words = entityWordCount(e, bodies);
                     const content = (
                       <>

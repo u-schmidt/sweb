@@ -12,8 +12,8 @@ function load(file, deps = {}) {
   }).outputText, { exports, require: key => deps[key] });
   return exports;
 }
-const sceneVersion = load('sceneVersion.ts');
-const { splitMarkers, isSplitMarker } = load('sceneSplit.ts', { './sceneVersion': sceneVersion });
+const sceneText = load('sceneText.ts');
+const { splitMarkers, isSplitMarker } = load('sceneSplit.ts', { './sceneText': sceneText });
 const { splitSceneId } = load('outlineMove.ts', { './slugify': load('slugify.ts') });
 
 test('dash-only lines are split markers, with or without spaces', () => {
@@ -25,12 +25,13 @@ test('dash-only lines are split markers, with or without spaces', () => {
   assert.ok(!isSplitMarker('* * *'));
 });
 
-test('markers report their line and the words of the following section, up to the first ## heading', () => {
-  const prose = 'Eins zwei drei.\n\n--- \n\nVier fünf.\n\n---\n\nSechs.\n\n## Rejected Part\n\n---\n\nweg';
+test('markers report their line and the words of the following section, in the whole text', () => {
+  const prose = 'Eins zwei drei.\n\n--- \n\nVier fünf.\n\n---\n\nSechs.\n\n## Später\n\n---\n\nSieben acht neun.';
   const markers = JSON.parse(JSON.stringify(splitMarkers(prose)));
   assert.deepEqual(markers, [
     { index: 0, line: 2, wordsAfter: 2 },
-    { index: 1, line: 6, wordsAfter: 1 },
+    { index: 1, line: 6, wordsAfter: 3 },
+    { index: 2, line: 12, wordsAfter: 3 },
   ]);
   assert.deepEqual(JSON.parse(JSON.stringify(splitMarkers('Kein Marker hier.'))), []);
 });

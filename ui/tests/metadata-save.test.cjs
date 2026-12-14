@@ -16,9 +16,8 @@ function load(file) {
 
 const { sameEntity, withBases } = load('lib/metadataSave.ts');
 
-test('scene versions are the same entity only within their scene', () => {
-  assert.equal(sameEntity({ type: 'scene-version', id: 'v1', scene: 'a' }, { type: 'scene-version', id: 'v1', scene: 'a' }), true);
-  assert.equal(sameEntity({ type: 'scene-version', id: 'v1', scene: 'a' }, { type: 'scene-version', id: 'v1', scene: 'b' }), false);
+test('the same entity has the same type and id', () => {
+  assert.equal(sameEntity({ type: 'scene', id: 'x', title: 'Old' }, { type: 'scene', id: 'x', title: 'New' }), true);
   assert.equal(sameEntity({ type: 'scene', id: 'x' }, { type: 'chapter', id: 'x' }), false);
 });
 

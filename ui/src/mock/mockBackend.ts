@@ -7,11 +7,21 @@
  *  aus den Rust-Tests) und bildet die wichtigsten Commands so nach, dass die
  *  komplette UI — Master-Detail-Sichten, Timeline, Bilder (ohne echte Dateien),
  *  Chat (simuliertes Streaming) — in einem gewöhnlichen Browser-Tab klickbar ist.
- *  Zustand lebt nur im Tab-Speicher; ein Reload setzt alles zurück auf die Fixture. */
+ *  Zustand lebt nur im Tab-Speicher; ein Reload setzt alles zurück auf die Fixture.
+ *
+ *  `?scenes=old` in der Adresse startet mit derselben Story im früheren
+ *  Szenenformat (Versionsdateien), um die Umstellung auszuprobieren. */
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 type AnyEntity = Record<string, any> & { type: string; id: string; title: string };
+
+// Beats und Notizen führt der Mock unter ihrem Text-Schlüssel als ID; load_story
+// liefert sie wie das Backend ohne id und title.
+function sideText(scene: string, part: "beats" | "notes"): AnyEntity {
+  return { type: `scene-${part}`, id: `${scene}::${part}`, title: "", scene };
+}
+const isSideText = (e: { type: string }) => e.type === "scene-beats" || e.type === "scene-notes";
 
 // ───────────────────────── Fixture-Daten
 
@@ -37,9 +47,9 @@ function freshEntities(): AnyEntity[] {
       type: "scene", id: "scene-104", title: "Treffen in der Hafenbar",
       focus: "tom", characters: ["tom", "felix"], location: "hafenbar",
       chapter: "kap-1", "timeline-after": undefined, event: "stadtrat-treffen",
-      images: [], date: "",
+      status: "draft", images: [], date: "", summary: "Tom trifft Felix und wird gewarnt, kurz bevor der Stadtrat kommt.",
     },
-    { type: "scene-version", id: "v1", title: "", scene: "scene-104", label: "Erster Entwurf", status: "draft" },
+    sideText("scene-104", "beats"),
     // Unzugeordnete Szene (kein `chapter`).
     {
       type: "scene", id: "scene-105", title: "Felix' Hinweis",
@@ -47,14 +57,14 @@ function freshEntities(): AnyEntity[] {
       chapter: undefined, "timeline-after": "scene-104", event: undefined,
       status: "reviewed", images: [], date: "",
     },
-    { type: "scene-version", id: "v1", title: "", scene: "scene-105", label: "Entwurf", status: "reviewed" },
+    sideText("scene-105", "beats"),
     {
       type: "scene", id: "scene-106", title: "Der Streit",
       focus: "tom", characters: ["tom"], location: "hafenbar",
       chapter: "kap-2", "timeline-after": "scene-105", event: undefined,
       status: "new", images: [], date: "",
     },
-    { type: "scene-version", id: "v1", title: "", scene: "scene-106", label: "Erster Entwurf", status: "new" },
+    sideText("scene-106", "notes"),
     { type: "concept", id: "concept-vereinigung", title: "Die Vereinigung", kind: "faction", images: [] },
   ];
 }
@@ -68,12 +78,12 @@ function freshBodies(): Record<string, string> {
     lager: "",
     "kap-1": "\n# Kapitel 1\n\nDer Anfang in der Stadt.\n",
     "kap-2": "\n# Kapitel 2\n\nTom erfährt die Wahrheit.\n",
-    "scene-104": "\n# Treffen in der Hafenbar\n\nNotiz direkt am Szenen-Node (nicht an der Version) — darf beim Umhängen auf ein anderes Event nicht verloren gehen.\n",
-    "scene-104::v1": "\n# Version v1\n\n## Beats\n\n1. Tom betritt den Hafenbar.\n2. Felix warnt ihn.\n3. Der Stadtrat greift zu.\n\n## Ausformulierung\n\nDer Rauch hing tief über der Theke, als Tom die Tür aufstieß.\n",
-    "scene-105": "",
-    "scene-105::v1": "\n# Version v1\n\n## Beats\n\n1. Felix warnt Tom vor der Vereinigung.\n\n## Ausformulierung\n\nFelix' Stimme war leiser als sonst.\n",
-    "scene-106": "",
-    "scene-106::v1": "\n# Version v1\n\n## Beats\n\n1. \n\n## Notizen (Ablauf)\n\nErst das Foto, dann der Streit.\n\n## Ausformulierung\n\nDas Foto zeigte, was er nicht sehen wollte.\n\n## Notizen\n\nDas Foto liegt im Lager.\n",
+    "scene-104": "\nDer Rauch hing tief über der Theke, als Tom die Tür aufstieß.\n",
+    "scene-104::beats": "\n1. Tom betritt die Hafenbar.\n2. Felix warnt ihn.\n3. Der Stadtrat greift zu.\n",
+    "scene-105": "\nFelix' Stimme war leiser als sonst.\n",
+    "scene-105::beats": "\n1. Felix warnt Tom vor der Vereinigung.\n",
+    "scene-106": "\nDas Foto zeigte, was er nicht sehen wollte.\n",
+    "scene-106::notes": "\n### Ablauf\n\nErst das Foto, dann der Streit.\n\nDas Foto liegt im Lager.\n",
     "tom-arc": "\n# Tom-Arc\n\nVom ahnungslosen Zivilisten zum Mitwisser.\n",
     "concept-vereinigung": "\n# Die Vereinigung\n\nOperiert seit Jahrzehnten im Verborgenen.\n",
   };
@@ -93,15 +103,44 @@ function freshFrontmatterLines(): Record<string, number> {
     "kap-1": 8,
     "kap-2": 8,
     "scene-104": 16,
-    "scene-104::v1": 8,
+    "scene-104::beats": 4,
     "scene-105": 6,
-    "scene-105::v1": 8,
+    "scene-105::beats": 4,
     "scene-106": 16,
-    "scene-106::v1": 8,
+    "scene-106::notes": 4,
     "tom-arc": 10,
     "concept-vereinigung": 7,
   };
 }
+
+// Dieselbe Story im früheren Format: je Szene eine Versionsdatei, deren Text
+// Beats, Ausformulierung und Notizen als Abschnitte enthält.
+function oldSceneFormat(): { entities: AnyEntity[]; bodies: Record<string, string> } {
+  const texts = freshBodies();
+  const oldBodies: Record<string, string> = {};
+  const list = freshEntities().filter((e) => !isSideText(e)).flatMap((e): AnyEntity[] => {
+    oldBodies[e.id] = texts[e.id] ?? "";
+    if (e.type !== "scene") return [e];
+    const { summary, ...scene } = e;
+    const notes = texts[`${e.id}::notes`];
+    const rejected = e.id === "scene-106" ? "\n## Rejected\n\nEine frühere Fassung des Streits.\n" : "";
+    oldBodies[e.id] = `\n# ${e.id === "scene-105" ? "Ein Hinweis" : e.title}\n\n${summary ?? ""}\n`;
+    oldBodies[`${e.id}::v1`] = `\n# Version v1\n\n## Beats\n${texts[`${e.id}::beats`] ?? "\n1. \n"}\n## Ausformulierung\n${texts[e.id]}${rejected}${notes ? `\n## Notizen\n${notes}` : ""}`;
+    return [scene as AnyEntity, { type: "scene-version", id: "v1", title: "", scene: e.id, label: "Entwurf", status: "draft" }];
+  });
+  return { entities: list, bodies: oldBodies };
+}
+
+const startsInOldFormat = typeof window !== "undefined" && new URLSearchParams(window.location?.search).get("scenes") === "old";
+const initial = startsInOldFormat ? oldSceneFormat() : { entities: freshEntities(), bodies: freshBodies() };
+
+const inOldFormat = () => entities.some((e) => e.type === "scene-version");
+
+// Spiegelt ensure_writable: im früheren Format lehnt jeder schreibende Command ab.
+const WRITE_COMMANDS = new Set([
+  "update_entity_body", "update_entity", "update_entities_batch", "create_entity", "create_chapter", "delete_entity",
+  "create_document", "create_scene", "delete_scene", "rename_scene", "split_scene", "create_event", "update_event", "delete_event",
+]);
 
 function nowTs(): string {
   return Math.floor(Date.now() / 1000).toString();
@@ -117,8 +156,8 @@ function freshModifiedAt(entities: AnyEntity[]): Record<string, string> {
   return out;
 }
 
-let entities: AnyEntity[] = freshEntities();
-let bodies: Record<string, string> = freshBodies();
+let entities: AnyEntity[] = initial.entities;
+let bodies: Record<string, string> = initial.bodies;
 let modifiedAt: Record<string, string> = freshModifiedAt(entities);
 // Opaque fixture revision: covers entity metadata and body, like the native byte hash.
 function mockRevision(entity: AnyEntity): string {
@@ -199,9 +238,9 @@ function seedMockHistory() {
   const now = Math.floor(Date.now() / 1000);
   const day = 86400;
   const character = entities.find((e) => e.type === "character");
-  const version = entities.find((e) => e.type === "scene-version");
+  const scene = entities.find((e) => e.type === "scene");
   if (character) entities = entities.map((e) => (e === character ? { ...e, role: "Nebenfigur" } : e));
-  if (version) bodies = { ...bodies, [bodyKey(version)]: (bodies[bodyKey(version)] ?? "").split("\n\n").slice(0, 1).join("\n\n") };
+  if (scene) bodies = { ...bodies, [scene.id]: "\nDer Rauch hing tief.\n" };
   mockCheckpoint("Initial-Checkpoint", false, now - 3 * day);
   entities = real.entities.map((e) => (character && e.id === character.id ? { ...e, role: "Nebenfigur" } : e));
   bodies = { ...real.bodies };
@@ -370,8 +409,11 @@ function mockDiffList(field: string, before: string[] = [], after: string[] = []
 }
 
 function mockPath(e: AnyEntity): string {
-  return `${e.type}/${e.id}.md`;
+  return `${e.type}/${isSideText(e) ? e.scene : e.id}.md`;
 }
+
+// Beats und Notizen nennen wie im Backend die ID ihrer Szene.
+const changeId = (e: AnyEntity) => (isSideText(e) ? e.scene! : e.id);
 
 function diffMockEntities(
   beforeEntities: AnyEntity[],
@@ -389,14 +431,14 @@ function diffMockEntities(
     const a = afterById.get(id);
     if (!b && a) {
       result.push({
-        entity_id: id, entity_type: a.type, title: a.title, path: mockPath(a), kind: "added", fields: [], body_changed: true,
+        entity_id: a ? changeId(a) : changeId(b!), entity_type: a.type, title: a.title, path: mockPath(a), kind: "added", fields: [], body_changed: true,
         body_before: null, body_after: afterBodies[bodyKey(a)] ?? "",
       });
       continue;
     }
     if (b && !a) {
       result.push({
-        entity_id: id, entity_type: b.type, title: b.title, path: mockPath(b), kind: "removed", fields: [], body_changed: false,
+        entity_id: a ? changeId(a) : changeId(b!), entity_type: b.type, title: b.title, path: mockPath(b), kind: "removed", fields: [], body_changed: false,
         body_before: beforeBodies[bodyKey(b)] ?? "", body_after: null,
       });
       continue;
@@ -415,7 +457,7 @@ function diffMockEntities(
     const bodyChanged = (beforeBodies[key] ?? "") !== (afterBodies[key] ?? "");
     if (filteredFields.length === 0 && !bodyChanged) continue;
     result.push({
-      entity_id: id, entity_type: a.type, title: a.title, path: mockPath(a), kind: "modified", fields: filteredFields, body_changed: bodyChanged,
+      entity_id: a ? changeId(a) : changeId(b!), entity_type: a.type, title: a.title, path: mockPath(a), kind: "modified", fields: filteredFields, body_changed: bodyChanged,
       body_before: bodyChanged ? beforeBodies[key] ?? "" : null,
       body_after: bodyChanged ? afterBodies[key] ?? "" : null,
     });
@@ -441,8 +483,8 @@ function mergeBased(current: AnyEntity, entity: AnyEntity, base: AnyEntity | und
 function findIndex(target: AnyEntity): number {
   return entities.findIndex(
     (e) =>
-      e.id === target.id &&
       e.type === target.type &&
+      (isSideText(target) ? e.scene === target.scene : e.id === target.id) &&
       (target.type !== "scene-version" || e.scene === target.scene)
   );
 }
@@ -727,6 +769,12 @@ function validateId(id: string) {
   }
 }
 
+function removeEntry(entity: AnyEntity) {
+  entities = entities.filter((e) => e !== entity);
+  delete bodies[bodyKey(entity)];
+  delete modifiedAt[bodyKey(entity)];
+}
+
 function ensureNewId(id: string) {
   validateId(id);
   if (entities.some((entity) => entity.type !== "scene-version" && entity.id === id)) {
@@ -748,6 +796,8 @@ const mockChatTimers = new Map<string, ReturnType<typeof setInterval>>();
 export async function mockInvoke(cmd: string, args: Record<string, any>): Promise<any> {
   // Winzige künstliche Latenz, damit Ladezustände (Spinner) sichtbar bleiben.
   await new Promise((r) => setTimeout(r, 80));
+
+  if (WRITE_COMMANDS.has(cmd) && inOldFormat()) throw { code: "story_needs_migration" };
 
   switch (cmd) {
     case "load_settings":
@@ -789,7 +839,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
 
     case "load_story":
       return {
-        entities: sortEntitiesByChapterChain(entities),
+        entities: sortEntitiesByChapterChain(entities).map((e) => (isSideText(e) ? { type: e.type, scene: e.scene } : e)),
         edges: buildGraphEdges(entities),
         bodies: { ...bodies },
         revisions: Object.fromEntries(entities.map(entity => [bodyKey(entity), mockRevision(entity)])),
@@ -799,6 +849,31 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
 
     case "git_init_story":
       return null;
+    // Feste Angaben passend zu oldSceneFormat(); die echte Prüfung steht in src/scene_format.rs.
+    case "preview_scene_migration": {
+      if (!inOldFormat()) return { scenes: 0, beats: 0, notes: 0, version_files: 0, prose_words: 0, notices: [], mentions: [], problems: [] };
+      return {
+        scenes: 3, beats: 2, notes: 1, version_files: 3, prose_words: 24,
+        notices: [
+          { scene: "scene-104", notices: [{ kind: "status_taken", status: "draft" }] },
+          { scene: "scene-105", notices: [{ kind: "heading_dropped", heading: "Ein Hinweis" }, { kind: "field_dropped", field: "status", value: "draft" }] },
+          { scene: "scene-106", notices: [{ kind: "section_to_notes", heading: "Rejected", words: 5 }] },
+        ],
+        mentions: ["Notes/arbeitsweise.md"],
+        problems: [],
+      };
+    }
+    case "migrate_scenes": {
+      if (settings.git_versioning_enabled === false) throw { code: "git_disabled" };
+      if (!inOldFormat()) return null;
+      seedMockHistory();
+      mockCheckpoint("Vor der Umstellung der Szenen");
+      entities = freshEntities();
+      bodies = freshBodies();
+      bodies["scene-106::notes"] += "\n## Rejected\n\nEine frühere Fassung des Streits.\n";
+      modifiedAt = freshModifiedAt(entities);
+      return mockCheckpoint("Szenen umgestellt");
+    }
     case "git_checkpoint":
       if (settings.git_versioning_enabled === false) return null;
       seedMockHistory();
@@ -840,14 +915,15 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       if (settings.git_versioning_enabled === false) throw { code: "git_disabled" };
       seedMockHistory();
       const snapshot = requireCheckpoint(args.commitId);
+      const entryId = [...entities, ...snapshot.entities].find((e) => mockPath(e) === args.filePath)?.id ?? args.entityId;
       const label = args.title || args.entityId;
       // Wie im Backend: beide Punkte enthalten nur diesen Eintrag, andere
       // ungesicherte Änderungen bleiben ungesichert.
       const withEntry = (from: AnyEntity | undefined, fromBodies: Record<string, string>) => {
         const head = checkpoints.get(mockLog[mockLog.length - 1].id)!;
-        let list = head.entities.filter((e) => e.id !== args.entityId).map((e) => ({ ...e }));
-        const headIndex = head.entities.findIndex((e) => e.id === args.entityId);
-        if (from) list = headIndex >= 0 ? head.entities.map((e) => (e.id === args.entityId ? { ...from } : { ...e })) : [...list, { ...from }];
+        let list = head.entities.filter((e) => e.id !== entryId).map((e) => ({ ...e }));
+        const headIndex = head.entities.findIndex((e) => e.id === entryId);
+        if (from) list = headIndex >= 0 ? head.entities.map((e) => (e.id === entryId ? { ...from } : { ...e })) : [...list, { ...from }];
         const listBodies = { ...head.bodies };
         if (from) listBodies[bodyKey(from)] = fromBodies[bodyKey(from)] ?? "";
         return { entities: list, bodies: listBodies };
@@ -863,10 +939,10 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
         bodies = real.bodies;
         return result;
       };
-      commitState(withEntry(entities.find((e) => e.id === args.entityId), bodies), `Vor Wiederherstellung von „${label}“`);
-      const old = snapshot.entities.find((e) => e.id === args.entityId);
-      if (!old) entities = entities.filter((e) => e.id !== args.entityId);
-      else if (entities.some((e) => e.id === args.entityId)) entities = entities.map((e) => (e.id === args.entityId ? { ...old } : e));
+      commitState(withEntry(entities.find((e) => e.id === entryId), bodies), `Vor Wiederherstellung von „${label}“`);
+      const old = snapshot.entities.find((e) => e.id === entryId);
+      if (!old) entities = entities.filter((e) => e.id !== entryId);
+      else if (entities.some((e) => e.id === entryId)) entities = entities.map((e) => (e.id === entryId ? { ...old } : e));
       else entities = [...entities, { ...old }];
       if (old) bodies = { ...bodies, [bodyKey(old)]: snapshot.bodies[bodyKey(old)] ?? "" };
       const result = commitState(withEntry(old, snapshot.bodies), `Wiederhergestellt: „${label}“ von ${args.commitId.slice(0, 10)}`);
@@ -882,11 +958,26 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
 
     case "update_entity_body": {
       const idx = findIndex(args.entity);
+      if (idx === -1 && isSideText(args.entity)) {
+        requireEntity(args.entity.scene, "scene");
+        if (args.expectedRevision) throw { code: "file_changed", kind: "conflict", current: { body: "", revision: "" } };
+        if (!args.body.trim()) return { modified_at: "", revision: "" };
+        const created = sideText(args.entity.scene, args.entity.type === "scene-beats" ? "beats" : "notes");
+        entities.push(created);
+        bodies[created.id] = args.body;
+        modifiedAt[created.id] = nowTs();
+        return { modified_at: modifiedAt[created.id], revision: mockRevision(created) };
+      }
       if (idx === -1) throw { code: "entity_not_found", id: args.entity.id, kind: "io", current: null };
       const current = entities[idx];
       const revision = mockRevision(current);
       if (args.expectedRevision !== revision) {
         throw { code: "file_changed", kind: "conflict", current: { body: bodies[bodyKey(current)] ?? "", revision } };
+      }
+      // Beats und Notizen haben nur eine Datei, solange etwas darin steht.
+      if (isSideText(current) && !args.body.trim()) {
+        removeEntry(current);
+        return { modified_at: "", revision: "" };
       }
       bodies[bodyKey(current)] = args.body;
       const ts = nowTs(); modifiedAt[bodyKey(current)] = ts;
@@ -1021,7 +1112,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
         "timeline-after": after || undefined, event: event || undefined,
         characters: characters ?? [], images: [], date: "",
       });
-      bodies[sceneId] = `\n# ${title}\n`;
+      bodies[sceneId] = "";
       modifiedAt[sceneId] = nowTs();
       return `/mock/story/${sceneId}.md`;
     }
@@ -1039,7 +1130,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
           e["timeline-after"] = predecessor;
         }
       }
-      entities = entities.filter((e) => !(e.id === sceneId && e.type === "scene") && !(e.type === "scene-version" && e.scene === sceneId));
+      for (const e of entities.filter((e) => e === scene || (isSideText(e) && e.scene === sceneId))) removeEntry(e);
       return null;
     }
 
@@ -1055,75 +1146,50 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       for (const e of entities) {
         if (e.type === "chapter" && Array.isArray(e.order)) e.order = e.order.map((id: string) => (id === sceneId ? newId : id));
         if ((e.type === "scene" || e.type === "event") && e["timeline-after"] === sceneId) e["timeline-after"] = newId;
-        if (e.type === "scene-version" && e.scene === sceneId) {
-          bodies[`${newId}::${e.id}`] = bodies[`${sceneId}::${e.id}`];
-          delete bodies[`${sceneId}::${e.id}`];
-          e.scene = newId;
-        }
       }
-      bodies[newId] = bodies[sceneId];
-      delete bodies[sceneId];
-      scene.id = newId;
+      for (const e of entities.filter((e) => e === scene || (isSideText(e) && e.scene === sceneId))) {
+        const oldKey = e.id;
+        const newKey = newId + oldKey.slice(sceneId.length);
+        for (const texts of [bodies, modifiedAt]) {
+          texts[newKey] = texts[oldKey];
+          delete texts[oldKey];
+        }
+        e.id = newKey;
+        if (isSideText(e)) e.scene = newId;
+      }
       return null;
     }
 
     case "split_scene": {
       // Vereinfachte Fassung von writer.rs::split_scene für die Browser-Vorschau.
-      const { sceneId, versionId, marker, expectedRevision, newId, title, focus } = args;
+      const { sceneId, marker, expectedRevision, newId, title, focus } = args;
       if (!title.trim()) throw { code: "empty_scene_title" };
       ensureNewId(newId);
       const scene = requireEntity(sceneId, "scene");
-      const version = entities.find((e) => e.type === "scene-version" && e.id === versionId && e.scene === sceneId);
-      if (!version) {
-        throw { code: "entity_not_found", id: versionId };
-      }
-      if (mockRevision(version) !== expectedRevision) throw { code: "file_changed" };
-      const key = `${sceneId}::${versionId}`;
-      const body: string = bodies[key] ?? "";
-      const lines = body.split("\n");
-      const proseAt = lines.findIndex((l) => l.trim() === "## Ausformulierung");
-      if (proseAt < 0) throw { code: "split_prose_missing" };
-      let end = lines.length;
-      const markers: number[] = [];
-      for (let i = proseAt + 1; i < lines.length; i++) {
-        if (lines[i].startsWith("## ")) { end = i; break; }
-        if (/^-{3,}$/.test(lines[i].trim())) markers.push(i);
-      }
-      const cut = markers[marker];
+      if (mockRevision(scene) !== expectedRevision) throw { code: "file_changed" };
+      const lines = (bodies[sceneId] ?? "").split("\n");
+      const cut = lines.flatMap((line, i) => (/^-{3,}$/.test(line.trim()) ? [i] : []))[marker];
       if (cut === undefined) throw { code: "split_marker_missing" };
-      const moved = lines.slice(cut + 1, end).join("\n").trim();
+      const moved = lines.slice(cut + 1).join("\n").trim();
+      const kept = lines.slice(0, cut).join("\n").trimEnd();
       if (!moved) throw { code: "split_text_after_missing" };
-      if (!lines.slice(proseAt + 1, cut).join("\n").trim()) throw { code: "split_text_before_missing" };
-      bodies[key] = [...lines.slice(0, cut), ...lines.slice(end)].join("\n");
+      if (!kept.trim()) throw { code: "split_text_before_missing" };
+      bodies[sceneId] = `${kept}\n`;
       for (const e of entities) {
         if ((e.type === "scene" || e.type === "event") && e["timeline-after"] === sceneId) e["timeline-after"] = newId;
         if (e.type === "chapter" && Array.isArray(e.order) && e.order.includes(sceneId)) e.order = e.order.flatMap((id: string) => (id === sceneId ? [id, newId] : [id]));
       }
-      entities.push({ ...scene, id: newId, title: title.trim(), focus: focus || scene.focus, "timeline-after": sceneId, date: "", selected_version: versionId });
-      entities.push({ type: "scene-version", id: versionId, title: "", scene: newId, label: "", status: "draft" });
-      bodies[newId] = `\n# ${title.trim()}\n`;
-      bodies[`${newId}::${versionId}`] = `\n# Version ${versionId}\n\n## Beats\n\n## Ausformulierung\n\n${moved}\n`;
-      return null;
-    }
-
-    case "create_scene_version": {
-      const { sceneId, versionId, label, status } = args;
-      validateId(sceneId);
-      validateId(versionId);
-      if (entities.some((e) => e.type === "scene-version" && e.scene === sceneId && e.id === versionId)) {
-        throw { code: "version_id_taken", id: versionId, scene_id: sceneId };
+      entities.push({ ...scene, id: newId, title: title.trim(), focus: focus || scene.focus, "timeline-after": sceneId, date: "", summary: undefined });
+      bodies[newId] = `${moved}\n`;
+      modifiedAt[newId] = nowTs();
+      // Die Beats gelten für beide Teile, die Notizen bleiben bei der alten Szene.
+      const beats = bodies[`${sceneId}::beats`];
+      if (beats) {
+        const copy = sideText(newId, "beats");
+        entities.push(copy);
+        bodies[copy.id] = beats;
+        modifiedAt[copy.id] = nowTs();
       }
-      entities.push({ type: "scene-version", id: versionId, title: "", scene: sceneId, label, status });
-      bodies[`${sceneId}::${versionId}`] = `\n# Version ${versionId}\n\n## Beats\n\n1. \n\n## Ausformulierung\n\n`;
-      return `/mock/story/${sceneId}_${versionId}.md`;
-    }
-
-    case "delete_scene_version": {
-      const { sceneId, versionId } = args;
-      const idx = entities.findIndex((e) => e.type === "scene-version" && e.id === versionId && e.scene === sceneId);
-      if (idx === -1) throw { code: "entity_not_found", id: versionId };
-      entities.splice(idx, 1);
-      delete bodies[`${sceneId}::${versionId}`];
       return null;
     }
 

@@ -17,10 +17,7 @@ import { useTranslation } from "react-i18next";
  *  Tags (see TagField) show on the rows, and one tag can filter the outline
  *  down to a worklist in either order.
  *
- *  A scene simply has its text. On disk that text is still a version file
- *  (selected, otherwise the first one), but versions are no longer shown or
- *  managed here; the safety history replaced them. Scenes
- *  are reordered and moved between chapters by dragging them in the outline,
+ *  Scenes are reordered and moved between chapters by dragging them in the outline,
  *  and chapters by dragging their headings. Every row has a menu ("⋯" in place
  *  of the word count, or a right-click) with everything that can be done to it;
  *  renaming is also a double-click. Deleting makes a safety checkpoint first. */
@@ -31,7 +28,6 @@ import { ArrowDown, ArrowUp, BookPlus, ChevronDown, ChevronRight, CornerDownRigh
 import type { Edge, Entity, TimelineItem } from "../types";
 import { storedOutlineMode, storeOutlineMode, type OutlineMode } from "../lib/deskEntry";
 import { buildManuscript, resolveChapterScenes, type ManuscriptEntry } from "../lib/manuscriptChapter";
-import { sceneSummary } from "../lib/sceneSummary";
 import { statusStage } from "../lib/statusMeta";
 import { planChapterMove, planChapterSplit, planSceneMove, renamedSceneId, sceneStepTarget, uniqueId } from "../lib/outlineMove";
 import { editorDraftStore } from "../lib/draftStore";
@@ -73,28 +69,19 @@ let collapsedChapters = new Set<string>();
 
 function buildOutline(entities: Entity[], bodies: Record<string, string>) {
   const scenes = entities.filter((e) => e.type === "scene");
-  const versions = entities.filter((e) => e.type === "scene-version");
   // Chapters arrive in reading order from load_story.
   const chapters = entities
     .filter((e) => e.type === "chapter")
-    .map((chapter) => ({ chapter, entries: buildManuscript(resolveChapterScenes(chapter, scenes), versions, bodies) }));
+    .map((chapter) => ({ chapter, entries: buildManuscript(resolveChapterScenes(chapter, scenes), bodies) }));
   const placed = new Set(chapters.flatMap((c) => c.entries.map((m) => m.scene.id)));
-  const loose = buildManuscript(scenes.filter((s) => !placed.has(s.id)), versions, bodies);
+  const loose = buildManuscript(scenes.filter((s) => !placed.has(s.id)), bodies);
   return { scenes, chapters, loose };
-}
-
-function entryKey(entry: ManuscriptEntry): string | null {
-  return entry.effectiveVersion ? `${entry.scene.id}::${entry.effectiveVersion.id}` : null;
 }
 
 // Where "Schreiben" lands when nothing is open yet: the first scene in reading order.
 export function firstDeskTarget(entities: Entity[]): string | null {
   const { chapters, loose } = buildOutline(entities, {});
-  for (const entry of [...chapters.flatMap((c) => c.entries), ...loose]) {
-    const key = entryKey(entry);
-    if (key) return key;
-  }
-  return null;
+  return [...chapters.flatMap((c) => c.entries), ...loose][0]?.scene.id ?? null;
 }
 
 export default function WritingDesk({ entities, edges, bodies, storyPath, storySlug, activeEntityId, onOpen, onReload, children }: Props) {
@@ -161,7 +148,7 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
     () => chapters.map((c) => ({ chapter: c.chapter, sceneIds: c.entries.map((m) => m.scene.id) })),
     [chapters],
   );
-  const activeSceneId = activeEntityId?.includes("::") ? activeEntityId.split("::")[0] : null;
+  const activeSceneId = scenes.some((s) => s.id === activeEntityId) ? activeEntityId : null;
   const allEntries = useMemo(() => [...chapters.flatMap((c) => c.entries), ...loose], [chapters, loose]);
   const entryFor = (sceneId: string) => allEntries.find((m) => m.scene.id === sceneId);
   const offTimeline = allEntries.filter((m) => !timelineOrder.includes(m.scene.id));
@@ -188,17 +175,6 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
     }
   }
 
-  function openScene(entry: ManuscriptEntry) {
-    const key = entryKey(entry);
-    if (key) return onOpen(key);
-    // A scene without any text file yet: create the first version on demand.
-    void run(async () => {
-      await invoke("create_scene_version", { path: storyPath, sceneId: entry.scene.id, versionId: "v1", label: "", status: "draft" });
-      await onReload();
-      onOpen(`${entry.scene.id}::v1`);
-    });
-  }
-
   function submitAdding() {
     const name = title.trim();
     if (!adding || !name) return;
@@ -209,8 +185,7 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
         if (target && target.title !== name) {
           // Title, id and filenames change together; references follow (see writer::rename_scene).
           const newId = renamedSceneId(target.id, name, entities.map((e) => e.id));
-          const reopen = newId !== target.id && activeEntityId?.startsWith(`${target.id}::`)
-            ? `${newId}::${activeEntityId.slice(target.id.length + 2)}` : null;
+          const reopen = newId !== target.id && activeEntityId === target.id ? newId : null;
           if (newId !== target.id) {
             if (!await editorDraftStore.flushStory(storyPath)) throw new Error(t("writing.renameBlocked"));
             await checkpoint(`Vor dem Umbenennen der Szene „${target.title}“`);
@@ -259,7 +234,6 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
         order.splice(at === -1 ? order.length : at + 1, 0, id);
         // Timeline placement is planning work; a new scene starts unplaced.
         await invoke("create_scene", { path: storyPath, sceneId: id, story: storySlug, title: name, focus: "", location: "", characters: [], after: "", event: "" });
-        await invoke("create_scene_version", { path: storyPath, sceneId: id, versionId: "v1", label: "", status: "draft" });
         await invoke("update_entities_batch", {
           path: storyPath,
           updates: withBases([
@@ -268,7 +242,7 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
           ], entities),
         });
         await onReload();
-        onOpen(`${id}::v1`);
+        onOpen(id);
       }
       setAdding(null);
       setTitle("");
@@ -292,7 +266,7 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
       if (scene.id === activeSceneId) {
         const at = allEntries.findIndex((m) => m.scene.id === scene.id);
         const neighbour = allEntries[at + 1] ?? allEntries[at - 1];
-        onOpen(neighbour ? entryKey(neighbour) : null);
+        onOpen(neighbour?.scene.id ?? null);
       }
       await invoke("delete_scene", { path: storyPath, sceneId: scene.id });
       setConfirmDelete(null);
@@ -306,7 +280,7 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
       await checkpoint(`Vor dem Löschen des Kapitels „${chapter.title}“`);
       if (chapter.id === activeEntityId) {
         const next = chapters.find((c) => c.chapter.id === chapter.id)?.entries[0] ?? allEntries[0];
-        onOpen(next ? entryKey(next) : null);
+        onOpen(next?.scene.id ?? null);
       }
       // The scenes stay; they move to "Ohne Kapitel", and the next chapter takes this one's place.
       await invoke("delete_entity", { path: storyPath, id: chapter.id });
@@ -481,10 +455,10 @@ export default function WritingDesk({ entities, edges, bodies, storyPath, storyS
         className={`group flex items-center pr-2 border-t-2 bg-clip-padding ${active || menuOpen ? "bg-surface-1" : "hover:bg-surface-1/50"} ${chapterId && isDrop(chapterId, scene.id) ? "border-ink-secondary" : "border-transparent"} ${dragId === scene.id ? "opacity-40" : ""}`}
       >
         <button
-          onClick={() => openScene(entry)}
+          onClick={() => onOpen(scene.id)}
           onDoubleClick={() => { setTitle(scene.title); setAdding({ kind: "renameScene", sceneId: scene.id }); }}
           aria-current={active ? "page" : undefined}
-          title={sceneSummary(bodies[scene.id] ?? "").trim() || scene.title}
+          title={scene.summary?.trim() || scene.title}
           className={`flex-1 min-w-0 flex items-center gap-2 pl-5 py-1.5 text-left text-sm cursor-pointer ${
             active ? "text-ink" : "text-ink-muted group-hover:text-ink-secondary"
           }`}

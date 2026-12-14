@@ -8,7 +8,7 @@ export interface OutlineChapter {
 }
 
 // Clear both representations of membership, including stale/duplicate order
-// entries. Scene text lives in separate version files and is never written here.
+// entries. Scene texts are never written here.
 export function planSceneUnassignment(
   chapters: OutlineChapter[], scenes: Entity[], sceneId: string,
 ): { entity: Entity }[] | null {

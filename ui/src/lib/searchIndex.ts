@@ -6,13 +6,11 @@
 import Fuse, { type FuseResult } from "fuse.js";
 import type { Entity } from "../types";
 import { ENTITY_TYPE_META } from "./entityMeta";
-import { resolveEditorEntity } from "./editorEntity";
-import { editableSceneVersionParts } from "./sceneVersion";
 import { literalTextPattern } from "./textSearch";
 
 export interface SearchRecord {
-  // Eindeutig über alle Entitäten/Versionen hinweg (Scene-Versionen: der
-  // zusammengesetzte `${scene}::${id}`-Key, siehe resolveEditorEntity).
+  // Eindeutig über alle Einträge hinweg; Beats und Notizen einer Szene tragen
+  // ihren Schlüssel als ID (siehe sceneText.withSceneTextIds).
   id: string;
   type: string;
   title: string;
@@ -20,8 +18,8 @@ export interface SearchRecord {
   prose?: string;
   // "list": Auswahl navigiert wie ein Sidebar-Listenklick (goToEntity) zur
   // Detailseite der Entität. "editor": es gibt keine eigene Listen-/
-  // Detailseite (Dokumente, Scene-Versionen) — Auswahl öffnet direkt den
-  // Editor-Tab (openEditor).
+  // Detailseite (Dokumente, Beats und Notizen) — Auswahl öffnet direkt den
+  // Editor (openEditor).
   navMode: "list" | "editor";
   // Bei navMode "list": der View-Name für goToEntity. Bei "editor": die
   // entityId für openEditor (identisch zu `id`, separat benannt der Klarheit
@@ -33,19 +31,17 @@ export function buildSearchRecords(entities: Entity[], bodies: Record<string, st
   const records: SearchRecord[] = [];
   for (const entity of entities) {
     if (entity.type === "story") continue;
-    const id = entity.type === "scene-version" && entity.scene ? `${entity.scene}::${entity.id}` : entity.id;
-    const { displayTitle, bodyKey } = resolveEditorEntity(entities, id);
     const meta = ENTITY_TYPE_META[entity.type];
     const navMode: SearchRecord["navMode"] = meta ? "list" : "editor";
-    const body = bodies[bodyKey] ?? "";
+    const body = bodies[entity.id] ?? "";
     records.push({
-      id,
+      id: entity.id,
       type: entity.type,
-      title: displayTitle || entity.title || entity.id,
-      body,
-      prose: entity.type === "scene-version" ? editableSceneVersionParts(body)?.prose ?? body : undefined,
+      title: entity.title || entity.id,
+      body: entity.summary ? `${entity.summary}\n\n${body}` : body,
+      prose: entity.type === "scene" ? body : undefined,
       navMode,
-      navTarget: navMode === "list" ? meta!.view : id,
+      navTarget: navMode === "list" ? meta!.view : entity.id,
     });
   }
   return records;

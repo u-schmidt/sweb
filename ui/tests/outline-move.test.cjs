@@ -48,7 +48,7 @@ test('a scene listed only by its chapter field gets a normalized order on move',
   assert.deepEqual(orders(updates), { one: ['b', 'a'] });
 });
 test('unassigning preserves scene metadata and chapter chain while clearing both membership fields', () => {
-  const original = { ...scene('a', 'one'), event: 'arrival', after: 'earlier', 'timeline-after': 'event-1', 'selected-version': 'v2', tags: ['keep'] };
+  const original = { ...scene('a', 'one'), event: 'arrival', after: 'earlier', 'timeline-after': 'event-1', summary: 'Short', tags: ['keep'] };
   const input = [{ ...chapter('one', ['a', 'b']), chapter: { ...chapter('one', ['a', 'b']).chapter, after: 'prologue' } }, chapter('two', ['c'])];
   const updates = planSceneUnassignment(input, [original], 'a');
   assert.deepEqual(orders(updates), { one: ['b'] });

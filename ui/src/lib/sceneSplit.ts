@@ -1,14 +1,13 @@
-/** sceneSplit — Trennlinien in der Ausformulierung als mögliche Szenengrenzen.
+/** sceneSplit — Trennlinien im Szenentext als mögliche Szenengrenzen.
  *  Dieselbe Regel wie writer::split_scene: eine Zeile nur aus Bindestrichen
- *  (mindestens drei), bis zur ersten "## "-Überschrift. Linien in einem
- *  Abschnitt wie "## Rejected Part" zählen nicht. */
+ *  (mindestens drei), im ganzen Text. */
 
-import { wordCount } from "./sceneVersion";
+import { wordCount } from "./sceneText";
 
 export interface SplitMarker {
   // Nummer der Trennlinie (0-basiert), so wie split_scene sie erwartet.
   index: number;
-  // Zeile der Trennlinie im Prosa-Text (0-basiert).
+  // Zeile der Trennlinie im Text (0-basiert).
   line: number;
   // Wörter im Abschnitt direkt nach der Linie, bis zur nächsten Linie.
   wordsAfter: number;
@@ -28,7 +27,6 @@ export function splitMarkers(prose: string): SplitMarker[] {
   const lines = prose.split("\n");
   for (let line = 0; line < lines.length; line++) {
     const text = lines[line];
-    if (text.startsWith("## ")) break;
     if (isSplitMarker(text)) {
       close();
       markers.push({ index: markers.length, line, wordsAfter: 0 });

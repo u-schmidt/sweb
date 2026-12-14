@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 /** SceneContextRail — liefert die Tab-Inhalte für den globalen SidePanel
  *  (siehe SidePanel.tsx, lib/sidePanel.ts), solange EditorView eine
- *  Scene-Version bearbeitet: "Kontext" zeigt die Entitäten, die die Szene
+ *  Szene bearbeitet: "Kontext" zeigt die Entitäten, die die Szene
  *  referenziert (Fokus-Charakter, Ort, weitere Anwesende) als kompakte
  *  Karten mit Direkt-Bearbeitung (Status/Rolle/Kurzfassung der
  *  Beschreibung), damit ein Charakter/Ort nicht mehr "aus den Augen, aus
@@ -227,8 +227,6 @@ export function useKontextTab({
               <SceneProfile
                 scene={scene}
                 entities={entities}
-                body={bodies[scene.id] ?? ""}
-                revision={revisions[scene.id] ?? null}
                 bodies={bodies}
                 revisions={revisions}
                 storyPath={storyPath}
@@ -278,7 +276,7 @@ export function useKontextTab({
 }
 
 interface RailArgs {
-  // null = keine Scene-Version offen — liefert dann bewusst keine Tabs.
+  // null = keine Szene offen — liefert dann bewusst keine Tabs.
   sceneId: string | null;
   entities: Entity[];
   edges: Edge[];

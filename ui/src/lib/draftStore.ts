@@ -28,9 +28,9 @@ function storedFailure(value: unknown): CommandFailure | null {
 }
 
 /** Whether the file still holds `base`. Reading a file drops its final newline, so
- *  a text saved with one comes back without it. */
+ *  a text saved with one comes back without it. Blank beats or notes have no file. */
 function holdsText(base: string, onDisk: string): boolean {
-  return onDisk === base || `${onDisk}\n` === base;
+  return onDisk === base || `${onDisk}\n` === base || (!onDisk && !base.trim());
 }
 
 /** Owns text independently of mounted editors. One write at a time per identity. */
@@ -172,6 +172,13 @@ export class EditorDraft {
     this.schedule();
   }
 
+  /** Give up the local text and its recovery copy. */
+  discard(): void {
+    if (this.running) return;
+    this.cancelTimer();
+    this.publish({ body: this.savedBody, status: "saved", error: null, externalChange: null, externalRevision: null, resetVersion: this.state.resetVersion + 1 });
+  }
+
   flush(): Promise<boolean> {
     this.cancelTimer();
     if (this.running) return this.running;
@@ -256,6 +263,15 @@ export class EditorDraftStore {
       } catch { /* Opening the editor reports recovery storage errors. */ }
     }
     if (added) for (const listener of this.listeners) listener();
+  }
+  /** Drop the unsaved text of one key; the next opening starts from the file. */
+  discard(path: string, entityKey: string): void {
+    const key = editorDraftKey(path, entityKey);
+    const draft = this.drafts.get(key);
+    if (!draft || draft.snapshot().isSaving) return;
+    draft.discard();
+    this.drafts.delete(key);
+    for (const listener of this.listeners) listener();
   }
   open(path: string, entityKey: string, initialBody: string, initialRevision: string | null = null): EditorDraft {
     const key = editorDraftKey(path, entityKey);

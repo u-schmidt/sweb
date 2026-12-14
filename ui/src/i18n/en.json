@@ -142,7 +142,9 @@
     "event": "Event",
     "concept": "Concept",
     "scene-version": "Version",
-    "document": "Document"
+    "document": "Document",
+    "scene-beats": "Beats",
+    "scene-notes": "Notes"
   },
   "checkpoint": {
     "dirtyTip": "Changes since the last commit",
@@ -316,7 +318,7 @@
     "saveTip": "Save now (Ctrl/⌘+S)",
     "reloadTip": "Reload, for example after the agent changes the file",
     "splitFailed": "Could not save the text. The scene was not split.",
-    "splitSourceChanged": "The scene version has changed. Reload the story if needed and select the divider again.",
+    "splitSourceChanged": "The scene text has changed. Reload the story if needed and select the divider again.",
     "splitCheckpointFailed": "Could not save a checkpoint. The scene was not split. {{detail}}",
     "splitHint": "The text from this line onward becomes a new scene immediately after this one ({{words}} up to the next marker). Notes stay here.",
     "focus": "Focus",
@@ -474,8 +476,7 @@
     "inheritedImages": "No event image yet. Showing scene locations.",
     "sceneDetails": "Scene details",
     "writeScene": "Write scene",
-    "noSceneDetails": "No other details.",
-    "ambiguousScene": "Sweb cannot identify the text for this scene. Check the scene details."
+    "noSceneDetails": "No other details."
   },
   "sceneCreate": {
     "new": "New scene",
@@ -665,7 +666,8 @@
     "importance": "Importance",
     "category": "Category",
     "images": "Images",
-    "glossary": "Glossary"
+    "glossary": "Glossary",
+    "summary": "Summary"
   },
   "diff": {
     "added": "Added",
@@ -679,22 +681,15 @@
     "summary_other": "{{count}} entries changed",
     "otherDetails": "Other details changed"
   },
-  "manuscriptSelection": {
-    "missingOrAmbiguous": "Manuscript selection is missing or ambiguous",
-    "noVersions": "No versions available",
-    "noSelection": "No manuscript version selected"
-  },
   "manuscript": {
     "toc": "Contents",
     "chapterCount_one": "{{formatted}} chapter",
     "chapterCount_other": "{{formatted}} chapters",
-    "intro": "Read or keep writing. “Write” opens the beats, prose, and notes for the version shown.",
-    "review": "Review manuscript: {{versions}} · {{unassigned}}",
-    "openSelections_one": "{{count}} version selection needed",
-    "openSelections_other": "{{count}} version selections needed",
+    "intro": "Read or keep writing. “Write” opens the scene with its beats and notes.",
+    "review": "Review manuscript: {{unassigned}}",
     "outside_one": "{{count}} scene outside chapters",
     "outside_other": "{{count}} scenes outside chapters",
-    "reviewHelp": "Scenes outside chapters are excluded from the manuscript and its counts. When no version is selected, the first available version is shown as a preview. The scene file sets the manuscript version under `selected-version`.",
+    "reviewHelp": "Scenes outside chapters are excluded from the manuscript and its counts.",
     "missingChapter": "not assigned to an existing chapter",
     "editChapters": "Edit chapter assignments",
     "empty": "No chapters yet.",
@@ -702,13 +697,10 @@
     "noScenes": "No scenes are assigned to this chapter yet."
   },
   "manuscriptCard": {
-    "noVersions": "No versions yet.",
-    "noProse": "This version has no prose yet.",
-    "noProseEdit": "This version has no prose yet. Select the pencil to start writing.",
+    "noProseEdit": "This scene has no text yet. Select the pencil to start writing.",
     "editProse": "Edit prose",
     "showProse": "Show prose",
     "hideProse": "Hide prose",
-    "writeSceneVersion": "Write scene: {{title}} — {{version}}",
     "writeScene": "Write scene: {{title}}",
     "editStructure": "Edit structure",
     "splitAfter": "Split chapter after this scene",
@@ -745,7 +737,6 @@
     "chat_stream_interrupted": "The connection was interrupted before Hermes finished responding.",
     "chat_server_error": "Hermes reported an error while generating the response.",
     "empty_scene_title": "Enter a title for the scene.",
-    "split_prose_missing": "This scene version has no prose section.",
     "split_marker_missing": "The selected divider could not be found. Reload the story and select the divider again.",
     "split_text_before_missing": "Add text before the divider to split the scene.",
     "split_text_after_missing": "Add text after the divider to split the scene.",
@@ -767,7 +758,6 @@
     "git_checkpoint_unavailable": "Checkpoint “{{id}}” could not be read. See the console for details.",
     "invalid_entity_id": "The ID “{{id}}” is invalid.",
     "entity_id_taken": "The ID “{{id}}” is already in use.",
-    "version_id_taken": "Scene “{{sceneId}}” already has a version with the ID “{{id}}”.",
     "entity_not_found": "Entry “{{id}}” could not be found. Reload the story.",
     "ambiguous_entity": "More than one file uses the ID “{{id}}”. Check the files in the story folder.",
     "entity_type_mismatch": "“{{id}}” has type “{{actual}}”. The expected type was “{{expected}}”.",
@@ -970,5 +960,47 @@
     "loadMore": "Load older",
     "entryRestored": "Brought back “{{title}}”",
     "storyRestored": "Story reset to the version from {{time}}"
+  },
+  "migration": {
+    "title": "Convert scenes",
+    "intro": "The scenes of this story still use the earlier file format. Afterwards each scene’s text is in the scene file itself, and beats and notes have files of their own. Until then you can read the scenes here but not change anything in the story.",
+    "safety": "Sweb creates a checkpoint first. You can return to this state from the history.",
+    "checking": "Checking files…",
+    "result": "What the conversion produces",
+    "sceneFiles_one": "{{formatted}} scene with {{words}} words of text",
+    "sceneFiles_other": "{{formatted}} scenes with {{words}} words of text in total",
+    "sideFiles": "{{beats}} files with beats, {{notes}} with notes (only where there are any)",
+    "versionFiles_one": "{{formatted}} earlier text file is removed",
+    "versionFiles_other": "{{formatted}} earlier text files are removed",
+    "problems": "Resolve these first",
+    "problem": {
+      "unreadable_file": "{{file}} cannot be read.",
+      "scene_missing": "{{file}} belongs to the scene “{{scene}}”, which does not exist.",
+      "duplicate_scene": "The scene “{{scene}}” exists more than once: {{files}}",
+      "text_lost": "“{{scene}}” would lose {{lines}} lines of text."
+    },
+    "unsaved": "Unsaved scene texts",
+    "unsavedHelp": "These texts are not in the files yet and will not match them afterwards. Copy what you want to keep, then discard them here.",
+    "copy": "Copy text",
+    "discard": "Discard",
+    "notices_one": "{{count}} scene needs more than a move",
+    "notices_other": "{{count}} scenes need more than a move",
+    "noticesHelp": "More happens here than taking over the text.",
+    "notice": {
+      "section_to_notes": "The section “{{heading}}” moves to the notes ({{words}} words).",
+      "version_to_notes": "The other text “{{version}}” moves to the notes.",
+      "heading_dropped": "The heading “{{heading}}” is dropped; the scene’s title applies.",
+      "field_dropped": "The text file’s {{field}}: {{value}} is dropped; the scene has its own.",
+      "status_taken": "The text file’s status “{{status}}” now applies to the scene."
+    },
+    "mentions_one": "{{count}} file mentions earlier text files",
+    "mentions_other": "{{count}} files mention earlier text files",
+    "mentionsHelp": "They stay as they are. Their references will lead nowhere.",
+    "openSettings": "Open settings",
+    "start": "Convert now",
+    "running": "Converting…",
+    "read": "Read the scenes",
+    "readHelp": "The files as they are now.",
+    "chatBlocked": "Convert the scenes first. The agent should not write to the old files."
   }
 }

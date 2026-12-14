@@ -1,6 +1,6 @@
 /** EntityOverview — the overview in Schreiben: the entry's Steckbrief, wide
  *  (see EntityProfile). For a scene that is the scene's images, fields and
- *  summary, then the version's notes, beats and text to read; for a chapter
+ *  summary, then its notes, beats and text to read; for a chapter
  *  its images, status and description, then its scenes in order; for any
  *  other entry its Steckbrief. A name opens that entry. */
 
@@ -10,7 +10,7 @@ import { useCharacterColors } from "../lib/characterColors";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
 import { renderMarkdown } from "../lib/markdown";
 import { buildManuscript, resolveChapterScenes } from "../lib/manuscriptChapter";
-import { hasBeats, type SceneVersionParts } from "../lib/sceneVersion";
+import { hasBeats, type SideText } from "../lib/sceneText";
 import type { Entity, Edge } from "../types";
 import { EntityProfile, OverviewBlock, SceneProfile } from "./EntityProfile";
 
@@ -23,8 +23,7 @@ export default function EntityOverview({
   storyPath,
   onReload,
   onNavigateToEntity,
-  versionBody,
-  versionParts,
+  sceneTexts,
 }: {
   entity: Entity;
   entities: Entity[];
@@ -34,9 +33,8 @@ export default function EntityOverview({
   storyPath: string;
   onReload: () => Promise<void>;
   onNavigateToEntity?: (view: string, id: string) => void;
-  // A scene version's current text (the editor's draft) and its parts.
-  versionBody: string;
-  versionParts: SceneVersionParts | null;
+  // A scene's texts as the editor and the side panel hold them, saved or not.
+  sceneTexts: Record<"text" | SideText, string>;
 }) {
   const { t } = useTranslation();
   const characterColors = useCharacterColors(entities, edges);
@@ -49,36 +47,24 @@ export default function EntityOverview({
       ? <div className="text-sm text-ink-secondary leading-relaxed">{renderMarkdown(text)}</div>
       : <p className="text-sm text-ink-faint">{empty}</p>;
 
-  if (entity.type === "scene-version") {
-    const scene = entities.find((e) => e.type === "scene" && e.id === entity.scene);
+  if (entity.type === "scene") {
+    const { text, beats, notes } = sceneTexts;
     return (
       <div className="space-y-5">
-        {scene && (
-          <SceneProfile
-            wide
-            scene={scene}
-            entities={entities}
-            body={bodies[scene.id] ?? ""}
-            revision={revisions[scene.id] ?? null}
-            bodies={bodies}
-            revisions={revisions}
-            storyPath={storyPath}
-            onReload={onReload}
-            onHop={open}
-            characterColors={characterColors}
-          />
-        )}
-        {versionParts ? (
-          <>
-            {versionParts.notes.trim() && (
-              <OverviewBlock label={t("editor.notes")}>{reading(versionParts.notes, "")}</OverviewBlock>
-            )}
-            <OverviewBlock label={t("overview.beats")}>{reading(hasBeats(versionParts.beats) ? versionParts.beats : "", t("overview.noBeats"))}</OverviewBlock>
-            <OverviewBlock label={t("overview.text")}><div data-search-field="prose">{reading(versionParts.prose, t("overview.noText"))}</div></OverviewBlock>
-          </>
-        ) : (
-          <OverviewBlock label={t("overview.text")}><div data-search-field="body">{reading(versionBody, t("overview.noText"))}</div></OverviewBlock>
-        )}
+        <SceneProfile
+          wide
+          scene={entity}
+          entities={entities}
+          bodies={bodies}
+          revisions={revisions}
+          storyPath={storyPath}
+          onReload={onReload}
+          onHop={open}
+          characterColors={characterColors}
+        />
+        {notes.trim() && <OverviewBlock label={t("editor.notes")}>{reading(notes, "")}</OverviewBlock>}
+        <OverviewBlock label={t("overview.beats")}>{reading(hasBeats(beats) ? beats : "", t("overview.noBeats"))}</OverviewBlock>
+        <OverviewBlock label={t("overview.text")}><div data-search-field="prose">{reading(text, t("overview.noText"))}</div></OverviewBlock>
       </div>
     );
   }
@@ -111,7 +97,7 @@ function ChapterScenes({ chapter, entities, bodies, characterColors, onOpen }: {
   const { t } = useTranslation();
   const rows = useMemo(() => {
     const scenes = resolveChapterScenes(chapter, entities.filter((e) => e.type === "scene"));
-    return buildManuscript(scenes, entities.filter((e) => e.type === "scene-version"), bodies);
+    return buildManuscript(scenes, bodies);
   }, [chapter, entities, bodies]);
   const words = rows.reduce((sum, r) => sum + r.words, 0);
   return (

@@ -119,6 +119,7 @@ export default function ChatPanel({
   storyPath,
   input,
   onInputChange: setInput,
+  blocked,
 }: {
   // Rendert als EIN Tab-Inhalt im gemeinsamen SidePanel — kein eigenes
   // Aside/eigene Breite/eigenes Sichtbarkeits-Prop mehr hier; Sichtbarkeit
@@ -130,6 +131,8 @@ export default function ChatPanel({
   contextDetails: string;
   input: string;
   onInputChange: (value: string) => void;
+  // Why no message can be sent right now, or null.
+  blocked: string | null;
   // Story, der die Sessions gehören (siehe Kommentar oben) — leer, wenn
   // (noch) keine Story geladen ist; Persistenz ist dann deaktiviert
   // (Sessions bleiben rein im Speicher dieses Panels).
@@ -713,7 +716,7 @@ export default function ChatPanel({
 
   async function send(textOverride?: string) {
     const text = (textOverride ?? input).trim();
-    if (!text || busy || historyLoading) return;
+    if (!text || busy || historyLoading || blocked) return;
 
     setInput("");
     setError(null);
@@ -1136,6 +1139,7 @@ export default function ChatPanel({
             )}
           </div>
         )}
+        {blocked && <p className="mb-2 text-xs text-amber-400">{blocked}</p>}
         <div className="border border-line-strong rounded-lg bg-surface-1 focus-within:border-ink-muted">
           <textarea
             value={input}
@@ -1163,7 +1167,7 @@ export default function ChatPanel({
                 busy. */}
             <button
               onClick={() => (busy ? cancel() : send())}
-              disabled={!busy && (historyLoading || !input.trim())}
+              disabled={!busy && (historyLoading || blocked !== null || !input.trim())}
               title={t(busy ? "chat.cancel" : "chat.send")}
               aria-label={t(busy ? "chat.cancel" : "chat.send")}
               className={

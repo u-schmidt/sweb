@@ -21,7 +21,7 @@ function load(file, dependencies = {}, globals = {}) {
 }
 const identity = load('lib/editorDraft.ts');
 const resolution = load('lib/editorEntity.ts');
-const versionBody = load('lib/sceneVersion.ts');
+const sceneText = load('lib/sceneText.ts');
 const draftModule = load('lib/draftStore.ts', { './editorDraft': identity }, { setTimeout, clearTimeout });
 
 // Controlled hook/timer harness executes the actual EditorView and its keyed child.
@@ -61,21 +61,24 @@ function editorHarness(invokeOverride) {
     schedule(fn) { const id = ++nextTimer; timers.set(id, fn); return id; },
     cancel(id) { timers.delete(id); },
   });
+  const ipc = { invoke: (command, args) => {
+      assert.equal(command, 'update_entity_body');
+      writes.push(args); return Promise.resolve(invokeOverride ? invokeOverride(args) : '123').then(result => typeof result === 'string' ? { modified_at: result, revision: 'saved:' + args.body } : result);
+    } };
+  const entityDraft = load('hooks/useEntityDraft.ts', { react, '../runtime/tauri': ipc, '../lib/draftStore': { editorDraftStore: store } });
   const dependencies = {
     react, 'react/jsx-runtime': { jsx, jsxs: jsx },
     'react-i18next': { useTranslation: () => ({ t: key => key, i18n: { resolvedLanguage: 'de' } }) },
-    '../runtime/tauri': { invoke: (command, args) => {
-      assert.equal(command, 'update_entity_body');
-      writes.push(args); return Promise.resolve(invokeOverride ? invokeOverride(args) : '123').then(result => typeof result === 'string' ? { modified_at: result, revision: 'saved:' + args.body } : result);
-    } },
+    '../runtime/tauri': ipc,
+    '../hooks/useSceneTexts': load('hooks/useSceneTexts.ts', { '../runtime/tauri': ipc, '../lib/sceneText': sceneText, './useEntityDraft': entityDraft }),
     '../lib/draftStore': { ...draftModule, editorDraftStore: store },
     '../lib/editorDraft': identity, '../lib/commandError': load('lib/commandError.ts'), '../lib/editorEntity': resolution,
-    '../lib/sceneVersion': versionBody, '../lib/markdown': { renderMarkdown: body => body },
+    '../lib/sceneText': sceneText, '../lib/markdown': { renderMarkdown: body => body },
     './SceneContextRail': { useSceneContextRailTabs: () => [] },
     '../lib/sidePanel': { usePublishSidePanelTabs: () => {}, requestSidePanelTab: id => tabRequests.push(id) }, './SceneFieldTab': { default: 'SceneFieldTab' }, './EntityOverview': { default: 'EntityOverview' }, './ChapterReading': { default: 'ChapterReading' }, '../lib/editorMode': { storedEditorMode: () => 'edit', storeEditorMode: () => {} }, '../lib/outlineMove': { splitSceneId: () => 'scene-new' },
     '@codemirror/search': require('@codemirror/search'),
     './ReadingSearch': { default: 'ReadingSearch' },
-    './CodeMirrorEditor': { default: 'CodeMirrorEditor' }, './SceneVersionFields': { default: 'SceneVersionFields' },
+    './CodeMirrorEditor': { default: 'CodeMirrorEditor' }, './SceneTextEditor': { default: 'SceneTextEditor' },
     'lucide-react': Object.fromEntries(['AlertCircle', 'Check', 'Eye', 'Loader2', 'Pencil', 'RefreshCw', 'Search', 'StickyNote', 'ListOrdered', 'RotateCcw', 'Scissors'].map(name => [name, name])),
   };
   component = load('components/EditorView.tsx', dependencies, {
@@ -104,20 +107,11 @@ function editorHarness(invokeOverride) {
   return {
     writes, saved, render, unmount,
     change(body, rerender = true) {
-      const input = find(tree, node => typeof node.props?.onChange === 'function');
-      if (input) input.props.onChange(body);
-      else {
-        const structured = find(tree, node => typeof node.props?.onFieldChange === 'function');
-        const next = versionBody.editableSceneVersionParts(body);
-        for (const field of ['beats', 'prose', 'notes']) {
-          if (next[field] !== structured.props.initialParts[field]) structured.props.onFieldChange(field, next[field]);
-        }
-      }
+      find(tree, node => node.type === 'CodeMirrorEditor' || node.type === 'SceneTextEditor').props.onChange(body);
       if (rerender) render();
     },
     async tick() { const pending = [...timers.values()]; timers.clear(); await Promise.all(pending.map(fn => fn())); },
-    body() { return find(tree, node => node.type === 'CodeMirrorEditor')?.props.value; },
-    parts() { return find(tree, node => node.type === 'SceneVersionFields')?.props.initialParts; },
+    body() { return find(tree, node => node.type === 'CodeMirrorEditor' || node.type === 'SceneTextEditor')?.props.value; },
     props(overrides = {}) {
       const bodies = overrides.bodies ?? { a: 'Body A', b: 'Body B' };
       return { revisions: Object.fromEntries(Object.keys(bodies).map(key => [key, 'base:' + key])), entities: [{ type: 'character', id: 'a', title: 'A' }, { type: 'character', id: 'b', title: 'B' }],
@@ -156,15 +150,14 @@ test('the same entity ID in two stories owns distinct draft/timer state', async 
   ]);
 });
 
-test('v1 in different scenes is bound to the full scene/version identity', async () => {
+test('a scene hides the blank line after the frontmatter and writes it back', async () => {
   const h = editorHarness(); const props = h.props({ entities: [
-    { type: 'scene-version', scene: 'scene-a', id: 'v1', title: '' },
-    { type: 'scene-version', scene: 'scene-b', id: 'v1', title: '' },
-  ], entityId: 'scene-a::v1', bodies: { 'scene-a::v1': 'A version', 'scene-b::v1': 'B version' } });
-  h.render(props); h.change('A prose'); h.render({ ...props, entityId: 'scene-b::v1' });
-  assert.equal(h.body(), 'B version'); h.change('B prose'); await h.tick();
-  assert.deepEqual(h.writes.map(w => [w.entity.scene, w.entity.id, w.body]), [['scene-a', 'v1', 'A prose'], ['scene-b', 'v1', 'B prose']]);
-  assert.deepEqual(h.saved.map(s => [s[0], s[1]]), [['/story-one', 'scene-a::v1'], ['/story-one', 'scene-b::v1']]);
+    { type: 'scene', id: 'scene-a', title: 'A' }, { type: 'scene-notes', id: 'scene-a::notes', scene: 'scene-a', title: 'A' },
+  ], entityId: 'scene-a', bodies: { 'scene-a': '\nA text', 'scene-a::notes': 'A notes' } });
+  h.render(props); assert.equal(h.body(), 'A text');
+  h.change('A prose'); await h.tick();
+  assert.deepEqual(h.writes.map(w => [w.entity.type, w.entity.id, w.body]), [['scene', 'scene-a', '\nA prose']]);
+  assert.deepEqual(h.saved.map(s => [s[0], s[1]]), [['/story-one', 'scene-a']]);
 });
 
 test('a late save completion stays with its originating story and cannot change B draft', async () => {
@@ -185,7 +178,7 @@ test('late acknowledgements do not patch another story with the same body key', 
   assert.equal(updated.data.bodies['scene::v1'], 'saved'); assert.equal(current.data.bodies['scene::v1'], 'new');
 });
 
-test('ordinary IDs cannot resolve scene versions or ambiguous ordinary entities', () => {
+test('version files of the earlier format and ambiguous ids are never opened to edit', () => {
   const entities = [{ type: 'scene-version', scene: 'scene', id: 'v1' }, { type: 'character', id: 'v1', title: 'Character' }];
   assert.equal(resolution.resolveEditorEntity(entities, 'v1').entity.type, 'character');
   assert.equal(resolution.resolveEditorEntity(entities.slice(0, 1), 'v1').entity, null);
@@ -204,23 +197,6 @@ test('late loads and stale watcher reloads cannot swap the selected story', () =
 test('draft keys separate story/entity tuples without concatenation collisions', () => {
   assert.notEqual(identity.editorDraftKey('/one', 'scene::v1'), identity.editorDraftKey('/two', 'scene::v1'));
   assert.notEqual(identity.editorDraftKey('/one::scene', 'v1'), identity.editorDraftKey('/one', 'scene::v1'));
-});
-
-
-test('structured beats/prose/notes seed from the newly opened version', async () => {
-  const h = editorHarness();
-  const bodies = {
-    'scene::v1': '## Beats\n1. A\n\n## Ausformulierung\nA prose\n\n## Notizen\nA notes',
-    'scene::v2': '## Beats\n1. B\n\n## Ausformulierung\nB prose\n\n## Notizen\nB notes',
-  };
-  const props = h.props({ entities: [{ type: 'scene-version', scene: 'scene', id: 'v1' }, { type: 'scene-version', scene: 'scene', id: 'v2' }], bodies, entityId: 'scene::v1' });
-  h.render(props); h.change(bodies['scene::v1'] + ' draft');
-  h.render({ ...props, entityId: 'scene::v2' });
-  assert.equal(h.parts().prose, 'B prose'); assert.equal(h.parts().notes, 'B notes');
-  assert.equal(h.parts().beats, '1. B');
-  await settle();
-  assert.equal(h.writes[0].entity.id, 'v1');
-  assert.equal(resolution.resolveEditorEntity(props.entities, 'scene::v1::extra').entity, null);
 });
 
 
@@ -285,4 +261,34 @@ test('metadata saves never send or replace text', async () => {
     const calls = source.split(/invoke\("update_entit(?:y|ies_batch)",/).slice(1).map(part => part.slice(0, 600).split('});')[0]);
     for (const call of calls) if (file !== 'GlossaryPage.tsx') assert.doesNotMatch(call, /\bbody:/, file);
   }
+});
+
+const mock = () => load('mock/mockBackend.ts', {}, { setTimeout(fn) { fn(); return 0; } }).mockInvoke;
+const oldMock = () => load('mock/mockBackend.ts', {}, { setTimeout(fn) { fn(); return 0; }, window: { location: { search: '?scenes=old' } }, URLSearchParams }).mockInvoke;
+
+test('browser mock keeps a file for notes only while they hold text', async () => {
+  const invoke = mock();
+  const notes = { type: 'scene-notes', scene: 'scene-104' }, key = 'scene-104::notes';
+  assert.equal((await invoke('load_story', {})).revisions[key], undefined);
+  const created = await invoke('update_entity_body', { entity: notes, body: 'kept', expectedRevision: '' });
+  const story = await invoke('load_story', {});
+  assert.equal(story.bodies[key], 'kept'); assert.equal(story.revisions[key], created.revision);
+  assert.deepEqual(Object.keys(story.entities.find(e => e.type === 'scene-notes' && e.scene === 'scene-104')).sort(), ['scene', 'type']);
+  await assert.rejects(invoke('update_entity_body', { entity: notes, body: 'second', expectedRevision: '' }), e => e.kind === 'conflict' && e.current.body === 'kept');
+  assert.equal((await invoke('update_entity_body', { entity: notes, body: ' \n', expectedRevision: created.revision })).revision, '');
+  assert.equal((await invoke('load_story', {})).bodies[key], undefined);
+  await assert.rejects(invoke('update_entity_body', { entity: notes, body: 'late', expectedRevision: created.revision }), e => e.kind === 'conflict' && e.current.revision === '');
+});
+
+test('browser mock refuses every change until old scenes are converted', async () => {
+  const invoke = oldMock();
+  const story = await invoke('load_story', {});
+  assert.equal(sceneText.needsMigration(story.entities), true);
+  const tom = story.entities.find(e => e.id === 'tom');
+  await assert.rejects(invoke('update_entity', { entity: { ...tom, title: 'X' } }), e => e.code === 'story_needs_migration');
+  assert.equal((await invoke('preview_scene_migration', {})).scenes, 3);
+  await invoke('migrate_scenes', {});
+  const after = await invoke('load_story', {});
+  assert.equal(sceneText.needsMigration(after.entities), false);
+  await invoke('update_entity', { entity: { ...tom, title: 'X' } });
 });
