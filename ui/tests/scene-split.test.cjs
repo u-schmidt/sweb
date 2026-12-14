@@ -13,7 +13,7 @@ function load(file, deps = {}) {
   return exports;
 }
 const sceneText = load('sceneText.ts');
-const { splitMarkers, isSplitMarker } = load('sceneSplit.ts', { './sceneText': sceneText });
+const { splitMarkers, isSplitMarker } = load('sceneSplit.ts', { './sceneText': sceneText, './inlineBeats': load('inlineBeats.ts', { './sceneText': sceneText }) });
 const { splitSceneId } = load('outlineMove.ts', { './slugify': load('slugify.ts') });
 
 test('dash-only lines are split markers, with or without spaces', () => {

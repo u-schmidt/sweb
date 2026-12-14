@@ -18,6 +18,14 @@ function load(file, dependencies = {}, globals = {}) {
 }
 const identity = load('lib/editorDraft.ts');
 const sceneText = load('lib/sceneText.ts');
+const inlineBeats = load('lib/inlineBeats.ts', { './sceneText': sceneText });
+const beatDependencies = {
+  '../lib/inlineBeats': inlineBeats, '../lib/beatLines': { PLAIN_BEATS: {} }, '../lib/characterColors': { useCharacterColors: () => new Map() },
+  '../lib/sceneNeighbours': { sceneNeighbours: () => ({}) }, '../lib/sceneSplit': load('lib/sceneSplit.ts', { './sceneText': sceneText, './inlineBeats': inlineBeats }),
+  './SceneFlowTab': { default: 'SceneFlowTab', createCursorPlace: () => ({ get: () => 0, set: () => {}, subscribe: () => () => {} }) },
+  '@codemirror/state': require('@codemirror/state'),
+};
+const browser = { window: { localStorage: { getItem: () => null, setItem: () => {} } }, requestAnimationFrame: () => 0 };
 const { EditorDraftStore } = load('lib/draftStore.ts', { './editorDraft': identity }, { setTimeout, clearTimeout });
 const base = 'base prose';
 const scene = { type: 'scene', id: 'scene', title: 'Scene', summary: 'Short' };
@@ -57,7 +65,7 @@ function harness(writeOverride) {
   } };
   const hooks = load('hooks/useEntityDraft.ts', { react, '../runtime/tauri': ipc, '../lib/draftStore': { editorDraftStore: store } });
   const sceneTexts = load('hooks/useSceneTexts.ts', { '../runtime/tauri': ipc, '../lib/sceneText': sceneText, './useEntityDraft': hooks });
-  const common = { react, 'react-i18next': { useTranslation: () => ({ t: key => key, i18n: { resolvedLanguage: 'de' } }) }, '../runtime/tauri': ipc, '../lib/draftStore': { editorDraftStore: store }, 'react/jsx-runtime': { jsx, jsxs: jsx }, '../hooks/useEntityDraft': hooks, '../../hooks/useEntityDraft': hooks,
+  const common = { ...beatDependencies, react, 'react-i18next': { useTranslation: () => ({ t: key => key, i18n: { resolvedLanguage: 'de' } }) }, '../runtime/tauri': ipc, '../lib/draftStore': { editorDraftStore: store }, 'react/jsx-runtime': { jsx, jsxs: jsx }, '../hooks/useEntityDraft': hooks, '../../hooks/useEntityDraft': hooks,
     '../hooks/useSceneTexts': sceneTexts, '../lib/sceneText': sceneText, '../../lib/sceneText': sceneText, '../lib/editorDraft': identity, '../lib/commandError': load('lib/commandError.ts'),
     '../lib/markdown': { renderMarkdown: value => value }, '../../lib/markdown': { renderMarkdown: value => value },
     '../lib/editorEntity': load('lib/editorEntity.ts'), './SceneContextRail': { useSceneContextRailTabs: () => [] },
@@ -68,11 +76,11 @@ function harness(writeOverride) {
     './shared/DraftFeedback': { default: 'DraftFeedback' }, './DraftFeedback': { default: 'DraftFeedback' },
     './CodeMirrorEditor': { default: 'CodeMirrorEditor' }, '../CodeMirrorEditor': { default: 'CodeMirrorEditor' },
     '../lib/statusMeta': { statusStage: () => ({ key: '' }) }, '../hooks/useEscapeKey': { useEscapeKey: () => {} },
-    'lucide-react': Object.fromEntries(['AlertCircle','Check','Loader2','Eye','Pencil','X','Search','BookOpen','ChevronDown','ChevronRight','Star','Edit3','MoreHorizontal','Scissors','ArrowRight','ArrowLeft','Plus', 'StickyNote', 'ListOrdered', 'RotateCcw', 'Scissors'].map(name => [name, name])) };
+    'lucide-react': Object.fromEntries(['AlertCircle','Check','Loader2','Eye','Pencil','X','Search','BookOpen','ChevronDown','ChevronRight','Star','Edit3','MoreHorizontal','Scissors','ArrowRight','ArrowLeft','Plus', 'StickyNote', 'ListOrdered', 'RotateCcw', 'Rows3', 'Plus', 'EyeOff', 'Scissors'].map(name => [name, name])) };
   const prose = load('components/ManuscriptSceneCard.tsx', common).default;
   const notes = load('components/SceneFieldTab.tsx', common).default;
   const modal = load('components/MarkdownEditor.tsx', common).default;
-  const fullEditor = load('components/EditorView.tsx', common).default;
+  const fullEditor = load('components/EditorView.tsx', common, browser).default;
   const structured = load('components/SceneTextEditor.tsx', common).default;
   function find(node, predicate) {
     if (!node || typeof node !== 'object') return null;

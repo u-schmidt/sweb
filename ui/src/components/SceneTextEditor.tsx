@@ -4,7 +4,8 @@ import { useTranslation } from "react-i18next";
  * are working material and live beside it as side panel tabs (SceneFieldTab). */
 
 import type { RefObject } from "react";
-import { RotateCcw } from "lucide-react";
+import { Eye, EyeOff, Plus, RotateCcw } from "lucide-react";
+import type { BeatConfig } from "../lib/beatLines";
 import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from "./CodeMirrorEditor";
 
 interface Props {
@@ -23,7 +24,12 @@ interface Props {
   onRewrite?: () => void;
   // Teilen an einer Trennlinie des Texts (siehe EditorView).
   onSplitMarker?: (index: number, wordsAfter: number, text: string) => void;
+  beats?: BeatConfig;
+  onInsertBeat?: () => void;
+  onToggleBeats?: () => void;
 }
+
+const ACTION = "inline-flex items-center gap-1 whitespace-nowrap text-[11px] text-ink-faint hover:text-ink-secondary";
 
 export default function SceneTextEditor({
   value,
@@ -38,21 +44,32 @@ export default function SceneTextEditor({
   firstLineOffset,
   onRewrite,
   onSplitMarker,
+  beats,
+  onInsertBeat,
+  onToggleBeats,
 }: Props) {
   const { t } = useTranslation();
   return (
     <div className="h-full w-full flex flex-col">
       <div className="flex items-center justify-between gap-2 px-0.5 mb-1.5">
         <h3 className="text-xs text-ink-muted uppercase tracking-wide">{t("editor.prose")}</h3>
-        {onRewrite && value.trim() && (
-          <button
-            onClick={onRewrite}
-            title={t("editor.rewriteTip")}
-            className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] text-ink-faint hover:text-ink-secondary"
-          >
-            <RotateCcw size={11} /> {t("editor.rewrite")}
-          </button>
-        )}
+        <div className="flex flex-wrap justify-end gap-x-3">
+          {onInsertBeat && (
+            <button onClick={onInsertBeat} title={t("editor.insertBeatTip")} className={ACTION}>
+              <Plus size={11} /> {t("editor.insertBeat")}
+            </button>
+          )}
+          {onToggleBeats && value.includes("%%") && (
+            <button onClick={onToggleBeats} className={ACTION}>
+              {beats?.hidden ? <Eye size={11} /> : <EyeOff size={11} />} {t(beats?.hidden ? "editor.showBeats" : "editor.hideBeats")}
+            </button>
+          )}
+          {onRewrite && value.trim() && (
+            <button onClick={onRewrite} title={t("editor.rewriteTip")} className={ACTION}>
+              <RotateCcw size={11} /> {t("editor.rewrite")}
+            </button>
+          )}
+        </div>
       </div>
       <div className="flex-1 min-h-0 border border-line rounded-md overflow-hidden">
         <CodeMirrorEditor
@@ -69,6 +86,7 @@ export default function SceneTextEditor({
           onSelectionChange={onSelectionChange}
           firstLineOffset={firstLineOffset}
           onSplitMarker={onSplitMarker}
+          beats={beats}
         />
       </div>
     </div>

@@ -8,6 +8,7 @@ import { useMemo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useCharacterColors } from "../lib/characterColors";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
+import { proseOf } from "../lib/inlineBeats";
 import { renderMarkdown } from "../lib/markdown";
 import { buildManuscript, resolveChapterScenes } from "../lib/manuscriptChapter";
 import { hasBeats, type SideText } from "../lib/sceneText";
@@ -64,7 +65,7 @@ export default function EntityOverview({
         />
         {notes.trim() && <OverviewBlock label={t("editor.notes")}>{reading(notes, "")}</OverviewBlock>}
         <OverviewBlock label={t("overview.beats")}>{reading(hasBeats(beats) ? beats : "", t("overview.noBeats"))}</OverviewBlock>
-        <OverviewBlock label={t("overview.text")}><div data-search-field="prose">{reading(text, t("overview.noText"))}</div></OverviewBlock>
+        <OverviewBlock label={t("overview.text")}><div data-search-field="prose">{reading(proseOf(text), t("overview.noText"))}</div></OverviewBlock>
       </div>
     );
   }

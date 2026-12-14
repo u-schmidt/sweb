@@ -38,9 +38,9 @@ Why Sweb is built the way it is. Each entry records a choice, its reason and the
 
 ### 5. The scene file holds only the scene's text
 
-**Decision:** The body of a scene file is its prose. The summary is a metadata field, and beats and notes have files beside it. An earlier format kept beats, prose and notes as sections of one version file.
+**Decision:** The body of a scene file is its prose, in which a beat may stand as a comment line above its passage (`%% … %%`). The summary is a metadata field, and beats and notes have files beside it. An earlier format kept beats, prose and notes as sections of one version file.
 
-**Why:** Sections had to be found by their headings, so a heading in the prose or a missing one could put text in the wrong place. With one text per file, the scene file reads as a plain manuscript page in any editor, and saving notes cannot touch the prose.
+**Why:** Sections had to be found by their headings, so a heading in the prose or a missing one could put text in the wrong place. With one text per file, the scene file reads as a plain manuscript page in any editor, and saving notes cannot touch the prose. A beat that describes one passage has to move with it when the text is rearranged or split, which a separate file cannot do. The comment syntax keeps it out of sight in Obsidian too.
 
 **Cost:** A scene can have three files that must be renamed and deleted together. Existing stories need a one-time conversion, and an agent that still writes version files makes a story need it again.
 

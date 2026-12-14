@@ -22,8 +22,14 @@ import { useTranslation } from "react-i18next";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "../runtime/tauri";
 import { SearchQuery } from "@codemirror/search";
-import { AlertCircle, Check, Eye, ListOrdered, Loader2, StickyNote, Pencil, RefreshCw, Scissors, Search, LayoutList } from "lucide-react";
+import { Text } from "@codemirror/state";
+import { AlertCircle, Check, Eye, ListOrdered, Loader2, StickyNote, Pencil, RefreshCw, Rows3, Scissors, Search, LayoutList } from "lucide-react";
 import { renderMarkdown } from "../lib/markdown";
+import type { BeatConfig } from "../lib/beatLines";
+import { useCharacterColors } from "../lib/characterColors";
+import { beatName, characterNamed, hitWithBeats, hitWithoutBeats, proseOf, sceneFlow } from "../lib/inlineBeats";
+import { sceneNeighbours } from "../lib/sceneNeighbours";
+import { splitMarkers } from "../lib/sceneSplit";
 import { editorDraftStore, type DraftStatus } from "../lib/draftStore";
 import { editorDraftKey } from "../lib/editorDraft";
 import { CommandError, draftErrorMessage } from "../lib/commandError";
@@ -34,6 +40,7 @@ import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from ".
 import SceneTextEditor from "./SceneTextEditor";
 import { useSceneContextRailTabs } from "./SceneContextRail";
 import SceneFieldTab from "./SceneFieldTab";
+import SceneFlowTab, { createCursorPlace } from "./SceneFlowTab";
 import EntityOverview from "./EntityOverview";
 import ChapterReading from "./ChapterReading";
 import ReadingSearch, { type ReadingSearchHandle } from "./ReadingSearch";
@@ -41,6 +48,18 @@ import { storedEditorMode, storeEditorMode, type EditorMode } from "../lib/edito
 import { splitSceneId } from "../lib/outlineMove";
 import { requestSidePanelTab, usePublishSidePanelTabs, type SidePanelTab } from "../lib/sidePanel";
 import type { Entity, Edge } from "../types";
+
+const HIDE_BEATS_KEY = "sweb.hideInlineBeats";
+
+// The reading modes show a scene without its beats, so the same hit has another
+// number there. A hit inside a beat exists only in the editor.
+function translateHit(search: LocalSearchState, text: string, translate: typeof hitWithBeats): LocalSearchState {
+  if (search.occurrence === undefined || !text.includes("%%") || !search.query.valid) return search;
+  const hits: number[] = [];
+  const cursor = search.query.getCursor(Text.of(text.split("\n")));
+  for (let hit = cursor.next(); !hit.done; hit = cursor.next()) hits.push(hit.value.from);
+  return { ...search, occurrence: translate(text, hits, search.occurrence) };
+}
 
 interface Props {
   entities: Entity[];
@@ -128,7 +147,12 @@ function BoundEditorView({
     query: new SearchQuery({ search: textMatchTarget.query, literal: true }),
     occurrence: textMatchTarget.occurrence,
   }), [textMatchTarget]);
-  const searchToOpen = globalSearch ?? localSearch;
+  // Hits from outside count in the text with its beats, as the editor does.
+  const globalSearchHere = useMemo(() => globalSearch && scene && mode !== "edit" ? translateHit(globalSearch, text, hitWithoutBeats) : globalSearch,
+    // Only for the moment a hit is opened; later edits do not move it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [globalSearch, mode]);
+  const searchToOpen = globalSearchHere ?? localSearch;
   const [readingSearchOpen, setReadingSearchOpen] = useState(false);
   const [readingSearchFocus, setReadingSearchFocus] = useState(0);
   const editorRef = useRef<CodeMirrorEditorHandle>(null);
@@ -141,10 +165,11 @@ function BoundEditorView({
     if (mode === "edit") {
       const current = editorRef.current?.getSearch();
       const search: LocalSearchState | undefined = current && { ...current, field: scene ? "prose" : "body" };
-      setLocalSearch(search);
+      setLocalSearch(search && scene ? translateHit(search, text, hitWithoutBeats) : search);
       setReadingSearchOpen(!!search);
     } else if (next === "edit") {
-      setLocalSearch(readingSearchRef.current?.getSearch());
+      const search = readingSearchRef.current?.getSearch();
+      setLocalSearch(search && scene && search.field === "prose" ? translateHit(search, text, hitWithBeats) : search);
     }
     setModeState(next);
     storeEditorMode(next, entity?.type);
@@ -189,12 +214,14 @@ function BoundEditorView({
   }, [mode, entity, readingSearchOpen]);
   useEffect(() => {
     if (!globalSearch) return;
-    setLocalSearch(globalSearch);
-    if (mode !== "edit") setReadingSearchOpen(true);
+    const inBeat = globalSearch.occurrence !== undefined && globalSearchHere?.occurrence === undefined;
+    setLocalSearch(inBeat ? globalSearch : globalSearchHere);
+    if (inBeat) setModeState("edit");
+    else if (mode !== "edit") setReadingSearchOpen(true);
     // The match is in the chapter's own text, which its preview leaves out.
     if (entity?.type === "chapter" && mode === "preview") setMode("overview");
     onTextMatchConsumed?.();
-  }, [mode, globalSearch, onTextMatchConsumed]);
+  }, [mode, globalSearch, globalSearchHere, onTextMatchConsumed]);
   const [refreshing, setRefreshing] = useState(false);
   // Offenes "Szene teilen" an einer Trennlinie (siehe startSplit/confirmSplit).
   const [split, setSplit] = useState<{
@@ -267,17 +294,61 @@ function BoundEditorView({
   const sideText = { storyPath, scene, bodies, revisions, onReload, onContentSaved };
   const { draft: beatsDraft } = useSideTextDraft({ ...sideText, part: "beats" });
   const { draft: notesDraft } = useSideTextDraft({ ...sideText, part: "notes" });
-  const isScene = scene !== null;
   const beatsLines = frontmatterLines[scenePartKey(entityId, "beats")] ?? 0;
   const notesLines = frontmatterLines[scenePartKey(entityId, "notes")] ?? 0;
-  const panelTabs = useMemo<SidePanelTab[]>(() => isScene
+
+  // Beats in the text itself, and the overview they make possible.
+  const colors = useCharacterColors(entities, edges);
+  const characters = useMemo(() => entities.filter((e) => e.type === "character"), [entities]);
+  const [beatsHidden, setBeatsHidden] = useState(() => window.localStorage.getItem(HIDE_BEATS_KEY) === "1");
+  function hideBeats(hidden: boolean) {
+    setBeatsHidden(hidden);
+    window.localStorage.setItem(HIDE_BEATS_KEY, hidden ? "1" : "0");
+  }
+  const sceneFocus = scene?.focus;
+  const beats = useMemo<BeatConfig>(() => ({
+    characters: characters.map((c) => ({ id: c.id, title: c.title || c.id, name: beatName(characters, c), color: colors.get(c.id) })),
+    resolve: (name) => characterNamed(characters, name)?.id,
+    focus: sceneFocus,
+    hidden: beatsHidden,
+    onShow: () => hideBeats(false),
+    labels: { placeholder: t("editor.emptyBeat"), focus: t("editor.beatFocus"), sameFocus: t("editor.beatSameFocus") },
+  }), [characters, colors, sceneFocus, beatsHidden, t]);
+  // After the beats are shown again, the editor needs a frame to lay them out.
+  const afterPaint = (action: () => void) => requestAnimationFrame(() => requestAnimationFrame(action));
+  function addBeat() {
+    if (!beatsHidden) return editorRef.current?.insertBeat();
+    hideBeats(false);
+    afterPaint(() => editorRef.current?.insertBeat());
+  }
+  const [cursor] = useState(() => createCursorPlace(initialSelection?.head));
+  function rememberSelection(selection: Selection) {
+    cursor.set(selection.head);
+    onSelectionChange?.(selection);
+  }
+  const showLineRef = useRef<(line: number) => void>(() => {});
+  showLineRef.current = (line) => {
+    if (mode === "edit") return editorRef.current?.showLine(line);
+    setMode("edit");
+    // Later than the editor's own return to the last place (two frames).
+    afterPaint(() => afterPaint(() => editorRef.current?.showLine(line)));
+  };
+  const onWriteRef = useRef(onWrite);
+  onWriteRef.current = onWrite;
+  const neighbours = useMemo(() => scene ? sceneNeighbours(entities, scene.id) : {}, [entities, scene]);
+
+  const panelTabs = useMemo<SidePanelTab[]>(() => scene
     ? [
         ...railTabs,
+        { id: "flow", label: t("flow.label"), icon: Rows3, render: () => (
+          <SceneFlowTab key={scene.id} scene={scene} {...neighbours} draft={draft} bodies={bodies} characters={characters} colors={colors}
+            cursor={cursor} onShowLine={(line) => showLineRef.current(line)} onOpenScene={(id) => onWriteRef.current?.(id)} />
+        ) },
         { id: "beats", label: t("editor.beats"), icon: ListOrdered, render: () => <SceneFieldTab key="beats" field="beats" draft={beatsDraft} frontmatterLines={beatsLines} /> },
         { id: "notes", label: t("editor.notes"), icon: StickyNote, render: () => <SceneFieldTab key="notes" field="notes" draft={notesDraft} frontmatterLines={notesLines} /> },
       ]
     : railTabs,
-  [isScene, railTabs, beatsDraft, notesDraft, beatsLines, notesLines, t]);
+  [scene, neighbours, draft, bodies, characters, colors, cursor, railTabs, beatsDraft, notesDraft, beatsLines, notesLines, t]);
   usePublishSidePanelTabs("editor-scene-context", panelTabs);
 
   // "Neu schreiben": der bisherige Text bleibt im Editor zum Umschreiben
@@ -294,14 +365,16 @@ function BoundEditorView({
     requestSidePanelTab("notes");
   }
 
-  const characters = entities.filter((e) => e.type === "character");
-
   function startSplit(marker: number, words: number, shownText: string) {
     if (split?.busy || draft.snapshot().body !== body
         || text.replace(/\r\n?/g, "\n") !== shownText) return;
+    // The new scene starts with whoever is in focus at the divider.
+    const line = splitMarkers(shownText)[marker]?.line ?? 0;
+    const next = sceneFlow(shownText, scene?.focus, characters).find((entry) => entry.line > line);
+    const focus = characters.some((c) => c.id === next?.focus) ? next!.focus : scene?.focus ?? "";
     setSplit({
       marker, words, sourceBody: body, revision: draft.savedRevisionFor(body),
-      title: "", focus: scene?.focus ?? "", busy: false, error: null,
+      title: "", focus, busy: false, error: null,
     });
   }
 
@@ -510,8 +583,11 @@ function BoundEditorView({
                   editorRef={editorRef}
                   onSearchOpenChange={setEditorSearchOpen}
                   initialSelection={initialSelection}
-                  onSelectionChange={onSelectionChange}
+                  onSelectionChange={rememberSelection}
                   firstLineOffset={entityFrontmatterLines + (lead ? 1 : 0)}
+                  beats={beats}
+                  onInsertBeat={addBeat}
+                  onToggleBeats={() => hideBeats(!beatsHidden)}
                   onRewrite={startRewrite}
                   onSplitMarker={startSplit}
                 />
@@ -557,7 +633,7 @@ function BoundEditorView({
               onNavigateToEntity={onNavigateToEntity}
               sceneTexts={{ text: body, beats: beatsDraft.snapshot().body, notes: notesDraft.snapshot().body }}
             /> : entity.type === "chapter" ? <ChapterReading chapter={entity} entities={entities} bodies={bodies} onWrite={onWrite} />
-              : body.trim() ? <div data-search-field={scene ? "prose" : "body"}>{renderMarkdown(body)}</div> : <p className="text-ink-faint">{t("markdownEditor.emptyPreview")}</p>}
+              : (scene ? proseOf(body) : body).trim() ? <div data-search-field={scene ? "prose" : "body"}>{renderMarkdown(scene ? proseOf(body) : body)}</div> : <p className="text-ink-faint">{t("markdownEditor.emptyPreview")}</p>}
           </div>
         </ReadingSearch>
       )}

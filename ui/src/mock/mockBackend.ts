@@ -78,7 +78,12 @@ function freshBodies(): Record<string, string> {
     lager: "",
     "kap-1": "\n# Kapitel 1\n\nDer Anfang in der Stadt.\n",
     "kap-2": "\n# Kapitel 2\n\nTom erfährt die Wahrheit.\n",
-    "scene-104": "\nDer Rauch hing tief über der Theke, als Tom die Tür aufstieß.\n",
+    "scene-104": [
+      "", "%% Tom betritt die Hafenbar %%", "Der Rauch hing tief über der Theke, als Tom die Tür aufstieß.", "",
+      "Niemand sah auf. Nur der Wirt legte das Tuch beiseite.", "", "---", "",
+      "%% @Felix: Felix hat ihn längst gesehen %%", "Felix zählte die Schritte bis zu seinem Tisch. Es waren elf.", "",
+      "„Setz dich nicht“, sagte er.", "", "%% Der Stadtrat greift zu %%", "",
+    ].join("\n"),
     "scene-104::beats": "\n1. Tom betritt die Hafenbar.\n2. Felix warnt ihn.\n3. Der Stadtrat greift zu.\n",
     "scene-105": "\nFelix' Stimme war leiser als sonst.\n",
     "scene-105::beats": "\n1. Felix warnt Tom vor der Vereinigung.\n",

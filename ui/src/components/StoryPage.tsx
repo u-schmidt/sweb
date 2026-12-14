@@ -22,6 +22,7 @@ import { ENTITY_TYPE_META } from "../lib/entityMeta";
 import { parseGlossary } from "../lib/glossary";
 import { renderMarkdown } from "../lib/markdown";
 import { STATUS_STAGES, statusStage } from "../lib/statusMeta";
+import { proseOf } from "../lib/inlineBeats";
 import { wordCount } from "../lib/sceneText";
 import { buildManuscript } from "../lib/manuscriptChapter";
 
@@ -105,7 +106,8 @@ function formatDayLabel(unixSeconds: string, locale: string, t: TFunction): stri
 // Momentaufnahme des aktuellen Stands, kein Verlauf (dafür gibt es keine
 // historischen Daten).
 function entityWordCount(e: Entity, bodies: Record<string, string>): number {
-  return wordCount(bodies[e.id] ?? "");
+  const body = bodies[e.id] ?? "";
+  return wordCount(e.type === "scene" ? proseOf(body) : body);
 }
 
 export default function StoryPage({

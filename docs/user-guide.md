@@ -20,6 +20,10 @@ Start small: you can write a scene before building a complete cast, timeline, or
 
 The main editor holds the scene's prose. The side panel has two tabs for working material: **Beats** for a rough plan, and **Notes** for reminders, removed passages, and earlier wording. These are separate from the prose you intend readers to see, so **Preview** leaves them out. **Overview** shows a scene's summary, notes, beats, and text together.
 
+You can also put beats into the text itself. Click **Beat** above the text, or press `Ctrl`/`⌘`+`Shift`+`B`, and write what happens in the paragraph below. A beat is a small line that readers never see: the preview, the manuscript, and the word counts leave it out. The name or dot in front of it says whose focus the passage has. Click it to change the person; the choice holds until another beat changes it. **Hide beats** shows the text alone.
+
+**Flow** in the side panel lists the scene's passages with their focus and length, between those of the scene before and the scene after. Passages without a beat appear with their first words, and a beat without text below it is marked as open. Click a passage of the open scene to go there, or a neighbouring scene's title to open that scene.
+
 Click a chapter's name in the outline to read its scenes one after another. A scene's title there opens the scene for writing, and the back button returns to the chapter. Its images, status, description, and scene list are under **Overview**. Scenes and chapters each remember the tab you used last, so you can go through the outline without switching again.
 
 Use **Context** in the side panel for a scene's short summary and links to its characters, location, and event. The summary describes the scene itself. You can edit it there or under **Overview**.
@@ -74,7 +78,7 @@ The story folder and its history live on your computer. Back up that folder, inc
 
 ### Editing outside Sweb
 
-You can also edit the Markdown files in another editor. A scene's file in `Scenes/` contains its details at the top and then only its text. Its beats and notes, if there are any, are in files beside it that end in `-beats.md` and `-notes.md`.
+You can also edit the Markdown files in another editor. A scene's file in `Scenes/` contains its details at the top and then only its text. A beat within the text is a line of its own, such as `%% @Ada: Ada finds the lens %%`; Obsidian treats it as a comment. The scene's beats and notes, if there are any, are in files beside it that end in `-beats.md` and `-notes.md`.
 
 Sweb watches for changes. If an external change overlaps with an unsaved draft, automatic saving pauses and offers **Use external version** or **Save local draft**. Review both versions before choosing, since the choice affects the whole text of that file.
 

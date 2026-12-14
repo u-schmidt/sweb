@@ -42,6 +42,7 @@ The desktop shell depends on the root `sweb` crate via a Cargo path dependency. 
 | App shell | `ui/src/App.tsx` | Story loading, navigation stack, view switching |
 | Drafts | `ui/src/lib/draftStore.ts`, `ui/src/hooks/useEntityDraft.ts` | Unsaved text, autosave, recovery, conflicts |
 | Scene texts | `ui/src/lib/sceneText.ts`, `ui/src/hooks/useSceneTexts.ts` | Keys and drafts of beats, notes and summary |
+| Inline beats | `ui/src/lib/inlineBeats.ts`, `ui/src/lib/beatLines.ts` | Beats within a scene's text: reading them, and showing them in the editor |
 
 ## Story data
 
@@ -53,11 +54,13 @@ Entity types are story, scene, scene beats, scene notes, character, location, ch
 
 | File | Content |
 |---|---|
-| `Scenes/<id>.md` | Metadata, with the summary as the field `summary`. The body is the scene's text and nothing else. |
+| `Scenes/<id>.md` | Metadata, with the summary as the field `summary`. The body is the scene's text, with optional inline beats. |
 | `Scenes/<id>-beats.md` | Beats, `type: scene-beats` |
 | `Scenes/<id>-notes.md` | Notes, `type: scene-notes` |
 
 Beats and notes name their scene in `scene:` and have no ID or title. Their file exists only while it holds text: the first text creates it, emptying it removes it. Renaming and deleting a scene carry them along. Splitting a scene copies the beats to the new one, while notes and summary stay with the original.
+
+An inline beat is a line of its own in the scene's text: `%% @Name: text %%`, where `@Name:` is optional and states the focus from there on. Only the UI interprets it. Manuscript, preview and word counts use the text without these lines (`proseOf`), while the full text search covers them. The backend treats them as ordinary text, so drafts, conflicts and splits need no special case.
 
 ### Earlier scene format
 

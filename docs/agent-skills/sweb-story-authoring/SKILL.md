@@ -80,12 +80,28 @@ date: ""                          # optionales absolutes Datum; leer = folgt tim
 summary: Mara richtet mit Nils das Teleskop aus und bemerkt, dass eine Linse fehlt.   # optional; kurze Zusammenfassung
 ```
 
-**Der Body einer Szenendatei ist der Szenentext, sonst nichts.** Er beginnt direkt nach dem Frontmatter:
+**Der Body einer Szenendatei ist der Szenentext, sonst nichts.** Einzige Ausnahme sind Beat-Zeilen (siehe unten). Er beginnt direkt nach dem Frontmatter:
 
-- Keine Überschrift mit dem Titel, kein `## Ausformulierung`, keine Beats, keine Notizen, keine Zusammenfassung. Alles im Body gilt als Text der Geschichte und wird im Manuskript mitgelesen und mitgezählt.
+- Keine Überschrift mit dem Titel, kein `## Ausformulierung`, keine Beat-Liste, keine Notizen, keine Zusammenfassung. Alles andere im Body gilt als Text der Geschichte und wird im Manuskript mitgelesen und mitgezählt.
 - Eine Zeile aus `---` im Text ist eine Trennlinie. Sweb bietet dort an, die Szene zu teilen. Setze sie nur, wenn im Text wirklich ein Schnitt gemeint ist.
 - Eine Szene ohne Text hat einen leeren Body.
 - Die Zusammenfassung steht im Feld `summary`. Sie sagt in ein bis drei Sätzen, was in der Szene passiert. Bei Doppelpunkt, Anführungszeichen oder mehreren Absätzen als YAML-Blocktext (`summary: |-`) schreiben.
+
+#### Beat-Zeilen im Text
+
+Über einem Abschnitt kann eine Zeile stehen, die sagt, was darin passiert:
+
+```markdown
+%% @Ada: Ada findet die Linse %%
+Unter dem Tisch lag etwas Rundes.
+
+%% Das Licht geht aus %%
+```
+
+- Eine Beat-Zeile beginnt und endet mit `%%` und steht allein in ihrer Zeile. Sie gehört nicht zur Geschichte: Manuskript und Wortzahl lassen sie weg.
+- `@Name:` ist optional und nennt den Fokus ab hier (Titel, Alias oder `id` des Charakters). Nur angeben, wenn er wechselt; sonst gilt der vorige, am Anfang das Feld `focus` der Szene.
+- Eine Beat-Zeile ohne Text darunter ist ein Abschnitt, der noch geschrieben werden soll. Schreibst du ihn, bleibt die Zeile darüber stehen.
+- **Vorhandene Beat-Zeilen nie entfernen.** Beim Überarbeiten oder Verschieben bleiben sie über ihrem Abschnitt. Neue nur auf Wunsch einfügen.
 
 ### Beats und Notizen (`type: scene-beats`, `type: scene-notes`)
 
@@ -273,7 +289,7 @@ Bilder liegen **extern** in einem Pool-Ordner, den der User in den Sweb-Settings
 
 - „Was bedeutet `chapter.after`?" → Direkter Vorgänger-KAPITEL (nicht Szene) in der Kapitel-Kette; daraus leitet Sweb die Kapitelnummer ab. Nicht verwechseln mit `chapter.order` (Szenen-Liste innerhalb eines Kapitels).
 - „Wie schreibe ich den Text einer Szene?" → In den Body von `Scenes/<id>.md`, ohne Überschriften davor. Das Frontmatter bleibt unverändert.
-- „Wohin mit Plan, Ideen und alten Fassungen?" → Plan in `Scenes/<id>-beats.md`, alles andere in `Scenes/<id>-notes.md`. Nie in den Szenentext.
+- „Wohin mit Plan, Ideen und alten Fassungen?" → Plan in `Scenes/<id>-beats.md`, alles andere in `Scenes/<id>-notes.md`. In den Szenentext gehören nur Beat-Zeilen (`%% … %%`) zu einem bestimmten Abschnitt.
 - „Wie ändere ich die `id` einer Szene?" → Am besten benennt der Nutzer die Szene in Sweb um, dann werden alle Verweise angepasst. Von Hand musst du auch `scene:` in Beats und Notizen, `chapter.order` und jedes `timeline-after` ändern.
 - „Wie lösche ich eine Szene?" → Nur auf ausdrücklichen Wunsch. Beats- und Notizendatei gehören dazu, ebenso der Eintrag in `chapter.order` und das `timeline-after` des Nachfolgers.
 - „Wie trage ich eine benannte Beziehung zwischen zwei Charakteren ein?" → `character.relationships: [{target: <andere-id>, label: "...", reverse_label: "..." (optional)}]`. Kein eigener Dateityp, lebt im Frontmatter des Characters.

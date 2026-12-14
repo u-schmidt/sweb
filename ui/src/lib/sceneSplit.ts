@@ -2,7 +2,8 @@
  *  Dieselbe Regel wie writer::split_scene: eine Zeile nur aus Bindestrichen
  *  (mindestens drei), im ganzen Text. */
 
-import { wordCount } from "./sceneText";
+import { parseBeat } from "./inlineBeats";
+import { isSplitMarker, wordCount } from "./sceneText";
 
 export interface SplitMarker {
   // Nummer der Trennlinie (0-basiert), so wie split_scene sie erwartet.
@@ -13,9 +14,7 @@ export interface SplitMarker {
   wordsAfter: number;
 }
 
-export function isSplitMarker(line: string): boolean {
-  return /^-{3,}$/.test(line.trim());
-}
+export { isSplitMarker };
 
 export function splitMarkers(prose: string): SplitMarker[] {
   const markers: SplitMarker[] = [];
@@ -30,7 +29,7 @@ export function splitMarkers(prose: string): SplitMarker[] {
     if (isSplitMarker(text)) {
       close();
       markers.push({ index: markers.length, line, wordsAfter: 0 });
-    } else {
+    } else if (!parseBeat(text)) {
       section.push(text);
     }
   }

@@ -344,7 +344,24 @@
     "searchNotes": "Search notes",
     "notesPlaceholder": "Notes…",
     "splitHere": "✂ Split here · {{words}}",
-    "splitHereTip": "The text from this line onward becomes a new scene immediately after this one. The word count covers the text up to the next marker."
+    "splitHereTip": "The text from this line onward becomes a new scene immediately after this one. The word count covers the text up to the next marker.",
+    "insertBeat": "Beat",
+    "insertBeatTip": "Insert a beat above this paragraph (Ctrl/⌘+Shift+B). It stands in the text but is not part of the story.",
+    "hideBeats": "Hide beats",
+    "showBeats": "Show beats",
+    "emptyBeat": "What happens here?",
+    "beatFocus": "Focus from here",
+    "beatSameFocus": "as before"
+  },
+  "flow": {
+    "label": "Flow",
+    "before": "Scene before",
+    "current": "This scene",
+    "after": "Scene after",
+    "empty": "No text yet.",
+    "unwritten": "open",
+    "hint": "The first words of a passage are in italics. Use “Beat” above the text to note what happens there.",
+    "noChapter": "This scene has no chapter, so there is no scene before or after it here."
   },
   "confirm": {
     "deleteQuestion": "Delete this item?",

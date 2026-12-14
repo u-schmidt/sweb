@@ -3,6 +3,7 @@
  *  Herleitungen nicht auseinanderlaufen. */
 
 import type { Entity } from "../types";
+import { proseOf } from "./inlineBeats";
 import { wordCount } from "./sceneText";
 
 export interface ManuscriptEntry {
@@ -25,7 +26,7 @@ export function resolveChapterScenes(chapter: Entity, allScenes: Entity[]): Enti
 
 export function buildManuscript(scenes: Entity[], bodies: Record<string, string>): ManuscriptEntry[] {
   return scenes.map((scene) => {
-    const prose = (bodies[scene.id] ?? "").trim();
+    const prose = proseOf(bodies[scene.id] ?? "").trim();
     return { scene, prose, words: wordCount(prose) };
   });
 }

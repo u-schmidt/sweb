@@ -344,7 +344,24 @@
     "searchNotes": "Notizen durchsuchen",
     "notesPlaceholder": "Notizen …",
     "splitHere": "✂ Hier teilen · {{words}}",
-    "splitHereTip": "Der Text ab dieser Linie wird eine eigene Szene direkt danach. Die Wortzahl gilt für den Abschnitt bis zur nächsten Linie."
+    "splitHereTip": "Der Text ab dieser Linie wird eine eigene Szene direkt danach. Die Wortzahl gilt für den Abschnitt bis zur nächsten Linie.",
+    "insertBeat": "Beat",
+    "insertBeatTip": "Beat über diesem Absatz einfügen (Strg/⌘+Umschalt+B). Er steht im Text, gehört aber nicht zur Geschichte.",
+    "hideBeats": "Beats ausblenden",
+    "showBeats": "Beats einblenden",
+    "emptyBeat": "Was passiert hier?",
+    "beatFocus": "Fokus ab hier",
+    "beatSameFocus": "wie zuvor"
+  },
+  "flow": {
+    "label": "Ablauf",
+    "before": "Szene davor",
+    "current": "Diese Szene",
+    "after": "Szene danach",
+    "empty": "Noch kein Text.",
+    "unwritten": "offen",
+    "hint": "Kursiv stehen die ersten Wörter eines Abschnitts. Mit „Beat“ über dem Text schreibst du dazu, was dort passiert.",
+    "noChapter": "Die Szene hat kein Kapitel, deshalb gibt es hier keine Szene davor und danach."
   },
   "confirm": {
     "deleteQuestion": "Wirklich löschen?",

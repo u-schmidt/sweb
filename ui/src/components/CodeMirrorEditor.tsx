@@ -17,6 +17,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { Compartment, EditorState, RangeSetBuilder } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, lineNumbers, placeholder as placeholderExt, scrollPastEnd, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import type { LocalSearchState } from "../lib/textSearch";
+import { beatLines, insertBeat, type BeatConfig } from "../lib/beatLines";
 import { splitMarkers } from "../lib/sceneSplit";
 import { useTranslation } from "react-i18next";
 import { codeMirrorPhrases } from "../i18n/codeMirror";
@@ -36,6 +37,9 @@ export interface CodeMirrorEditorHandle {
   // Closes the search bar and puts the cursor back into the text.
   closeSearch: () => void;
   getSearch: () => LocalSearchState | undefined;
+  insertBeat: () => void;
+  // Puts the cursor on a line (0-based) and brings it to the top.
+  showLine: (line: number) => void;
 }
 
 interface Props {
@@ -80,6 +84,9 @@ interface Props {
   // Nur für die Ausformulierung: an jeder Trennlinie (`---`) ein Knopf, der
   // die Szene dort teilen lässt (siehe lib/sceneSplit). Beim Mount festgelegt.
   onSplitMarker?: (index: number, wordsAfter: number, prose: string) => void;
+  // Only for a scene's text: shows the beats in it as lines of their own kind
+  // (see lib/beatLines). Keep the object stable; a new one rebuilds them.
+  beats?: BeatConfig;
 }
 
 const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function CodeMirrorEditor({
@@ -98,6 +105,7 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
   onSelectionChange,
   firstLineOffset = 0,
   onSplitMarker,
+  beats,
 }, ref) {
   const { t, i18n } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -127,7 +135,17 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
       }
       return { query };
     },
+    insertBeat: () => { if (viewRef.current) insertBeat(viewRef.current); },
+    showLine: (line) => {
+      const view = viewRef.current;
+      if (!view) return;
+      const at = view.state.doc.line(Math.min(line + 1, view.state.doc.lines)).from;
+      view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: "start", yMargin: 24 }) });
+      view.focus();
+    },
   }), []);
+  const beatsCompartmentRef = useRef(new Compartment());
+  const shownBeatsRef = useRef<BeatConfig>();
   // Compartment für die Zeilennummern-Extension: firstLineOffset kann sich
   // ändern, ohne dass sich `value` ändert (z.B. Tippen in der Beats-Box
   // verschiebt die Zeilennummern der Ausformulierung-Box) — ein Compartment
@@ -161,6 +179,7 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
       : undefined;
     const lineNumberCompartment = new Compartment();
     lineNumberCompartmentRef.current = lineNumberCompartment;
+    shownBeatsRef.current = beats;
     const state = EditorState.create({
       doc: value,
       selection: clampedSelection,
@@ -192,6 +211,7 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
           }),
           t("editor.splitHereTip"),
         )] : []),
+        beatsCompartmentRef.current.of(beats ? beatLines(beats) : []),
         ...(placeholder ? [placeholderExt(placeholder)] : []),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
@@ -356,6 +376,12 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
       ),
     });
   }, [firstLineOffset, compact]);
+
+  useEffect(() => {
+    if (shownBeatsRef.current === beats) return;
+    shownBeatsRef.current = beats;
+    viewRef.current?.dispatch({ effects: beatsCompartmentRef.current.reconfigure(beats ? beatLines(beats) : []) });
+  }, [beats]);
 
   // Externe Änderungen (z.B. Entitätswechsel) in den Editor übernehmen.
   // Löst NICHT bei jedem eigenen Tastendruck aus, siehe Kommentar oben.

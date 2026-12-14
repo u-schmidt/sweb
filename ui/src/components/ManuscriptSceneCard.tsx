@@ -25,6 +25,8 @@ import DraftFeedback from "./shared/DraftFeedback";
 import { ChevronDown, ChevronRight, Star, Edit3, Pencil, MoreHorizontal, Scissors, ArrowRight, ArrowLeft, Unlink } from "lucide-react";
 import type { Entity } from "../types";
 import CodeMirrorEditor from "./CodeMirrorEditor";
+import { PLAIN_BEATS } from "../lib/beatLines";
+import { proseOf } from "../lib/inlineBeats";
 import { renderMarkdown } from "../lib/markdown";
 import { hiddenLead } from "../lib/sceneText";
 
@@ -102,6 +104,7 @@ function BoundManuscriptSceneCard({
           value={draft}
           onChange={handleChange}
           autoFocus
+          beats={PLAIN_BEATS}
           className="w-full text-sm"
         />
         <div className="flex items-center gap-2 mt-1.5">
@@ -128,8 +131,8 @@ function BoundManuscriptSceneCard({
         >
           <Pencil size={11} />
         </button>
-        {draft.trim() ? (
-          <div className="text-sm text-ink-secondary leading-relaxed">{renderMarkdown(draft)}</div>
+        {proseOf(draft).trim() ? (
+          <div className="text-sm text-ink-secondary leading-relaxed">{renderMarkdown(proseOf(draft))}</div>
         ) : (
           <p className="text-xs text-ink-faint italic">
             {t("manuscriptCard.noProseEdit")}

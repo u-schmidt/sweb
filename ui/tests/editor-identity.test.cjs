@@ -22,6 +22,14 @@ function load(file, dependencies = {}, globals = {}) {
 const identity = load('lib/editorDraft.ts');
 const resolution = load('lib/editorEntity.ts');
 const sceneText = load('lib/sceneText.ts');
+const inlineBeats = load('lib/inlineBeats.ts', { './sceneText': sceneText });
+const beatDependencies = {
+  '../lib/inlineBeats': inlineBeats, '../lib/beatLines': { PLAIN_BEATS: {} }, '../lib/characterColors': { useCharacterColors: () => new Map() },
+  '../lib/sceneNeighbours': { sceneNeighbours: () => ({}) }, '../lib/sceneSplit': load('lib/sceneSplit.ts', { './sceneText': sceneText, './inlineBeats': inlineBeats }),
+  './SceneFlowTab': { default: 'SceneFlowTab', createCursorPlace: () => ({ get: () => 0, set: () => {}, subscribe: () => () => {} }) },
+  '@codemirror/state': require('@codemirror/state'),
+};
+const browser = { window: { localStorage: { getItem: () => null, setItem: () => {} } }, requestAnimationFrame: () => 0 };
 const draftModule = load('lib/draftStore.ts', { './editorDraft': identity }, { setTimeout, clearTimeout });
 
 // Controlled hook/timer harness executes the actual EditorView and its keyed child.
@@ -67,6 +75,7 @@ function editorHarness(invokeOverride) {
     } };
   const entityDraft = load('hooks/useEntityDraft.ts', { react, '../runtime/tauri': ipc, '../lib/draftStore': { editorDraftStore: store } });
   const dependencies = {
+    ...beatDependencies,
     react, 'react/jsx-runtime': { jsx, jsxs: jsx },
     'react-i18next': { useTranslation: () => ({ t: key => key, i18n: { resolvedLanguage: 'de' } }) },
     '../runtime/tauri': ipc,
@@ -79,9 +88,10 @@ function editorHarness(invokeOverride) {
     '@codemirror/search': require('@codemirror/search'),
     './ReadingSearch': { default: 'ReadingSearch' },
     './CodeMirrorEditor': { default: 'CodeMirrorEditor' }, './SceneTextEditor': { default: 'SceneTextEditor' },
-    'lucide-react': Object.fromEntries(['AlertCircle', 'Check', 'Eye', 'Loader2', 'Pencil', 'RefreshCw', 'Search', 'StickyNote', 'ListOrdered', 'RotateCcw', 'Scissors'].map(name => [name, name])),
+    'lucide-react': Object.fromEntries(['AlertCircle', 'Check', 'Eye', 'Loader2', 'Pencil', 'RefreshCw', 'Search', 'StickyNote', 'ListOrdered', 'RotateCcw', 'Rows3', 'Plus', 'EyeOff', 'Scissors'].map(name => [name, name])),
   };
   component = load('components/EditorView.tsx', dependencies, {
+    ...browser,
     setTimeout(fn) { const id = ++nextTimer; timers.set(id, fn); return id; },
     clearTimeout(id) { timers.delete(id); },
   }).default;

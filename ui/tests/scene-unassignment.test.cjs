@@ -42,7 +42,7 @@ function harness(writeOverride, reloadOverride) {
   const { useSceneUnassignment } = load('hooks/useSceneUnassignment.ts', {
     react,
     'react-i18next': { useTranslation: () => ({ t: key => key }) },
-    '../lib/manuscriptChapter': load('lib/manuscriptChapter.ts', { './sceneText': fields }),
+    '../lib/manuscriptChapter': load('lib/manuscriptChapter.ts', { './sceneText': fields, './inlineBeats': load('lib/inlineBeats.ts', { './sceneText': fields }) }),
     '../lib/outlineMove': load('lib/outlineMove.ts', { './slugify': load('lib/slugify.ts') }),
     '../lib/metadataSave': load('lib/metadataSave.ts'),
     '../runtime/tauri': { invoke: async (command, args) => {

@@ -75,6 +75,11 @@ export function hasBeats(beats: string): boolean {
   return beats.split("\n").some((line) => line.replace(/^\s*(?:\d+\.|[-*])(?=\s|$)/, "").trim());
 }
 
+// A line of dashes only (three or more): a divider, and a place to split a scene.
+export function isSplitMarker(line: string): boolean {
+  return /^-{3,}$/.test(line.trim());
+}
+
 // Grobe Wortzahl (auf Whitespace gesplittet) — reicht für eine Fortschritts-
 // Orientierung, keine linguistisch exakte Zählung nötig.
 export function wordCount(text: string): number {
