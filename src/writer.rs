@@ -66,7 +66,7 @@ fn target_dir(root: &Path, entity_type: &str) -> Result<PathBuf, String> {
 // Für Scene-Versionen wird stattdessen `write_scene_version` genutzt, weil deren
 // reine ID (`v1`, `v2`) über Szenen hinweg kollidiert.
 // Ordinary IDs are global; version IDs are scoped to their scene.
-fn same_identity(a: &Entity, b: &Entity) -> bool {
+pub(crate) fn same_identity(a: &Entity, b: &Entity) -> bool {
     match (a, b) {
         (Entity::SceneVersion(a), Entity::SceneVersion(b)) => a.scene == b.scene && a.common.id == b.common.id,
         (Entity::SceneVersion(_), _) | (_, Entity::SceneVersion(_)) => false,

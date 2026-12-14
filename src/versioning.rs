@@ -645,10 +645,22 @@ pub fn restore_entry(
 
     let label = if title.is_empty() { entity_id } else { title };
 
+    // Welcher Eintrag gemeint ist, sagt die Datei selbst: `entity_id` allein reicht
+    // nicht, weil Versions-IDs wie "V1" einmal pro Szene vorkommen.
+    let wanted = match &target_blob {
+        Some(bytes) => entity_in(bytes),
+        None => std::fs::read(root.join(file_path)).ok().and_then(|bytes| entity_in(&bytes)),
+    };
+
     // Wo liegt der Eintrag heute? (Kann nach Umbenennen eine andere Datei sein.)
     let mut current = Vec::new();
     visit_worktree_paths(root, root, &mut |relative, full_path| {
-        if relative.ends_with(".md") && file_holds_entity(full_path, entity_id) {
+        let holds_entity = || {
+            let Some(wanted) = &wanted else { return false };
+            std::fs::read(full_path).ok().and_then(|bytes| entity_in(&bytes))
+                .is_some_and(|entity| crate::writer::same_identity(&entity, wanted))
+        };
+        if relative == file_path || (relative.ends_with(".md") && holds_entity()) {
             current.push(relative.to_string());
         }
         Ok(())
@@ -750,11 +762,9 @@ fn write_commit(
     }))
 }
 
-fn file_holds_entity(path: &Path, entity_id: &str) -> bool {
-    let Ok(content) = std::fs::read_to_string(path) else { return false };
-    crate::parser::extract_frontmatter(&content)
-        .and_then(|frontmatter| crate::parser::parse_entity(&frontmatter).ok())
-        .is_some_and(|entity| entity.id() == entity_id)
+fn entity_in(bytes: &[u8]) -> Option<crate::model::Entity> {
+    let frontmatter = crate::parser::extract_frontmatter(std::str::from_utf8(bytes).ok()?)?;
+    crate::parser::parse_entity(&frontmatter).ok()
 }
 
 // Unix-Sekunden seit Epoch — gleiches Muster wie now_ts() in src-tauri/src/lib.rs.
@@ -1454,6 +1464,41 @@ mod tests {
         assert!(entries[0].message.starts_with("Wiederhergestellt: „Tom“"));
         assert_eq!(entries[1].message, "Vor Wiederherstellung von „Tom“");
         assert!(!entries[0].manual && !entries[1].manual);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // Versions-IDs wie "V1" gibt es einmal pro Szene: die Texte anderer Szenen
+    // mit derselben ID sind andere Einträge und dürfen nicht verschwinden.
+    #[test]
+    fn restore_entry_laesst_gleichnamige_versionen_anderer_szenen_stehen() {
+        let dir = temp_dir("restore_entry_versions");
+        let write = |file: &str, scene: &str, text: &str| {
+            std::fs::write(dir.join(file), format!("---\ntype: scene-version\nid: V1\nscene: {scene}\n---\n\n{text}\n")).unwrap();
+        };
+        write("hafen_V1.md", "hafen", "alt");
+        write("markt_V1.md", "markt", "alt");
+        ensure_repo(&dir).unwrap();
+        let old = gix::open(&dir).unwrap().head_id().unwrap().to_string();
+
+        // Der Text liegt heute unter einem anderen Namen, der andere ist geändert,
+        // ein dritter kam dazu.
+        std::fs::remove_file(dir.join("hafen_V1.md")).unwrap();
+        write("ankunft_V1.md", "hafen", "neu");
+        write("markt_V1.md", "markt", "neu");
+        write("turm_V1.md", "turm", "neu");
+
+        restore_entry(&dir, &old, "hafen_V1.md", "V1", "").unwrap();
+        let read = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap_or_default();
+        assert!(read("hafen_V1.md").contains("alt"));
+        assert!(!dir.join("ankunft_V1.md").exists(), "derselbe Text darf nicht doppelt bleiben");
+        assert!(read("markt_V1.md").contains("neu"), "der Text einer anderen Szene bleibt unberührt");
+        assert!(read("turm_V1.md").contains("neu"));
+
+        // Ein Text, den es damals nicht gab: nur er verschwindet.
+        restore_entry(&dir, &old, "turm_V1.md", "V1", "").unwrap();
+        assert!(!dir.join("turm_V1.md").exists());
+        assert!(dir.join("hafen_V1.md").exists() && dir.join("markt_V1.md").exists());
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
