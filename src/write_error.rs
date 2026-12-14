@@ -11,10 +11,6 @@ pub enum WriteError {
     EntityIdTaken {
         id: String,
     },
-    VersionIdTaken {
-        id: String,
-        scene_id: String,
-    },
     EntityNotFound {
         id: String,
     },
@@ -38,7 +34,6 @@ pub enum WriteError {
     },
     InvalidStoryTitle,
     EmptySceneTitle,
-    SplitProseMissing,
     SplitMarkerMissing,
     SplitTextBeforeMissing,
     SplitTextAfterMissing,
@@ -109,9 +104,6 @@ impl fmt::Display for WriteError {
         match self {
             Self::InvalidEntityId { id } => write!(f, "Ungültige Entitäts-ID: {id}"),
             Self::EntityIdTaken { id } => write!(f, "Entitäts-ID '{id}' existiert bereits"),
-            Self::VersionIdTaken { id, scene_id } => {
-                write!(f, "Version '{id}' von '{scene_id}' existiert bereits")
-            }
             Self::EntityNotFound { id } => write!(f, "Entität '{id}' nicht gefunden"),
             Self::AmbiguousEntity { id, detail } => {
                 write!(f, "Mehrdeutige Identität '{id}': {detail}")
@@ -130,7 +122,6 @@ impl fmt::Display for WriteError {
                 write!(f, "Aus dem Story-Titel lässt sich keine ID ableiten")
             }
             Self::EmptySceneTitle => f.write_str("Die Szene braucht einen Titel"),
-            Self::SplitProseMissing => f.write_str("Keine Ausformulierung in dieser Version"),
             Self::SplitMarkerMissing => f.write_str("Diese Trennlinie gibt es nicht mehr"),
             Self::SplitTextBeforeMissing => f.write_str("Vor dieser Trennlinie steht kein Text"),
             Self::SplitTextAfterMissing => f.write_str("Nach dieser Trennlinie steht kein Text"),

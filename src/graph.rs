@@ -183,7 +183,7 @@ impl Graph {
     // Löst eine ID zu einer Entität auf. None, wenn die ID nicht existiert.
     // Das kapselt den HashMap-Lookup, damit Aufrufer nicht selbst suchen müssen.
     pub fn entity_by_id(&self, id: &str) -> Option<&Entity> {
-        self.entities.iter().find(|e| e.id() == id)
+        self.entities.iter().find(|e| e.has_id(id))
     }
 
     // Löst eine ID zu einem Event auf, ignoriert dabei Treffer anderer Typen.
@@ -301,7 +301,7 @@ impl Graph {
     pub fn validate_timeline(&self) -> Vec<TimelineIssue> {
         let mut issues = Vec::new();
         let all_ids: std::collections::HashSet<String> =
-            self.entities.iter().map(|e| e.id().to_string()).collect();
+            self.entities.iter().filter(|e| e.scene_of_text().is_none()).map(|e| e.id().to_string()).collect();
 
         // ---- Kontext 1: Events + eigenständige (event-lose) Szenen — dieselbe
         // Knotenmenge wie `all_node_ids` in full_timeline. ----
@@ -752,9 +752,11 @@ fn date_cmp_desc(a: &str, b: &str) -> std::cmp::Ordering {
 
 // Baut den Graphen aus einer Liste von Entitäten (2-Pass).
 pub fn build_graph(entities: Vec<Entity>) -> Graph {
-    // Pass 1: Index für den Lookup.
+    // Pass 1: Index für den Lookup. Texte einer Szene haben keine eigene ID und
+    // dürfen die Szene dort nicht verdrängen.
     let index: HashMap<&str, &Entity> = entities
         .iter()
+        .filter(|e| e.scene_of_text().is_none())
         .map(|e| (e.id(), e))
         .collect();
 
@@ -788,6 +790,8 @@ fn collect_edges<'a>(
         Entity::SceneVersion(v) => {
             add(&from, &v.scene, EdgeKind::VersionOf, index, edges);
         }
+        // Teil der Szene, kein eigener Knoten.
+        Entity::SceneBeats(_) | Entity::SceneNotes(_) => {}
         Entity::Location(l) => {
             add_opt(&from, l.parent.as_deref(), EdgeKind::ChildOf, index, edges);
         }
@@ -960,6 +964,13 @@ mod tests {
         assert_eq!(v_edges.len(), 1);
         assert_eq!(v_edges[0].kind, EdgeKind::VersionOf);
         assert_eq!(v_edges[0].to, "scene-104");
+    }
+
+    #[test]
+    fn beats_und_notizen_verdraengen_ihre_szene_nicht() {
+        let g = graph_from(&[beispiel_scene(), beispiel_kap1(), "type: scene-beats\nscene: scene-104\n", "type: scene-notes\nscene: scene-104\n"]);
+        assert!(matches!(g.entity_by_id("scene-104"), Some(Entity::Scene(_))));
+        assert_eq!(g.edges.iter().filter(|e| e.to == "scene-104").count(), 1);
     }
 
     #[test]

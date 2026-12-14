@@ -1,3 +1,4 @@
+use crate::model::Entity;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -54,6 +55,8 @@ pub enum GitError {
     GitCheckpointFailed { detail: String },
     GitStatusFailed { detail: String },
     GitRestoreFailed { detail: String },
+    // A scene entry from before its texts had files of their own (or the other way round).
+    GitRestoreSceneFormat,
     GitDiffFailed { detail: String },
     GitInvalidCheckpointId { id: String },
     GitCheckpointUnavailable { id: String, detail: String },
@@ -646,11 +649,19 @@ pub fn restore_entry(
     let label = if title.is_empty() { entity_id } else { title };
 
     // Welcher Eintrag gemeint ist, sagt die Datei selbst: `entity_id` allein reicht
-    // nicht, weil Versions-IDs wie "V1" einmal pro Szene vorkommen.
+    // nicht, weil Texte einer Szene keine eigene ID haben.
     let wanted = match &target_blob {
         Some(bytes) => entity_in(bytes),
         None => std::fs::read(root.join(file_path)).ok().and_then(|bytes| entity_in(&bytes)),
     };
+
+    // Früher stand der Szenentext in einer Versionsdatei. Eine einzelne Szene von dort
+    // zurückzuholen ersetzte die heutige Datei samt Text durch eine ohne Text.
+    if wanted.as_ref().is_some_and(|entity| matches!(entity, Entity::Scene(_)) || entity.scene_of_text().is_some())
+        && tree_has_scene_versions(&repo, commit_id)? != folder_has_scene_versions(root)
+    {
+        return Err(GitError::GitRestoreSceneFormat);
+    }
 
     // Wo liegt der Eintrag heute? (Kann nach Umbenennen eine andere Datei sein.)
     let mut current = Vec::new();
@@ -762,7 +773,23 @@ fn write_commit(
     }))
 }
 
-fn entity_in(bytes: &[u8]) -> Option<crate::model::Entity> {
+fn folder_has_scene_versions(root: &Path) -> bool {
+    crate::parser::load_entities(root).iter().any(|le| matches!(le.entity, Entity::SceneVersion(_)))
+}
+
+fn tree_has_scene_versions(repo: &gix::Repository, commit_id: &str) -> Result<bool, GitError> {
+    let failed = |detail: String| GitError::GitRestoreFailed { detail };
+    let mut recorder = gix::traverse::tree::Recorder::default();
+    checkpoint_tree(repo, commit_id)?.traverse().breadthfirst(&mut recorder).map_err(|e| failed(e.to_string()))?;
+    for entry in recorder.records {
+        if !entry.mode.is_blob() || !entry.filepath.ends_with(b".md") { continue; }
+        let blob = repo.find_blob(entry.oid).map_err(|e| failed(e.to_string()))?;
+        if matches!(entity_in(&blob.data), Some(Entity::SceneVersion(_))) { return Ok(true); }
+    }
+    Ok(false)
+}
+
+fn entity_in(bytes: &[u8]) -> Option<Entity> {
     let frontmatter = crate::parser::extract_frontmatter(std::str::from_utf8(bytes).ok()?)?;
     crate::parser::parse_entity(&frontmatter).ok()
 }
@@ -1468,38 +1495,73 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    // Versions-IDs wie "V1" gibt es einmal pro Szene: die Texte anderer Szenen
-    // mit derselben ID sind andere Einträge und dürfen nicht verschwinden.
+    // Beats und Notizen haben keine eigene ID: die Texte anderer Szenen und die
+    // Szene selbst sind andere Einträge und dürfen nicht verschwinden.
     #[test]
-    fn restore_entry_laesst_gleichnamige_versionen_anderer_szenen_stehen() {
-        let dir = temp_dir("restore_entry_versions");
-        let write = |file: &str, scene: &str, text: &str| {
-            std::fs::write(dir.join(file), format!("---\ntype: scene-version\nid: V1\nscene: {scene}\n---\n\n{text}\n")).unwrap();
+    fn restore_entry_laesst_texte_anderer_szenen_stehen() {
+        let dir = temp_dir("restore_entry_texts");
+        let write = |file: &str, entity_type: &str, scene: &str, text: &str| {
+            let key = if entity_type == "scene" { "id" } else { "scene" };
+            std::fs::write(dir.join(file), format!("---\ntype: {entity_type}\n{key}: {scene}\n---\n{text}\n")).unwrap();
         };
-        write("hafen_V1.md", "hafen", "alt");
-        write("markt_V1.md", "markt", "alt");
+        write("hafen.md", "scene", "hafen", "alt");
+        write("hafen-beats.md", "scene-beats", "hafen", "alt");
+        write("hafen-notes.md", "scene-notes", "hafen", "alt");
+        write("markt-beats.md", "scene-beats", "markt", "alt");
         ensure_repo(&dir).unwrap();
         let old = gix::open(&dir).unwrap().head_id().unwrap().to_string();
 
-        // Der Text liegt heute unter einem anderen Namen, der andere ist geändert,
-        // ein dritter kam dazu.
-        std::fs::remove_file(dir.join("hafen_V1.md")).unwrap();
-        write("ankunft_V1.md", "hafen", "neu");
-        write("markt_V1.md", "markt", "neu");
-        write("turm_V1.md", "turm", "neu");
+        // Die Beats liegen heute unter einem anderen Namen, der Rest ist geändert,
+        // ein weiterer Text kam dazu.
+        std::fs::remove_file(dir.join("hafen-beats.md")).unwrap();
+        write("ankunft.md", "scene-beats", "hafen", "neu");
+        write("hafen.md", "scene", "hafen", "neu");
+        write("hafen-notes.md", "scene-notes", "hafen", "neu");
+        write("markt-beats.md", "scene-beats", "markt", "neu");
+        write("turm-beats.md", "scene-beats", "turm", "neu");
 
-        restore_entry(&dir, &old, "hafen_V1.md", "V1", "").unwrap();
+        restore_entry(&dir, &old, "hafen-beats.md", "hafen", "").unwrap();
         let read = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap_or_default();
-        assert!(read("hafen_V1.md").contains("alt"));
-        assert!(!dir.join("ankunft_V1.md").exists(), "derselbe Text darf nicht doppelt bleiben");
-        assert!(read("markt_V1.md").contains("neu"), "der Text einer anderen Szene bleibt unberührt");
-        assert!(read("turm_V1.md").contains("neu"));
+        assert!(read("hafen-beats.md").contains("alt"));
+        assert!(!dir.join("ankunft.md").exists(), "derselbe Text darf nicht doppelt bleiben");
+        for file in ["hafen.md", "hafen-notes.md", "markt-beats.md", "turm-beats.md"] {
+            assert!(read(file).contains("neu"), "{file} bleibt unberührt");
+        }
 
         // Ein Text, den es damals nicht gab: nur er verschwindet.
-        restore_entry(&dir, &old, "turm_V1.md", "V1", "").unwrap();
-        assert!(!dir.join("turm_V1.md").exists());
-        assert!(dir.join("hafen_V1.md").exists() && dir.join("markt_V1.md").exists());
+        restore_entry(&dir, &old, "turm-beats.md", "turm", "").unwrap();
+        assert!(!dir.join("turm-beats.md").exists());
+        assert!(dir.join("hafen-beats.md").exists() && dir.join("markt-beats.md").exists());
 
+        // Die Szene zurückzuholen lässt ihre Beats und Notizen stehen.
+        restore_entry(&dir, &old, "hafen.md", "hafen", "").unwrap();
+        assert!(read("hafen.md").contains("alt") && read("hafen-notes.md").contains("neu") && dir.join("hafen-beats.md").exists());
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn restore_entry_ersetzt_keinen_szenentext_durch_eine_datei_im_frueheren_format() {
+        let dir = temp_dir("restore_entry_format");
+        std::fs::write(dir.join("hafen.md"), "---\ntype: scene\nid: hafen\n---\n\n# Hafen\n").unwrap();
+        std::fs::write(dir.join("hafen_V1.md"), "---\ntype: scene-version\nid: V1\nscene: hafen\n---\n\n## Ausformulierung\n\nText\n").unwrap();
+        std::fs::write(dir.join("ida.md"), "---\ntype: character\nid: ida\nrole: alt\n---\n").unwrap();
+        ensure_repo(&dir).unwrap();
+        let old = gix::open(&dir).unwrap().head_id().unwrap().to_string();
+
+        std::fs::remove_file(dir.join("hafen_V1.md")).unwrap();
+        let today = "---\ntype: scene\nid: hafen\n---\nHeutiger Text\n";
+        std::fs::write(dir.join("hafen.md"), today).unwrap();
+        std::fs::write(dir.join("ida.md"), "---\ntype: character\nid: ida\nrole: neu\n---\n").unwrap();
+
+        for file in ["hafen.md", "hafen_V1.md"] {
+            assert!(matches!(restore_entry(&dir, &old, file, "hafen", ""), Err(GitError::GitRestoreSceneFormat)));
+        }
+        assert_eq!(std::fs::read_to_string(dir.join("hafen.md")).unwrap(), today);
+        assert!(!dir.join("hafen_V1.md").exists());
+        // Andere Einträge gehen wie immer.
+        restore_entry(&dir, &old, "ida.md", "ida", "").unwrap();
+        assert!(std::fs::read_to_string(dir.join("ida.md")).unwrap().contains("role: alt"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

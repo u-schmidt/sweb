@@ -756,6 +756,7 @@
     "git_repository_unavailable": "The story’s Git repository could not be set up or opened. See the console for details.",
     "git_checkpoint_failed": "The checkpoint could not be created or read. See the console for details.",
     "git_status_failed": "The story’s Git status could not be checked. See the console for details.",
+    "git_restore_scene_format": "This checkpoint still stores scenes in the earlier format. Single scene texts cannot be restored from it, only the whole checkpoint.",
     "git_restore_failed": "The restore could not be completed. Check the current state of the story. See the console for details.",
     "git_diff_failed": "The changes between checkpoints could not be read. See the console for details.",
     "git_invalid_checkpoint_id": "The checkpoint ID “{{id}}” is invalid.",

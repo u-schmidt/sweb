@@ -37,13 +37,12 @@ fn yaml_scalar(value: &str) -> String {
 // die liegen als Root-Singletons (Story.md, World-Lore.md, Guidelines.md).
 fn canonical_subfolder(entity_type: &str) -> Option<&'static str> {
     match entity_type {
-        "scene" => Some("Scenes"),
+        "scene" | "scene-beats" | "scene-notes" => Some("Scenes"),
         "character" => Some("Characters"),
         "location" => Some("Locations"),
         "event" => Some("Events"),
         "chapter" => Some("Chapters"),
         "concept" => Some("Concepts"),
-        "scene-version" => Some("Versions"),
         _ => None,
     }
 }
@@ -63,14 +62,12 @@ fn target_dir(root: &Path, entity_type: &str) -> Result<PathBuf, String> {
 
 // Schreibt eine komplette Entitäts-Datei: Frontmatter (aus der Entity via serde
 // generiert) + Body. Findet den Dateipfad über die ID im Story-Root.
-// Für Scene-Versionen wird stattdessen `write_scene_version` genutzt, weil deren
-// reine ID (`v1`, `v2`) über Szenen hinweg kollidiert.
-// Ordinary IDs are global; version IDs are scoped to their scene.
+// Ordinary IDs are global; the texts of a scene are identified by their type and scene.
 pub(crate) fn same_identity(a: &Entity, b: &Entity) -> bool {
-    match (a, b) {
-        (Entity::SceneVersion(a), Entity::SceneVersion(b)) => a.scene == b.scene && a.common.id == b.common.id,
-        (Entity::SceneVersion(_), _) | (_, Entity::SceneVersion(_)) => false,
-        _ => a.id() == b.id(),
+    match (a.scene_of_text(), b.scene_of_text()) {
+        (None, None) => a.id() == b.id(),
+        (Some(x), Some(y)) => x == y && a.entity_type() == b.entity_type() && a.id() == b.id(),
+        _ => false,
     }
 }
 
@@ -102,9 +99,7 @@ fn unique_of_type<'a>(
     id: &str,
     expected_type: &str,
 ) -> Result<&'a parser::LoadedEntity, WriteError> {
-    let found = unique(loaded, id, |candidate| {
-        !matches!(candidate, Entity::SceneVersion(_)) && candidate.id() == id
-    })?;
+    let found = unique(loaded, id, |candidate| candidate.has_id(id))?;
     let actual = found.entity.entity_type();
     if actual != expected_type {
         return Err(WriteError::EntityTypeMismatch {
@@ -125,23 +120,52 @@ fn validate_id(id: &str) -> Result<(), WriteError> {
 
 fn ensure_new_id(root: &Path, id: &str) -> Result<(), WriteError> {
     validate_id(id)?;
-    if parser::load_entities(root).iter().any(|le| !matches!(le.entity, Entity::SceneVersion(_)) && le.entity.id() == id) {
+    if parser::load_entities(root).iter().any(|le| le.entity.has_id(id)) {
         return Err(WriteError::EntityIdTaken { id: id.into() });
     }
     Ok(())
+}
+
+// Der Pfad für eine neue Datei. Trägt schon ein anderer Eintrag diesen Namen (eine
+// Szene "x-notes" neben den Notizen von "x"), bekommt die neue eine Nummer: was eine
+// Datei ist, sagt ihr Frontmatter, nicht ihr Name. Eine unlesbare Datei bleibt ein
+// Fehler, sie könnte genau der gesuchte Eintrag sein.
+fn new_file_path(root: &Path, entity_type: &str, stem: &str) -> Result<PathBuf, WriteError> {
+    let dir = target_dir(root, entity_type)?;
+    let mut path = dir.join(format!("{stem}.md"));
+    let mut n = 2;
+    while path.exists() {
+        if parser::load_one(&path).is_none() { return Err(WriteError::exists(&path)); }
+        path = dir.join(format!("{stem}-{n}.md"));
+        n += 1;
+    }
+    Ok(path)
+}
+
+// Dateiname der Beats bzw. Notizen einer Szene, ohne Endung.
+fn side_text_stem(entity_type: &str, scene_id: &str) -> String {
+    format!("{scene_id}-{}", entity_type.trim_start_matches("scene-"))
+}
+
+// Legt die Beats- oder Notizendatei einer Szene mit ihrem ersten Text an.
+pub(crate) fn create_side_text(root: &Path, entity: &Entity, body: &str) -> Result<(PathBuf, String), WriteError> {
+    let scene_id = match entity {
+        Entity::SceneBeats(text) | Entity::SceneNotes(text) => &text.scene,
+        _ => return Err(WriteError::InvalidEntityType { entity_type: entity.entity_type().into() }),
+    };
+    validate_id(scene_id)?;
+    resolve_id_path(root, scene_id, "scene")?;
+    let entity_type = entity.entity_type();
+    let path = new_file_path(root, entity_type, &side_text_stem(entity_type, scene_id))?;
+    let content = format!("---\ntype: {entity_type}\nscene: {}\n---\n{body}", yaml_scalar(scene_id));
+    persistence::create(&path, &content).map_err(|error| WriteError::io(&path, error))?;
+    Ok((path, content))
 }
 
 pub fn write_entity(root: &Path, entity: &Entity, body: &str) -> Result<PathBuf, String> {
     let path = resolve_entity_path(root, entity)?;
     write_entity_to(&path, entity, body)?;
     Ok(path)
-}
-
-pub fn write_scene_version(root: &Path, entity: &Entity, body: &str) -> Result<PathBuf, String> {
-    if !matches!(entity, Entity::SceneVersion(_)) {
-        return Err("write_scene_version erwartet eine SceneVersion-Entity".into());
-    }
-    write_entity(root, entity, body)
 }
 
 // The frontmatter an entity save leaves: schema-owned fields replaced or removed, custom YAML
@@ -158,12 +182,16 @@ fn desired_frontmatter(path: &Path, existing: Option<&str>, entity: &Entity) -> 
         }
         _ => serde_yaml::Mapping::new(),
     };
-    let common = ["type", "id", "title", "story", "created", "status", "tags"];
+    let common: &[&str] = match entity {
+        Entity::SceneBeats(_) | Entity::SceneNotes(_) => &["type"],
+        _ => &["type", "id", "title", "story", "created", "status", "tags"],
+    };
     let fields: &[&str] = match entity {
-        Entity::Scene(_) => &["focus", "characters", "location", "chapter", "timeline-after", "event", "images", "date", "selected-version"],
+        Entity::Scene(_) => &["focus", "characters", "location", "chapter", "timeline-after", "event", "images", "date", "summary"],
         Entity::Character(_) => &["role", "kind", "aliases", "images", "relationships"],
         Entity::Location(_) => &["parent", "images"],
         Entity::SceneVersion(_) => &["scene", "label"],
+        Entity::SceneBeats(_) | Entity::SceneNotes(_) => &["scene"],
         Entity::Story(_) => &["genre", "slug", "world-lore", "guidelines", "glossary", "images"],
         Entity::Chapter(_) => &["order", "after", "images"],
         Entity::Event(_) => &["timeline-after", "description", "images", "date", "importance", "category"],
@@ -1103,7 +1131,7 @@ pub fn slugify(s: &str) -> String {
 // danach ggf. bereinigte Szenen) — siehe create_event.
 pub fn delete_entity(root: &Path, id: &str) -> Result<Vec<PathBuf>, WriteError> {
     let loaded = parser::load_entities(root);
-    let found = unique(&loaded, id, |candidate| !matches!(candidate, Entity::SceneVersion(_)) && candidate.id() == id)?;
+    let found = unique(&loaded, id, |candidate| candidate.has_id(id))?;
     let path = found.path.clone();
     let entity_type = Some(found.entity.entity_type());
 
@@ -1142,8 +1170,10 @@ pub fn delete_entity(root: &Path, id: &str) -> Result<Vec<PathBuf>, WriteError> 
 }
 
 // ============ Szenen ============
-// Eine Szene ist eine Entity mit `type: scene` in einer Datei `scene-<id>.md`,
-// im kanonischen Fall unter `Scenes/`.
+// Eine Szene ist eine Entity mit `type: scene` in einer Datei `<id>.md`, im
+// kanonischen Fall unter `Scenes/`. Ihr Body ist der Szenentext und sonst nichts.
+// Beats und Notizen liegen als `<id>-beats.md` und `<id>-notes.md` daneben, sobald
+// es welche gibt (siehe create_side_text und revision::save_body).
 //
 // Legt eine neue Scene-Datei an. `scene_id` ist die vollständige ID (z.B. "scene-105").
 // Wenn `after` gesetzt ist, wird `timeline-after` geschrieben und der bisherige
@@ -1164,10 +1194,7 @@ pub fn create_scene(
     event: &str,
 ) -> Result<Vec<PathBuf>, WriteError> {
     ensure_new_id(root, scene_id)?;
-    let path = target_dir(root, "scene")?.join(format!("{scene_id}.md"));
-    if path.exists() {
-        return Err(WriteError::exists(&path));
-    }
+    let path = new_file_path(root, "scene", scene_id)?;
 
     // Auto-Repoint: den bisherigen Nachfolger (Event ODER Szene) von `after`
     // finden, bevor die neue Datei geschrieben wird -- Events und eventlose
@@ -1206,9 +1233,8 @@ pub fn create_scene(
     fm.push_str("images: []\n");
     fm.push_str("---\n");
 
-    let body = format!("\n# {title}\n");
-    let content = format!("{fm}{body}");
-    persistence::create(&path, content)
+    // Der Body ist der Szenentext, und den gibt es noch nicht.
+    persistence::create(&path, fm)
         .map_err(|error| WriteError::io(&path, error))?;
 
     // Den bisherigen Nachfolger auf die neue Szene umhängen.
@@ -1343,7 +1369,7 @@ pub fn repoint_chapter_timeline(
     Ok(touched)
 }
 
-// Löscht eine Szene und ALLE ihre Versionen. Bereinigt dabei — analog zu
+// Löscht eine Szene samt ihren Beats und Notizen. Bereinigt dabei — analog zu
 // `delete_entity` bei Chapter — alle Referenzen AUF die gelöschte
 // Szene, damit keine Dangling References in Listen-Feldern zurückbleiben:
 //   - Chapter.order: die Szenen-ID wird entfernt
@@ -1352,7 +1378,7 @@ pub fn repoint_chapter_timeline(
 //     Auto-Repoint in delete_event)
 // Referenzen aus anderen Entitätstypen (z.B. Scene.event) bleiben bewusst
 // dangling, wie auch sonst in Sweb (siehe delete_entity).
-// Gibt alle berührten Dateipfade zurück (gelöschte Szene + Versionen,
+// Gibt alle berührten Dateipfade zurück (gelöschte Szene + ihre Texte,
 // bereinigte Chapter/Szenen/Events) — siehe create_event.
 pub fn delete_scene(root: &Path, scene_id: &str) -> Result<Vec<PathBuf>, WriteError> {
     let entities = parser::load_entities(root);
@@ -1365,11 +1391,9 @@ pub fn delete_scene(root: &Path, scene_id: &str) -> Result<Vec<PathBuf>, WriteEr
         _ => None,
     };
 
-    let version_paths: Vec<_> = entities
+    let text_paths: Vec<_> = entities
         .iter()
-        .filter(|le| matches!(&le.entity,
-            Entity::SceneVersion(v) if v.scene == scene_id
-        ))
+        .filter(|le| le.entity.scene_of_text() == Some(scene_id))
         .map(|le| le.path.clone())
         .collect();
 
@@ -1396,7 +1420,7 @@ pub fn delete_scene(root: &Path, scene_id: &str) -> Result<Vec<PathBuf>, WriteEr
     }
     persistence::write_batch(&updates)?;
 
-    for p in &version_paths {
+    for p in &text_paths {
         std::fs::remove_file(p)
             .map_err(|e| WriteError::io(p, e))?;
     }
@@ -1404,84 +1428,45 @@ pub fn delete_scene(root: &Path, scene_id: &str) -> Result<Vec<PathBuf>, WriteEr
         .map_err(|e| WriteError::io(&scene_path, e))?;
 
     let mut touched = vec![scene_path];
-    touched.extend(version_paths);
+    touched.extend(text_paths);
     touched.extend(updates.into_iter().map(|update| update.path));
     Ok(touched)
 }
 
 // Benennt eine Szene um. Titel, ID und Dateiname ändern sich gemeinsam, damit
-// sie nicht auseinanderlaufen. Die Szene und ihre Versionen werden unter dem
-// neuen Namen in ihrem kanonischen Ordner neu angelegt: der Text bleibt Byte für
-// Byte erhalten, bis auf `id`/`title`/`scene` und eine Titelüberschrift, die
-// noch genau dem alten Titel entspricht. Danach werden alle Frontmatter-Verweise
-// umgeschrieben (`timeline-after` von Szenen und Events, Kapitel-`order`) und
-// zuletzt die alten Dateien entfernt. So bleibt bei einem Fehler unterwegs nie
-// ein Text verloren. Freitext, der die alte ID erwähnt (Notizen, Reviews),
-// bleibt bewusst, wie er ist. Bleibt die ID gleich, ändert sich nur der Titel.
+// sie nicht auseinanderlaufen. Die Szene, ihre Beats und ihre Notizen werden unter
+// dem neuen Namen in ihrem kanonischen Ordner neu angelegt: der Text bleibt Byte für
+// Byte erhalten, nur `id`/`title`/`scene` ändern sich. Danach werden alle
+// Frontmatter-Verweise umgeschrieben (`timeline-after` von Szenen und Events,
+// Kapitel-`order`) und zuletzt die alten Dateien entfernt. So bleibt bei einem
+// Fehler unterwegs nie ein Text verloren. Freitext, der die alte ID erwähnt
+// (Notizen, Reviews), bleibt bewusst, wie er ist. Bleibt die ID gleich, ändert sich
+// nur der Titel.
 pub fn rename_scene(root: &Path, scene_id: &str, new_id: &str, new_title: &str) -> Result<Vec<PathBuf>, WriteError> {
     let new_title = new_title.trim();
     if new_title.is_empty() { return Err(WriteError::EmptySceneTitle); }
     validate_id(new_id)?;
     let loaded = parser::load_entities(root);
-    let scene_entry = unique(&loaded, scene_id, |candidate| !matches!(candidate, Entity::SceneVersion(_)) && candidate.id() == scene_id)?;
-    let Entity::Scene(scene) = &scene_entry.entity else {
-        return Err(WriteError::EntityTypeMismatch {
-            id: scene_id.into(),
-            expected: "scene".into(),
-            actual: scene_entry.entity.entity_type().into(),
-        });
-    };
-    let old_title = scene.common.title.clone();
+    let scene_entry = unique_of_type(&loaded, scene_id, "scene")?;
     let str_value = |v: &str| serde_yaml::Value::String(v.into());
 
-    let scene_original = read_text(&scene_entry.path)?;
-    let scene_content = with_fields(
-        &scene_original,
-        &[("id", str_value(new_id)), ("title", str_value(new_title))],
-        &format!("# {old_title}"),
-        &format!("# {new_title}"),
-    )?;
-
-    // Versionsdateien: Szenen-Verweis und Titelüberschrift nachziehen.
-    let mut versions = Vec::new();
-    for le in &loaded {
-        let Entity::SceneVersion(version) = &le.entity else { continue };
-        if version.scene != scene_id { continue; }
-        let vid = &version.common.id;
-        let original = read_text(&le.path)?;
-        let old_heading = format!("# Version {vid} — {old_title}");
-        let new_heading = format!("# Version {vid} — {new_title}");
-        let content = if new_id == scene_id {
-            let body_start = parser::body_offset(&original).ok_or_else(|| WriteError::InvalidFrontmatter {
-                path: le.path.display().to_string(),
-            })?;
-            let Some(content) = replace_heading(&original, body_start, &old_heading, &new_heading) else {
-                continue;
-            };
-            content
-        } else {
-            with_fields(&original, &[("scene", str_value(new_id))], &old_heading, &new_heading)?
-        };
-        versions.push((le.path.clone(), original, vid.clone(), content));
-    }
-
     if new_id == scene_id {
-        // Gleiche ID: alles bleibt an seinem Platz, nur Inhalte ändern sich.
-        let mut updates = vec![persistence::BatchWrite { path: scene_entry.path.clone(), original: scene_original, content: scene_content }];
-        updates.extend(versions.into_iter()
-            .map(|(path, original, _, content)| persistence::BatchWrite { path, original, content }));
-        persistence::write_batch(&updates)?;
-        return Ok(updates.into_iter().map(|update| update.path).collect());
+        let update = field_update(&scene_entry.path, "title", Some(str_value(new_title)))?;
+        persistence::write_batch(std::slice::from_ref(&update))?;
+        return Ok(vec![update.path]);
     }
     ensure_new_id(root, new_id)?;
 
     // Neue Dateien vorbereiten: (alter Pfad, alter Inhalt, neuer Pfad, neuer Inhalt).
-    let mut moves = vec![(scene_entry.path.clone(), scene_original, target_dir(root, "scene")?.join(format!("{new_id}.md")), scene_content)];
-    for (path, original, vid, content) in versions {
-        moves.push((path, original, target_dir(root, "scene-version")?.join(format!("{new_id}_{vid}.md")), content));
-    }
-    if let Some((_, _, taken, _)) = moves.iter().find(|(_, _, to, _)| to.exists()) {
-        return Err(WriteError::exists(taken));
+    let scene_original = read_text(&scene_entry.path)?;
+    let scene_content = with_fields(&scene_original, &[("id", str_value(new_id)), ("title", str_value(new_title))])?;
+    let mut moves = vec![(scene_entry.path.clone(), scene_original, new_file_path(root, "scene", new_id)?, scene_content)];
+    for le in &loaded {
+        if !matches!(&le.entity, Entity::SceneBeats(text) | Entity::SceneNotes(text) if text.scene == scene_id) { continue; }
+        let original = read_text(&le.path)?;
+        let content = with_fields(&original, &[("scene", str_value(new_id))])?;
+        let entity_type = le.entity.entity_type();
+        moves.push((le.path.clone(), original, new_file_path(root, entity_type, &side_text_stem(entity_type, new_id))?, content));
     }
 
     // Verweise anderer Dateien auf die alte ID.
@@ -1497,7 +1482,7 @@ pub fn rename_scene(root: &Path, scene_id: &str, new_id: &str, new_title: &str) 
             _ => continue,
         };
         let original = read_text(&le.path)?;
-        let content = with_fields(&original, &[field], "", "")?;
+        let content = with_fields(&original, &[field])?;
         references.push(persistence::BatchWrite { path: le.path.clone(), original, content });
     }
 
@@ -1545,19 +1530,17 @@ pub fn is_split_marker(line: &str) -> bool {
     t.len() >= 3 && t.chars().all(|c| c == '-')
 }
 
-// Teilt eine Szene an der `marker`-ten Trennlinie (0-basiert) ihrer
-// Ausformulierung. Der Text nach der Linie bis zur nächsten `## `-Überschrift
-// (z.B. "## Notizen" oder "## Rejected Part") wird zu einer neuen Szene direkt
-// danach: auf der Timeline (der bisherige Nachfolger hängt dann an ihr) und im
-// Kapitel. Die neue Szene erbt die Eigenschaften (Tags, Fokus, Anwesende, Ort,
-// Event, Kapitel) und die Beats; Notizen und alles ab der nächsten
-// Überschrift bleiben nur bei der ursprünglichen Szene. Die Trennlinie selbst
-// fällt weg. Neue Dateien entstehen zuerst; die Änderungen an bestehenden
-// Dateien laufen danach als eine Charge, sonst werden die neuen wieder entfernt.
+// Teilt eine Szene an der `marker`-ten Trennlinie (0-basiert) ihres Textes. Der Text
+// danach wird zu einer neuen Szene direkt dahinter: auf der Timeline (der bisherige
+// Nachfolger hängt dann an ihr) und im Kapitel. Die neue Szene erbt die
+// Eigenschaften (Tags, Fokus, Anwesende, Ort, Event, Kapitel) und eine Kopie der
+// Beats; Notizen und Zusammenfassung bleiben nur bei der ursprünglichen Szene. Die
+// Trennlinie selbst fällt weg. Neue Dateien entstehen zuerst; die Änderungen an
+// bestehenden Dateien laufen danach als eine Charge, sonst werden die neuen wieder
+// entfernt.
 pub fn split_scene(
     root: &Path,
     scene_id: &str,
-    version_id: &str,
     marker: usize,
     expected_revision: &str,
     new_id: &str,
@@ -1569,72 +1552,44 @@ pub fn split_scene(
     ensure_new_id(root, new_id)?;
     let loaded = parser::load_entities(root);
     let scene_entry = unique_of_type(&loaded, scene_id, "scene")?;
-    let version_entry = unique(&loaded, version_id, |candidate| matches!(candidate, Entity::SceneVersion(v) if v.scene == scene_id && v.common.id == version_id))?;
 
-    // Die Versionsdatei an der Trennlinie zerlegen.
-    let version_original = read_text(&version_entry.path)?;
-    if crate::revision::content_revision(version_original.as_bytes()) != expected_revision {
-        return Err(WriteError::FileChanged { path: version_entry.path.display().to_string() });
+    // Den Text an der Trennlinie zerlegen.
+    let scene_original = read_text(&scene_entry.path)?;
+    if crate::revision::content_revision(scene_original.as_bytes()) != expected_revision {
+        return Err(WriteError::FileChanged { path: scene_entry.path.display().to_string() });
     }
-    let body_start = parser::body_offset(&version_original).ok_or_else(|| WriteError::InvalidFrontmatter { path: version_entry.path.display().to_string() })?;
+    let body_start = parser::body_offset(&scene_original).ok_or_else(|| WriteError::InvalidFrontmatter { path: scene_entry.path.display().to_string() })?;
     let mut offset = body_start;
-    let mut beats_start = None;
-    let mut beats_end = None;
-    let mut prose_start = None;
-    let mut prose_end = version_original.len();
     let mut markers = Vec::new();
-    for line in version_original[body_start..].split_inclusive('\n') {
-        let text = line.trim_end_matches(['\r', '\n']);
-        if prose_start.is_none() {
-            if beats_start.is_some() && beats_end.is_none() && text.starts_with("## ") { beats_end = Some(offset); }
-            if beats_start.is_none() && text == "## Beats" { beats_start = Some(offset + line.len()); }
-            if text == "## Ausformulierung" { prose_start = Some(offset + line.len()); }
-        } else if text.starts_with("## ") {
-            prose_end = offset;
-            break;
-        } else if is_split_marker(text) {
-            markers.push((offset, offset + line.len()));
-        }
+    for line in scene_original[body_start..].split_inclusive('\n') {
+        if is_split_marker(line) { markers.push((offset, offset + line.len())); }
         offset += line.len();
     }
-    let prose_start = prose_start.ok_or(WriteError::SplitProseMissing)?;
     let (cut, after_marker) = *markers.get(marker).ok_or(WriteError::SplitMarkerMissing)?;
-    let moved = version_original[after_marker..prose_end].trim();
+    let moved = scene_original[after_marker..].trim();
     if moved.is_empty() { return Err(WriteError::SplitTextAfterMissing); }
-    if version_original[prose_start..cut].trim().is_empty() { return Err(WriteError::SplitTextBeforeMissing); }
-    let rest = &version_original[prose_end..];
-    let kept = format!("{}\n{}{}", version_original[..cut].trim_end(), if rest.is_empty() { "" } else { "\n" }, rest);
-    // Beats enden an der nächsten Überschrift: Notizen davor wie dahinter gehören
-    // zur ursprünglichen Szene.
-    let beats = beats_start.zip(beats_end)
-        .map(|(start, end)| version_original[start..end].trim())
-        .unwrap_or_default();
+    if scene_original[body_start..cut].trim().is_empty() { return Err(WriteError::SplitTextBeforeMissing); }
+    let kept = format!("{}\n", scene_original[..cut].trim_end());
 
     // Neue Szene: Eigenschaften der alten, eigene Identität, direkt danach.
     let str_value = |v: &str| serde_yaml::Value::String(v.into());
-    let scene_original = read_text(&scene_entry.path)?;
     let (mut scene_fm, _) = frontmatter_parts(&scene_original)?;
     scene_fm.insert(str_value("id"), str_value(new_id));
     scene_fm.insert(str_value("title"), str_value(new_title));
     scene_fm.insert(str_value("timeline-after"), str_value(scene_id));
-    scene_fm.insert(str_value("selected-version"), str_value(version_id));
     // Ein festes Datum gehört zur ursprünglichen Szene; die neue hängt an ihr.
     scene_fm.remove(str_value("date"));
+    scene_fm.remove(str_value("summary"));
     if !new_focus.is_empty() { scene_fm.insert(str_value("focus"), str_value(new_focus)); }
-    let new_scene = render_new(&scene_original, &scene_fm, &format!("\n# {new_title}\n"))?;
+    let mut created = vec![(new_file_path(root, "scene", new_id)?, render_new(&scene_original, &scene_fm, &format!("{moved}\n"))?)];
 
-    let (mut version_fm, _) = frontmatter_parts(&version_original)?;
-    version_fm.insert(str_value("scene"), str_value(new_id));
-    let new_version = render_new(&version_original, &version_fm, &format!("\n# Version {version_id}\n\n## Beats\n\n{beats}\n\n## Ausformulierung\n\n{moved}\n"))?;
-
-    let scene_path = target_dir(root, "scene")?.join(format!("{new_id}.md"));
-    let version_path = target_dir(root, "scene-version")?.join(format!("{new_id}_{version_id}.md"));
-    if let Some(taken) = [&scene_path, &version_path].into_iter().find(|p| p.exists()) {
-        return Err(WriteError::exists(taken));
+    if let Some(beats) = loaded.iter().find(|le| matches!(&le.entity, Entity::SceneBeats(text) if text.scene == scene_id)) {
+        let content = with_fields(&read_text(&beats.path)?, &[("scene", str_value(new_id))])?;
+        created.push((new_file_path(root, "scene-beats", &side_text_stem("scene-beats", new_id))?, content));
     }
 
-    // Bestehende Dateien: gekürzte Version, umgehängter Nachfolger, Kapitel.
-    let mut updates = vec![persistence::BatchWrite { path: version_entry.path.clone(), original: version_original.clone(), content: kept }];
+    // Bestehende Dateien: gekürzter Text, umgehängter Nachfolger, Kapitel.
+    let mut updates = vec![persistence::BatchWrite { path: scene_entry.path.clone(), original: scene_original.clone(), content: kept }];
     for le in &loaded {
         let field = match &le.entity {
             Entity::Scene(s) if s.common.id != scene_id && s.timeline_after.as_deref() == Some(scene_id) => ("timeline-after", str_value(new_id)),
@@ -1650,21 +1605,23 @@ pub fn split_scene(
             _ => continue,
         };
         let original = read_text(&le.path)?;
-        let content = with_fields(&original, &[field], "", "")?;
+        let content = with_fields(&original, &[field])?;
         updates.push(persistence::BatchWrite { path: le.path.clone(), original, content });
     }
 
-    persistence::create(&scene_path, new_scene).map_err(|e| WriteError::io(&scene_path, e))?;
-    if let Err(e) = persistence::create(&version_path, new_version) {
-        let _ = std::fs::remove_file(&scene_path);
-        return Err(WriteError::io(&version_path, e));
+    let mut touched: Vec<PathBuf> = Vec::new();
+    let undo_created = |created: &[PathBuf]| for path in created { let _ = std::fs::remove_file(path); };
+    for (path, content) in &created {
+        if let Err(e) = persistence::create(path, content) {
+            undo_created(&touched);
+            return Err(WriteError::io(path, e));
+        }
+        touched.push(path.clone());
     }
     if let Err(e) = persistence::write_batch(&updates) {
-        let _ = std::fs::remove_file(&scene_path);
-        let _ = std::fs::remove_file(&version_path);
+        undo_created(&touched);
         return Err(e.into());
     }
-    let mut touched = vec![scene_path, version_path];
     touched.extend(updates.into_iter().map(|update| update.path));
     Ok(touched)
 }
@@ -1673,176 +1630,13 @@ fn read_text(path: &Path) -> Result<String, WriteError> {
     std::fs::read_to_string(path).map_err(|e| WriteError::io(path, e))
 }
 
-// Setzt Frontmatter-Felder und passt eine passende Titelüberschrift im Body an.
-fn with_fields(content: &str, fields: &[(&str, serde_yaml::Value)], old_heading: &str, new_heading: &str) -> Result<String, String> {
+// `content` mit gesetzten Frontmatter-Feldern; der Text bleibt bytegleich.
+fn with_fields(content: &str, fields: &[(&str, serde_yaml::Value)]) -> Result<String, String> {
     let (mut mapping, body) = frontmatter_parts(content)?;
     for (key, value) in fields {
         mapping.insert(serde_yaml::Value::String((*key).into()), value.clone());
     }
-    let new_body = replace_heading(body, 0, old_heading, new_heading);
-    render_mapping(content, &mapping, new_body.as_deref().unwrap_or(body))
-}
-
-// Ersetzt die erste nichtleere Body-Zeile, wenn sie genau der alten Überschrift
-// entspricht. Frontmatter, Zeilenenden und der übrige Text bleiben bytegleich.
-fn replace_heading(content: &str, body_start: usize, old_heading: &str, new_heading: &str) -> Option<String> {
-    if old_heading.is_empty() || old_heading == new_heading {
-        return None;
-    }
-    let mut start = body_start;
-    for line in content[body_start..].split_inclusive('\n') {
-        if line.trim().is_empty() {
-            start += line.len();
-            continue;
-        }
-        if line.trim_end_matches(['\r', '\n']) != old_heading {
-            return None;
-        }
-        let mut updated = content.to_owned();
-        updated.replace_range(start..start + old_heading.len(), new_heading);
-        return Some(updated);
-    }
-    None
-}
-
-// Setzt das `selected-version`-Feld im Frontmatter einer Scene-Datei (analog
-// zu set_timeline_after/set_chapter_after oben). Anders als dort ist der
-// "Feld existiert noch nicht"-Fall hier der REGELFALL statt die Ausnahme --
-// eine frisch angelegte Szene hat nie schon ein selected-version. Deshalb
-// wird hier bewusst vor der LETZTEN `---`-Zeile eingefügt (der schließenden),
-// nicht vor der ersten passenden wie in den beiden Funktionen oben (die für
-// den "Feld existiert schon"-Fall geschrieben wurden und im "existiert
-// noch nicht"-Zweig vor die ÖFFNENDE `---`-Zeile einfügen würden).
-fn set_scene_selected_version(path: &Path, version_id: &str) -> Result<(), String> {
-    set_frontmatter_field(path, "selected-version", version_id)
-}
-
-// Einmaliger Reparatur-Helfer für Bestandsdaten von vor `create_scene_version`s
-// Auto-Select (siehe dort): Szenen mit GENAU einer Version, aber ohne
-// gesetztes `selected-version`, bekommen ihre einzige Version nachträglich
-// markiert. Rührt Szenen mit 0 oder >1 Versionen nicht an -- bei >1 Versionen
-// wäre ein fehlendes selected-version potenziell eine bewusste Abwahl (Stern
-// erneut geklickt), die nicht überschrieben werden soll. Gibt die IDs der
-// reparierten Szenen zurück.
-pub fn backfill_scene_selected_versions(root: &Path) -> Result<Vec<String>, String> {
-    let loaded = parser::load_entities(root);
-
-    let mut version_counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
-    let mut single_version_id: std::collections::HashMap<String, String> = std::collections::HashMap::new();
-    for le in &loaded {
-        if let Entity::SceneVersion(v) = &le.entity {
-            *version_counts.entry(v.scene.clone()).or_insert(0) += 1;
-            single_version_id.insert(v.scene.clone(), v.common.id.clone());
-        }
-    }
-
-    let mut fixed = Vec::new();
-    for le in &loaded {
-        let Entity::Scene(s) = &le.entity else { continue };
-        let has_selected = s.selected_version.as_deref().is_some_and(|v| !v.is_empty());
-        if has_selected {
-            continue;
-        }
-        if version_counts.get(&s.common.id).copied() != Some(1) {
-            continue;
-        }
-        let version_id = single_version_id.get(&s.common.id).expect("count==1 impliziert Eintrag");
-        set_scene_selected_version(&le.path, version_id)?;
-        fixed.push(s.common.id.clone());
-    }
-
-    Ok(fixed)
-}
-
-// ============ Scene-Versionen ============
-// Eine Scene-Version ist eine eigene Datei `<scene-id>_<version-id>.md`, im
-// kanonischen Fall unter `Versions/`, die ihre Scene über `scene:` referenziert.
-// Beats + Ausformulierung leben ATOMAR im Body der Version —
-// sie sind nicht getrennt editierbar, sondern gehören zusammen.
-// Gibt alle berührten Dateipfade zurück (Index 0 = die neue Version; ggf.
-// Index 1 = die Scene-Datei, falls als erste Version markiert) — siehe
-// create_event.
-pub fn create_scene_version(
-    root: &Path,
-    scene_id: &str,
-    version_id: &str,
-    label: &str,
-    status: &str,
-) -> Result<Vec<PathBuf>, WriteError> {
-    validate_id(scene_id)?;
-    validate_id(version_id)?;
-    let existing = parser::load_entities(root);
-    if existing.iter().any(|le| matches!(&le.entity, Entity::SceneVersion(v) if v.scene == scene_id && v.common.id == version_id)) {
-        return Err(WriteError::VersionIdTaken { id: version_id.into(), scene_id: scene_id.into() });
-    }
-    // If a parent exists, refuse an ambiguous or incorrectly typed identity before writing.
-    if existing.iter().any(|le| !matches!(le.entity, Entity::SceneVersion(_)) && le.entity.id() == scene_id) {
-        resolve_id_path(root, scene_id, "scene")?;
-    }
-    let path = target_dir(root, "scene-version")?.join(format!("{scene_id}_{version_id}.md"));
-    if path.exists() {
-        return Err(WriteError::exists(&path));
-    }
-
-    // Vor dem Schreiben laden (einmal, für beide Lookups unten) und prüfen,
-    // ob dies die ERSTE Version dieser Szene ist -- danach würde load_entities
-    // die neue Datei schon mitzählen. Eine Szene ohne markierte Version wäre
-    // sonst inkonsistent: die UI zeigt den Stern erst, seit die Versions-Liste
-    // sichtbar ist, setzt ihn aber nirgends automatisch (siehe ScenesView.tsx
-    // effectiveVersion-Kommentar). Der Scene-Datei-Lookup unten (nach dem
-    // Schreiben) nutzt denselben, hier schon geladenen Stand -- das Schreiben
-    // betrifft nur die neue Versions-Datei, nie die Scene-Datei selbst.
-    let loaded = parser::load_entities(root);
-    let is_first_version = !loaded.iter().any(
-        |le| matches!(&le.entity, Entity::SceneVersion(v) if v.scene == scene_id),
-    );
-
-    let mut fm = String::from("---\n");
-    fm.push_str("type: scene-version\n");
-    fm.push_str(&format!("id: {}\n", yaml_scalar(version_id)));
-    fm.push_str(&format!("scene: {}\n", yaml_scalar(scene_id)));
-    if !label.is_empty() {
-        fm.push_str(&format!("label: {}\n", yaml_scalar(label)));
-    }
-    if !status.is_empty() {
-        fm.push_str(&format!("status: {}\n", yaml_scalar(status)));
-    }
-    fm.push_str("---\n");
-
-    // Standard-Body: Beats + Ausformulierung als leere Sektionen (atomar).
-    let body = format!(
-        "\n# Version {version_id}\n\n## Beats\n\n1. \n\n## Ausformulierung\n\n"
-    );
-
-    let content = format!("{fm}{body}");
-    persistence::create(&path, content)
-        .map_err(|error| WriteError::io(&path, error))?;
-
-    let mut touched = vec![path];
-    if is_first_version {
-        if let Some(scene_path) = loaded
-            .iter()
-            .find(|le| matches!(&le.entity, Entity::Scene(s) if s.common.id == scene_id))
-            .map(|le| le.path.clone())
-        {
-            set_scene_selected_version(&scene_path, version_id)?;
-            touched.push(scene_path);
-        }
-    }
-
-    Ok(touched)
-}
-
-// Löscht eine Scene-Version-Datei über Scene-ID + Versions-ID. Der Pfad wird
-// über den Parser-Lookup gefunden (rekursiver Scan), weil die Datei in einem
-// Unterordner (z.B. `Scenes/`) liegen kann — `root.join(...)` würde ihn falsch raten.
-// Gibt den gelöschten Dateipfad zurück — siehe create_event.
-pub fn delete_scene_version(root: &Path, scene_id: &str, version_id: &str) -> Result<Vec<PathBuf>, WriteError> {
-    let loaded = parser::load_entities(root);
-    let path = unique(&loaded, version_id, |candidate| matches!(candidate, Entity::SceneVersion(v) if v.scene == scene_id && v.common.id == version_id))?.path.clone();
-    std::fs::remove_file(&path)
-        .map_err(|e| WriteError::io(&path, e))?;
-    Ok(vec![path])
+    render_mapping(content, &mapping, body)
 }
 
 // Liest den Wert eines Felds aus Frontmatter-Text (z.B. "story: beispielstory" -> "beispielstory").
@@ -2207,7 +2001,7 @@ mod tests {
             event: None, // abgehängt
             images: vec![],
             date: "".into(),
-            selected_version: None,
+            summary: None,
         });
         std::fs::write(&path, "vorläufig").unwrap();
         write_entity_to(&path, &entity, "## Body\ninhalt").unwrap();
@@ -2493,12 +2287,12 @@ mod tests {
         write_entity_to(&dir.join("scene-1.md"), &Entity::Scene(Scene {
             common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "S1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
             focus: None, characters: vec![], location: None, chapter: None,
-            timeline_after: None, event: None, images: vec![], date: String::new(), selected_version: None,
+            timeline_after: None, event: None, images: vec![], date: String::new(), summary: None,
         }), "").unwrap();
         write_entity_to(&dir.join("scene-2.md"), &Entity::Scene(Scene {
             common: Common { id: "scene-2".into(), entity_type: "scene".into(), title: "S2".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
             focus: None, characters: vec![], location: None, chapter: None,
-            timeline_after: None, event: None, images: vec![], date: String::new(), selected_version: None,
+            timeline_after: None, event: None, images: vec![], date: String::new(), summary: None,
         }), "").unwrap();
 
         let updates = vec![
@@ -2515,7 +2309,7 @@ mod tests {
                 Entity::Scene(Scene {
                     common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "S1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
                     focus: None, characters: vec![], location: None, chapter: Some("kap-1".into()),
-                    timeline_after: None, event: None, images: vec![], date: String::new(), selected_version: None,
+                    timeline_after: None, event: None, images: vec![], date: String::new(), summary: None,
                 }),
                 String::new(),
             ),
@@ -2523,7 +2317,7 @@ mod tests {
                 Entity::Scene(Scene {
                     common: Common { id: "scene-2".into(), entity_type: "scene".into(), title: "S2".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
                     focus: None, characters: vec![], location: None, chapter: Some("kap-1".into()),
-                    timeline_after: None, event: None, images: vec![], date: String::new(), selected_version: None,
+                    timeline_after: None, event: None, images: vec![], date: String::new(), summary: None,
                 }),
                 String::new(),
             ),
@@ -2552,7 +2346,7 @@ mod tests {
         let scene = Scene {
             common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "Original".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
             focus: None, characters: vec![], location: None, chapter: None,
-            timeline_after: None, event: None, images: vec![], date: String::new(), selected_version: None,
+            timeline_after: None, event: None, images: vec![], date: String::new(), summary: None,
         };
         write_entity_to(&dir.join("scene-1.md"), &Entity::Scene(scene), "").unwrap();
         let original = std::fs::read_to_string(dir.join("scene-1.md")).unwrap();
@@ -2562,7 +2356,7 @@ mod tests {
                 Entity::Scene(Scene {
                     common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "Geändert".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
                     focus: None, characters: vec![], location: None, chapter: None,
-                    timeline_after: None, event: None, images: vec![], date: String::new(), selected_version: None,
+                    timeline_after: None, event: None, images: vec![], date: String::new(), summary: None,
                 }),
                 String::new(),
             ),
@@ -2570,7 +2364,7 @@ mod tests {
                 Entity::Scene(Scene {
                     common: Common { id: "gibt-es-nicht".into(), entity_type: "scene".into(), title: "X".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
                     focus: None, characters: vec![], location: None, chapter: None,
-                    timeline_after: None, event: None, images: vec![], date: String::new(), selected_version: None,
+                    timeline_after: None, event: None, images: vec![], date: String::new(), summary: None,
                 }),
                 String::new(),
             ),
@@ -2596,7 +2390,7 @@ mod tests {
         let make_scene = |id: &str, title: &str| Entity::Scene(Scene {
             common: Common { id: id.into(), entity_type: "scene".into(), title: title.into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
             focus: None, characters: vec![], location: None, chapter: None,
-            timeline_after: None, event: None, images: vec![], date: String::new(), selected_version: None,
+            timeline_after: None, event: None, images: vec![], date: String::new(), summary: None,
         });
 
         write_entity_to(&dir.join("scene-1.md"), &make_scene("scene-1", "Original 1"), "").unwrap();
@@ -2694,8 +2488,8 @@ mod tests {
         let event = create_event(&dir, "e1", "beispielstory", "E1", "", "", "", None, "", "").unwrap()[0].clone();
         assert_eq!(event.parent().unwrap().file_name().unwrap(), "Events");
 
-        let version = create_scene_version(&dir, "scene-1", "v1", "Erster Entwurf", "draft").unwrap()[0].clone();
-        assert_eq!(version.parent().unwrap().file_name().unwrap(), "Versions");
+        let (beats, _) = create_side_text(&dir, &side_text("scene-beats", "scene-1"), "x").unwrap();
+        assert_eq!(beats.parent().unwrap().file_name().unwrap(), "Scenes");
 
         // Story und Document bleiben bewusst im Story-Root (Root-Singletons).
         let doc = create_document(&dir, "beispielstory", "world-lore", "World-Lore", "world-lore").unwrap()[0].clone();
@@ -2771,110 +2565,44 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    fn side_text(entity_type: &str, scene_id: &str) -> Entity {
+        parser::parse_entity(&format!("type: {entity_type}\nscene: {scene_id}\n")).unwrap()
+    }
+
     #[test]
-    fn create_scene_version_schreibt_datei_mit_beats_und_ausformulierung() {
-        let dir = std::env::temp_dir().join(format!("sweb_writer_csv_{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-
-        let path = create_scene_version(&dir, "scene-104", "v2", "Zweiter Entwurf", "draft").unwrap()[0].clone();
-        assert!(path.ends_with("scene-104_v2.md"));
-
-        let content = std::fs::read_to_string(&path).unwrap();
-        assert!(content.contains("type: scene-version"));
-        assert!(content.contains("id: v2"));
-        assert!(content.contains("scene: scene-104"));
-        assert!(content.contains("label: Zweiter Entwurf"));
-        assert!(content.contains("status: draft"));
-        // Beats + Ausformulierung atomar im Body.
-        assert!(content.contains("## Beats"));
-        assert!(content.contains("## Ausformulierung"));
-
-        // Doppelt anlegen -> Fehler.
-        let again = create_scene_version(&dir, "scene-104", "v2", "Zweiter Entwurf", "draft");
-        assert!(again.is_err());
-
+    fn neue_szene_hat_keinen_text() {
+        let dir = safety_dir("scene_empty");
+        let path = create_scene(&dir, "scene-1", "beispielstory", "Ankunft", "", "", &[], "", "").unwrap()[0].clone();
+        assert_eq!(parser::load_one(&path).unwrap().body, "");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
-    fn create_scene_version_markiert_erste_version_als_selected() {
-        let dir = std::env::temp_dir().join(format!("sweb_writer_csv_sel_{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-
-        create_scene(&dir, "scene-1", "beispielstory", "Ankunft", "", "", &[], "", "").unwrap();
-        create_scene_version(&dir, "scene-1", "v1", "", "draft").unwrap();
-
-        let scene_content =
-            std::fs::read_to_string(dir.join("Scenes").join("scene-1.md")).unwrap();
-        assert!(scene_content.contains("selected-version: v1"));
-        // Frontmatter bleibt gültig (schließendes --- weiterhin vorhanden, nicht
-        // vor das öffnende verschoben).
-        assert!(scene_content.starts_with("---\n"));
-
-        // Zweite Version darf die bestehende Auswahl NICHT überschreiben.
-        create_scene_version(&dir, "scene-1", "v2", "", "draft").unwrap();
-        let scene_content =
-            std::fs::read_to_string(dir.join("Scenes").join("scene-1.md")).unwrap();
-        assert!(scene_content.contains("selected-version: v1"));
-        assert!(!scene_content.contains("selected-version: v2"));
-
+    fn beats_und_notizen_liegen_neben_der_szene() {
+        let dir = safety_dir("side_texts");
+        create_scene(&dir, "scene-1", "", "Ankunft", "", "", &[], "", "").unwrap();
+        let (beats, _) = create_side_text(&dir, &side_text("scene-beats", "scene-1"), "1. Ankommen").unwrap();
+        let (notes, _) = create_side_text(&dir, &side_text("scene-notes", "scene-1"), "Wetter?").unwrap();
+        assert_eq!((beats, notes), (dir.join("Scenes/scene-1-beats.md"), dir.join("Scenes/scene-1-notes.md")));
+        assert_eq!(std::fs::read_to_string(dir.join("Scenes/scene-1-beats.md")).unwrap(), "---\ntype: scene-beats\nscene: scene-1\n---\n1. Ankommen");
+        // Ohne Szene kein Text zu ihr.
+        assert!(matches!(create_side_text(&dir, &side_text("scene-beats", "fehlt"), "x"), Err(WriteError::EntityNotFound { .. })));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    // "scene-x-notes" kann eine eigene Szene sein; ihr Dateiname gehört dann schon ihr.
     #[test]
-    fn backfill_scene_selected_versions_repariert_nur_eindeutige_faelle() {
-        let dir = std::env::temp_dir().join(format!("sweb_writer_backfill_{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-
-        // Fall 1: genau eine Version, kein selected-version -> wird repariert.
-        create_scene(&dir, "scene-1", "beispielstory", "Ankunft", "", "", &[], "", "").unwrap();
-        create_scene_version(&dir, "scene-1", "v1", "", "draft").unwrap();
-        // Danach künstlich zurücksetzen, um den Bestandsdaten-Fall (vor dem
-        // Auto-Select-Fix) zu simulieren.
-        let scene1_path = dir.join("Scenes").join("scene-1.md");
-        let content = std::fs::read_to_string(&scene1_path).unwrap();
-        std::fs::write(&scene1_path, content.replace("selected-version: v1\n", "")).unwrap();
-
-        // Fall 2: zwei Versionen, keine ausgewählt -> bleibt unangetastet
-        // (könnte eine bewusste Abwahl sein).
-        create_scene(&dir, "scene-2", "beispielstory", "Flucht", "", "", &[], "", "").unwrap();
-        create_scene_version(&dir, "scene-2", "v1", "", "draft").unwrap();
-        create_scene_version(&dir, "scene-2", "v2", "", "draft").unwrap();
-        let scene2_path = dir.join("Scenes").join("scene-2.md");
-        let content = std::fs::read_to_string(&scene2_path).unwrap();
-        std::fs::write(&scene2_path, content.replace("selected-version: v1\n", "")).unwrap();
-
-        // Fall 3: eine Version, aber schon explizit ausgewählt -> unangetastet.
-        create_scene(&dir, "scene-3", "beispielstory", "Kontakt", "", "", &[], "", "").unwrap();
-        create_scene_version(&dir, "scene-3", "v1", "", "draft").unwrap();
-
-        let fixed = backfill_scene_selected_versions(&dir).unwrap();
-        assert_eq!(fixed, vec!["scene-1".to_string()]);
-
-        assert!(std::fs::read_to_string(&scene1_path)
-            .unwrap()
-            .contains("selected-version: v1"));
-        assert!(!std::fs::read_to_string(&scene2_path)
-            .unwrap()
-            .contains("selected-version:"));
-
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn delete_scene_version_loescht_datei() {
-        let dir = std::env::temp_dir().join(format!("sweb_writer_dsv_{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-
-        let path = create_scene_version(&dir, "scene-104", "v2", "Zweiter Entwurf", "draft").unwrap()[0].clone();
-        assert!(path.exists(), "Datei muss vor dem Löschen existieren");
-        delete_scene_version(&dir, "scene-104", "v2").unwrap();
-        assert!(!path.exists());
-
-        // Nicht gefunden -> Fehler.
-        let result = delete_scene_version(&dir, "scene-104", "v9");
-        assert!(result.is_err());
-
+    fn gleiche_dateinamen_werden_nummeriert_statt_ueberschrieben() {
+        let dir = safety_dir("side_text_names");
+        create_scene(&dir, "x", "", "X", "", "", &[], "", "").unwrap();
+        create_scene(&dir, "x-notes", "", "Notizen", "", "", &[], "", "").unwrap();
+        let (notes, _) = create_side_text(&dir, &side_text("scene-notes", "x"), "Text").unwrap();
+        assert_eq!(notes, dir.join("Scenes/x-notes-2.md"));
+        create_side_text(&dir, &side_text("scene-beats", "x"), "Text").unwrap();
+        assert_eq!(create_scene(&dir, "x-beats", "", "Beats", "", "", &[], "", "").unwrap()[0], dir.join("Scenes/x-beats-2.md"));
+        // Eine unlesbare Datei könnte der gesuchte Eintrag sein: nicht daran vorbei anlegen.
+        std::fs::write(dir.join("Scenes/y.md"), "---\ntype: scene\nid: [\n---\n").unwrap();
+        assert!(matches!(create_scene(&dir, "y", "", "Y", "", "", &[], "", ""), Err(WriteError::FileAlreadyExists { .. })));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -2948,8 +2676,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         // Die Szene liegt absichtlich in der Story-Wurzel (wie "Hofalltag").
-        std::fs::write(dir.join("scene-alt.md"), "---\ntype: scene\nid: scene-alt\ntitle: Alter Titel\nchapter: k1\nmein-feld: bleibt\nselected-version: V1\n---\n\n# Alter Titel\n").unwrap();
-        std::fs::write(dir.join("scene-alt_V1.md"), "---\ntype: scene-version\nid: V1\nscene: scene-alt\n---\n\n# Version V1 — Alter Titel\n\n## Beats\n\n## Ausformulierung\n\nText mit scene-alt im Fließtext.\n").unwrap();
+        std::fs::write(dir.join("scene-alt.md"), "---\ntype: scene\nid: scene-alt\ntitle: Alter Titel\nchapter: k1\nmein-feld: bleibt\n---\n\n# Alter Titel\n\nText mit scene-alt im Fließtext.\n").unwrap();
+        std::fs::write(dir.join("scene-alt-beats.md"), "---\ntype: scene-beats\nscene: scene-alt\n---\n1. scene-alt beginnt\n\n\n").unwrap();
+        std::fs::write(dir.join("ablage.md"), "---\r\ntype: scene-notes\r\nscene: scene-alt # Verweis\r\n---\r\nNotiz\r\n").unwrap();
         std::fs::write(dir.join("scene-danach.md"), "---\ntype: scene\nid: scene-danach\ntitle: Danach\ntimeline-after: scene-alt\n---\n").unwrap();
         std::fs::write(dir.join("event-x.md"), "---\ntype: event\nid: x\ntitle: X\ntimeline-after: scene-alt\n---\n").unwrap();
         std::fs::write(dir.join("k1.md"), "---\ntype: chapter\nid: k1\ntitle: K1\norder:\n- scene-davor\n- scene-alt\n---\nKapitelnotiz\n").unwrap();
@@ -2962,16 +2691,15 @@ mod tests {
         rename_scene(&dir, "scene-alt", "scene-neu", "Neuer Titel").unwrap();
 
         assert!(!dir.join("scene-alt.md").exists());
-        assert!(!dir.join("scene-alt_V1.md").exists());
+        assert!(!dir.join("scene-alt-beats.md").exists() && !dir.join("ablage.md").exists());
         let scene = std::fs::read_to_string(dir.join("Scenes/scene-neu.md")).unwrap();
         assert!(scene.contains("id: scene-neu") && scene.contains("title: Neuer Titel"));
-        assert!(scene.contains("mein-feld: bleibt") && scene.contains("chapter: k1") && scene.contains("selected-version: V1"));
-        assert!(scene.ends_with("\n# Neuer Titel\n"));
-        let version = std::fs::read_to_string(dir.join("Versions/scene-neu_V1.md")).unwrap();
-        assert!(version.contains("scene: scene-neu"));
-        assert!(version.contains("# Version V1 — Neuer Titel"));
-        // Freitext bleibt unangetastet.
-        assert!(version.contains("Text mit scene-alt im Fließtext."));
+        assert!(scene.contains("mein-feld: bleibt") && scene.contains("chapter: k1"));
+        // Der Text ist nur Text: keine Überschrift, kein Verweis darin wird angefasst.
+        assert!(scene.ends_with("---\n\n# Alter Titel\n\nText mit scene-alt im Fließtext.\n"));
+        assert_eq!(std::fs::read_to_string(dir.join("Scenes/scene-neu-beats.md")).unwrap(), "---\ntype: scene-beats\nscene: scene-neu\n---\n1. scene-alt beginnt\n\n\n");
+        let notes = std::fs::read_to_string(dir.join("Scenes/scene-neu-notes.md")).unwrap();
+        assert!(notes.contains("scene: scene-neu") && notes.ends_with("---\r\nNotiz\r\n"), "{notes}");
 
         assert!(std::fs::read_to_string(dir.join("scene-danach.md")).unwrap().contains("timeline-after: scene-neu"));
         assert!(std::fs::read_to_string(dir.join("event-x.md")).unwrap().contains("timeline-after: scene-neu"));
@@ -2980,35 +2708,20 @@ mod tests {
         assert!(chapter.ends_with("Kapitelnotiz\n"));
 
         let loaded = parser::load_entities(&dir);
-        assert!(loaded.iter().all(|le| le.entity.id() != "scene-alt"));
+        assert!(loaded.iter().all(|le| le.entity.id() != "scene-alt" && le.entity.scene_of_text() != Some("scene-alt")));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn rename_scene_mit_gleicher_id_aendert_nur_den_titel() {
         let dir = rename_story("same");
-        let version_path = dir.join("scene-alt_V1.md");
-        let frontmatter = "---\r\ntype: scene-version\r\nid: 'V1'\r\nscene: scene-alt # Verweis\r\nlabels: [a, b]\r\n---\r\n";
-        let prose = "\r\n## Ausformulierung\r\n\r\nText bleibt stehen.\r\n";
-        std::fs::write(
-            &version_path,
-            format!("{frontmatter}\r\n# Version V1 — Alter Titel\r\n{prose}"),
-        ).unwrap();
-
-        let custom_path = dir.join("scene-alt_V2.md");
-        let custom = "---\ntype: scene-version\nid: V2\nscene: 'scene-alt' # eigener Entwurf\n---\n\n# Eigene Überschrift\n\n# Version V2 — Alter Titel\n";
-        std::fs::write(&custom_path, custom).unwrap();
+        let read = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap();
+        let (scene, beats, notes) = (read("scene-alt.md"), read("scene-alt-beats.md"), read("ablage.md"));
 
         let touched = rename_scene(&dir, "scene-alt", "scene-alt", "Nur Titel").unwrap();
-        assert_eq!(touched, vec![dir.join("scene-alt.md"), version_path.clone()]);
-        let scene = std::fs::read_to_string(dir.join("scene-alt.md")).unwrap();
-        assert!(scene.contains("title: Nur Titel") && scene.ends_with("# Nur Titel\n"));
-        assert_eq!(
-            std::fs::read_to_string(version_path).unwrap(),
-            format!("{frontmatter}\r\n# Version V1 — Nur Titel\r\n{prose}"),
-        );
-        assert_eq!(std::fs::read_to_string(custom_path).unwrap(), custom);
-        assert!(std::fs::read_to_string(dir.join("scene-danach.md")).unwrap().contains("timeline-after: scene-alt"));
+        assert_eq!(touched, vec![dir.join("scene-alt.md")]);
+        assert_eq!(read("scene-alt.md"), scene.replace("title: Alter Titel", "title: Nur Titel"));
+        assert_eq!((read("scene-alt-beats.md"), read("ablage.md")), (beats, notes));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -3023,18 +2736,9 @@ mod tests {
             rename_scene(&dir, "scene-alt", "scene-neu", "  "),
             Err(WriteError::EmptySceneTitle)
         ));
-        assert!(dir.join("scene-alt.md").exists() && dir.join("scene-alt_V1.md").exists());
+        assert!(dir.join("scene-alt.md").exists() && dir.join("scene-alt-beats.md").exists());
         assert!(!dir.join("Scenes").exists());
         assert!(std::fs::read_to_string(dir.join("k1.md")).unwrap().contains("- scene-alt"));
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn rename_scene_laesst_fremde_ueberschrift_stehen() {
-        let dir = rename_story("heading");
-        std::fs::write(dir.join("scene-alt_V1.md"), "---\ntype: scene-version\nid: V1\nscene: scene-alt\n---\n\n# Version V1 — Ganz anders\n\n## Beats\n\n## Ausformulierung\n").unwrap();
-        rename_scene(&dir, "scene-alt", "scene-neu", "Neuer Titel").unwrap();
-        assert!(std::fs::read_to_string(dir.join("Versions/scene-neu_V1.md")).unwrap().contains("# Version V1 — Ganz anders"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -3042,129 +2746,105 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sweb_split_{name}_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("scene-gross.md"), "---\ntype: scene\nid: scene-gross\ntitle: Groß\nfocus: mia\ncharacters:\n- mia\n- ben\ntags:\n- Focus Issue\nchapter: k1\nevent: ev\ndate: '2024-05-04'\nselected-version: V1\n---\n\n# Groß\n").unwrap();
-        std::fs::write(dir.join("scene-gross_V1.md"), "---\ntype: scene-version\nid: V1\nscene: scene-gross\nlabel: Erste\n---\n\n# Version V1 — Groß\n\n## Beats\n\n1. Ankunft\n2. Garage\n\n## Ausformulierung\n\nTeil eins.\n\n--- \n\nTeil zwei.\n\n---\n\nTeil drei.\n\n## Rejected Part\n\nWeg damit.\n\n---\n\nAuch weg.\n\n## Notizen\n\nNur hier.\n").unwrap();
+        std::fs::write(dir.join("scene-gross.md"), "---\ntype: scene\nid: scene-gross\ntitle: Groß\nfocus: mia\ncharacters:\n- mia\n- ben\ntags:\n- Focus Issue\nchapter: k1\nevent: ev\ndate: '2024-05-04'\nsummary: Zwei Orte\n---\nTeil eins.\n\n--- \n\nTeil zwei.\n\n---\n\n## Später\n\nTeil drei.\n").unwrap();
+        std::fs::write(dir.join("scene-gross-beats.md"), "---\ntype: scene-beats\nscene: scene-gross\n---\n1. Ankunft\n2. Garage\n").unwrap();
+        std::fs::write(dir.join("scene-gross-notes.md"), "---\ntype: scene-notes\nscene: scene-gross\n---\nNur hier.\n").unwrap();
         std::fs::write(dir.join("scene-danach.md"), "---\ntype: scene\nid: scene-danach\ntitle: Danach\ntimeline-after: scene-gross\n---\n").unwrap();
         std::fs::write(dir.join("k1.md"), "---\ntype: chapter\nid: k1\ntitle: K1\norder:\n- scene-gross\n- scene-danach\n---\n").unwrap();
         dir
     }
 
     fn split_revision(dir: &Path) -> String {
-        let bytes = std::fs::read(dir.join("scene-gross_V1.md")).unwrap();
+        let bytes = std::fs::read(dir.join("scene-gross.md")).unwrap();
         crate::revision::content_revision(&bytes)
     }
 
     #[test]
     fn split_scene_verweigert_verschobene_trennlinie_aus_alter_revision() {
         let dir = split_story("stale-marker");
-        let version_path = dir.join("scene-gross_V1.md");
-        let original = std::fs::read_to_string(&version_path).unwrap()
-            .replace("Teil drei.\n", "Teil drei.\n\n---\n\nTeil vier.\n");
-        std::fs::write(&version_path, &original).unwrap();
+        let scene_path = dir.join("scene-gross.md");
         let selected_revision = split_revision(&dir);
-
-        // Die erste Linie fällt weg. Index 1 ist weiterhin gültig, zeigt aber vor Teil vier.
-        let edited = original.replacen("--- \n\n", "", 1);
-        std::fs::write(&version_path, &edited).unwrap();
+        // Eine neue erste Linie: Index 1 ist weiterhin gültig, zeigt aber woanders hin.
+        let edited = std::fs::read_to_string(&scene_path).unwrap().replacen("Teil eins.\n", "Teil null.\n\n---\n\nTeil eins.\n", 1);
+        std::fs::write(&scene_path, &edited).unwrap();
         let chapter_path = dir.join("k1.md");
         let chapter_before = std::fs::read(&chapter_path).unwrap();
 
         assert!(matches!(
-            split_scene(&dir, "scene-gross", "V1", 1, &selected_revision, "scene-neu", "Neu", ""),
-            Err(WriteError::FileChanged { path }) if path == version_path.display().to_string()
+            split_scene(&dir, "scene-gross", 1, &selected_revision, "scene-neu", "Neu", ""),
+            Err(WriteError::FileChanged { path }) if path == scene_path.display().to_string()
         ));
-        assert_eq!(std::fs::read_to_string(version_path).unwrap(), edited);
+        assert_eq!(std::fs::read_to_string(scene_path).unwrap(), edited);
         assert_eq!(std::fs::read(chapter_path).unwrap(), chapter_before);
         assert!(!dir.join("Scenes").exists());
-        assert!(!dir.join("Versions").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn split_scene_teilt_an_der_trennlinie_und_haengt_die_neue_szene_danach_ein() {
         let dir = split_story("full");
-        split_scene(&dir, "scene-gross", "V1", 0, &split_revision(&dir), "scene-garage", "Die Garage", "ben").unwrap();
+        let read = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap();
+        let notes = read("scene-gross-notes.md");
+        let beats = read("scene-gross-beats.md");
+        split_scene(&dir, "scene-gross", 0, &split_revision(&dir), "scene-garage", "Die Garage", "ben").unwrap();
 
-        let original = std::fs::read_to_string(dir.join("scene-gross_V1.md")).unwrap();
-        assert!(original.contains("Teil eins.\n\n## Rejected Part\n\nWeg damit.\n\n---\n\nAuch weg.\n\n## Notizen\n\nNur hier.\n"), "{original}");
-        assert!(!original.contains("Teil zwei."));
+        let original = read("scene-gross.md");
+        assert!(original.ends_with("---\nTeil eins.\n") && original.contains("summary: Zwei Orte"), "{original}");
+        assert_eq!((read("scene-gross-beats.md"), read("scene-gross-notes.md")), (beats, notes));
 
-        let version = std::fs::read_to_string(dir.join("Versions/scene-garage_V1.md")).unwrap();
-        assert!(version.contains("scene: scene-garage") && version.contains("label: Erste"));
-        assert!(version.contains("## Beats\n\n1. Ankunft\n2. Garage\n\n## Ausformulierung\n\nTeil zwei.\n\n---\n\nTeil drei.\n"), "{version}");
-        assert!(!version.contains("Weg damit") && !version.contains("Nur hier") && !version.contains("Notizen"));
-
-        let scene = std::fs::read_to_string(dir.join("Scenes/scene-garage.md")).unwrap();
+        let scene = read("Scenes/scene-garage.md");
+        assert!(scene.ends_with("---\nTeil zwei.\n\n---\n\n## Später\n\nTeil drei.\n"), "{scene}");
         assert!(scene.contains("id: scene-garage") && scene.contains("title: Die Garage") && scene.contains("focus: ben"));
         assert!(scene.contains("- Focus Issue") && scene.contains("- mia") && scene.contains("chapter: k1") && scene.contains("event: ev"));
-        assert!(scene.contains("timeline-after: scene-gross") && scene.contains("selected-version: V1"));
-        assert!(!scene.contains("date:"));
+        assert!(scene.contains("timeline-after: scene-gross"));
+        assert!(!scene.contains("date:") && !scene.contains("summary:"));
+        assert_eq!(read("Scenes/scene-garage-beats.md"), "---\ntype: scene-beats\nscene: scene-garage\n---\n1. Ankunft\n2. Garage\n");
+        assert!(!dir.join("Scenes/scene-garage-notes.md").exists());
 
-        assert!(std::fs::read_to_string(dir.join("scene-danach.md")).unwrap().contains("timeline-after: scene-garage"));
-        assert!(std::fs::read_to_string(dir.join("k1.md")).unwrap().contains("- scene-gross\n- scene-garage\n- scene-danach"));
+        assert!(read("scene-danach.md").contains("timeline-after: scene-garage"));
+        assert!(read("k1.md").contains("- scene-gross\n- scene-garage\n- scene-danach"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
-    fn split_scene_nimmt_notizen_vor_der_ausformulierung_nicht_als_beats_mit() {
-        let dir = split_story("early-notes");
-        let version_path = dir.join("scene-gross_V1.md");
-        let original = std::fs::read_to_string(&version_path).unwrap()
-            .replace("## Ausformulierung", "## Notizen (Ablauf)\n\nBleibt hier.\n\n## Ausformulierung");
-        std::fs::write(&version_path, original).unwrap();
-        split_scene(&dir, "scene-gross", "V1", 0, &split_revision(&dir), "scene-garage", "Die Garage", "").unwrap();
-
-        assert!(std::fs::read_to_string(&version_path).unwrap().contains("Bleibt hier."));
-        let version = std::fs::read_to_string(dir.join("Versions/scene-garage_V1.md")).unwrap();
-        assert!(version.contains("## Beats\n\n1. Ankunft\n2. Garage\n\n## Ausformulierung"), "{version}");
-        assert!(!version.contains("Bleibt hier."));
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn split_scene_an_der_zweiten_trennlinie_ignoriert_linien_nach_einer_ueberschrift() {
+    fn split_scene_an_der_zweiten_trennlinie_und_ohne_beats() {
         let dir = split_story("second");
-        split_scene(&dir, "scene-gross", "V1", 1, &split_revision(&dir), "scene-drei", "Drei", "").unwrap();
-        let original = std::fs::read_to_string(dir.join("scene-gross_V1.md")).unwrap();
-        assert!(original.contains("Teil eins.\n\n--- \n\nTeil zwei.\n\n## Rejected Part"));
+        std::fs::remove_file(dir.join("scene-gross-beats.md")).unwrap();
+        split_scene(&dir, "scene-gross", 1, &split_revision(&dir), "scene-drei", "Drei", "").unwrap();
+        assert!(std::fs::read_to_string(dir.join("scene-gross.md")).unwrap().ends_with("Teil eins.\n\n--- \n\nTeil zwei.\n"));
         let scene = std::fs::read_to_string(dir.join("Scenes/scene-drei.md")).unwrap();
-        assert!(scene.contains("focus: mia"));
-        // Die Linie im "Rejected Part" ist keine Szenengrenze.
-        assert!(split_scene(&dir, "scene-gross", "V1", 1, &split_revision(&dir), "scene-vier", "Vier", "").is_err());
+        assert!(scene.contains("focus: mia") && scene.ends_with("---\n## Später\n\nTeil drei.\n"));
+        assert!(!dir.join("Scenes/scene-drei-beats.md").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn split_scene_verweigert_leere_teile_und_vergebene_ids_ohne_etwas_zu_aendern() {
         let dir = split_story("refuse");
-        std::fs::write(dir.join("scene-gross_V1.md"), "---\ntype: scene-version\nid: V1\nscene: scene-gross\n---\n\n## Beats\n\n## Ausformulierung\n\n---\n\nNur danach.\n").unwrap();
-        let before = std::fs::read_to_string(dir.join("scene-gross_V1.md")).unwrap();
-        assert!(matches!(
-            split_scene(&dir, "scene-gross", "V1", 0, &split_revision(&dir), "scene-x", "X", ""),
-            Err(WriteError::SplitTextBeforeMissing)
-        ));
-        assert!(matches!(
-            split_scene(&dir, "scene-gross", "V1", 1, &split_revision(&dir), "scene-x", "X", ""),
-            Err(WriteError::SplitMarkerMissing)
-        ));
-        assert!(split_scene(&dir, "scene-gross", "V1", 0, &split_revision(&dir), "scene-danach", "X", "").is_err());
-        assert_eq!(std::fs::read_to_string(dir.join("scene-gross_V1.md")).unwrap(), before);
+        std::fs::write(dir.join("scene-gross.md"), "---\ntype: scene\nid: scene-gross\n---\n\n---\n\nNur danach.\n").unwrap();
+        let before = std::fs::read_to_string(dir.join("scene-gross.md")).unwrap();
+        let split = |marker, new_id| split_scene(&dir, "scene-gross", marker, &split_revision(&dir), new_id, "X", "");
+        assert!(matches!(split(0, "scene-x"), Err(WriteError::SplitTextBeforeMissing)));
+        assert!(matches!(split(1, "scene-x"), Err(WriteError::SplitMarkerMissing)));
+        assert!(matches!(split(0, "scene-danach"), Err(WriteError::EntityIdTaken { .. })));
+        assert_eq!(std::fs::read_to_string(dir.join("scene-gross.md")).unwrap(), before);
         assert!(!dir.join("Scenes").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
-    fn delete_scene_loescht_datei_und_versionen() {
+    fn delete_scene_loescht_auch_beats_und_notizen() {
         let dir = std::env::temp_dir().join(format!("sweb_writer_dels_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
         let scene_path = create_scene(&dir, "scene-104", "beispielstory", "Treffen", "", "", &[], "", "").unwrap()[0].clone();
-        let version_path = create_scene_version(&dir, "scene-104", "v1", "Erster Entwurf", "draft").unwrap()[0].clone();
+        let (beats, _) = create_side_text(&dir, &side_text("scene-beats", "scene-104"), "x").unwrap();
+        let (notes, _) = create_side_text(&dir, &side_text("scene-notes", "scene-104"), "x").unwrap();
 
         delete_scene(&dir, "scene-104").unwrap();
 
         assert!(!scene_path.exists());
-        assert!(!version_path.exists());
+        assert!(!beats.exists() && !notes.exists());
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -3231,17 +2911,17 @@ mod tests {
         write_entity_to(&dir.join("scene-1.md"), &Entity::Scene(Scene {
             common: Common { id: "scene-1".into(), entity_type: "scene".into(), title: "S1".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
             focus: None, characters: vec![], location: None, chapter: None,
-            timeline_after: None, event: None, images: vec![], date: String::new(), selected_version: None,
+            timeline_after: None, event: None, images: vec![], date: String::new(), summary: None,
         }), "").unwrap();
         write_entity_to(&dir.join("scene-2.md"), &Entity::Scene(Scene {
             common: Common { id: "scene-2".into(), entity_type: "scene".into(), title: "S2".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
             focus: None, characters: vec![], location: None, chapter: None,
-            timeline_after: Some("scene-1".into()), event: None, images: vec![], date: String::new(), selected_version: None,
+            timeline_after: Some("scene-1".into()), event: None, images: vec![], date: String::new(), summary: None,
         }), "").unwrap();
         write_entity_to(&dir.join("scene-3.md"), &Entity::Scene(Scene {
             common: Common { id: "scene-3".into(), entity_type: "scene".into(), title: "S3".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
             focus: None, characters: vec![], location: None, chapter: None,
-            timeline_after: Some("scene-2".into()), event: None, images: vec![], date: String::new(), selected_version: None,
+            timeline_after: Some("scene-2".into()), event: None, images: vec![], date: String::new(), summary: None,
         }), "").unwrap();
 
         delete_scene(&dir, "scene-2").unwrap();
@@ -3265,13 +2945,13 @@ mod tests {
             focus: None, characters: vec![], location: None,
             chapter: Some("kap-1".into()),
             timeline_after: None, event: None,
-            images: vec![], date: String::new(), selected_version: None,
+            images: vec![], date: String::new(), summary: None,
         });
         let scene_plain = Entity::Scene(Scene {
             common: Common { id: "scene-2".into(), entity_type: "scene".into(), title: "Szene 2".into(), story: Some("beispielstory".into()), created: String::new(), status: String::new(), tags: Vec::new() },
             focus: None, characters: vec![], location: None,
             chapter: None, timeline_after: None, event: None,
-            images: vec![], date: String::new(), selected_version: None,
+            images: vec![], date: String::new(), summary: None,
         });
         write_entity_to(&dir.join("scene-1.md"), &scene_with, "").unwrap();
         write_entity_to(&dir.join("scene-2.md"), &scene_plain, "").unwrap();
@@ -3745,13 +3425,13 @@ mod tests {
     }
 
     #[test]
-    fn delete_scene_gibt_szene_versionen_und_bereinigte_referenzen_zurueck() {
+    fn delete_scene_gibt_szene_texte_und_bereinigte_referenzen_zurueck() {
         let dir = std::env::temp_dir().join(format!("sweb_writer_touched_ds_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
         let chapter_path = create_chapter(&dir, "chap-1", "beispielstory", "Kapitel 1", "").unwrap()[0].clone();
         let scene_path = create_scene(&dir, "scene-1", "beispielstory", "S1", "", "", &[], "", "").unwrap()[0].clone();
-        let version_path = create_scene_version(&dir, "scene-1", "v1", "Entwurf", "draft").unwrap()[0].clone();
+        let (beats_path, _) = create_side_text(&dir, &side_text("scene-beats", "scene-1"), "x").unwrap();
 
         // scene-1 manuell ins Kapitel einsortieren (order), damit die
         // Referenz-Bereinigung beim Löschen etwas zu tun hat.
@@ -3761,7 +3441,7 @@ mod tests {
 
         let touched = delete_scene(&dir, "scene-1").unwrap();
         assert!(touched.contains(&scene_path), "gelöschte Szene muss in der Liste sein");
-        assert!(touched.contains(&version_path), "gelöschte Version muss in der Liste sein");
+        assert!(touched.contains(&beats_path), "gelöschte Beats müssen in der Liste sein");
         assert!(touched.contains(&chapter_path), "bereinigtes Kapitel muss in der Liste sein");
         assert_eq!(touched.len(), 3);
 
@@ -3826,17 +3506,17 @@ mod tests {
     #[test]
     fn custom_frontmatter_survives_and_cleared_schema_fields_stay_cleared() {
         let dir = safety_dir("metadata"); let path = dir.join("scene.md");
-        std::fs::write(&path, "---\ntype: scene\nid: scene\nevent: old-event\nselected-version: v1\ncustom-notes: {tags: [one, two], published: false}\ncustom-number: 42\n---\nOriginal\n").unwrap();
+        std::fs::write(&path, "---\ntype: scene\nid: scene\nevent: old-event\nsummary: Kurz\ncustom-notes: {tags: [one, two], published: false}\ncustom-number: 42\n---\nOriginal\n").unwrap();
         let mut entity = parser::load_one(&path).unwrap().entity;
         let Entity::Scene(scene) = &mut entity else { panic!() };
-        scene.event = None; scene.selected_version = None;
+        scene.event = None; scene.summary = None;
         write_entity_to(&path, &entity, "New text ").unwrap();
         let content = std::fs::read_to_string(&path).unwrap();
         let value: serde_yaml::Value = serde_yaml::from_str(&parser::extract_frontmatter(&content).unwrap()).unwrap();
         assert_eq!(value["custom-notes"]["tags"][1].as_str(), Some("two"));
         assert_eq!(value["custom-notes"]["published"].as_bool(), Some(false));
         assert_eq!(value["custom-number"].as_u64(), Some(42));
-        assert!(value.get("event").is_none()); assert!(value.get("selected-version").is_none());
+        assert!(value.get("event").is_none()); assert!(value.get("summary").is_none());
         assert!(content.ends_with("New text \n"));
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -3870,29 +3550,29 @@ mod tests {
     }
 
     #[test]
-    fn scoped_version_batch_uses_actual_paths_and_ignores_ordinary_id_collision() {
-        let dir = safety_dir("versions");
-        let ordinary = create_entity(&dir, "character", "v1", "", "Character").unwrap();
-        let original = std::fs::read(&ordinary).unwrap();
-        let a = create_scene_version(&dir, "scene-a", "v1", "A", "draft").unwrap()[0].clone();
-        let b = create_scene_version(&dir, "scene-b", "v1", "B", "draft").unwrap()[0].clone();
-        let renamed = dir.join("unusual-name.md"); std::fs::rename(&a, &renamed).unwrap();
-        let a_entity = parser::load_one(&renamed).unwrap().entity;
-        let b_entity = parser::load_one(&b).unwrap().entity;
-        let relabel = |entity: &Entity, label: &str| {
-            let mut entity = entity.clone();
-            let Entity::SceneVersion(version) = &mut entity else { panic!() };
-            version.label = label.into();
-            entity
-        };
-        write_entities_metadata_batch(&dir, &[relabel(&a_entity, "A relabeled"), relabel(&b_entity, "B relabeled")]).unwrap();
-        assert!(std::fs::read_to_string(&renamed).unwrap().contains("A relabeled"));
-        assert!(std::fs::read_to_string(&b).unwrap().contains("B relabeled"));
-        assert_eq!(std::fs::read(&ordinary).unwrap(), original);
-        assert!(create_scene_version(&dir, "scene-a", "v1", "Again", "").is_err());
+    fn scene_texts_are_found_by_type_and_scene_not_by_file_name() {
+        let dir = safety_dir("side_identity");
+        create_scene(&dir, "a", "", "A", "", "", &[], "", "").unwrap();
+        create_scene(&dir, "b", "", "B", "", "", &[], "", "").unwrap();
+        let (beats, _) = create_side_text(&dir, &side_text("scene-beats", "a"), "A-Beats").unwrap();
+        let renamed = dir.join("unusual-name.md"); std::fs::rename(&beats, &renamed).unwrap();
+        create_side_text(&dir, &side_text("scene-notes", "a"), "A-Notizen").unwrap();
+        create_side_text(&dir, &side_text("scene-beats", "b"), "B-Beats").unwrap();
+        assert_eq!(resolve_entity_path(&dir, &side_text("scene-beats", "a")).unwrap(), renamed);
+        // Die Szene selbst bleibt unter ihrer ID eindeutig.
+        assert_eq!(resolve_id_path(&dir, "a", "scene").unwrap(), dir.join("Scenes/a.md"));
         std::fs::copy(&renamed, dir.join("duplicate.md")).unwrap();
-        assert!(write_scene_version(&dir, &a_entity, "overwrite").is_err());
-        assert!(delete_scene_version(&dir, "scene-a", "v1").is_err());
+        assert!(matches!(resolve_entity_path(&dir, &side_text("scene-beats", "a")), Err(WriteError::AmbiguousEntity { .. })));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn metadata_saves_of_scene_texts_keep_their_text_and_custom_fields() {
+        let dir = safety_dir("side_metadata");
+        let content = "---\ntype: scene-notes\nscene: a\nstatus: offen # eigenes Feld\n---\nText\n\n\n";
+        std::fs::write(dir.join("n.md"), content).unwrap();
+        write_entity_metadata_to(&dir.join("n.md"), &side_text("scene-notes", "a")).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("n.md")).unwrap(), content);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -3911,7 +3591,7 @@ mod tests {
     fn unsafe_ids_cannot_escape_story_root() {
         let dir = safety_dir("ids");
         assert!(create_entity(&dir, "character", "../escape", "", "Escape").is_err());
-        assert!(create_scene_version(&dir, "../escape", "v1", "", "").is_err());
+        assert!(create_side_text(&dir, &side_text("scene-beats", "../escape"), "x").is_err());
         assert!(create_entity(&dir, "made-up-type", "valid", "", "Name").is_err());
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
         std::fs::remove_dir_all(dir).unwrap();

@@ -104,6 +104,16 @@ pub(crate) fn write_if_unchanged(
     write_if_unchanged_with(path, original, replacement, || {})
 }
 
+// Removes a file only if it still holds `original`.
+pub(crate) fn remove_if_unchanged(path: &Path, original: &[u8]) -> io::Result<bool> {
+    let _lock = lock_writes()?;
+    if fs::read(path)? != original {
+        return Ok(false);
+    }
+    fs::remove_file(path)?;
+    Ok(true)
+}
+
 fn write_if_unchanged_with(
     path: &Path,
     original: &[u8],

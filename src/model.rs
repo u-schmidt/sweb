@@ -70,8 +70,16 @@ pub struct Common {
     pub tags: Vec<String>,
 }
 
-// Eine Scene-Version: eigene Datei, referenziert ihre Scene über `scene:`.
-// Beats + Ausformulierung leben atomar in der Version (Variante 3).
+// Beats oder Notizen einer Szene: eine Datei neben der Szenendatei, deren Body nur
+// dieser Text ist. Sie gibt es nur, solange Text darin steht. Keine eigene ID: was
+// sie ist, sagen `type` und `scene` zusammen.
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct SceneSideText {
+    pub scene: String,
+}
+
+// Das frühere Format: Beats, Ausformulierung und Notizen einer Szene zusammen in
+// einer Versionsdatei. Wird nur noch gelesen (Umstellung, ältere Stände im Verlauf).
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct SceneVersion {
     #[serde(flatten)]
@@ -103,11 +111,9 @@ pub struct Scene {
     // Position auf der Timeline; sonst hängt die Scene am `after:`-Vorgänger.
     #[serde(default, deserialize_with = "de_string_or_yaml")]
     pub date: String,
-    // Welche scene-version für den finalen Text verwendet werden soll (bei
-    // mehreren Versionen). None = noch keine ausgewählt. Zeigt auf `id` einer
-    // scene-version mit `scene: <diese Scene>`.
-    #[serde(rename = "selected-version", default, skip_serializing_if = "Option::is_none")]
-    pub selected_version: Option<String>,
+    // Kurze Zusammenfassung; der Body der Datei ist nur der Szenentext.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
 }
 
 // Eine benannte Beziehung zu einem anderen Character (z.B. "Mentor von").
@@ -241,6 +247,10 @@ pub enum Entity {
     Location(Location),
     #[serde(rename = "scene-version")]
     SceneVersion(SceneVersion),
+    #[serde(rename = "scene-beats")]
+    SceneBeats(SceneSideText),
+    #[serde(rename = "scene-notes")]
+    SceneNotes(SceneSideText),
     Story(Story),
     Chapter(Chapter),
     Event(Event),
@@ -249,13 +259,30 @@ pub enum Entity {
 }
 
 impl Entity {
-    // Die stabile ID der Entität (aus dem gemeinsamen Common-Feld).
+    // Die Szene, zu der dieser Text gehört. Solche Texte haben keine eigene,
+    // storyweit eindeutige ID; None bei allen gewöhnlichen Einträgen.
+    pub fn scene_of_text(&self) -> Option<&str> {
+        match self {
+            Entity::SceneVersion(e) => Some(&e.scene),
+            Entity::SceneBeats(e) | Entity::SceneNotes(e) => Some(&e.scene),
+            _ => None,
+        }
+    }
+
+    // Ein gewöhnlicher Eintrag mit dieser ID (kein Text einer Szene).
+    pub fn has_id(&self, id: &str) -> bool {
+        self.scene_of_text().is_none() && self.id() == id
+    }
+
+    // Die stabile ID der Entität (aus dem gemeinsamen Common-Feld); bei Beats und
+    // Notizen die ID ihrer Szene.
     pub fn id(&self) -> &str {
         match self {
             Entity::Scene(e) => &e.common.id,
             Entity::Character(e) => &e.common.id,
             Entity::Location(e) => &e.common.id,
             Entity::SceneVersion(e) => &e.common.id,
+            Entity::SceneBeats(e) | Entity::SceneNotes(e) => &e.scene,
             Entity::Story(e) => &e.common.id,
             Entity::Chapter(e) => &e.common.id,
             Entity::Event(e) => &e.common.id,
@@ -271,6 +298,8 @@ impl Entity {
             Entity::Character(_) => "character",
             Entity::Location(_) => "location",
             Entity::SceneVersion(_) => "scene-version",
+            Entity::SceneBeats(_) => "scene-beats",
+            Entity::SceneNotes(_) => "scene-notes",
             Entity::Story(_) => "story",
             Entity::Chapter(_) => "chapter",
             Entity::Event(_) => "event",
@@ -286,6 +315,7 @@ impl Entity {
             Entity::Character(e) => &e.common.title,
             Entity::Location(e) => &e.common.title,
             Entity::SceneVersion(e) => &e.common.title,
+            Entity::SceneBeats(_) | Entity::SceneNotes(_) => "",
             Entity::Story(e) => &e.common.title,
             Entity::Chapter(e) => &e.common.title,
             Entity::Event(e) => &e.common.title,
@@ -324,7 +354,7 @@ mod tests {
             event: Some("stadtrat-treffen".into()),
             images: vec![],
             date: "".into(),
-            selected_version: None,
+            summary: None,
         };
         let entity = Entity::Scene(scene);
         let json = serde_json::to_value(&entity).expect("muss serialisieren");
@@ -369,7 +399,7 @@ mod tests {
     // ein von JS serialisiertes Scene-Objekt als JSON. Die Feldnamen im
     // Rust-Struct sind auf Bindestrich umbenannt (passend zum YAML-
     // Frontmatter, wie bei `world-lore`) — das Frontend MUSS also exakt
-    // "timeline-after"/"selected-version" senden, sonst verschwindet der Wert
+    // "timeline-after" senden, sonst verschwindet der Wert
     // stillschweigend (serde ignoriert unbekannte Felder, `#[serde(default)]`
     // greift). Dieser Test hätte den Bug gefangen, bei dem das Frontend noch
     // die Unterstrich-Variante schickte.
@@ -380,13 +410,13 @@ mod tests {
             "id": "scene-1",
             "title": "Test",
             "timeline-after": "scene-0",
-            "selected-version": "v2"
+            "summary": "Kurz gesagt"
         }"#;
         let entity: Entity = serde_json::from_str(json).expect("muss deserialisieren");
         match entity {
             Entity::Scene(s) => {
                 assert_eq!(s.timeline_after.as_deref(), Some("scene-0"));
-                assert_eq!(s.selected_version.as_deref(), Some("v2"));
+                assert_eq!(s.summary.as_deref(), Some("Kurz gesagt"));
             }
             other => panic!("erwartete Scene, bekam {other:?}"),
         }

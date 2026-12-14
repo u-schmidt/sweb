@@ -1,4 +1,4 @@
-use crate::model::{Character, Chapter, Concept, Document, Entity, Event, Location, Scene, SceneVersion, Story};
+use crate::model::{Character, Chapter, Concept, Document, Entity, Event, Location, Scene, SceneSideText, SceneVersion, Story};
 use std::path::{Path, PathBuf};
 
 // ============ Ordner laden ============
@@ -172,6 +172,12 @@ pub fn parse_entity(frontmatter: &str) -> Result<Entity, String> {
         "scene-version" => serde_yaml::from_str::<SceneVersion>(frontmatter)
             .map(Entity::SceneVersion)
             .map_err(|e| format!("keine gültige Scene-Version: {e}")),
+        "scene-beats" => serde_yaml::from_str::<SceneSideText>(frontmatter)
+            .map(Entity::SceneBeats)
+            .map_err(|e| format!("keine gültigen Beats: {e}")),
+        "scene-notes" => serde_yaml::from_str::<SceneSideText>(frontmatter)
+            .map(Entity::SceneNotes)
+            .map_err(|e| format!("keine gültigen Notizen: {e}")),
         "story" => serde_yaml::from_str::<Story>(frontmatter)
             .map(Entity::Story)
             .map_err(|e| format!("keine gültige Story: {e}")),
@@ -304,6 +310,18 @@ mod tests {
             }
             other => panic!("erwartete SceneVersion, bekam {other:?}"),
         }
+    }
+
+    #[test]
+    fn parst_beats_und_notizen_einer_szene() {
+        let beats = parse_ok("type: scene-beats\nscene: scene-104\n");
+        let notes = parse_ok("type: scene-notes\nscene: scene-104\n");
+        assert_eq!((beats.entity_type(), beats.scene_of_text()), ("scene-beats", Some("scene-104")));
+        assert_eq!((notes.entity_type(), notes.scene_of_text()), ("scene-notes", Some("scene-104")));
+        assert!(!beats.has_id("scene-104"));
+        assert!(parse_entity("type: scene-beats\n").is_err());
+        let json = serde_json::to_value(&beats).unwrap();
+        assert_eq!(json, serde_json::json!({ "type": "scene-beats", "scene": "scene-104" }));
     }
 
     #[test]

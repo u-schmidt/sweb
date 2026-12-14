@@ -246,6 +246,9 @@ fn diff_entity_fields(before: &Entity, after: &Entity) -> Vec<FieldDiff> {
         (Entity::Character(b), Entity::Character(a)) => diff_character(b, a),
         (Entity::Location(b), Entity::Location(a)) => diff_location(b, a),
         (Entity::SceneVersion(b), Entity::SceneVersion(a)) => diff_scene_version(b, a),
+        // Außer der Szene nur Text; der steht im Body-Vergleich.
+        (Entity::SceneBeats(b), Entity::SceneBeats(a)) | (Entity::SceneNotes(b), Entity::SceneNotes(a)) =>
+            diff_scalar("Szene", Some(&b.scene), Some(&a.scene)).into_iter().collect(),
         (Entity::Story(b), Entity::Story(a)) => diff_story(b, a),
         (Entity::Chapter(b), Entity::Chapter(a)) => diff_chapter(b, a),
         (Entity::Event(b), Entity::Event(a)) => diff_event(b, a),
@@ -351,11 +354,7 @@ fn diff_scene(before: &Scene, after: &Scene) -> Vec<FieldDiff> {
             ),
             diff_scalar("Event", before.event.as_deref(), after.event.as_deref()),
             diff_scalar("Datum", non_empty(&before.date), non_empty(&after.date)),
-            diff_scalar(
-                "Gewählte Version",
-                before.selected_version.as_deref(),
-                after.selected_version.as_deref(),
-            ),
+            diff_scalar("Zusammenfassung", before.summary.as_deref(), after.summary.as_deref()),
         ]
         .into_iter()
         .flatten(),

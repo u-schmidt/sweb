@@ -42,20 +42,29 @@ impl BodySaveError {
         }
     }
 }
+/// `revision` is empty when the text has no file (empty beats or notes of a scene).
 #[derive(Debug, Serialize)]
 pub struct BodySaveReceipt {
     pub revision: String,
     pub modified_at: String,
 }
 
-fn same_identity(a: &Entity, b: &Entity) -> bool {
-    match (a, b) {
-        (Entity::SceneVersion(a), Entity::SceneVersion(b)) => {
-            a.scene == b.scene && a.common.id == b.common.id
-        }
-        _ => a.entity_type() == b.entity_type() && a.id() == b.id(),
+impl BodySaveReceipt {
+    fn no_file() -> Self {
+        Self { revision: String::new(), modified_at: String::new() }
+    }
+
+    fn of(path: &Path, content: &str) -> Self {
+        let modified_at = std::fs::metadata(path)
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs().to_string())
+            .unwrap_or_default();
+        Self { revision: content_revision(content.as_bytes()), modified_at }
     }
 }
+
 fn read_target(path: &Path, entity: &Entity) -> Result<String, BodySaveError> {
     let content = std::fs::read_to_string(path)
         .map_err(|error| BodySaveError::io(WriteError::io(path, error)))?;
@@ -66,7 +75,7 @@ fn read_target(path: &Path, entity: &Entity) -> Result<String, BodySaveError> {
     })?;
     let current = parser::parse_entity(&yaml)
         .map_err(|detail| BodySaveError::io(WriteError::from(detail)))?;
-    if !same_identity(&current, entity) {
+    if !writer::same_identity(&current, entity) || current.entity_type() != entity.entity_type() {
         return Err(BodySaveError::io(WriteError::FileChanged {
             path: path.display().to_string(),
         }));
@@ -83,7 +92,13 @@ pub fn save_body(
     body: &str,
     expected_revision: &str,
 ) -> Result<BodySaveReceipt, BodySaveError> {
-    let target = writer::resolve_entity_path(root, entity).map_err(BodySaveError::io)?;
+    let side_text = matches!(entity, Entity::SceneBeats(_) | Entity::SceneNotes(_));
+    let target = match writer::resolve_entity_path(root, entity) {
+        Err(WriteError::EntityNotFound { .. }) if side_text => {
+            return create_side_text(root, entity, body, expected_revision);
+        }
+        result => result.map_err(BodySaveError::io)?,
+    };
     let original = read_target(&target, entity)?;
     if content_revision(original.as_bytes()) != expected_revision {
         return Err(BodySaveError::conflict(&target, &original));
@@ -94,6 +109,15 @@ pub fn save_body(
             path: target.display().to_string(),
         })
     })?;
+    if side_text && body.trim().is_empty() && only_names_its_scene(&original) {
+        if persistence::remove_if_unchanged(&target, original.as_bytes())
+            .map_err(|error| BodySaveError::io(WriteError::io(&target, error)))?
+        {
+            return Ok(BodySaveReceipt::no_file());
+        }
+        let current = read_target(&target, entity)?;
+        return Err(BodySaveError::conflict(&target, &current));
+    }
     let prefix = &original[..offset];
     // A closing delimiter at EOF needs a newline before the first body line.
     let separator = if prefix.ends_with('\n') {
@@ -110,16 +134,44 @@ pub fn save_body(
         let current = read_target(&target, entity)?;
         return Err(BodySaveError::conflict(&target, &current));
     }
-    let modified_at = std::fs::metadata(&target)
-        .ok()
-        .and_then(|m| m.modified().ok())
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_secs().to_string())
-        .unwrap_or_default();
-    Ok(BodySaveReceipt {
-        revision: content_revision(replacement.as_bytes()),
-        modified_at,
-    })
+    Ok(BodySaveReceipt::of(&target, &replacement))
+}
+
+// The first text of a scene's beats or notes creates their file. The caller says with an
+// empty revision that it knows of none; anything else means the file is gone since.
+fn create_side_text(
+    root: &Path,
+    entity: &Entity,
+    body: &str,
+    expected_revision: &str,
+) -> Result<BodySaveReceipt, BodySaveError> {
+    if body.trim().is_empty() {
+        return Ok(BodySaveReceipt::no_file());
+    }
+    if !expected_revision.is_empty() {
+        return Err(BodySaveError {
+            kind: "conflict",
+            error: WriteError::EntityNotFound { id: entity.id().into() },
+            current: Some(RevisionContent { body: String::new(), revision: String::new() }),
+        });
+    }
+    match writer::create_side_text(root, entity, body) {
+        Ok((path, content)) => Ok(BodySaveReceipt::of(&path, &content)),
+        // Someone else created it at the same moment.
+        Err(error @ WriteError::FileAlreadyExists { .. }) => {
+            let path = writer::resolve_entity_path(root, entity).map_err(|_| BodySaveError::io(error))?;
+            let current = read_target(&path, entity)?;
+            Err(BodySaveError::conflict(&path, &current))
+        }
+        Err(error) => Err(BodySaveError::io(error)),
+    }
+}
+
+// An emptied file may go only if nothing but its text would be lost with it.
+fn only_names_its_scene(content: &str) -> bool {
+    parser::extract_frontmatter(content)
+        .and_then(|yaml| serde_yaml::from_str::<serde_yaml::Mapping>(&yaml).ok())
+        .is_some_and(|fields| fields.keys().all(|key| matches!(key.as_str(), Some("type" | "scene"))))
 }
 
 #[cfg(test)]
@@ -252,6 +304,78 @@ mod tests {
         let (dir, path, entity) = fixture(base);
         save_body(&dir, &entity, "body", &content_revision(base.as_bytes())).unwrap();
         assert_eq!(parser::load_one(&path).unwrap().body, "body");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // ============ Beats and notes of a scene ============
+
+    fn scene_fixture() -> (std::path::PathBuf, std::path::PathBuf, Entity) {
+        let (dir, _, _) = fixture("---\ntype: scene\nid: a\n---\nText\n");
+        let path = dir.join("Scenes/a-notes.md");
+        (dir, path, parser::parse_entity("type: scene-notes\nscene: a\n").unwrap())
+    }
+
+    #[test]
+    fn the_first_text_creates_the_file_and_emptying_it_removes_it() {
+        let (dir, path, notes) = scene_fixture();
+        assert_eq!(save_body(&dir, &notes, " \n", "").unwrap().revision, "");
+        assert!(!path.exists(), "blank text needs no file");
+
+        let first = save_body(&dir, &notes, "Idea", "").unwrap();
+        assert_eq!(first.revision, parser::load_one(&path).unwrap().revision);
+        assert_eq!(parser::load_one(&path).unwrap().body, "Idea");
+        let second = save_body(&dir, &notes, "Idea two", &first.revision).unwrap();
+
+        assert_eq!(save_body(&dir, &notes, "", &second.revision).unwrap().revision, "");
+        assert!(!path.exists());
+        assert!(!save_body(&dir, &notes, "Again", "").unwrap().revision.is_empty());
+        assert_eq!(parser::load_one(&dir.join("a.md")).unwrap().body, "Text");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn scene_texts_conflict_when_someone_else_created_or_removed_them() {
+        let (dir, path, notes) = scene_fixture();
+        let foreign = "---\ntype: scene-notes\nscene: a\n---\nForeign";
+        std::fs::create_dir_all(dir.join("Scenes")).unwrap();
+        std::fs::write(&path, foreign).unwrap();
+        let error = save_body(&dir, &notes, "Mine", "").unwrap_err();
+        assert_eq!((error.kind, error.current.unwrap().body.as_str()), ("conflict", "Foreign"));
+        // Emptying must not remove a text the caller has not seen either.
+        assert_eq!(save_body(&dir, &notes, "", "").unwrap_err().kind, "conflict");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), foreign);
+
+        std::fs::remove_file(&path).unwrap();
+        let error = save_body(&dir, &notes, "Mine", &content_revision(foreign.as_bytes())).unwrap_err();
+        let current = error.current.unwrap();
+        assert_eq!((error.kind, current.body.as_str(), current.revision.as_str()), ("conflict", "", ""));
+        assert!(!path.exists());
+        assert!(save_body(&dir, &notes, "Mine", &current.revision).is_ok(), "the save can be repeated");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_emptied_file_with_fields_of_its_own_stays() {
+        let (dir, path, notes) = scene_fixture();
+        let content = "---\ntype: scene-notes\nscene: a\nsource: letter\n---\nText";
+        std::fs::create_dir_all(dir.join("Scenes")).unwrap();
+        std::fs::write(&path, content).unwrap();
+        save_body(&dir, &notes, "", &content_revision(content.as_bytes())).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), content.replace("Text", ""));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn two_first_saves_cannot_both_create_the_file() {
+        let (dir, path, notes) = scene_fixture();
+        let barrier = std::sync::Barrier::new(2);
+        let save = |text: &'static str| { barrier.wait(); save_body(&dir, &notes, text, "") };
+        let results = std::thread::scope(|scope| {
+            let (a, b) = (scope.spawn(|| save("first")), scope.spawn(|| save("second")));
+            [a.join().unwrap(), b.join().unwrap()]
+        });
+        assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+        assert_eq!(std::fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

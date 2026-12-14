@@ -934,10 +934,8 @@ fn load_story(state: State<'_, AppState>, path: String) -> Result<StoryData, Str
 
     let root = PathBuf::from(&path);
     let loaded = read_entities(&state, &root);
-    // Bodies keyed nach ID. Für Scene-Versionen NICHT die reine ID nutzen
-    // (Versions-IDs wie "v1" kollidieren über Szenen hinweg), sondern einen
-    // zusammengesetzten Key "<scene-id>::<version-id>". So findet die UI den
-    // Body der richtigen Version jeder Szene zuverlässig.
+    // Bodies keyed nach ID. Beats und Notizen haben keine eigene ID, ihr Key ist
+    // "<scene-id>::beats" bzw. "<scene-id>::notes".
     let mut bodies: HashMap<String, String> = HashMap::new();
     let mut modified_at: HashMap<String, String> = HashMap::new();
     let mut revisions = HashMap::new();
@@ -945,6 +943,8 @@ fn load_story(state: State<'_, AppState>, path: String) -> Result<StoryData, Str
     for le in &loaded {
         let key = match &le.entity {
             Entity::SceneVersion(v) => format!("{}::{}", v.scene, v.common.id),
+            Entity::SceneBeats(text) => format!("{}::beats", text.scene),
+            Entity::SceneNotes(text) => format!("{}::notes", text.scene),
             _ => le.entity.id().to_string(),
         };
         bodies.insert(key.clone(), le.body.clone());
@@ -1109,28 +1109,6 @@ fn delete_entity(state: State<'_, AppState>, path: String, id: String) -> Result
     result.map(|_| ())
 }
 
-// Legt eine neue Scene-Version an (Datei <scene-id>_<version-id>.md).
-#[tauri::command]
-fn create_scene_version(state: State<'_, AppState>, path: String, scene_id: String, version_id: String, label: String, status: String) -> Result<String, WriteError> {
-    let root = PathBuf::from(&path);
-    let touched = sweb::writer::create_scene_version(&root, &scene_id, &version_id, &label, &status)?;
-    let p = touched[0].display().to_string();
-    patch_entity_cache(&state, &root, &touched);
-    Ok(p)
-}
-
-// Löscht eine Scene-Version-Datei über Scene-ID + Versions-ID.
-#[tauri::command]
-fn delete_scene_version(state: State<'_, AppState>, path: String, scene_id: String, version_id: String) -> Result<(), WriteError> {
-    let root = PathBuf::from(&path);
-    let result = sweb::writer::delete_scene_version(&root, &scene_id, &version_id);
-    match &result {
-        Ok(touched) => patch_entity_cache(&state, &root, touched),
-        Err(_) => invalidate_entity_cache(&state),
-    }
-    result.map(|_| ())
-}
-
 // Legt eine neue Szene an.
 #[tauri::command]
 fn create_scene(
@@ -1179,12 +1157,12 @@ fn rename_scene(state: State<'_, AppState>, path: String, scene_id: String, new_
 // (siehe writer::split_scene).
 #[tauri::command]
 fn split_scene(
-    state: State<'_, AppState>, path: String, scene_id: String, version_id: String,
+    state: State<'_, AppState>, path: String, scene_id: String,
     marker: usize, expected_revision: String, new_id: String, title: String, focus: String,
 ) -> Result<(), WriteError> {
     let root = PathBuf::from(&path);
     let result = sweb::writer::split_scene(
-        &root, &scene_id, &version_id, marker, &expected_revision, &new_id, &title, &focus,
+        &root, &scene_id, marker, &expected_revision, &new_id, &title, &focus,
     );
     match &result {
         Ok(touched) => patch_entity_cache(&state, &root, touched),
@@ -1193,7 +1171,7 @@ fn split_scene(
     result.map(|_| ())
 }
 
-// Löscht eine Szene inkl. aller ihrer Versionen.
+// Löscht eine Szene samt ihren Beats und Notizen.
 #[tauri::command]
 fn delete_scene(state: State<'_, AppState>, path: String, scene_id: String) -> Result<(), WriteError> {
     let root = PathBuf::from(&path);
@@ -1615,8 +1593,6 @@ fn thumbnail_dir_path(app: &tauri::AppHandle) -> Option<PathBuf> {
 }
 
 // Generisches Schreiben einer Entität (Frontmatter + Body).
-// Für Scene-Versionen muss das Frontend `type: "scene-version"` im Entity setzen;
-// das Backend wählt automatisch `write_scene_version`, da die reine ID kollidiert.
 // Für Szenen mit geändertem `timeline-after` wird vor dem Schreiben ein
 // Auto-Repoint der Scene-Kette durchgeführt (analog zu `update_event`).
 // Rückgabewert: der neue `modified_at`-Zeitstempel der geschriebenen Datei
@@ -2026,8 +2002,6 @@ pub fn run() {
             delete_scene,
             rename_scene,
             split_scene,
-            create_scene_version,
-            delete_scene_version,
             list_images,
             resolve_image,
             copy_image_to_story,
