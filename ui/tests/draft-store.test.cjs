@@ -165,31 +165,54 @@ test('a second external change during explicit retry produces another conflict',
   assert.equal(d.snapshot().externalRevision, 'r2');
 });
 
-test('metadata-only revisions conflict with dirty drafts and refresh clean bases', async () => {
+test('metadata-only revisions become the new base of dirty and clean drafts', async () => {
   const f = fixture(memoryStorage()), d = f.store.open('/story', 'a', 'base', 'r0');
   d.edit('local'); f.store.restoreStory('/story', { a: 'base' }, { a: 'metadata changed' });
-  assert.equal(d.snapshot().status, 'conflict'); assert.equal(d.snapshot().externalChange, 'base');
-  d.adoptExternal(); d.configure(async (body, revision) => { assert.equal(revision, 'metadata changed'); return 'r2'; });
-  d.edit('new'); assert.equal(await d.flush(), true);
-  d.observe('new', 'metadata changed again');
-  d.configure(async (body, revision) => { assert.equal(revision, 'metadata changed again'); return 'r3'; });
-  d.edit('newer'); assert.equal(await d.flush(), true);
+  assert.equal(d.snapshot().status, 'pending'); assert.equal(d.snapshot().body, 'local');
+  const writes = []; d.configure(async (body, revision) => { writes.push([body, revision]); return 'r2'; });
+  await f.tick(); assert.deepEqual(writes, [['local', 'metadata changed']]);
+  const { resetVersion } = d.snapshot();
+  d.observe('local', 'metadata changed again');
+  assert.equal(d.snapshot().resetVersion, resetVersion, 'an open editor keeps its cursor');
+  d.edit('newer'); await d.flush(); assert.deepEqual(writes[1], ['newer', 'metadata changed again']);
 });
 
-test('restart recovery checks metadata revisions even when the disk body is unchanged', () => {
+test('a save refused for a metadata change alone is repeated against the new revision', async () => {
+  const storage = memoryStorage(), f = fixture(storage), d = f.store.open('/story', 'a', 'base', 'r0'); const writes = [];
+  d.configure(async (body, revision) => {
+    writes.push([body, revision]);
+    if (revision !== 'r1') throw { kind: 'conflict', current: { body: 'base', revision: 'r1' } };
+    return 'r2';
+  });
+  d.edit('local'); assert.equal(await d.flush(), true);
+  assert.deepEqual(writes, [['local', 'r0'], ['local', 'r1']]);
+  assert.equal(d.snapshot().status, 'saved'); assert.equal(storage.values.size, 0);
+});
+
+test('a metadata change after a text with a final newline was saved is no text change', async () => {
+  const f = fixture(memoryStorage()), d = f.store.open('/story', 'a', 'base', 'r0');
+  d.configure(async () => 'r1'); d.edit('local\n'); await d.flush();
+  d.observe('local', 'r2'); assert.equal(d.snapshot().body, 'local\n'); assert.equal(d.snapshot().status, 'saved');
+  d.edit('local\nmore'); d.observe('local', 'r3'); assert.equal(d.snapshot().status, 'pending');
+  d.observe('foreign', 'r4'); assert.equal(d.snapshot().status, 'conflict');
+});
+
+test('restart recovery continues after a metadata change when the disk text is unchanged', async () => {
   const storage = memoryStorage(), f = fixture(storage), d = f.store.open('/story', 'a', 'base', 'r0'); d.edit('local');
   const next = fixture(storage), recovered = next.store.open('/story', 'a', 'base', 'r1');
-  assert.equal(recovered.snapshot().status, 'conflict'); assert.equal(recovered.snapshot().body, 'local');
-  assert.equal(recovered.snapshot().externalRevision, 'r1');
+  assert.equal(recovered.snapshot().status, 'pending'); assert.equal(recovered.snapshot().body, 'local');
+  recovered.configure(async (body, revision) => { assert.equal(revision, 'r1'); return 'r2'; });
+  assert.equal(await recovered.flush(), true);
 });
 
-test('watcher acknowledgement received before the write receipt is matched by hash', async () => {
+test('the watcher may report a save, or a later metadata change, before the write receipt', async () => {
   for (const watcherRevision of ['r1', 'external metadata']) {
     const f = fixture(memoryStorage()), d = f.store.open('/story', 'a', 'base', 'r0'); let finish;
     d.configure(() => new Promise(resolve => { finish = resolve; }));
     d.edit('local'); const pending = d.flush(); await settle(); d.observe('local', watcherRevision); finish('r1');
-    assert.equal(await pending, watcherRevision === 'r1');
-    assert.equal(d.snapshot().status, watcherRevision === 'r1' ? 'saved' : 'conflict');
+    assert.equal(await pending, true); assert.equal(d.snapshot().status, 'saved');
+    d.configure(async (body, revision) => { assert.equal(revision, watcherRevision); return 'r2'; });
+    d.edit('more'); assert.equal(await d.flush(), true);
   }
 });
 

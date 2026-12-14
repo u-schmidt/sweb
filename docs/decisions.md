@@ -74,7 +74,7 @@ Why Sweb is built the way it is. Each entry records a choice, its reason and the
 
 ### 9. Sweb never resolves a conflict on its own
 
-**Decision:** When a file changes during editing, autosave stops and the user chooses which text to keep. Failed saves and recovered copies are retained in the same way.
+**Decision:** When a text changes in its file during editing, autosave stops and the user chooses which text to keep. Failed saves and recovered copies are retained in the same way.
 
 **Why:** Losing writing is worse than an extra decision. No automatic merge can know which version of a sentence is right.
 

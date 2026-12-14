@@ -135,13 +135,16 @@ test('scene/story/version changes flush the departing inline draft to its origin
     ['/story', 'scene', 'old scene'], ['/other-story', 'other-scene', 'other draft'] ]);
 });
 
-test('clean inline notes follow external updates; dirty notes pause on metadata conflicts', async () => {
+test('clean inline notes follow external updates; dirty notes pause on foreign text, not on metadata', async () => {
   const h = harness(), props = h.notesProps(), card = h.mount(h.notes, props);
   const external = fields.replaceSceneVersionField(base, 'notes', 'external notes');
   card.render({ ...props, body: external, revision: 'external' }); card.render(); card.edit(); assert.equal(card.input().props.value, 'external notes');
   card.change('local notes'); card.render({ ...props, body: external, revision: 'metadata changed' }); card.render();
+  assert.equal(card.feedback().snapshot.status, 'pending'); assert.equal(card.input().props.value, 'local notes');
+  const foreign = fields.replaceSceneVersionField(base, 'notes', 'foreign notes');
+  card.render({ ...props, body: foreign, revision: 'foreign' }); card.render();
   assert.equal(card.feedback().snapshot.status, 'conflict'); await h.tick(); assert.equal(h.writes.length, 0);
-  card.feedback().draft.adoptExternal(); card.render(); assert.equal(card.input().props.value, 'external notes');
+  card.feedback().draft.adoptExternal(); card.render(); assert.equal(card.input().props.value, 'foreign notes');
 });
 
 test('closing a failed Markdown modal keeps its draft available to the full editor identity', async () => {

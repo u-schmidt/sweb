@@ -459,6 +459,20 @@ fn lf_yaml(content: &str) -> &str {
         .unwrap_or("")
 }
 
+// A change to one frontmatter field, prepared from the file as it is now; None removes the
+// field. Everything else, the text included, stays byte for byte.
+fn field_update(path: &Path, field: &str, value: Option<serde_yaml::Value>) -> Result<persistence::BatchWrite, WriteError> {
+    let original = read_text(path)?;
+    let (mut mapping, body) = frontmatter_parts(&original)?;
+    let key = serde_yaml::Value::String(field.into());
+    match value {
+        Some(value) => { mapping.insert(key, value); }
+        None => { mapping.remove(&key); }
+    }
+    let content = render_mapping(&original, &mapping, body)?;
+    Ok(persistence::BatchWrite { path: path.to_path_buf(), original, content })
+}
+
 fn set_frontmatter_field(path: &Path, field: &str, value: &str) -> Result<(), String> {
     let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let (mut mapping, body) = frontmatter_parts(&content)?;
@@ -1005,7 +1019,7 @@ pub fn create_document(
     if !target.iter().any(|i| i == id) {
         target.push(id.to_string());
     }
-    write_entity_to(&loaded_story.path, &Entity::Story(updated), &loaded_story.body)?;
+    write_entity_metadata_to(&loaded_story.path, &Entity::Story(updated))?;
 
     Ok(vec![path, loaded_story.path.clone()])
 }
@@ -1093,8 +1107,9 @@ pub fn delete_entity(root: &Path, id: &str) -> Result<Vec<PathBuf>, WriteError> 
     let path = found.path.clone();
     let entity_type = Some(found.entity.entity_type());
 
-    // Referenzierende Szenen bereinigen, BEVOR die Datei gelöscht wird.
-    let mut cleaned_up = Vec::new();
+    // Referenzierende Dateien bereinigen, BEVOR die Datei gelöscht wird: alle in
+    // einer Charge und nur am betroffenen Feld, ihr Text bleibt unangetastet.
+    let mut updates = Vec::new();
     match entity_type {
         Some("chapter") => {
             // Die Kapitel-Kette schließen: ein Nachfolger übernimmt das `after`
@@ -1104,10 +1119,7 @@ pub fn delete_entity(root: &Path, id: &str) -> Result<Vec<PathBuf>, WriteError> 
             for le in loaded.iter() {
                 let Entity::Chapter(chapter) = &le.entity else { continue };
                 if chapter.common.id == id || chapter.after.as_deref() != Some(id) { continue; }
-                let mut updated = chapter.clone();
-                updated.after = predecessor.clone();
-                write_entity_metadata_to(&le.path, &Entity::Chapter(updated))?;
-                cleaned_up.push(le.path.clone());
+                updates.push(field_update(&le.path, "after", predecessor.clone().map(serde_yaml::Value::String))?);
             }
             for le in loaded.iter() {
                 let Entity::Scene(scene) = &le.entity else { continue };
@@ -1115,20 +1127,17 @@ pub fn delete_entity(root: &Path, id: &str) -> Result<Vec<PathBuf>, WriteError> 
                 if !needs_chapter {
                     continue;
                 }
-                let mut updated = (*scene).clone();
-                updated.chapter = None;
-                let entity = Entity::Scene(updated);
-                write_entity_to(&le.path, &entity, &le.body)?;
-                cleaned_up.push(le.path.clone());
+                updates.push(field_update(&le.path, "chapter", None)?);
             }
         }
         _ => {}
     }
+    persistence::write_batch(&updates)?;
 
     std::fs::remove_file(&path)
         .map_err(|e| WriteError::io(&path, e))?;
     let mut touched = vec![path];
-    touched.append(&mut cleaned_up);
+    touched.extend(updates.into_iter().map(|update| update.path));
     Ok(touched)
 }
 
@@ -1364,37 +1373,28 @@ pub fn delete_scene(root: &Path, scene_id: &str) -> Result<Vec<PathBuf>, WriteEr
         .map(|le| le.path.clone())
         .collect();
 
-    // Referenzierende Entitäten bereinigen, BEVOR die Datei gelöscht wird.
-    let mut cleaned_up = Vec::new();
+    // Referenzierende Entitäten bereinigen, BEVOR die Datei gelöscht wird: alle in
+    // einer Charge und nur am betroffenen Feld, ihr Text bleibt unangetastet.
+    let new_after = predecessor.map(serde_yaml::Value::String);
+    let mut updates = Vec::new();
     for le in entities.iter() {
-        match &le.entity {
+        updates.push(match &le.entity {
             Entity::Chapter(ch) if ch.order.iter().any(|id| id == scene_id) => {
-                let mut updated = ch.clone();
-                updated.order.retain(|id| id != scene_id);
-                write_entity_to(&le.path, &Entity::Chapter(updated), &le.body)?;
-                cleaned_up.push(le.path.clone());
+                let order: Vec<&String> = ch.order.iter().filter(|id| *id != scene_id).collect();
+                field_update(&le.path, "order", Some(serde_yaml::to_value(order).map_err(|e| e.to_string())?))?
             }
-            Entity::Scene(s)
-                if s.common.id != scene_id && s.timeline_after.as_deref() == Some(scene_id) =>
-            {
-                let mut updated = s.clone();
-                updated.timeline_after = predecessor.clone();
-                write_entity_to(&le.path, &Entity::Scene(updated), &le.body)?;
-                cleaned_up.push(le.path.clone());
-            }
+            Entity::Scene(s) if s.common.id != scene_id && s.timeline_after.as_deref() == Some(scene_id) =>
+                field_update(&le.path, "timeline-after", new_after.clone())?,
             // Ein Event kann die gelöschte Szene ebenso gut als Vorgänger
             // haben wie eine andere Szene (gemeinsame Kette, siehe
             // find_timeline_successor) -- sonst bliebe das Event mit einer
             // toten Referenz zurück, statt umgehängt zu werden.
-            Entity::Event(ev) if ev.timeline_after.as_deref() == Some(scene_id) => {
-                let mut updated = ev.clone();
-                updated.timeline_after = predecessor.clone();
-                write_entity_to(&le.path, &Entity::Event(updated), &le.body)?;
-                cleaned_up.push(le.path.clone());
-            }
-            _ => {}
-        }
+            Entity::Event(ev) if ev.timeline_after.as_deref() == Some(scene_id) =>
+                field_update(&le.path, "timeline-after", new_after.clone())?,
+            _ => continue,
+        });
     }
+    persistence::write_batch(&updates)?;
 
     for p in &version_paths {
         std::fs::remove_file(p)
@@ -1405,7 +1405,7 @@ pub fn delete_scene(root: &Path, scene_id: &str) -> Result<Vec<PathBuf>, WriteEr
 
     let mut touched = vec![scene_path];
     touched.extend(version_paths);
-    touched.append(&mut cleaned_up);
+    touched.extend(updates.into_iter().map(|update| update.path));
     Ok(touched)
 }
 
@@ -3165,6 +3165,29 @@ mod tests {
 
         assert!(!scene_path.exists());
         assert!(!version_path.exists());
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // Die Dateien der Nachbarn tragen eigenen Text: Löschen ändert dort nur das
+    // betroffene Feld, samt Zeilenenden, Leerzeilen am Ende und Kommentaren.
+    #[test]
+    fn loeschen_laesst_texte_anderer_dateien_bytegleich() {
+        let dir = safety_dir("delete_keeps_text");
+        let text = "\r\n# Markt\r\n\r\nText mit Leerzeilen am Ende.\r\n\r\n\r\n";
+        std::fs::write(dir.join("hafen.md"), "---\ntype: scene\nid: hafen\ntimeline-after: start\n---\n").unwrap();
+        std::fs::write(dir.join("markt.md"), format!("---\r\ntype: scene\r\nid: markt\r\n# bleibt\r\nmood: hell\r\nchapter: kap\r\ntimeline-after: hafen\r\n---\r\n{text}")).unwrap();
+        std::fs::write(dir.join("kap.md"), "---\ntype: chapter\nid: kap\norder: [hafen, markt]\n---\n\nNotiz\n\n\n").unwrap();
+
+        delete_scene(&dir, "hafen").unwrap();
+        let markt = std::fs::read_to_string(dir.join("markt.md")).unwrap();
+        assert_eq!(markt, format!("---\r\ntype: scene\r\nid: markt\r\n# bleibt\r\nmood: hell\r\nchapter: kap\r\ntimeline-after: start\r\n---\r\n{text}"));
+        let kap = std::fs::read_to_string(dir.join("kap.md")).unwrap();
+        assert!(kap.ends_with("---\n\nNotiz\n\n\n") && !kap.contains("hafen"), "{kap}");
+
+        delete_entity(&dir, "kap").unwrap();
+        let markt = std::fs::read_to_string(dir.join("markt.md")).unwrap();
+        assert_eq!(markt, format!("---\r\ntype: scene\r\nid: markt\r\n# bleibt\r\nmood: hell\r\ntimeline-after: start\r\n---\r\n{text}"));
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

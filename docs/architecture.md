@@ -121,6 +121,8 @@ A text save resolves the exact entity, compares its expected revision, then comp
 
 ### Batches
 
+Deleting a scene or chapter updates the files that referred to it in one batch before the file itself is removed. Only the referring field changes; the text of those files stays byte for byte.
+
 Each batch entry carries the bytes its replacement was prepared from. Nothing is written unless every file still has those bytes. Each file is compared again immediately before its own write. If a later step fails, files already written are rolled back, except a file that changed again in the meantime, which is kept and reported.
 
 ## Editor drafts
@@ -147,16 +149,18 @@ saved ──edit──▶ pending ──800 ms or flush──▶ saving ──ok
 
 ### Conflicts
 
-A draft enters `conflict` when the backend rejects its revision or the watcher observes different content. Automatic writes stop until the user decides:
+A draft enters `conflict` when the backend or the watcher reports a different text in the file. Automatic writes stop until the user decides:
 
 - **Adopt external** replaces the draft with the file's content.
 - **Keep local** saves the draft against the current revision.
+
+A change to the metadata alone, such as a new status, is no conflict: the draft takes over the new revision, and a save refused for it is repeated against that revision. The text save keeps whatever frontmatter the file holds, so neither side is lost.
 
 Another external change before that retry produces a new conflict. The choice applies to the whole file, even when the surface edits only one section.
 
 ### Recovery
 
-Unsaved drafts are copied to `localStorage` with their base text, base revision and last error. Opening a story restores those copies. A copy whose base no longer matches the file comes back as a conflict and is never written automatically.
+Unsaved drafts are copied to `localStorage` with their base text, base revision and last error. Opening a story restores those copies. A copy whose base text no longer matches the file comes back as a conflict and is never written automatically.
 
 ## Safety net
 

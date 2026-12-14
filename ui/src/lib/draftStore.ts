@@ -27,6 +27,12 @@ function storedFailure(value: unknown): CommandFailure | null {
   return null;
 }
 
+/** Whether the file still holds `base`. Reading a file drops its final newline, so
+ *  a text saved with one comes back without it. */
+function holdsText(base: string, onDisk: string): boolean {
+  return onDisk === base || `${onDisk}\n` === base;
+}
+
 /** Owns text independently of mounted editors. One write at a time per identity. */
 export class EditorDraft {
   private savedBody: string;
@@ -57,7 +63,8 @@ export class EditorDraft {
           this.savedBody = recovery.base;
           this.savedRevision = typeof recovery.baseRevision === "string" ? recovery.baseRevision : null;
           this.state = { ...this.state, body: recovery.body, status: "pending", error: typeof recovery.error === "string" ? recovery.error : storedFailure(recovery.error) };
-          if (recovery.base !== initialBody || (initialRevision !== null && this.savedRevision !== initialRevision)) {
+          if (holdsText(recovery.base, initialBody)) this.savedRevision = initialRevision ?? this.savedRevision;
+          if (!holdsText(recovery.base, initialBody)) {
             this.state.externalChange = initialBody;
             this.state.externalRevision = initialRevision;
             this.state.status = "conflict";
@@ -124,6 +131,12 @@ export class EditorDraft {
       return;
     }
     if (revision !== null ? revision === this.savedRevision : body === this.savedBody || body === this.state.body || body === this.savingBody) return;
+    // Only the metadata changed (a status, an image): the text has nothing to resolve.
+    if (revision !== null && this.state.externalChange === null && holdsText(this.savedBody, body)) {
+      this.savedRevision = revision;
+      this.publish({});
+      return;
+    }
     if (this.state.body === this.savedBody && !this.running) {
       this.savedBody = body;
       this.savedRevision = revision;
@@ -138,6 +151,7 @@ export class EditorDraft {
     const observed = this.deferredObservation;
     this.deferredObservation = null;
     if (observed && observed.revision !== this.savedRevision) {
+      if (holdsText(this.savedBody, observed.body)) { this.savedRevision = observed.revision; return; }
       this.cancelTimer();
       this.publish({ externalChange: observed.body, externalRevision: observed.revision, status: "conflict" });
     }
@@ -172,11 +186,12 @@ export class EditorDraft {
       if (this.state.externalChange !== null) return false;
       const body = this.state.body;
       const writer = this.writer;
+      const expected = this.savedRevision;
       this.savingBody = body;
       this.publish({ status: "saving", error: null, isSaving: true });
       try {
         if (!writer) throw { code: "no_save_target" };
-        const revision = await writer(body, this.savedRevision);
+        const revision = await writer(body, expected);
         this.savedBody = body;
         if (typeof revision === "string") this.savedRevision = revision;
         this.checkDeferredObservation();
@@ -187,6 +202,14 @@ export class EditorDraft {
         const legacy = error as { failure?: CommandFailure; kind?: string; message?: string; current?: { body: string; revision: string } } | null;
         const command = storedFailure(legacy?.failure) ?? storedFailure(error);
         const failure = command ?? legacy;
+        const current = failure?.kind === "conflict" ? failure.current : null;
+        if (this.state.externalChange === null && typeof current?.body === "string" && typeof current.revision === "string"
+          && current.revision !== expected && holdsText(this.savedBody, current.body)) {
+          // Refused for a metadata change alone: save the same text against the new revision.
+          this.savedRevision = current.revision;
+          this.publish({ status: this.state.body === this.savedBody ? "saved" : "pending" });
+          continue;
+        }
         if (failure?.kind === "conflict" && typeof failure.current?.body === "string" && typeof failure.current?.revision === "string") {
           this.publish({ status: "conflict", externalChange: failure.current.body, externalRevision: failure.current.revision, error: null });
         } else {
