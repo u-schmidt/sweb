@@ -55,7 +55,7 @@ pub enum GitError {
     GitCheckpointFailed { detail: String },
     GitStatusFailed { detail: String },
     GitRestoreFailed { detail: String },
-    // A scene entry from before its texts had files of their own (or the other way round).
+    // The checkpoint and the story keep scenes in different formats, and this entry has no counterpart.
     GitRestoreSceneFormat,
     GitDiffFailed { detail: String },
     GitInvalidCheckpointId { id: String },
@@ -655,12 +655,27 @@ pub fn restore_entry(
         None => std::fs::read(root.join(file_path)).ok().and_then(|bytes| entity_in(&bytes)),
     };
 
-    // Früher stand der Szenentext in einer Versionsdatei. Eine einzelne Szene von dort
-    // zurückzuholen ersetzte die heutige Datei samt Text durch eine ohne Text.
-    if wanted.as_ref().is_some_and(|entity| matches!(entity, Entity::Scene(_)) || entity.scene_of_text().is_some())
-        && tree_has_scene_versions(&repo, commit_id)? != folder_has_scene_versions(root)
-    {
-        return Err(GitError::GitRestoreSceneFormat);
+    // Früher stand der Szenentext in einer Versionsdatei. Solche Dateien werden
+    // umgewandelt, sonst ersetzten sie die heutige Szene durch eine ohne Text.
+    let scene_id = wanted.as_ref().and_then(|entity| match entity {
+        Entity::Scene(scene) => Some(scene.common.id.clone()),
+        _ => entity.scene_of_text().map(str::to_string),
+    });
+    if let Some(scene_id) = scene_id {
+        let then = scene_files_in_tree(&repo, commit_id)?;
+        let was_old = then.iter().any(|(_, entity, _)| matches!(entity, Entity::SceneVersion(_)));
+        if was_old != folder_has_scene_versions(root) {
+            let then: Vec<_> = then.into_iter().filter(|(_, entity, _)| {
+                matches!(entity, Entity::Scene(scene) if scene.common.id == scene_id) || entity.scene_of_text() == Some(&scene_id)
+            }).collect();
+            if !was_old || (target_blob.is_none() && !then.is_empty()) {
+                return Err(GitError::GitRestoreSceneFormat);
+            }
+            if target_blob.is_some() {
+                let files = converted_restore(root, &then, file_path, &scene_id)?;
+                return restore_files(root, commit_id, label, &files);
+            }
+        }
     }
 
     // Wo liegt der Eintrag heute? (Kann nach Umbenennen eine andere Datei sein.)
@@ -677,11 +692,22 @@ pub fn restore_entry(
         Ok(())
     })
     .map_err(|detail| GitError::GitRestoreFailed { detail })?;
-    let mut touched = current.clone();
-    if !touched.iter().any(|p| p == file_path) {
-        touched.push(file_path.to_string());
-    }
+    let mut files: Vec<(String, Option<Vec<u8>>)> = current.into_iter()
+        .filter(|path| path != file_path)
+        .map(|path| (path, None))
+        .collect();
+    files.push((file_path.to_string(), target_blob));
+    restore_files(root, commit_id, label, &files)
+}
 
+// Schreibt die genannten Dateien (None = entfernen) zwischen zwei Sicherungspunkten.
+fn restore_files(
+    root: &Path,
+    commit_id: &str,
+    label: &str,
+    files: &[(String, Option<Vec<u8>>)],
+) -> Result<Option<CommitSummary>, GitError> {
+    let touched: Vec<String> = files.iter().map(|(path, _)| path.clone()).collect();
     // Beide Sicherungspunkte enthalten NUR die Dateien dieses Eintrags: andere
     // ungesicherte Änderungen bleiben ungesichert, statt beim Verwerfen einer
     // einzelnen Änderung nebenbei mitgesichert zu werden.
@@ -689,12 +715,15 @@ pub fn restore_entry(
         .map_err(|detail| GitError::GitCheckpointFailed { detail })?;
 
     let restore = || -> Result<(), String> {
-        for relative in current.iter().filter(|p| target_blob.is_none() || p.as_str() != file_path) {
-            std::fs::remove_file(root.join(relative))
-                .map_err(|e| format!("Datei {relative} konnte nicht gelöscht werden: {e}"))?;
-        }
-        if let Some(bytes) = &target_blob {
-            let dest = root.join(file_path);
+        for (relative, bytes) in files {
+            let dest = root.join(relative);
+            let Some(bytes) = bytes else {
+                if dest.exists() {
+                    std::fs::remove_file(&dest)
+                        .map_err(|e| format!("Datei {relative} konnte nicht gelöscht werden: {e}"))?;
+                }
+                continue;
+            };
             if let Some(parent) = dest.parent() {
                 std::fs::create_dir_all(parent)
                     .map_err(|e| format!("Verzeichnis {} konnte nicht angelegt werden: {e}", parent.display()))?;
@@ -777,16 +806,85 @@ fn folder_has_scene_versions(root: &Path) -> bool {
     crate::parser::load_entities(root).iter().any(|le| matches!(le.entity, Entity::SceneVersion(_)))
 }
 
-fn tree_has_scene_versions(repo: &gix::Repository, commit_id: &str) -> Result<bool, GitError> {
+type SceneFile = (String, Entity, String);
+
+// Szenen und ihre Texte aus einem Sicherungspunkt: Pfad, Eintrag, Inhalt.
+fn scene_files_in_tree(repo: &gix::Repository, commit_id: &str) -> Result<Vec<SceneFile>, GitError> {
     let failed = |detail: String| GitError::GitRestoreFailed { detail };
     let mut recorder = gix::traverse::tree::Recorder::default();
     checkpoint_tree(repo, commit_id)?.traverse().breadthfirst(&mut recorder).map_err(|e| failed(e.to_string()))?;
+    let mut files = Vec::new();
     for entry in recorder.records {
         if !entry.mode.is_blob() || !entry.filepath.ends_with(b".md") { continue; }
         let blob = repo.find_blob(entry.oid).map_err(|e| failed(e.to_string()))?;
-        if matches!(entity_in(&blob.data), Some(Entity::SceneVersion(_))) { return Ok(true); }
+        let Some(entity) = entity_in(&blob.data) else { continue };
+        if !matches!(entity, Entity::Scene(_)) && entity.scene_of_text().is_none() { continue; }
+        files.push((entry.filepath.to_string(), entity, String::from_utf8_lossy(&blob.data).into_owned()));
     }
-    Ok(false)
+    files.sort_by(|a, b| a.1.id().cmp(b.1.id()));
+    Ok(files)
+}
+
+// Was `file_path` damals enthielt, in den heutigen Dateien der Szene: aus der Szenendatei
+// kommen Metadaten und Zusammenfassung, aus der Versionsdatei Text, Beats und Notizen.
+// Gibt es die Szene heute nicht mehr, kommt sie ganz zurück.
+fn converted_restore(
+    root: &Path,
+    then: &[SceneFile],
+    file_path: &str,
+    scene_id: &str,
+) -> Result<Vec<(String, Option<Vec<u8>>)>, GitError> {
+    let failed = |detail: String| GitError::GitRestoreFailed { detail };
+    let (scene_path, _, scene_then) = then.iter().find(|(_, entity, _)| matches!(entity, Entity::Scene(_)))
+        .ok_or(GitError::GitRestoreSceneFormat)?;
+    let versions: Vec<&SceneFile> = then.iter().filter(|(_, entity, _)| matches!(entity, Entity::SceneVersion(_))).collect();
+    let picked = versions.iter().position(|(path, _, _)| path == file_path);
+    let contents: Vec<&str> = match picked {
+        Some(i) => vec![versions[i].2.as_str()],
+        None => versions.iter().map(|(_, _, content)| content.as_str()).collect(),
+    };
+    let converted = crate::scene_format::convert(scene_then, &contents, crate::scene_format::chosen_version(scene_then, &contents), "", "")
+        .map_err(failed)?;
+
+    let mut scenes_today = Vec::new();
+    let mut texts_today: HashMap<&'static str, Vec<PathBuf>> = HashMap::new();
+    for loaded in crate::parser::load_entities(root) {
+        match &loaded.entity {
+            Entity::Scene(scene) if scene.common.id == scene_id => scenes_today.push(loaded.path),
+            Entity::SceneBeats(text) if text.scene == scene_id => texts_today.entry("scene-beats").or_default().push(loaded.path),
+            Entity::SceneNotes(text) if text.scene == scene_id => texts_today.entry("scene-notes").or_default().push(loaded.path),
+            _ => {}
+        }
+    }
+    if scenes_today.len() > 1 { return Err(failed(format!("Szene '{scene_id}' gibt es mehrfach"))); }
+    let relative = |path: &Path| path.strip_prefix(root).unwrap_or(path).to_string_lossy().into_owned();
+    let part = |content: &str, body: bool| crate::parser::body_offset(content)
+        .map(|offset| if body { content[offset..].to_string() } else { content[..offset].to_string() })
+        .ok_or_else(|| failed("Kein abgeschlossenes Frontmatter".into()));
+
+    let mut files = Vec::new();
+    if let Some(path) = scenes_today.first() {
+        let today = std::fs::read_to_string(path).map_err(|e| failed(format!("{}: {e}", path.display())))?;
+        let (metadata, text) = if picked.is_some() { (&today, &converted.scene) } else { (&converted.scene, &today) };
+        files.push((relative(path), Some((part(metadata, false)? + &part(text, true)?).into_bytes())));
+        if picked.is_none() { return Ok(files); }
+    } else {
+        files.push((scene_path.clone(), Some(converted.scene.into_bytes())));
+    }
+    for (kind, text) in [("scene-beats", &converted.beats), ("scene-notes", &converted.notes)] {
+        let mut existing = texts_today.remove(kind).unwrap_or_default().into_iter();
+        if !text.is_empty() {
+            let content = crate::writer::side_text_content(kind, scene_id, &format!("{text}\n"));
+            let path = match existing.next() {
+                Some(path) => path,
+                None => crate::writer::new_file_path(root, kind, &crate::writer::side_text_stem(kind, scene_id))
+                    .map_err(|error| failed(error.to_string()))?,
+            };
+            files.push((relative(&path), Some(content.into_bytes())));
+        }
+        files.extend(existing.map(|path| (relative(&path), None)));
+    }
+    Ok(files)
 }
 
 fn entity_in(bytes: &[u8]) -> Option<Entity> {
@@ -1540,43 +1638,75 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    #[test]
-    fn restore_entry_ersetzt_keinen_szenentext_durch_eine_datei_im_frueheren_format() {
-        let dir = temp_dir("restore_entry_format");
-        std::fs::write(dir.join("hafen.md"), "---\ntype: scene\nid: hafen\n---\n\n# Hafen\n").unwrap();
-        std::fs::write(dir.join("hafen_V1.md"), "---\ntype: scene-version\nid: V1\nscene: hafen\n---\n\n## Ausformulierung\n\nText\n").unwrap();
+    // Ein Stand im früheren Format und eine heutige Story im neuen.
+    fn converted_story(name: &str) -> (PathBuf, String) {
+        let dir = temp_dir(name);
+        std::fs::write(dir.join("hafen.md"), "---\ntype: scene\nid: hafen\ntitle: Hafen\ndate: alt\nselected-version: V1\n---\n\n# Hafen\n\nKurz.\n").unwrap();
+        std::fs::write(dir.join("hafen_V1.md"), "---\ntype: scene-version\nid: V1\nscene: hafen\n---\n\n## Beats\n\n- alt\n\n## Ausformulierung\n\nAlter Text\n").unwrap();
         std::fs::write(dir.join("ida.md"), "---\ntype: character\nid: ida\nrole: alt\n---\n").unwrap();
         ensure_repo(&dir).unwrap();
         let old = gix::open(&dir).unwrap().head_id().unwrap().to_string();
+        crate::scene_format::migrate_story(&dir).unwrap();
+        std::fs::write(dir.join("hafen.md"), "---\ntype: scene\nid: hafen\ntitle: Hafen\ndate: neu\n---\nHeutiger Text\n").unwrap();
+        std::fs::write(dir.join("Scenes/hafen-notes.md"), "---\ntype: scene-notes\nscene: hafen\n---\nneu\n").unwrap();
+        std::fs::write(dir.join("Scenes/hafen-beats.md"), "---\ntype: scene-beats\nscene: hafen\n---\nneu\n").unwrap();
+        (dir, old)
+    }
 
-        std::fs::remove_file(dir.join("hafen_V1.md")).unwrap();
-        let today = "---\ntype: scene\nid: hafen\n---\nHeutiger Text\n";
-        std::fs::write(dir.join("hafen.md"), today).unwrap();
-        std::fs::write(dir.join("ida.md"), "---\ntype: character\nid: ida\nrole: neu\n---\n").unwrap();
-
-        for file in ["hafen.md", "hafen_V1.md"] {
-            assert!(matches!(restore_entry(&dir, &old, file, "hafen", ""), Err(GitError::GitRestoreSceneFormat)));
-        }
-        assert_eq!(std::fs::read_to_string(dir.join("hafen.md")).unwrap(), today);
+    #[test]
+    fn restore_entry_wandelt_einen_frueheren_szenentext_um() {
+        let (dir, old) = converted_story("restore_old_text");
+        restore_entry(&dir, &old, "hafen_V1.md", "V1", "Hafen").unwrap().unwrap();
+        let read = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap();
+        // Der Text von damals, die Metadaten von heute.
+        assert_eq!(read("hafen.md"), "---\ntype: scene\nid: hafen\ntitle: Hafen\ndate: neu\n---\nAlter Text\n");
+        assert!(read("Scenes/hafen-beats.md").ends_with("---\n- alt\n"));
+        assert!(!dir.join("Scenes/hafen-notes.md").exists(), "damals gab es keine Notizen");
         assert!(!dir.join("hafen_V1.md").exists());
-        // Andere Einträge gehen wie immer.
-        restore_entry(&dir, &old, "ida.md", "ida", "").unwrap();
-        assert!(std::fs::read_to_string(dir.join("ida.md")).unwrap().contains("role: alt"));
+        assert!(!has_uncommitted_changes(&dir).unwrap());
+
+        // Der verdrängte Stand steckt im Sicherungspunkt davor.
+        let before = log(&dir, None, 2).unwrap()[1].id.clone();
+        restore_snapshot(&dir, &before).unwrap();
+        assert!(read("hafen.md").ends_with("Heutiger Text\n") && read("Scenes/hafen-notes.md").ends_with("neu\n"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
-    fn restore_entry_entfernt_eintrag_der_damals_nicht_existierte() {
-        let dir = temp_dir("restore_entry_added");
-        std::fs::write(dir.join("story.md"), "x").unwrap();
-        ensure_repo(&dir).unwrap();
-        let old = gix::open(&dir).unwrap().head_id().unwrap().to_string();
-        std::fs::write(dir.join("max.md"), "---\ntype: character\nid: max\ntitle: Max\n---\n").unwrap();
+    fn restore_entry_holt_fruehere_metadaten_ohne_den_text_zu_aendern() {
+        let (dir, old) = converted_story("restore_old_metadata");
+        restore_entry(&dir, &old, "hafen.md", "hafen", "Hafen").unwrap().unwrap();
+        let scene = std::fs::read_to_string(dir.join("hafen.md")).unwrap();
+        assert_eq!(scene, "---\ntype: scene\nid: hafen\ntitle: Hafen\ndate: alt\nsummary: Kurz.\n---\nHeutiger Text\n");
+        assert!(std::fs::read_to_string(dir.join("Scenes/hafen-beats.md")).unwrap().ends_with("neu\n"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
-        restore_entry(&dir, &old, "max.md", "max", "Max").unwrap();
-        assert!(!dir.join("max.md").exists());
-        assert!(dir.join("story.md").exists());
+    #[test]
+    fn restore_entry_holt_eine_geloeschte_szene_aus_dem_frueheren_format_ganz_zurueck() {
+        let (dir, old) = converted_story("restore_old_deleted");
+        crate::writer::delete_scene(&dir, "hafen").unwrap();
+        restore_entry(&dir, &old, "hafen.md", "hafen", "Hafen").unwrap().unwrap();
+        let scene = std::fs::read_to_string(dir.join("hafen.md")).unwrap();
+        assert!(scene.contains("summary: Kurz.") && scene.ends_with("---\nAlter Text\n"));
+        assert!(std::fs::read_to_string(dir.join("Scenes/hafen-beats.md")).unwrap().ends_with("- alt\n"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
+    #[test]
+    fn restore_entry_verweigert_was_im_anderen_format_kein_gegenstueck_hat() {
+        let (dir, old) = converted_story("restore_other_format");
+        let new = commit_snapshot(&dir, "neu").unwrap().unwrap().id;
+        // Die Beats standen damals in der Versionsdatei; sie einfach zu löschen wäre falsch.
+        assert!(matches!(restore_entry(&dir, &old, "Scenes/hafen-beats.md", "hafen", ""), Err(GitError::GitRestoreSceneFormat)));
+        assert!(dir.join("Scenes/hafen-beats.md").exists());
+        // Andere Einträge gehen wie immer.
+        std::fs::write(dir.join("ida.md"), "---\ntype: character\nid: ida\nrole: neu\n---\n").unwrap();
+        restore_entry(&dir, &old, "ida.md", "ida", "").unwrap();
+        assert!(std::fs::read_to_string(dir.join("ida.md")).unwrap().contains("role: alt"));
+        // Umgekehrt: eine Story im früheren Format nimmt keine neuen Szenendateien auf.
+        restore_snapshot(&dir, &old).unwrap();
+        assert!(matches!(restore_entry(&dir, &new, "hafen.md", "hafen", ""), Err(GitError::GitRestoreSceneFormat)));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

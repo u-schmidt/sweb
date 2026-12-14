@@ -108,7 +108,7 @@ pub fn body_offset(content: &str) -> Option<usize> {
 }
 
 // Sammelt rekursiv alle Dateien mit .md-Endung unterhalb von dir.
-fn collect_md_files(dir: &Path) -> Vec<PathBuf> {
+pub(crate) fn collect_md_files(dir: &Path) -> Vec<PathBuf> {
     let mut result = Vec::new();
     if let Ok(entries) = std::fs::read_dir(dir) {
         for entry in entries.flatten() {

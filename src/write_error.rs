@@ -34,6 +34,8 @@ pub enum WriteError {
     },
     InvalidStoryTitle,
     EmptySceneTitle,
+    // The story still has the earlier scene files (see scene_format).
+    StoryNeedsMigration,
     SplitMarkerMissing,
     SplitTextBeforeMissing,
     SplitTextAfterMissing,
@@ -122,6 +124,7 @@ impl fmt::Display for WriteError {
                 write!(f, "Aus dem Story-Titel lässt sich keine ID ableiten")
             }
             Self::EmptySceneTitle => f.write_str("Die Szene braucht einen Titel"),
+            Self::StoryNeedsMigration => f.write_str("Die Szenendateien dieser Story müssen erst umgestellt werden"),
             Self::SplitMarkerMissing => f.write_str("Diese Trennlinie gibt es nicht mehr"),
             Self::SplitTextBeforeMissing => f.write_str("Vor dieser Trennlinie steht kein Text"),
             Self::SplitTextAfterMissing => f.write_str("Nach dieser Trennlinie steht kein Text"),

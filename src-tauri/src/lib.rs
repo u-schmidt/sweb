@@ -89,6 +89,12 @@ fn read_entities(state: &State<'_, AppState>, root: &Path) -> Vec<sweb::parser::
     state.entity_cache.lock().unwrap().get_or_load(root)
 }
 
+// Eine Story mit Szenendateien im früheren Format wird gelesen, aber nicht
+// beschrieben, bis sie umgestellt ist (siehe sweb::scene_format).
+fn ensure_writable(state: &State<'_, AppState>, root: &Path) -> Result<(), WriteError> {
+    sweb::scene_format::ensure_current(read_entities(state, root).iter().map(|le| &le.entity))
+}
+
 // Liest jeden der `touched`-Pfade neu ein und patcht ihn in den Cache (siehe
 // sweb::cache::EntityCache::patch_path) — für den Normalfall nach einer
 // Mutation: writer.rs-Funktionen geben jetzt zurück, welche Dateien sie
@@ -1023,6 +1029,7 @@ fn timeline_issues(state: State<'_, AppState>, path: String) -> Result<Vec<Timel
 #[tauri::command]
 fn create_event(state: State<'_, AppState>, path: String, id: String, story: String, title: String, description: String, after: String, date: String, importance: Option<u8>, category: String, status: String) -> Result<String, WriteError> {
     let root = PathBuf::from(&path);
+    ensure_writable(&state, &root)?;
     let touched = sweb::writer::create_event(&root, &id, &story, &title, &description, &after, &date, importance, &category, &status)?;
     let p = touched[0].display().to_string();
     patch_entity_cache(&state, &root, &touched);
@@ -1036,6 +1043,7 @@ fn create_event(state: State<'_, AppState>, path: String, id: String, story: Str
 // written (see writer::update_event_fields).
 fn update_event(state: State<'_, AppState>, path: String, id: String, title: String, description: String, after: String, date: String, importance: Option<u8>, category: String, status: String, base: Option<sweb::writer::EventFields>) -> Result<(), WriteError> {
     let root = PathBuf::from(&path);
+    ensure_writable(&state, &root)?;
     let event_path = sweb::writer::resolve_id_path(&root, &id, "event")?;
     let wanted = sweb::writer::EventFields { title, description, after, date, importance, category, status };
     let result = sweb::writer::update_event_fields(&root, &event_path, &wanted, base.as_ref());
@@ -1055,6 +1063,7 @@ fn update_event(state: State<'_, AppState>, path: String, id: String, title: Str
 #[tauri::command]
 fn delete_event(state: State<'_, AppState>, path: String, id: String) -> Result<(), WriteError> {
     let root = PathBuf::from(&path);
+    ensure_writable(&state, &root)?;
     let result = sweb::writer::delete_event(&root, &id);
     match &result {
         Ok(touched) => patch_entity_cache(&state, &root, touched),
@@ -1071,6 +1080,7 @@ fn delete_event(state: State<'_, AppState>, path: String, id: String) -> Result<
 #[tauri::command]
 fn create_entity(state: State<'_, AppState>, path: String, entity_type: String, id: String, story: String, title: String) -> Result<String, WriteError> {
     let root = PathBuf::from(&path);
+    ensure_writable(&state, &root)?;
     let p = sweb::writer::create_entity(&root, &entity_type, &id, &story, &title)?;
     patch_entity_cache(&state, &root, std::slice::from_ref(&p));
     Ok(p.display().to_string())
@@ -1080,6 +1090,7 @@ fn create_entity(state: State<'_, AppState>, path: String, entity_type: String, 
 #[tauri::command]
 fn create_chapter(state: State<'_, AppState>, path: String, chapter_id: String, story: String, title: String, after: String) -> Result<String, WriteError> {
     let root = PathBuf::from(&path);
+    ensure_writable(&state, &root)?;
     let touched = sweb::writer::create_chapter(&root, &chapter_id, &story, &title, &after)?;
     let p = touched[0].display().to_string();
     patch_entity_cache(&state, &root, &touched);
@@ -1091,6 +1102,7 @@ fn create_chapter(state: State<'_, AppState>, path: String, chapter_id: String, 
 #[tauri::command]
 fn create_document(state: State<'_, AppState>, path: String, story: String, id: String, title: String, role: String) -> Result<String, WriteError> {
     let root = PathBuf::from(&path);
+    ensure_writable(&state, &root)?;
     let touched = sweb::writer::create_document(&root, &story, &id, &title, &role)?;
     let p = touched[0].display().to_string();
     patch_entity_cache(&state, &root, &touched);
@@ -1101,6 +1113,7 @@ fn create_document(state: State<'_, AppState>, path: String, story: String, id: 
 #[tauri::command]
 fn delete_entity(state: State<'_, AppState>, path: String, id: String) -> Result<(), WriteError> {
     let root = PathBuf::from(&path);
+    ensure_writable(&state, &root)?;
     let result = sweb::writer::delete_entity(&root, &id);
     match &result {
         Ok(touched) => patch_entity_cache(&state, &root, touched),
@@ -1124,6 +1137,7 @@ fn create_scene(
     event: String,
 ) -> Result<String, WriteError> {
     let root = PathBuf::from(&path);
+    ensure_writable(&state, &root)?;
     let touched = sweb::writer::create_scene(
         &root,
         &scene_id,
@@ -1145,6 +1159,7 @@ fn create_scene(
 #[tauri::command]
 fn rename_scene(state: State<'_, AppState>, path: String, scene_id: String, new_id: String, title: String) -> Result<(), WriteError> {
     let root = PathBuf::from(&path);
+    ensure_writable(&state, &root)?;
     let result = sweb::writer::rename_scene(&root, &scene_id, &new_id, &title);
     match &result {
         Ok(touched) => patch_entity_cache(&state, &root, touched),
@@ -1161,6 +1176,7 @@ fn split_scene(
     marker: usize, expected_revision: String, new_id: String, title: String, focus: String,
 ) -> Result<(), WriteError> {
     let root = PathBuf::from(&path);
+    ensure_writable(&state, &root)?;
     let result = sweb::writer::split_scene(
         &root, &scene_id, marker, &expected_revision, &new_id, &title, &focus,
     );
@@ -1175,6 +1191,7 @@ fn split_scene(
 #[tauri::command]
 fn delete_scene(state: State<'_, AppState>, path: String, scene_id: String) -> Result<(), WriteError> {
     let root = PathBuf::from(&path);
+    ensure_writable(&state, &root)?;
     let result = sweb::writer::delete_scene(&root, &scene_id);
     match &result {
         Ok(touched) => patch_entity_cache(&state, &root, touched),
@@ -1604,6 +1621,7 @@ fn thumbnail_dir_path(app: &tauri::AppHandle) -> Option<PathBuf> {
 #[tauri::command]
 fn update_entity(state: State<'_, AppState>, path: String, entity: Entity, body: Option<String>, base: Option<Entity>) -> Result<String, WriteError> {
     let root = PathBuf::from(&path);
+    ensure_writable(&state, &root)?;
 
     // In eine Closure gefasst: sammelt alle berührten Pfade (für den
     // Cache-Patch unten) UND liefert am Ende den modified_at-Zeitstempel.
@@ -1689,6 +1707,7 @@ fn update_entity(state: State<'_, AppState>, path: String, entity: Entity, body:
 #[tauri::command]
 fn update_entity_body(state: State<'_, AppState>, path: String, entity: Entity, body: String, expected_revision: String) -> Result<sweb::revision::BodySaveReceipt, sweb::revision::BodySaveError> {
     let root = PathBuf::from(path);
+    ensure_writable(&state, &root)?;
     let result = sweb::revision::save_body(&root, &entity, &body, &expected_revision);
     // Reload precisely on success, and discard cached stale data on conflict/error.
     match &result {
@@ -1720,6 +1739,7 @@ struct BatchEntityUpdate {
 #[tauri::command]
 fn update_entities_batch(state: State<'_, AppState>, path: String, updates: Vec<BatchEntityUpdate>) -> Result<(), WriteError> {
     let root = PathBuf::from(&path);
+    ensure_writable(&state, &root)?;
     // Batches reorder and reassign; they never carry text (see write_entities_metadata_batch).
     let updates: Vec<sweb::writer::MetadataUpdate> = updates.into_iter()
         .map(|u| sweb::writer::MetadataUpdate { entity: u.entity, base: u.base })
@@ -1929,6 +1949,32 @@ fn git_restore(
     result
 }
 
+// Was die Umstellung der Szenendateien täte, ohne etwas zu ändern.
+#[tauri::command(async)]
+fn preview_scene_migration(path: String) -> sweb::scene_format::Preview {
+    sweb::scene_format::preview(&PathBuf::from(&path))
+}
+
+// Stellt die Szenendateien um (sweb::scene_format::migrate_story). Nur mit
+// eingeschalteter Versionierung: der Sicherungspunkt davor ist der Weg zurück.
+#[tauri::command(async)]
+fn migrate_scenes(
+    path: String,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<sweb::versioning::CommitSummary>, sweb::scene_format::MigrationError> {
+    let _guard = state.git_lock.lock().unwrap();
+    if !git_versioning_enabled(app)? {
+        return Err(GitError::GitDisabled.into());
+    }
+    if state.chat_running.load(Ordering::Relaxed) {
+        return Err(GitError::GitRestoreChatRunning.into());
+    }
+    let result = sweb::scene_format::migrate_story(&PathBuf::from(&path));
+    invalidate_entity_cache(&state);
+    result
+}
+
 // Zeigt, was sich zwischen zwei Checkpoints geändert hat (siehe
 // sweb::diff::diff_commits) — vom "N Entitäten geändert"-Aufklapper neben
 // einer Chat-Nachricht ausgelöst, sobald deren Vorher/Nachher-Checkpoints
@@ -2034,6 +2080,8 @@ pub fn run() {
             git_commit_manual,
             git_has_changes,
             git_restore,
+            preview_scene_migration,
+            migrate_scenes,
             git_diff_turn,
             git_log,
             git_diff_worktree,

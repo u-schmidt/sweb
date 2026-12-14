@@ -130,7 +130,7 @@ fn ensure_new_id(root: &Path, id: &str) -> Result<(), WriteError> {
 // Szene "x-notes" neben den Notizen von "x"), bekommt die neue eine Nummer: was eine
 // Datei ist, sagt ihr Frontmatter, nicht ihr Name. Eine unlesbare Datei bleibt ein
 // Fehler, sie könnte genau der gesuchte Eintrag sein.
-fn new_file_path(root: &Path, entity_type: &str, stem: &str) -> Result<PathBuf, WriteError> {
+pub(crate) fn new_file_path(root: &Path, entity_type: &str, stem: &str) -> Result<PathBuf, WriteError> {
     let dir = target_dir(root, entity_type)?;
     let mut path = dir.join(format!("{stem}.md"));
     let mut n = 2;
@@ -143,8 +143,12 @@ fn new_file_path(root: &Path, entity_type: &str, stem: &str) -> Result<PathBuf, 
 }
 
 // Dateiname der Beats bzw. Notizen einer Szene, ohne Endung.
-fn side_text_stem(entity_type: &str, scene_id: &str) -> String {
+pub(crate) fn side_text_stem(entity_type: &str, scene_id: &str) -> String {
     format!("{scene_id}-{}", entity_type.trim_start_matches("scene-"))
+}
+
+pub(crate) fn side_text_content(entity_type: &str, scene_id: &str, body: &str) -> String {
+    format!("---\ntype: {entity_type}\nscene: {}\n---\n{body}", yaml_scalar(scene_id))
 }
 
 // Legt die Beats- oder Notizendatei einer Szene mit ihrem ersten Text an.
@@ -157,7 +161,21 @@ pub(crate) fn create_side_text(root: &Path, entity: &Entity, body: &str) -> Resu
     resolve_id_path(root, scene_id, "scene")?;
     let entity_type = entity.entity_type();
     let path = new_file_path(root, entity_type, &side_text_stem(entity_type, scene_id))?;
-    let content = format!("---\ntype: {entity_type}\nscene: {}\n---\n{body}", yaml_scalar(scene_id));
+    // Erst nach der Namenswahl: hat jemand anderes den Text gerade eben angelegt, ist der Name
+    // deswegen nummeriert, und eine zweite Datei für denselben Text darf nicht entstehen.
+    if let Some(other) = parser::load_entities(root).iter().find(|le| same_identity(&le.entity, entity)) {
+        return Err(WriteError::exists(&other.path));
+    }
+    write_side_file(path, entity_type, scene_id, body)
+}
+
+// Wie create_side_text, ohne zu prüfen, ob es die Szene gibt und den Text noch nicht.
+pub(crate) fn create_side_file(root: &Path, entity_type: &str, scene_id: &str, body: &str) -> Result<(PathBuf, String), WriteError> {
+    write_side_file(new_file_path(root, entity_type, &side_text_stem(entity_type, scene_id))?, entity_type, scene_id, body)
+}
+
+fn write_side_file(path: PathBuf, entity_type: &str, scene_id: &str, body: &str) -> Result<(PathBuf, String), WriteError> {
+    let content = side_text_content(entity_type, scene_id, body);
     persistence::create(&path, &content).map_err(|error| WriteError::io(&path, error))?;
     Ok((path, content))
 }
@@ -454,7 +472,7 @@ fn entity_timeline_after(loaded: &[parser::LoadedEntity], id: &str) -> String {
 }
 
 // Parse only the delimited frontmatter. Never edit a similarly named body or nested key.
-fn frontmatter_parts(content: &str) -> Result<(serde_yaml::Mapping, &str), String> {
+pub(crate) fn frontmatter_parts(content: &str) -> Result<(serde_yaml::Mapping, &str), String> {
     let count = parser::frontmatter_line_count(content);
     if count == 0 { return Err("Kein abgeschlossenes Frontmatter".into()); }
     let offset: usize = content.split_inclusive('\n').take(count).map(str::len).sum();
@@ -465,7 +483,7 @@ fn frontmatter_parts(content: &str) -> Result<(serde_yaml::Mapping, &str), Strin
 
 // `content` with its frontmatter changed to read as `mapping` and `body` after the closing
 // delimiter. Delimiters, line endings and untouched entries stay as they are.
-fn render_mapping(content: &str, mapping: &serde_yaml::Mapping, body: &str) -> Result<String, String> {
+pub(crate) fn render_mapping(content: &str, mapping: &serde_yaml::Mapping, body: &str) -> Result<String, String> {
     let range = frontmatter_edit::yaml_range(content).ok_or("Kein abgeschlossenes Frontmatter")?;
     let offset = parser::body_offset(content).ok_or("Kein abgeschlossenes Frontmatter")?;
     let yaml = frontmatter_edit::edit(&content[range.clone()], mapping)?;
@@ -2587,6 +2605,16 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir.join("Scenes/scene-1-beats.md")).unwrap(), "---\ntype: scene-beats\nscene: scene-1\n---\n1. Ankommen");
         // Ohne Szene kein Text zu ihr.
         assert!(matches!(create_side_text(&dir, &side_text("scene-beats", "fehlt"), "x"), Err(WriteError::EntityNotFound { .. })));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn derselbe_text_bekommt_keine_zweite_datei() {
+        let dir = safety_dir("side_text_twice");
+        create_scene(&dir, "x", "", "X", "", "", &[], "", "").unwrap();
+        create_side_text(&dir, &side_text("scene-notes", "x"), "Zuerst").unwrap();
+        assert!(matches!(create_side_text(&dir, &side_text("scene-notes", "x"), "Danach"), Err(WriteError::FileAlreadyExists { .. })));
+        assert!(!dir.join("Scenes/x-notes-2.md").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

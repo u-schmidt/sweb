@@ -42,6 +42,11 @@ impl BodySaveError {
         }
     }
 }
+impl From<WriteError> for BodySaveError {
+    fn from(error: WriteError) -> Self {
+        Self::io(error)
+    }
+}
 /// `revision` is empty when the text has no file (empty beats or notes of a scene).
 #[derive(Debug, Serialize)]
 pub struct BodySaveReceipt {
