@@ -15,7 +15,7 @@ function load(file, deps = {}) {
 const plain = value => JSON.parse(JSON.stringify(value));
 const sceneText = load('sceneText.ts');
 const beats = load('inlineBeats.ts', { './sceneText': sceneText });
-const { beatLines } = load('beatLines.ts', { '@codemirror/state': state, '@codemirror/view': require('@codemirror/view'), './inlineBeats': beats });
+const { beatLines, beatRemoval } = load('beatLines.ts', { '@codemirror/state': state, '@codemirror/view': require('@codemirror/view'), './inlineBeats': beats });
 const manuscript = load('manuscriptChapter.ts', { './sceneText': sceneText, './inlineBeats': beats });
 const { sceneNeighbours } = load('sceneNeighbours.ts', { './manuscriptChapter': manuscript });
 const characters = [
@@ -134,4 +134,14 @@ test('every passage keeps its focus on both sides of the border', () => {
   const back = move.moveToSceneBefore({ text: '%% @Nils:  %%\nWeg.\n\n%% @Mara:  %%\nDa.', focus: 'mara' }, { text: 'Vorher.', focus: 'nils' }, 0, people);
   assert.equal(back.source, 'Da.\n', 'a beat that only repeats the focus drops out');
   assert.equal(back.target, 'Vorher.\n\n---\n\nWeg.\n');
+});
+
+test('removing a beat leaves the text around it as it was', () => {
+  const removed = (text, line) => { const doc = state.Text.of(text.split('\n')); const { from, to } = beatRemoval(doc, line); return doc.replace(from, to, state.Text.of([''])).toString(); };
+  assert.equal(removed('Eins.\n%% Plan %%\nZwei.', 2), 'Eins.\n\nZwei.', 'between paragraphs the line stays empty');
+  assert.equal(removed('Eins.\n\n%% Plan %%\nZwei.', 3), 'Eins.\n\nZwei.');
+  assert.equal(removed('%% Plan %%\nZwei.', 1), 'Zwei.');
+  assert.equal(removed('%% Erst %%\n%% Plan %%\nZwei.', 2), '%% Erst %%\nZwei.', 'below another beat no empty line appears');
+  assert.equal(removed('Eins.\n\n%% Plan %%', 3), 'Eins.\n');
+  assert.equal(beatRemoval(state.Text.of(['Eins.']), 1), null);
 });

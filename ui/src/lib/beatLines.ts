@@ -2,7 +2,9 @@
  *  a small line above the passage, without its markup. The markup cannot be edited
  *  by accident: the cursor stays in the beat's text, and deleting across a beat
  *  leaves it whole or takes it away entirely. In front of the text sits the focus,
- *  a name where it changes and a dot in the person's colour where it stays. */
+ *  a name where it changes and a dot in the person's colour where it stays. At its
+ *  end sit the actions: remove the beat, and move its passage to the neighbouring
+ *  scene where it is at the border. */
 
 import { EditorSelection, EditorState, Prec, StateField, type Extension, type Range, type RangeSet, type Text } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType, keymap, type DecorationSet } from "@codemirror/view";
@@ -24,7 +26,35 @@ export interface BeatConfig {
   focus?: string;
   hidden?: boolean;
   onShow?: () => void;
-  labels: { placeholder: string; focus: string; sameFocus: string };
+  labels: { placeholder: string; focus: string; sameFocus: string; remove?: string };
+  moves?: BeatMoves;
+}
+
+/** Moving passages to the neighbouring scenes, see hooks/usePassageMoves. */
+export interface BeatMoves {
+  // The passages of the text in order, as lib/inlineBeats sceneFlow gives them.
+  flow: (text: string) => { line: number; words: number }[];
+  // Titles of the scenes before and after; without one nothing moves that way.
+  before?: string;
+  after?: string;
+  // `up`: the passages up to `index` go to the scene before, otherwise those from it on to the one after.
+  move: (index: number, up: boolean, byKey: boolean) => void;
+  title: (up: boolean, count: number, words: number, scene: string) => string;
+}
+
+interface MoveChoice { count: number; words: number; title: string }
+
+// What a move from passage `index` would take along, or nothing where none is possible.
+function moveChoices(moves: BeatMoves, flow: { words: number }[], index: number) {
+  const choice = (up: boolean, entries: { words: number }[], scene?: string): MoveChoice | undefined => {
+    if (!scene) return undefined;
+    const words = entries.reduce((sum, entry) => sum + entry.words, 0);
+    return { count: entries.length, words, title: moves.title(up, entries.length, words, scene) };
+  };
+  return {
+    up: index < flow.length - 1 ? choice(true, flow.slice(0, index + 1), moves.before) : undefined,
+    down: index > 0 ? choice(false, flow.slice(index), moves.after) : undefined,
+  };
 }
 
 /** Beats as text without a choice of focus, for small editors. */
@@ -98,12 +128,49 @@ class PlaceholderWidget extends WidgetType {
   }
 }
 
+class ActionsWidget extends WidgetType {
+  constructor(readonly index: number, readonly up: MoveChoice | undefined, readonly down: MoveChoice | undefined, readonly config: BeatConfig) { super(); }
+  eq(other: ActionsWidget) {
+    return other.config === this.config && other.index === this.index
+      && JSON.stringify([other.up, other.down]) === JSON.stringify([this.up, this.down]);
+  }
+  ignoreEvent() { return true; }
+  toDOM(view: EditorView) {
+    const root = document.createElement("span");
+    root.className = "cm-beat-actions";
+    const button = (label: string, title: string, action: () => void) => {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.textContent = label;
+      item.title = title;
+      item.setAttribute("aria-label", title);
+      // Keeps the cursor where it is; the action runs on the click.
+      item.addEventListener("mousedown", (event) => event.preventDefault());
+      item.addEventListener("click", (event) => { event.preventDefault(); action(); });
+      root.append(item);
+    };
+    const moves = this.config.moves;
+    const arrow = (up: boolean, choice?: MoveChoice) => {
+      if (moves && choice) button(`${up ? "↑" : "↓"}${choice.count > 1 ? choice.count : ""}`, choice.title, () => moves.move(this.index, up, false));
+    };
+    arrow(true, this.up);
+    arrow(false, this.down);
+    button("×", this.config.labels.remove ?? "", () => {
+      const beat = beatAt(view.state.doc, view.posAtDOM(root));
+      if (beat) removeBeatLine(view, beat);
+    });
+    return root;
+  }
+}
+
 interface Shown { decorations: DecorationSet; atomic: RangeSet<Decoration> }
 
 function show(doc: Text, config: BeatConfig): Shown {
   const decorations: Range<Decoration>[] = [];
   const atomic: Range<Decoration>[] = [];
   let focus = config.focus ?? "";
+  const moves = config.hidden ? undefined : config.moves;
+  const flow = moves?.flow(doc.toString()) ?? [];
   for (let number = 1; number <= doc.lines; number++) {
     const beat = beatOnLine(doc, number);
     if (!beat) continue;
@@ -121,6 +188,9 @@ function show(doc: Text, config: BeatConfig): Shown {
     if (beat.textFrom === beat.textTo) {
       decorations.push(Decoration.widget({ widget: new PlaceholderWidget(config.labels.placeholder), side: 1 }).range(beat.textFrom));
     }
+    const index = flow.findIndex((entry) => entry.line === number - 1);
+    const { up, down } = moves && index >= 0 ? moveChoices(moves, flow, index) : {};
+    decorations.push(Decoration.widget({ widget: new ActionsWidget(index, up, down, config), side: 2 }).range(beat.to));
   }
   return { decorations: Decoration.set(decorations, true), atomic: Decoration.set(atomic, true) };
 }
@@ -192,6 +262,26 @@ export function insertBeat(view: EditorView) {
   view.focus();
 }
 
+/** What removing the beat on `line` (1-based) takes away: the beat, and the text
+ *  around it stays as it was. Between two lines of text its line stays as the empty
+ *  line that parts them; next to an empty line, another beat, or at the start or
+ *  end, the line goes with it. */
+export function beatRemoval(doc: Text, line: number): { from: number; to: number } | null {
+  const beat = line >= 1 && line <= doc.lines ? beatOnLine(doc, line) : null;
+  if (!beat) return null;
+  const prose = (number: number) => number >= 1 && number <= doc.lines && !!doc.line(number).text.trim() && !parseBeat(doc.line(number).text);
+  if (prose(line - 1) && prose(line + 1)) return { from: beat.from, to: beat.to };
+  const last = beat.to === doc.length;
+  return last ? { from: Math.max(0, beat.from - 1), to: beat.to } : { from: beat.from, to: beat.to + 1 };
+}
+
+function removeBeatLine(view: EditorView, beat: DocBeat) {
+  const removal = beatRemoval(view.state.doc, beat.line);
+  if (!removal) return;
+  view.dispatch({ changes: removal, selection: EditorSelection.cursor(removal.from), userEvent: "delete.beat", scrollIntoView: true });
+  view.focus();
+}
+
 const beatHere = (view: EditorView) => view.state.selection.main.empty ? beatAt(view.state.doc, view.state.selection.main.head) : null;
 const moveTo = (view: EditorView, pos: number) => {
   view.dispatch({ selection: EditorSelection.cursor(pos), scrollIntoView: true, userEvent: "select" });
@@ -222,10 +312,33 @@ function right(view: EditorView) {
 function removeEmpty(view: EditorView) {
   const beat = beatHere(view);
   if (!beat || view.state.sliceDoc(beat.textFrom, beat.textTo).trim()) return false;
-  const end = beat.to < view.state.doc.length ? beat.to + 1 : beat.to;
-  const from = end === beat.to && beat.from > 0 ? beat.from - 1 : beat.from;
-  view.dispatch({ changes: { from, to: end }, userEvent: "delete.line" });
+  removeBeatLine(view, beat);
   return true;
+}
+
+// The beat the cursor is in shows its actions without pointing at it.
+const beatWithCursor = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update: (_, tr) => {
+    const { main } = tr.state.selection;
+    const beat = main.empty ? beatAt(tr.state.doc, main.head) : null;
+    return beat ? Decoration.set(Decoration.line({ class: "cm-beat-here" }).range(beat.from)) : Decoration.none;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
+// The passage the cursor is in moves; a key that cannot move it does nothing.
+function moveByKey(config: BeatConfig, up: boolean) {
+  return (view: EditorView) => {
+    const moves = config.moves;
+    if (!moves || config.hidden) return false;
+    const flow = moves.flow(view.state.doc.toString());
+    const line = view.state.doc.lineAt(view.state.selection.main.head).number - 1;
+    const index = Math.max(0, flow.filter((entry) => entry.line <= line).length - 1);
+    const choice = moveChoices(moves, flow, index)[up ? "up" : "down"];
+    if (choice) moves.move(index, up, true);
+    return true;
+  };
 }
 
 export function beatLines(config: BeatConfig): Extension {
@@ -236,6 +349,7 @@ export function beatLines(config: BeatConfig): Extension {
   });
   return [
     shown,
+    beatWithCursor,
     EditorView.atomicRanges.of((view) => view.state.field(shown).atomic),
     keepMarkup,
     keepCursorInText(!!config.hidden),
@@ -254,6 +368,13 @@ export function beatLines(config: BeatConfig): Extension {
       { key: "ArrowRight", run: right },
       { mac: "Alt-ArrowLeft", key: "Ctrl-ArrowLeft", run: left },
       { mac: "Alt-ArrowRight", key: "Ctrl-ArrowRight", run: right },
+      { key: "Mod-Shift-Backspace", preventDefault: true, run: (view) => {
+        const beat = beatHere(view);
+        if (beat) removeBeatLine(view, beat);
+        return !!beat;
+      } },
+      { key: "Alt-Shift-ArrowUp", preventDefault: true, run: moveByKey(config, true) },
+      { key: "Alt-Shift-ArrowDown", preventDefault: true, run: moveByKey(config, false) },
       { key: "Backspace", run: removeEmpty },
       { key: "Delete", run: removeEmpty },
     ])),
@@ -264,6 +385,9 @@ export function beatLines(config: BeatConfig): Extension {
         lineHeight: "1.5",
         color: "var(--ink-muted)",
         paddingTop: "0.25rem",
+        // Room for the actions at the right edge.
+        position: "relative",
+        paddingRight: "4.5rem",
       },
       ".cm-beat-mark": { position: "relative", display: "inline-block", marginRight: "0.375rem" },
       ".cm-beat-mark:focus-within": { outline: "1px solid var(--line-strong)", borderRadius: "0.25rem" },
@@ -271,6 +395,10 @@ export function beatLines(config: BeatConfig): Extension {
       ".cm-beat-focus": { borderRadius: "0.25rem", padding: "0 0.375rem", fontWeight: "500" },
       ".cm-beat-dot": { display: "inline-block", width: "0.5rem", height: "0.5rem", borderRadius: "50%", backgroundColor: "currentColor" },
       ".cm-beat-empty": { color: "var(--ink-faint)" },
+      ".cm-beat-actions": { position: "absolute", right: "0.25rem", bottom: "0", opacity: "0", transition: "opacity 120ms" },
+      ".cm-beat:hover .cm-beat-actions, .cm-beat-here .cm-beat-actions, .cm-beat-actions:focus-within": { opacity: "1" },
+      ".cm-beat-actions button": { padding: "0 0.3rem", borderRadius: "0.25rem", color: "var(--ink-faint)", cursor: "pointer" },
+      ".cm-beat-actions button:hover": { color: "var(--ink)", backgroundColor: "var(--surface-2)" },
     }),
   ];
 }

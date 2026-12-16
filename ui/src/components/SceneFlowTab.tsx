@@ -3,15 +3,15 @@
  *  (lib/inlineBeats) or, where there is none, the first words after a divider. The
  *  bar shows whose focus it is, so a change of focus and a passage that belongs to
  *  the neighbouring scene are visible without reading the text. Passages at a
- *  border can move over it (lib/passageMove), and the last move can be undone. */
+ *  border can move over it (hooks/usePassageMoves). */
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { EditorDraft } from "../lib/draftStore";
 import { sceneFlow, type FlowEntry } from "../lib/inlineBeats";
-import { moveToSceneAfter, moveToSceneBefore, type PassageMove } from "../lib/passageMove";
 import { hiddenLead } from "../lib/sceneText";
+import type { PassageMoves } from "../hooks/usePassageMoves";
 import type { Entity } from "../types";
 
 /** Where the cursor is in the open text. Kept outside React state, so that moving
@@ -35,27 +35,6 @@ export function createCursorPlace(offset = 0): CursorPlace {
   };
 }
 
-/** Writes new texts of the scenes `ids` together. `change` gets their saved texts
- *  and returns the new ones, or null to write nothing. Resolves to the texts as they
- *  were, or null when nothing was written. */
-export type SceneTextChange = (
-  ids: string[],
-  change: (texts: Record<string, string>) => Record<string, string> | null,
-  checkpoint: string | null,
-) => Promise<Record<string, string> | null>;
-
-interface Moved {
-  message: string;
-  undo: () => Promise<void>;
-  // The scene the passages went to, and where they stand in it.
-  scene: string;
-  count: number;
-  atEnd: boolean;
-}
-
-// A file read back loses its final newline.
-const same = (a: string | undefined, b: string | undefined) => (a ?? "").trimEnd() === (b ?? "").trimEnd();
-
 interface Props {
   scene: Entity;
   before?: Entity;
@@ -68,62 +47,13 @@ interface Props {
   // A 0-based line of the open scene's text.
   onShowLine: (line: number) => void;
   onOpenScene?: (id: string) => void;
-  onChangeTexts?: SceneTextChange;
+  moves?: PassageMoves;
 }
 
-export default function SceneFlowTab({ scene, before, after, draft, bodies, characters, colors, cursor, onShowLine, onOpenScene, onChangeTexts }: Props) {
+export default function SceneFlowTab({ scene, before, after, draft, bodies, characters, colors, cursor, onShowLine, onOpenScene, moves }: Props) {
   const { t } = useTranslation();
-  const [busy, setBusy] = useState(false);
-  const [moved, setMoved] = useState<Moved | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [highlight, setHighlight] = useState<Moved | null>(null);
-  useEffect(() => {
-    if (!highlight) return;
-    const timer = setTimeout(() => setHighlight(null), 4000);
-    return () => clearTimeout(timer);
-  }, [highlight]);
-
-  async function run(action: () => Promise<void>) {
-    if (busy) return;
-    setBusy(true);
-    setError(null);
-    try { await action(); }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(false); }
-  }
-
-  function move(from: Entity, to: Entity, up: boolean, index: number) {
-    if (!onChangeTexts) return;
-    void run(async () => {
-      let result: PassageMove | undefined;
-      let written: Record<string, string> = {};
-      const earlier = await onChangeTexts([from.id, to.id], (texts) => {
-        const side = (scene: Entity) => {
-          const body = texts[scene.id] ?? "";
-          const lead = hiddenLead(body);
-          return { lead, text: body.slice(lead.length).replace(/\r\n?/g, "\n"), focus: scene.focus };
-        };
-        const source = side(from), target = side(to);
-        result = (up ? moveToSceneBefore : moveToSceneAfter)(source, target, index, characters);
-        if (!result) return null;
-        written = { [from.id]: source.lead + result.source, [to.id]: target.lead + result.target };
-        return written;
-      }, t("flow.checkpoint", { from: from.title || from.id, to: to.title || to.id }));
-      if (!earlier || !result) throw new Error(t("flow.moveChanged"));
-      const done: Moved = {
-        message: t("flow.moved", { count: result.count, scene: to.title || to.id }),
-        scene: to.id, count: result.count, atEnd: up,
-        undo: () => run(async () => {
-          const back = await onChangeTexts([from.id, to.id],
-            (texts) => same(texts[from.id], written[from.id]) && same(texts[to.id], written[to.id]) ? earlier : null, null);
-          if (!back) throw new Error(t("flow.undoChanged"));
-          setMoved(null);
-        }),
-      };
-      setMoved(done);
-      setHighlight(done);
-    });
-  }
+  const busy = moves?.busy ?? false;
+  const highlight = moves?.marked;
   const [body, setBody] = useState(() => draft.snapshot().body);
   const [offset, setOffset] = useState(() => cursor.get());
   useEffect(() => {
@@ -150,7 +80,7 @@ export default function SceneFlowTab({ scene, before, after, draft, bodies, char
   }, [scene.id]);
 
   // The buttons of a passage: up moves it and those before it, down it and those after.
-  const actions = (from: Entity, flow: FlowEntry[], up?: Entity, down?: Entity) => !onChangeTexts ? undefined : (i: number) => {
+  const actions = (from: Entity, flow: FlowEntry[], up?: Entity, down?: Entity) => !moves ? undefined : (i: number) => {
     const words = (entries: FlowEntry[]) => entries.reduce((sum, entry) => sum + entry.words, 0);
     const button = (to: Entity, toEnd: boolean, entries: FlowEntry[]) => {
       const scene = to.title || to.id;
@@ -159,7 +89,7 @@ export default function SceneFlowTab({ scene, before, after, draft, bodies, char
         : t(toEnd ? "flow.moveUp" : "flow.moveDown", { count: entries.length, words: words(entries), scene });
       const Icon = toEnd ? ArrowUp : ArrowDown;
       return (
-        <button type="button" disabled={busy} title={title} aria-label={title} onClick={() => move(from, to, toEnd, i)}
+        <button type="button" disabled={busy} title={title} aria-label={title} onClick={() => moves?.move(from, to, toEnd, i)}
           className="inline-flex items-center gap-0.5 rounded px-1 text-[10px] text-ink-faint hover:bg-surface-2 hover:text-ink disabled:opacity-40">
           <Icon size={11} />{entries.length > 1 && entries.length}
         </button>
@@ -188,13 +118,6 @@ export default function SceneFlowTab({ scene, before, after, draft, bodies, char
 
   return (
     <div ref={list} className="relative flex-1 min-h-0 overflow-y-auto px-3 py-1 divide-y divide-line">
-      {(moved || error) && (
-        <div role="status" className="sticky top-0 z-10 -mx-3 flex items-center gap-2 bg-surface-1 px-3 py-1.5 text-[11px]">
-          <span className={`min-w-0 flex-1 ${error ? "text-red-400" : "text-ink-secondary"}`}>{error ?? moved?.message}</span>
-          {moved && !error && <button type="button" disabled={busy} onClick={() => void moved.undo()} className="shrink-0 text-ink-secondary underline hover:text-ink disabled:opacity-40">{t("flow.undo")}</button>}
-          <button type="button" onClick={() => { setMoved(null); setError(null); }} aria-label={t("flow.dismiss")} className="shrink-0 text-ink-faint hover:text-ink">×</button>
-        </div>
-      )}
       {before && neighbour(before, t("flow.before"), undefined, scene)}
       <section ref={current} className="py-2">
         <SceneHeading label={t("flow.current")} scene={scene} current />

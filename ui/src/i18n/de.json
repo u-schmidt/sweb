@@ -351,7 +351,8 @@
     "showBeats": "Beats einblenden",
     "emptyBeat": "Was passiert hier?",
     "beatFocus": "Fokus ab hier",
-    "beatSameFocus": "wie zuvor"
+    "beatSameFocus": "wie zuvor",
+    "removeBeat": "Beat entfernen (⌘⇧⌫); der Text darunter bleibt"
   },
   "flow": {
     "label": "Ablauf",
@@ -374,7 +375,10 @@
     "moveUnsaved": "Es gibt ungespeicherten Text. Speichere ihn zuerst, dann verschiebe den Abschnitt.",
     "moveChanged": "Der Text hat sich gerade geändert. Es wurde nichts verschoben; versuche es noch einmal.",
     "moveCheckpointFailed": "Der Sicherungspunkt konnte nicht angelegt werden, deshalb wurde nichts verschoben: {{detail}}",
-    "undoChanged": "Seit dem Verschieben hat sich der Text geändert. Rückgängig geht jetzt nur noch über den Verlauf."
+    "undoChanged": "Seit dem Verschieben hat sich der Text geändert. Rückgängig geht jetzt nur noch über den Verlauf.",
+    "askUp": "Das nimmt {{count}} Abschnitte ({{words}} Wörter) ans Ende von „{{scene}}“ mit. Noch einmal ⌥⇧↑ drücken, um sie zu verschieben.",
+    "askDown": "Das nimmt {{count}} Abschnitte ({{words}} Wörter) an den Anfang von „{{scene}}“ mit. Noch einmal ⌥⇧↓ drücken, um sie zu verschieben.",
+    "openTarget": "Zur Szene"
   },
   "confirm": {
     "deleteQuestion": "Wirklich löschen?",

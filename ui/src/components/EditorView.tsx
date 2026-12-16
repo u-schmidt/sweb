@@ -19,7 +19,7 @@ import { useTranslation } from "react-i18next";
  *  Herkunfts-View stellt ihre Auswahl über lastSelectedByView selbst wieder her.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "../runtime/tauri";
 import { SearchQuery } from "@codemirror/search";
 import { Text } from "@codemirror/state";
@@ -40,7 +40,8 @@ import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from ".
 import SceneTextEditor from "./SceneTextEditor";
 import { useSceneContextRailTabs } from "./SceneContextRail";
 import SceneFieldTab from "./SceneFieldTab";
-import SceneFlowTab, { createCursorPlace, type SceneTextChange } from "./SceneFlowTab";
+import SceneFlowTab, { createCursorPlace } from "./SceneFlowTab";
+import { usePassageMoves, type SceneTextChange } from "../hooks/usePassageMoves";
 import EntityOverview from "./EntityOverview";
 import ChapterReading from "./ChapterReading";
 import ReadingSearch, { type ReadingSearchHandle } from "./ReadingSearch";
@@ -306,14 +307,48 @@ function BoundEditorView({
     window.localStorage.setItem(HIDE_BEATS_KEY, hidden ? "1" : "0");
   }
   const sceneFocus = scene?.focus;
+  const neighbours = useMemo(() => scene ? sceneNeighbours(entities, scene.id) : {}, [entities, scene]);
+  // Moving passages to the neighbouring scenes, from the flow tab or a beat.
+  const changeTextsRef = useRef<SceneTextChange>(async () => null);
+  const changeTexts = useCallback<SceneTextChange>((ids, change, checkpoint) => changeTextsRef.current(ids, change, checkpoint), []);
+  const moves = usePassageMoves(characters, changeTexts);
+  // A key that would take several passages along asks first: pressing it again moves them.
+  const askedMove = useRef<string | null>(null);
+  const moveFromBeatRef = useRef<(index: number, up: boolean, byKey: boolean) => void>(() => {});
+  moveFromBeatRef.current = (index, up, byKey) => {
+    const target = up ? neighbours.before : neighbours.after;
+    if (!scene || !target) return;
+    const flow = sceneFlow(text.replace(/\r\n?/g, "\n"), scene.focus, characters);
+    const moved = up ? flow.slice(0, index + 1) : flow.slice(index);
+    const asked = `${up}:${index}:${flow.length}`;
+    if (byKey && moved.length > 1 && askedMove.current !== asked) {
+      askedMove.current = asked;
+      const words = moved.reduce((sum, entry) => sum + entry.words, 0);
+      moves.tell(t(up ? "flow.askUp" : "flow.askDown", { count: moved.length, words, scene: target.title || target.id }));
+      return;
+    }
+    askedMove.current = null;
+    moves.move(scene, target, up, index);
+  };
+  const beforeTitle = neighbours.before ? neighbours.before.title || neighbours.before.id : undefined;
+  const afterTitle = neighbours.after ? neighbours.after.title || neighbours.after.id : undefined;
   const beats = useMemo<BeatConfig>(() => ({
     characters: characters.map((c) => ({ id: c.id, title: c.title || c.id, name: beatName(characters, c), color: colors.get(c.id) })),
     resolve: (name) => characterNamed(characters, name)?.id,
     focus: sceneFocus,
     hidden: beatsHidden,
     onShow: () => hideBeats(false),
-    labels: { placeholder: t("editor.emptyBeat"), focus: t("editor.beatFocus"), sameFocus: t("editor.beatSameFocus") },
-  }), [characters, colors, sceneFocus, beatsHidden, t]);
+    labels: { placeholder: t("editor.emptyBeat"), focus: t("editor.beatFocus"), sameFocus: t("editor.beatSameFocus"), remove: t("editor.removeBeat") },
+    moves: {
+      flow: (shown) => sceneFlow(shown, sceneFocus, characters),
+      before: beforeTitle,
+      after: afterTitle,
+      move: (index, up, byKey) => moveFromBeatRef.current(index, up, byKey),
+      title: (up, count, words, scene) => count === 1
+        ? t(up ? "flow.moveUpOne" : "flow.moveDownOne", { scene })
+        : t(up ? "flow.moveUp" : "flow.moveDown", { count, words, scene }),
+    },
+  }), [characters, colors, sceneFocus, beatsHidden, beforeTitle, afterTitle, t]);
   // After the beats are shown again, the editor needs a frame to lay them out.
   const afterPaint = (action: () => void) => requestAnimationFrame(() => requestAnimationFrame(action));
   function addBeat() {
@@ -334,8 +369,7 @@ function BoundEditorView({
     afterPaint(() => afterPaint(() => editorRef.current?.showLine(line)));
   };
   // Saves everything, makes a checkpoint and writes the new texts of several scenes
-  // in one go (see SceneFlowTab).
-  const changeTextsRef = useRef<SceneTextChange>(async () => null);
+  // in one go (see hooks/usePassageMoves).
   changeTextsRef.current = async (ids, change, checkpoint) => {
     if (!await editorDraftStore.flushStory(storyPath)) throw new Error(t("flow.moveUnsaved"));
     const current = ids.map((id) => {
@@ -363,7 +397,6 @@ function BoundEditorView({
   };
   const onWriteRef = useRef(onWrite);
   onWriteRef.current = onWrite;
-  const neighbours = useMemo(() => scene ? sceneNeighbours(entities, scene.id) : {}, [entities, scene]);
 
   const panelTabs = useMemo<SidePanelTab[]>(() => scene
     ? [
@@ -371,13 +404,13 @@ function BoundEditorView({
         { id: "flow", label: t("flow.label"), icon: Rows3, render: () => (
           <SceneFlowTab key={scene.id} scene={scene} {...neighbours} draft={draft} bodies={bodies} characters={characters} colors={colors}
             cursor={cursor} onShowLine={(line) => showLineRef.current(line)} onOpenScene={(id) => onWriteRef.current?.(id)}
-            onChangeTexts={(ids, change, checkpoint) => changeTextsRef.current(ids, change, checkpoint)} />
+            moves={moves} />
         ) },
         { id: "beats", label: t("editor.beats"), icon: ListOrdered, render: () => <SceneFieldTab key="beats" field="beats" draft={beatsDraft} frontmatterLines={beatsLines} /> },
         { id: "notes", label: t("editor.notes"), icon: StickyNote, render: () => <SceneFieldTab key="notes" field="notes" draft={notesDraft} frontmatterLines={notesLines} /> },
       ]
     : railTabs,
-  [scene, neighbours, draft, bodies, characters, colors, cursor, railTabs, beatsDraft, notesDraft, beatsLines, notesLines, t]);
+  [scene, neighbours, draft, bodies, characters, colors, cursor, moves, railTabs, beatsDraft, notesDraft, beatsLines, notesLines, t]);
   usePublishSidePanelTabs("editor-scene-context", panelTabs);
 
   // "Neu schreiben": der bisherige Text bleibt im Editor zum Umschreiben
@@ -517,6 +550,19 @@ function BoundEditorView({
           <RefreshCw size={15} className={refreshing ? "animate-spin" : ""} />
         </button>
       </div>
+
+      {moves.notice && (
+        <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-surface-1 px-4 py-1.5 text-xs shrink-0">
+          <span className={`min-w-0 flex-1 ${moves.notice.isError ? "text-red-400" : "text-ink-secondary"}`}>{moves.notice.message}</span>
+          {moves.notice.undo && (
+            <button type="button" disabled={moves.busy} onClick={moves.notice.undo} className="text-ink-secondary underline hover:text-ink disabled:opacity-40">{t("flow.undo")}</button>
+          )}
+          {moves.notice.target && onWrite && (
+            <button type="button" onClick={() => onWrite(moves.notice!.target!.id)} className="text-ink-secondary underline hover:text-ink">{t("flow.openTarget")}</button>
+          )}
+          <button type="button" onClick={moves.dismiss} aria-label={t("flow.dismiss")} className="text-ink-faint hover:text-ink">×</button>
+        </div>
+      )}
 
       {split && (
         <form

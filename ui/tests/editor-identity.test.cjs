@@ -28,6 +28,7 @@ const beatDependencies = {
   '../lib/sceneNeighbours': { sceneNeighbours: () => ({}) }, '../lib/sceneSplit': load('lib/sceneSplit.ts', { './sceneText': sceneText, './inlineBeats': inlineBeats }),
   './SceneFlowTab': { default: 'SceneFlowTab', createCursorPlace: () => ({ get: () => 0, set: () => {}, subscribe: () => () => {} }) },
   '@codemirror/state': require('@codemirror/state'),
+  '../hooks/usePassageMoves': { usePassageMoves: () => ({ busy: false, notice: null, marked: null, move() {}, tell() {}, dismiss() {} }) },
 };
 const browser = { window: { localStorage: { getItem: () => null, setItem: () => {} } }, requestAnimationFrame: () => 0 };
 const draftModule = load('lib/draftStore.ts', { './editorDraft': identity }, { setTimeout, clearTimeout });
@@ -40,6 +41,7 @@ function editorHarness(invokeOverride) {
   let nextTimer = 0;
   const equal = (a, b) => a && b && a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
   const react = {
+    useCallback(fn, deps) { return react.useMemo(() => fn, deps); },
     useState(initial) {
       const owner = active, i = index++;
       if (!owner.slots[i]) owner.slots[i] = { value: typeof initial === 'function' ? initial() : initial };

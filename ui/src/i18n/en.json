@@ -351,7 +351,8 @@
     "showBeats": "Show beats",
     "emptyBeat": "What happens here?",
     "beatFocus": "Focus from here",
-    "beatSameFocus": "as before"
+    "beatSameFocus": "as before",
+    "removeBeat": "Remove beat (⌘⇧⌫); the text below stays"
   },
   "flow": {
     "label": "Flow",
@@ -374,7 +375,10 @@
     "moveUnsaved": "There is unsaved text. Save it first, then move the passage.",
     "moveChanged": "The text has just changed. Nothing was moved; please try again.",
     "moveCheckpointFailed": "The checkpoint could not be created, so nothing was moved: {{detail}}",
-    "undoChanged": "The text has changed since the move. It can now only be undone from History."
+    "undoChanged": "The text has changed since the move. It can now only be undone from History.",
+    "askUp": "This takes {{count}} passages ({{words}} words) to the end of “{{scene}}”. Press ⌥⇧↑ again to move them.",
+    "askDown": "This takes {{count}} passages ({{words}} words) to the start of “{{scene}}”. Press ⌥⇧↓ again to move them.",
+    "openTarget": "Go to scene"
   },
   "confirm": {
     "deleteQuestion": "Delete this item?",
