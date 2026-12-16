@@ -58,6 +58,12 @@ test('the flow lists beats and passages without one, and carries the focus on', 
   ]);
 });
 
+test('a beat that only names the focus shows the first words of its passage', () => {
+  assert.deepEqual(plain(beats.sceneFlow('%% @Nils:  %%\nEr kramt.', 'mara', characters)), [
+    { line: 0, isBeat: false, text: 'Er kramt.', focus: 'nils', words: 2, afterBreak: false },
+  ]);
+});
+
 test('search hits are numbered with and without beats', () => {
   const text = 'Licht\n%% Licht aus %%\nLicht';
   const hits = [0, 9, 22];
@@ -98,4 +104,34 @@ test('the cursor stays in the text of a beat', () => {
 test('a refused deletion does not carry the cursor into the beat', () => {
   const s = open(doc).update({ selection: { anchor: 17 } }).state;
   assert.equal(s.update({ changes: { from: 16, to: 17 }, selection: { anchor: 16 }, userEvent: 'delete.backward' }).state.selection.main.head, 17);
+});
+
+const move = load('passageMove.ts', { './inlineBeats': beats, './sceneText': sceneText });
+const people = [{ type: 'character', id: 'mara', title: 'Mara' }, { type: 'character', id: 'nils', title: 'Nils' }];
+const three = { text: '%% Ankunft %%\nEins.\n\n---\n\nZwei.\n\n%% @Nils: Nils kommt %%\nDrei.', focus: 'mara' };
+
+test('the first passages move to the end of the scene before, behind a divider', () => {
+  const result = move.moveToSceneBefore(three, { text: 'Davor.\n', focus: 'mara' }, 0, people);
+  assert.deepEqual(plain(result), { source: 'Zwei.\n\n%% @Nils: Nils kommt %%\nDrei.\n', target: 'Davor.\n\n---\n\n%% Ankunft %%\nEins.\n', count: 1, words: 1 });
+  assert.equal(move.moveToSceneBefore(three, { text: '', focus: 'mara' }, 1, people).target, '%% Ankunft %%\nEins.\n\n---\n\nZwei.\n');
+  assert.equal(move.moveToSceneBefore(three, { text: '' }, 2, people), undefined, 'nothing would be left');
+});
+
+test('the last passages move to the start of the scene after', () => {
+  const result = move.moveToSceneAfter(three, { text: '\nDanach.\n', focus: 'nils' }, 1, people);
+  assert.deepEqual(plain(result), { source: '%% Ankunft %%\nEins.\n', target: '%% @Mara:  %%\nZwei.\n\n%% @Nils: Nils kommt %%\nDrei.\n\n---\n\nDanach.\n', count: 2, words: 2 });
+  assert.equal(move.moveToSceneAfter(three, { text: '' }, 0, people), undefined, 'nothing would be left');
+});
+
+test('every passage keeps its focus on both sides of the border', () => {
+  const before = { text: 'Vorher.\n\n%% @Nils: Nils wartet %%\nLange.', focus: 'mara' };
+  const result = move.moveToSceneBefore({ text: '%% Mara geht %%\nWeg.\n\n%% Zurück %%\nDa.', focus: 'mara' }, before, 0, people);
+  assert.equal(result.target, 'Vorher.\n\n%% @Nils: Nils wartet %%\nLange.\n\n---\n\n%% @Mara: Mara geht %%\nWeg.\n');
+  const down = move.moveToSceneAfter({ text: 'Eins.\n\n%% @Nils: Nils %%\nZwei.', focus: 'mara' }, { text: 'Danach.', focus: 'mara' }, 1, people);
+  assert.equal(down.target, '%% @Nils: Nils %%\nZwei.\n\n---\n\n%% @Mara:  %%\nDanach.\n', 'the scene after goes on with its own focus');
+  const rest = move.moveToSceneBefore({ text: '%% @Nils: Nils %%\nEins.\n\n%% Weiter %%\nZwei.', focus: 'mara' }, { text: '' , focus: 'nils' }, 0, people);
+  assert.equal(rest.source, '%% @Nils: Weiter %%\nZwei.\n', 'what stays keeps the focus it had');
+  const back = move.moveToSceneBefore({ text: '%% @Nils:  %%\nWeg.\n\n%% @Mara:  %%\nDa.', focus: 'mara' }, { text: 'Vorher.', focus: 'nils' }, 0, people);
+  assert.equal(back.source, 'Da.\n', 'a beat that only repeats the focus drops out');
+  assert.equal(back.target, 'Vorher.\n\n---\n\nWeg.\n');
 });

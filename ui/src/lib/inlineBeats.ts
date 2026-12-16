@@ -99,7 +99,10 @@ export function sceneFlow(text: string, sceneFocus: string | undefined, characte
       return;
     }
     const words = line.trim();
-    const entry = current ?? add({ line: index, isBeat: false, text: words.length > EXCERPT ? `${words.slice(0, EXCERPT).trimEnd()}…` : words });
+    const excerpt = words.length > EXCERPT ? `${words.slice(0, EXCERPT).trimEnd()}…` : words;
+    // A beat without text only names the focus; its passage shows its first words.
+    if (current?.isBeat && !current.text) Object.assign(current, { isBeat: false, text: excerpt });
+    const entry = current ?? add({ line: index, isBeat: false, text: excerpt });
     entry.words += wordCount(line);
   });
   return entries;

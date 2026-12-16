@@ -1187,6 +1187,19 @@ fn split_scene(
     result.map(|_| ())
 }
 
+// Replaces the texts of several scenes together (see writer::replace_scene_texts).
+#[tauri::command]
+fn replace_scene_texts(state: State<'_, AppState>, path: String, texts: Vec<sweb::writer::SceneText>) -> Result<Vec<String>, WriteError> {
+    let root = PathBuf::from(&path);
+    ensure_writable(&state, &root)?;
+    let result = sweb::writer::replace_scene_texts(&root, &texts);
+    match &result {
+        Ok((touched, _)) => patch_entity_cache(&state, &root, touched),
+        Err(_) => invalidate_entity_cache(&state),
+    }
+    result.map(|(_, revisions)| revisions)
+}
+
 // Löscht eine Szene samt ihren Beats und Notizen.
 #[tauri::command]
 fn delete_scene(state: State<'_, AppState>, path: String, scene_id: String) -> Result<(), WriteError> {
@@ -2048,6 +2061,7 @@ pub fn run() {
             delete_scene,
             rename_scene,
             split_scene,
+            replace_scene_texts,
             list_images,
             resolve_image,
             copy_image_to_story,

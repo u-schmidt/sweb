@@ -273,6 +273,10 @@ export class EditorDraftStore {
     this.drafts.delete(key);
     for (const listener of this.listeners) listener();
   }
+  /** The draft of a key, if one has been opened. */
+  peek(path: string, entityKey: string): EditorDraft | undefined {
+    return this.drafts.get(editorDraftKey(path, entityKey));
+  }
   open(path: string, entityKey: string, initialBody: string, initialRevision: string | null = null): EditorDraft {
     const key = editorDraftKey(path, entityKey);
     let draft = this.drafts.get(key);

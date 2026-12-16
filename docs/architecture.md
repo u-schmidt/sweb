@@ -60,7 +60,7 @@ Entity types are story, scene, scene beats, scene notes, character, location, ch
 
 Beats and notes name their scene in `scene:` and have no ID or title. Their file exists only while it holds text: the first text creates it, emptying it removes it. Renaming and deleting a scene carry them along. Splitting a scene copies the beats to the new one, while notes and summary stay with the original.
 
-An inline beat is a line of its own in the scene's text: `%% @Name: text %%`, where `@Name:` is optional and states the focus from there on. Only the UI interprets it. Manuscript, preview and word counts use the text without these lines (`proseOf`), while the full text search covers them. The backend treats them as ordinary text, so drafts, conflicts and splits need no special case.
+An inline beat is a line of its own in the scene's text: `%% @Name: text %%`, where `@Name:` is optional and states the focus from there on. Only the UI interprets it. Manuscript, preview and word counts use the text without these lines (`proseOf`), while the full text search covers them. Moving passages between neighbouring scenes (`ui/src/lib/passageMove.ts`) computes both new texts in the UI and writes them with `replace_scene_texts`, which checks both revisions and writes nothing unless both files are as read. The backend treats them as ordinary text, so drafts, conflicts and splits need no special case.
 
 ### Earlier scene format
 
@@ -114,6 +114,7 @@ Every save goes through `persistence.rs`, and one process-wide lock serializes t
 | Text | `update_entity_body` | Body only, frontmatter stays byte for byte | Mandatory expected revision, empty for beats or notes without a file |
 | Metadata | `update_entity` without body | Changed fields only, body stays byte for byte | Field-wise against the entity the UI read; file must not change between read and write |
 | Metadata batch | `update_entities_batch` | Changed fields of several files | Field-wise per entry; every file is checked before and during the batch |
+| Scene texts | `replace_scene_texts` | Bodies of several scenes, frontmatter stays byte for byte | Mandatory expected revision per scene; nothing is written unless all match |
 | Creation | `create_*` commands | New files | Exclusive creation, never overwrites |
 
 `update_entity` also accepts a body, which is used only to initialize an entity promoted from the glossary.

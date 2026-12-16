@@ -1644,6 +1644,42 @@ pub fn split_scene(
     Ok(touched)
 }
 
+/// The new text of a scene, for `replace_scene_texts`.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SceneText {
+    pub scene: String,
+    // The revision of the file as the UI read it.
+    pub expected_revision: String,
+    pub body: String,
+}
+
+/// Replaces the texts of several scenes together, as when a passage moves to the
+/// neighbouring scene. Every file must still be as the UI read it, otherwise nothing
+/// is written. Metadata stay byte for byte. Returns the new revisions in order.
+pub fn replace_scene_texts(root: &Path, texts: &[SceneText]) -> Result<(Vec<PathBuf>, Vec<String>), WriteError> {
+    let loaded = parser::load_entities(root);
+    let mut updates: Vec<persistence::BatchWrite> = Vec::with_capacity(texts.len());
+    for text in texts {
+        if texts.iter().filter(|other| other.scene == text.scene).count() > 1 {
+            return Err(WriteError::DuplicateBatchEntry { id: text.scene.clone() });
+        }
+        let entry = unique_of_type(&loaded, &text.scene, "scene")?;
+        let original = read_text(&entry.path)?;
+        if crate::revision::content_revision(original.as_bytes()) != text.expected_revision {
+            return Err(WriteError::FileChanged { path: entry.path.display().to_string() });
+        }
+        let offset = parser::body_offset(&original).ok_or_else(|| WriteError::InvalidFrontmatter { path: entry.path.display().to_string() })?;
+        let prefix = &original[..offset];
+        let separator = if prefix.ends_with('\n') { "" } else if prefix.contains("\r\n") { "\r\n" } else { "\n" };
+        let content = format!("{prefix}{separator}{}", text.body);
+        updates.push(persistence::BatchWrite { path: entry.path.clone(), original, content });
+    }
+    persistence::write_batch(&updates)?;
+    let revisions = updates.iter().map(|update| crate::revision::content_revision(update.content.as_bytes())).collect();
+    Ok((updates.into_iter().map(|update| update.path).collect(), revisions))
+}
+
 fn read_text(path: &Path) -> Result<String, WriteError> {
     std::fs::read_to_string(path).map_err(|e| WriteError::io(path, e))
 }
@@ -2780,6 +2816,30 @@ mod tests {
         std::fs::write(dir.join("scene-danach.md"), "---\ntype: scene\nid: scene-danach\ntitle: Danach\ntimeline-after: scene-gross\n---\n").unwrap();
         std::fs::write(dir.join("k1.md"), "---\ntype: chapter\nid: k1\ntitle: K1\norder:\n- scene-gross\n- scene-danach\n---\n").unwrap();
         dir
+    }
+
+    #[test]
+    fn replace_scene_texts_schreibt_beide_texte_oder_keinen() {
+        let dir = split_story("replace-texts");
+        let read = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap();
+        let revision = |file: &str| crate::revision::content_revision(read(file).as_bytes());
+        let (gross, danach) = (read("scene-gross.md"), read("scene-danach.md"));
+        let text = |scene: &str, expected_revision: String, body: &str| SceneText { scene: scene.into(), expected_revision, body: body.into() };
+
+        let stale = [text("scene-gross", revision("scene-gross.md"), "Eins.\n"), text("scene-danach", "alt".into(), "Zwei.\n")];
+        assert!(matches!(replace_scene_texts(&dir, &stale), Err(WriteError::FileChanged { .. })));
+        assert_eq!((read("scene-gross.md"), read("scene-danach.md")), (gross.clone(), danach.clone()));
+
+        let twice = [text("scene-gross", revision("scene-gross.md"), "A"), text("scene-gross", revision("scene-gross.md"), "B")];
+        assert!(matches!(replace_scene_texts(&dir, &twice), Err(WriteError::DuplicateBatchEntry { .. })));
+
+        let texts = [text("scene-gross", revision("scene-gross.md"), "Eins.\n"), text("scene-danach", revision("scene-danach.md"), "Zwei.\n")];
+        let (_, revisions) = replace_scene_texts(&dir, &texts).unwrap();
+        assert_eq!(revisions, vec![revision("scene-gross.md"), revision("scene-danach.md")]);
+        assert!(read("scene-gross.md").ends_with("---\nEins.\n"));
+        assert_eq!(read("scene-danach.md"), format!("{danach}Zwei.\n"));
+        assert_eq!(read("scene-gross.md").split("\n---\n").next(), gross.split("\n---\n").next(), "the metadata stay as they were");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     fn split_revision(dir: &Path) -> String {

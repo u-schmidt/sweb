@@ -40,7 +40,7 @@ import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from ".
 import SceneTextEditor from "./SceneTextEditor";
 import { useSceneContextRailTabs } from "./SceneContextRail";
 import SceneFieldTab from "./SceneFieldTab";
-import SceneFlowTab, { createCursorPlace } from "./SceneFlowTab";
+import SceneFlowTab, { createCursorPlace, type SceneTextChange } from "./SceneFlowTab";
 import EntityOverview from "./EntityOverview";
 import ChapterReading from "./ChapterReading";
 import ReadingSearch, { type ReadingSearchHandle } from "./ReadingSearch";
@@ -333,6 +333,34 @@ function BoundEditorView({
     // Later than the editor's own return to the last place (two frames).
     afterPaint(() => afterPaint(() => editorRef.current?.showLine(line)));
   };
+  // Saves everything, makes a checkpoint and writes the new texts of several scenes
+  // in one go (see SceneFlowTab).
+  const changeTextsRef = useRef<SceneTextChange>(async () => null);
+  changeTextsRef.current = async (ids, change, checkpoint) => {
+    if (!await editorDraftStore.flushStory(storyPath)) throw new Error(t("flow.moveUnsaved"));
+    const current = ids.map((id) => {
+      const open = editorDraftStore.peek(storyPath, id);
+      if (!open) return { id, body: bodies[id] ?? "", revision: revisions[id] ?? null };
+      const { body } = open.snapshot();
+      return { id, body, revision: open.savedRevisionFor(body) };
+    });
+    if (current.some((text) => !text.revision)) throw new Error(t("flow.moveUnsaved"));
+    const earlier = Object.fromEntries(current.map((text) => [text.id, text.body]));
+    const texts = change(earlier);
+    if (!texts) return null;
+    if (checkpoint) {
+      try { await invoke("git_checkpoint", { path: storyPath, message: checkpoint }); }
+      catch (e) { throw new Error(t("flow.moveCheckpointFailed", { detail: String(e) })); }
+    }
+    try {
+      await invoke("replace_scene_texts", { path: storyPath, texts: current.map((text) => ({ scene: text.id, expectedRevision: text.revision, body: texts[text.id] })) });
+    } catch (e) {
+      if (e instanceof CommandError && e.failure.code === "file_changed") throw new Error(t("flow.moveChanged"));
+      throw e;
+    }
+    await onReload();
+    return earlier;
+  };
   const onWriteRef = useRef(onWrite);
   onWriteRef.current = onWrite;
   const neighbours = useMemo(() => scene ? sceneNeighbours(entities, scene.id) : {}, [entities, scene]);
@@ -342,7 +370,8 @@ function BoundEditorView({
         ...railTabs,
         { id: "flow", label: t("flow.label"), icon: Rows3, render: () => (
           <SceneFlowTab key={scene.id} scene={scene} {...neighbours} draft={draft} bodies={bodies} characters={characters} colors={colors}
-            cursor={cursor} onShowLine={(line) => showLineRef.current(line)} onOpenScene={(id) => onWriteRef.current?.(id)} />
+            cursor={cursor} onShowLine={(line) => showLineRef.current(line)} onOpenScene={(id) => onWriteRef.current?.(id)}
+            onChangeTexts={(ids, change, checkpoint) => changeTextsRef.current(ids, change, checkpoint)} />
         ) },
         { id: "beats", label: t("editor.beats"), icon: ListOrdered, render: () => <SceneFieldTab key="beats" field="beats" draft={beatsDraft} frontmatterLines={beatsLines} /> },
         { id: "notes", label: t("editor.notes"), icon: StickyNote, render: () => <SceneFieldTab key="notes" field="notes" draft={notesDraft} frontmatterLines={notesLines} /> },

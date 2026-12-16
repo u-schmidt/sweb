@@ -361,7 +361,20 @@
     "empty": "Noch kein Text.",
     "unwritten": "offen",
     "hint": "Kursiv stehen die ersten Wörter eines Abschnitts. Mit „Beat“ über dem Text schreibst du dazu, was dort passiert.",
-    "noChapter": "Die Szene hat kein Kapitel, deshalb gibt es hier keine Szene davor und danach."
+    "noChapter": "Die Szene hat kein Kapitel, deshalb gibt es hier keine Szene davor und danach.",
+    "moveUpOne": "Ans Ende von „{{scene}}“ verschieben",
+    "moveUp": "Die ersten {{count}} Abschnitte ({{words}} Wörter) ans Ende von „{{scene}}“ verschieben",
+    "moveDownOne": "An den Anfang von „{{scene}}“ verschieben",
+    "moveDown": "Die letzten {{count}} Abschnitte ab hier ({{words}} Wörter) an den Anfang von „{{scene}}“ verschieben",
+    "moved_one": "Ein Abschnitt ist jetzt in „{{scene}}“.",
+    "moved_other": "{{count}} Abschnitte sind jetzt in „{{scene}}“.",
+    "undo": "Rückgängig",
+    "dismiss": "Hinweis schließen",
+    "checkpoint": "Vor dem Verschieben von Text zwischen „{{from}}“ und „{{to}}“",
+    "moveUnsaved": "Es gibt ungespeicherten Text. Speichere ihn zuerst, dann verschiebe den Abschnitt.",
+    "moveChanged": "Der Text hat sich gerade geändert. Es wurde nichts verschoben; versuche es noch einmal.",
+    "moveCheckpointFailed": "Der Sicherungspunkt konnte nicht angelegt werden, deshalb wurde nichts verschoben: {{detail}}",
+    "undoChanged": "Seit dem Verschieben hat sich der Text geändert. Rückgängig geht jetzt nur noch über den Verlauf."
   },
   "confirm": {
     "deleteQuestion": "Wirklich löschen?",

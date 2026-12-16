@@ -24,6 +24,8 @@ You can also put beats into the text itself. Click **Beat** above the text, or p
 
 **Flow** in the side panel lists the scene's passages with their focus and length, between those of the scene before and the scene after. Passages without a beat appear with their first words, and a beat without text below it is marked as open. Click a passage of the open scene to go there, or a neighbouring scene's title to open that scene.
 
+Point at a passage in **Flow** to move it over the border to the neighbouring scene, also into another chapter. The arrow up moves it to the end of the scene before, the arrow down to the start of the scene after. Further inside a scene, the arrow takes every passage up to the border with it and shows how many. Sweb saves first, creates a checkpoint, and puts a divider at the seam. Each passage keeps its focus, even where the other scene starts with another person. **Undo** in the notice takes the last move back as long as neither text has changed since.
+
 Click a chapter's name in the outline to read its scenes one after another. A scene's title there opens the scene for writing, and the back button returns to the chapter. Its images, status, description, and scene list are under **Overview**. Scenes and chapters each remember the tab you used last, so you can go through the outline without switching again.
 
 Use **Context** in the side panel for a scene's short summary and links to its characters, location, and event. The summary describes the scene itself. You can edit it there or under **Overview**.

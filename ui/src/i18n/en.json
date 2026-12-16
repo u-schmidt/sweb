@@ -361,7 +361,20 @@
     "empty": "No text yet.",
     "unwritten": "open",
     "hint": "The first words of a passage are in italics. Use “Beat” above the text to note what happens there.",
-    "noChapter": "This scene has no chapter, so there is no scene before or after it here."
+    "noChapter": "This scene has no chapter, so there is no scene before or after it here.",
+    "moveUpOne": "Move to the end of “{{scene}}”",
+    "moveUp": "Move the first {{count}} passages ({{words}} words) to the end of “{{scene}}”",
+    "moveDownOne": "Move to the start of “{{scene}}”",
+    "moveDown": "Move the last {{count}} passages from here ({{words}} words) to the start of “{{scene}}”",
+    "moved_one": "One passage is now in “{{scene}}”.",
+    "moved_other": "{{count}} passages are now in “{{scene}}”.",
+    "undo": "Undo",
+    "dismiss": "Close notice",
+    "checkpoint": "Before moving text between “{{from}}” and “{{to}}”",
+    "moveUnsaved": "There is unsaved text. Save it first, then move the passage.",
+    "moveChanged": "The text has just changed. Nothing was moved; please try again.",
+    "moveCheckpointFailed": "The checkpoint could not be created, so nothing was moved: {{detail}}",
+    "undoChanged": "The text has changed since the move. It can now only be undone from History."
   },
   "confirm": {
     "deleteQuestion": "Delete this item?",

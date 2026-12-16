@@ -144,7 +144,7 @@ const inOldFormat = () => entities.some((e) => e.type === "scene-version");
 // Spiegelt ensure_writable: im früheren Format lehnt jeder schreibende Command ab.
 const WRITE_COMMANDS = new Set([
   "update_entity_body", "update_entity", "update_entities_batch", "create_entity", "create_chapter", "delete_entity",
-  "create_document", "create_scene", "delete_scene", "rename_scene", "split_scene", "create_event", "update_event", "delete_event",
+  "create_document", "create_scene", "delete_scene", "rename_scene", "split_scene", "replace_scene_texts", "create_event", "update_event", "delete_event",
 ]);
 
 function nowTs(): string {
@@ -1163,6 +1163,14 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
         if (isSideText(e)) e.scene = newId;
       }
       return null;
+    }
+
+    case "replace_scene_texts": {
+      const texts = args.texts as { scene: string; expectedRevision: string; body: string }[];
+      const scenes = texts.map((text) => requireEntity(text.scene, "scene"));
+      if (scenes.some((scene, i) => mockRevision(scene) !== texts[i].expectedRevision)) throw { code: "file_changed" };
+      texts.forEach((text) => { bodies[text.scene] = text.body; modifiedAt[text.scene] = nowTs(); });
+      return scenes.map(mockRevision);
     }
 
     case "split_scene": {
