@@ -15,7 +15,7 @@ function load(file, deps = {}) {
 const plain = value => JSON.parse(JSON.stringify(value));
 const sceneText = load('sceneText.ts');
 const beats = load('inlineBeats.ts', { './sceneText': sceneText });
-const { beatLines, beatRemoval } = load('beatLines.ts', { '@codemirror/state': state, '@codemirror/view': require('@codemirror/view'), './inlineBeats': beats });
+const { beatLines, beatRemoval, beatInsertion } = load('beatLines.ts', { '@codemirror/state': state, '@codemirror/view': require('@codemirror/view'), './inlineBeats': beats });
 const manuscript = load('manuscriptChapter.ts', { './sceneText': sceneText, './inlineBeats': beats });
 const { sceneNeighbours } = load('sceneNeighbours.ts', { './manuscriptChapter': manuscript });
 const characters = [
@@ -144,4 +144,18 @@ test('removing a beat leaves the text around it as it was', () => {
   assert.equal(removed('%% Erst %%\n%% Plan %%\nZwei.', 2), '%% Erst %%\nZwei.', 'below another beat no empty line appears');
   assert.equal(removed('Eins.\n\n%% Plan %%', 3), 'Eins.\n');
   assert.equal(beatRemoval(state.Text.of(['Eins.']), 1), null);
+});
+
+test('a new beat goes above its paragraph and keeps the empty line before it', () => {
+  const inserted = (text, pos) => {
+    const doc = state.Text.of(text.split('\n'));
+    const { from, to, insert, cursor } = beatInsertion(doc, pos);
+    const result = doc.replace(from, to, state.Text.of(insert.split('\n'))).toString();
+    return result.slice(0, cursor) + '|' + result.slice(cursor);
+  };
+  assert.equal(inserted('Eins.\n\nZwei.', 6), 'Eins.\n\n%% | %%\nZwei.', 'on the empty line between paragraphs');
+  assert.equal(inserted('Eins.\n\nZwei.', 8), 'Eins.\n\n%% | %%\nZwei.', 'in a paragraph');
+  assert.equal(inserted('\nZwei.', 0), '%% | %%\nZwei.', 'on an empty first line');
+  assert.equal(inserted('Eins.\n', 6), 'Eins.\n\n%% | %%', 'on the empty line at the end');
+  assert.equal(inserted('%% Plan %%\nZwei.', 3), '%% Plan %%\n%% | %%\nZwei.', 'below a beat');
 });

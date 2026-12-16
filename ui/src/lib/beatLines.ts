@@ -247,18 +247,23 @@ const keepCursorInText = (hidden: boolean) => EditorState.transactionFilter.of((
 
 const EMPTY_BEAT = `${beatPrefix(null)} %%`;
 
-/** Starts a beat above the cursor's paragraph, or below the beat it is in. */
+/** Where a new beat goes for the cursor at `pos`, and where the cursor then stands
+ *  in it: above the cursor's paragraph, or below the beat or divider it is in. On
+ *  an empty line after text the empty line stays, and the beat comes below it,
+ *  directly above the next paragraph. */
+export function beatInsertion(doc: Text, pos: number): { from: number; to: number; insert: string; cursor: number } {
+  const line = doc.lineAt(pos);
+  const blank = !line.text.trim();
+  const afterText = blank && line.number > 1 && !!doc.line(line.number - 1).text.trim();
+  const below = afterText || !!parseBeat(line.text) || /^\s*-{3,}\s*$/.test(line.text);
+  if (below) return { from: line.to, to: line.to, insert: `\n${EMPTY_BEAT}`, cursor: line.to + 1 + beatPrefix(null).length };
+  if (blank) return { from: line.from, to: line.to, insert: EMPTY_BEAT, cursor: line.from + beatPrefix(null).length };
+  return { from: line.from, to: line.from, insert: `${EMPTY_BEAT}\n`, cursor: line.from + beatPrefix(null).length };
+}
+
 export function insertBeat(view: EditorView) {
-  const { doc, selection } = view.state;
-  const line = doc.lineAt(selection.main.head);
-  const below = !!parseBeat(line.text) || /^\s*-{3,}\s*$/.test(line.text);
-  const at = below ? line.to : line.from;
-  const insert = below ? `\n${EMPTY_BEAT}` : line.text.trim() ? `${EMPTY_BEAT}\n` : EMPTY_BEAT;
-  view.dispatch({
-    changes: { from: at, to: below || line.text.trim() ? at : line.to, insert },
-    selection: EditorSelection.cursor(at + (below ? 1 : 0) + beatPrefix(null).length),
-    scrollIntoView: true,
-  });
+  const { from, to, insert, cursor } = beatInsertion(view.state.doc, view.state.selection.main.head);
+  view.dispatch({ changes: { from, to, insert }, selection: EditorSelection.cursor(cursor), scrollIntoView: true });
   view.focus();
 }
 
