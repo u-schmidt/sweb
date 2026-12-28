@@ -18,6 +18,8 @@ import { Compartment, EditorState, RangeSetBuilder } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, lineNumbers, placeholder as placeholderExt, scrollPastEnd, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import type { LocalSearchState } from "../lib/textSearch";
 import { beatLines, insertBeat, type BeatConfig } from "../lib/beatLines";
+import { onShowRequest, takeShowRequest, usePlace } from "../lib/readAloud";
+import { isReadingVisible, markReading, readingLine, scrollToReading } from "../lib/readingLine";
 import { splitMarkers } from "../lib/sceneSplit";
 import { useTranslation } from "react-i18next";
 import { codeMirrorPhrases } from "../i18n/codeMirror";
@@ -88,6 +90,8 @@ interface Props {
   // Only for a scene's text: shows the beats in it as lines of their own kind
   // (see lib/beatLines). Keep the object stable; a new one rebuilds them.
   beats?: BeatConfig;
+  // The scene whose text this is: marks the paragraph being read aloud.
+  readingScene?: string;
 }
 
 const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function CodeMirrorEditor({
@@ -107,6 +111,7 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
   firstLineOffset = 0,
   onSplitMarker,
   beats,
+  readingScene,
 }, ref) {
   const { t, i18n } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -217,6 +222,7 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
           t("editor.splitHereTip"),
         )] : []),
         beatsCompartmentRef.current.of(beats ? beatLines(beats) : []),
+        readingLine,
         ...(placeholder ? [placeholderExt(placeholder)] : []),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
@@ -415,6 +421,36 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
       break;
     }
   }, [localSearch]);
+
+  // Follows the reading as long as the paragraph before was in sight.
+  const place = usePlace(readingScene);
+  const settledRef = useRef(false);
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const follow = isReadingVisible(view);
+    markReading(view, place);
+    if (!place) {
+      settledRef.current = true;
+      return;
+    }
+    if (follow) scrollToReading(view);
+    const showRequested = () => {
+      if (viewRef.current === view && takeShowRequest()) scrollToReading(view);
+    };
+    let frame = 0;
+    if (settledRef.current) showRequested();
+    else {
+      // Later than the return to the last place on mount (two frames).
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => {
+          frame = requestAnimationFrame(() => { settledRef.current = true; showRequested(); });
+        });
+      });
+    }
+    const stop = onShowRequest(place, showRequested);
+    return () => { cancelAnimationFrame(frame); stop(); };
+  }, [place]);
 
   return <div ref={containerRef} className={className} />;
 });

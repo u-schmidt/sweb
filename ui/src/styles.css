@@ -149,3 +149,13 @@ html, body {
 .font-editor {
   font-family: var(--editor-font, ui-monospace, SFMono-Regular, Menlo, monospace);
 }
+
+/* The paragraph being read aloud, in the preview and in the editor. The colour
+   lies over any surface; the shadow widens it without moving the text. */
+[data-reading] {
+  background-color: color-mix(in srgb, #3b82f6 18%, transparent);
+}
+p[data-reading], li[data-reading] {
+  border-radius: 2px;
+  box-shadow: 0 0 0 4px color-mix(in srgb, #3b82f6 18%, transparent);
+}

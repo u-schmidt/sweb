@@ -5,10 +5,10 @@
 
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { renderMarkdown } from "../lib/markdown";
 import { buildManuscript, resolveChapterScenes } from "../lib/manuscriptChapter";
 import type { Entity } from "../types";
 import { ReadAloudButton } from "./ReadAloud";
+import ReadingProse from "./ReadingProse";
 
 // The scene opened from here last, to return to once.
 let returnTo: { chapterId: string; sceneId: string } | null = null;
@@ -36,7 +36,7 @@ export default function ChapterReading({ chapter, entities, bodies, onWrite }: {
 
   if (rows.length === 0) return <p className="text-ink-faint">{t("overview.noScenes")}</p>;
   const words = rows.reduce((sum, row) => sum + row.words, 0);
-  const sectionsFrom = (index: number) => rows.slice(index).map(({ scene, prose }) => ({ label: scene.title, text: prose }));
+  const sectionsFrom = (index: number) => rows.slice(index).map(({ scene, prose }) => ({ label: scene.title, text: prose, scene: scene.id }));
   return (
     <div ref={root}>
       <div className="flex items-baseline justify-between gap-3">
@@ -67,7 +67,7 @@ export default function ChapterReading({ chapter, entities, bodies, onWrite }: {
               <ReadAloudButton what={`chapter:${chapter.id}:${scene.id}`} label={t("readAloud.fromHere")} title={t("readAloud.fromHereTip")} sections={() => sectionsFrom(index)} />
             )}
           </div>
-          {prose ? <div data-search-field="prose">{renderMarkdown(prose)}</div> : <p className="text-ink-faint">{t("overview.noText")}</p>}
+          {prose ? <ReadingProse scene={scene.id} text={prose} /> : <p className="text-ink-faint">{t("overview.noText")}</p>}
         </section>
       ))}
     </div>

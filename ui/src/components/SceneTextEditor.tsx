@@ -27,6 +27,8 @@ interface Props {
   beats?: BeatConfig;
   onInsertBeat?: () => void;
   onToggleBeats?: () => void;
+  // Marks what is being read aloud of this scene.
+  sceneId?: string;
   // A further action, first in the row.
   children?: ReactNode;
 }
@@ -49,6 +51,7 @@ export default function SceneTextEditor({
   beats,
   onInsertBeat,
   onToggleBeats,
+  sceneId,
   children,
 }: Props) {
   const { t } = useTranslation();
@@ -91,6 +94,7 @@ export default function SceneTextEditor({
           firstLineOffset={firstLineOffset}
           onSplitMarker={onSplitMarker}
           beats={beats}
+          readingScene={sceneId}
         />
       </div>
     </div>

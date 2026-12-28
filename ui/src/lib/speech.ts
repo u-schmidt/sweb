@@ -4,17 +4,32 @@
 
 import { parseBeat } from "./inlineBeats";
 
+/** A paragraph of a scene, found by its words rather than its position: the text
+ *  with its beats, the one without them and one edited meanwhile all have it. */
+export interface Place {
+  scene: string;
+  text: string;
+  // How many paragraphs with the same words come before it.
+  nth: number;
+}
+
 export interface Piece {
   text: string;
   // Silence after it, in seconds.
   pause: number;
   // The text it belongs to, as shown while it is read.
   label: string;
+  place: Place | null;
 }
 
 export interface Section {
   label: string;
   text: string;
+  // The scene the text is of, so that its views can show what is being read.
+  scene?: string;
+  // Only this part of the text is read.
+  from?: number;
+  to?: number;
 }
 
 const WITHIN_PARAGRAPH = 0.2;
@@ -65,37 +80,50 @@ function parts(text: string, first: number): string[] {
 export function pieces(sections: Section[]): Piece[] {
   const out: Piece[] = [];
   const breakHere = () => { if (out.length) out[out.length - 1].pause = DIVIDER; };
-  for (const { label, text } of sections) {
+  for (const { label, text, scene, from = 0, to = text.length } of sections) {
     breakHere();
-    for (const line of text.split(/\r?\n/)) {
+    const seen = new Map<string, number>();
+    let start = 0;
+    for (const line of text.split("\n")) {
+      const begin = start;
+      start += line.length + 1;
+      const whole = line.trim();
+      const nth = seen.get(whole) ?? 0;
+      seen.set(whole, nth + 1);
+      if (begin + line.length < from || begin >= to || parseBeat(line)) continue;
       if (isDivider(line)) {
         breakHere();
         continue;
       }
-      if (parseBeat(line)) continue;
-      const heard = plain(line);
+      const heard = plain(line.slice(Math.max(0, from - begin), to - begin));
       if (!/[\p{L}\p{N}]/u.test(heard)) continue;
+      const place = scene === undefined ? null : { scene, text: whole, nth };
       const cut = parts(heard, out.length ? MOST : FIRST);
-      cut.forEach((part, i) => out.push({ text: part, pause: i < cut.length - 1 ? WITHIN_PARAGRAPH : PARAGRAPH, label }));
+      cut.forEach((part, i) => out.push({ text: part, pause: i < cut.length - 1 ? WITHIN_PARAGRAPH : PARAGRAPH, label, place }));
     }
   }
   return out;
 }
 
+/** The line of `text` (0-based) that `place` means, or -1 where it is gone. */
+export function placeLine(text: string, place: Place): number {
+  let seen = 0;
+  return text.split("\n").findIndex((line) => line.trim() === place.text && seen++ === place.nth);
+}
+
 /** What to read of a text being written: the selection, else from the sentence at
  *  the cursor on, else (cursor at the end) all of it. */
-export function textToRead(text: string, selection: { anchor: number; head: number } | undefined): string {
-  if (!selection) return text;
-  // Part of a beat would no longer look like one, so beats go first; offsets stay.
-  const prose = text.split("\n").map((line) => (parseBeat(line) ? " ".repeat(line.length) : line)).join("\n");
+export function rangeToRead(text: string, selection: { anchor: number; head: number } | undefined): { from: number; to: number } {
+  const all = { from: 0, to: text.length };
+  if (!selection) return all;
   const from = Math.min(selection.anchor, selection.head);
   const to = Math.max(selection.anchor, selection.head);
-  if (from !== to) return prose.slice(from, to);
-  if (!prose.slice(from).trim()) return prose;
-  const line = prose.lastIndexOf("\n", from - 1) + 1;
+  if (from !== to) return { from, to };
+  if (!text.slice(from).trim()) return all;
+  const line = text.lastIndexOf("\n", from - 1) + 1;
   let start = line;
-  for (const end of prose.slice(line, from).matchAll(/[.!?…]+["“”«»‹›’')]*\s+/g)) start = line + end.index + end[0].length;
-  return prose.slice(start);
+  for (const end of text.slice(line, from).matchAll(/[.!?…]+["“”«»‹›’')]*\s+/g)) start = line + end.index + end[0].length;
+  return { from: start, to: text.length };
 }
 
 /** The sound with `pause` seconds of silence at its end, however much it came with,
@@ -151,6 +179,8 @@ export interface Reading {
   // What is being read, as its starter named it; null when nothing is.
   what: string | null;
   label: string;
+  // The paragraph being read; the same object for all its pieces.
+  place: Place | null;
   // Seconds from the beginning, and all of them; guessed until `exact`.
   at: number;
   total: number;
@@ -162,7 +192,7 @@ export interface Reading {
   problem: Problem | null;
 }
 
-const IDLE: Reading = { what: null, label: "", at: 0, total: 0, exact: false, waiting: false, paused: false, problem: null };
+const IDLE: Reading = { what: null, label: "", place: null, at: 0, total: 0, exact: false, waiting: false, paused: false, problem: null };
 
 // Seconds a character takes, until the voice has shown its own pace.
 const PACE = 0.065;
@@ -282,7 +312,7 @@ export class Reader {
       for (const kept of [...this.sounds.keys()]) {
         if (kept < i - BEHIND || (kept > i + 1 && this.begins(kept) - this.begins(i) > 2 * AHEAD)) this.sounds.delete(kept);
       }
-      this.set({ label: this.list[i].label });
+      this.set({ label: this.list[i].label, place: this.list[i].place });
       void this.fill();
       if (!this.sounds.has(i)) {
         this.set({ waiting: true });

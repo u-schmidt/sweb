@@ -1053,6 +1053,7 @@
     "pause": "Pause",
     "resume": "Continue reading",
     "position": "Reading position",
+    "show": "Show what is being read",
     "jump": "Click to jump here",
     "about": "{{at}} / about {{total}}",
     "empty": "There is nothing to read here.",

@@ -25,7 +25,7 @@ function load(file, deps = {}) {
   return exports;
 }
 const beats = load('inlineBeats.ts', { './sceneText': load('sceneText.ts') });
-const { plain, pieces, textToRead, shapeWav, clock, Reader } = load('speech.ts', { './inlineBeats': beats });
+const { plain, pieces, rangeToRead, placeLine, shapeWav, clock, Reader } = load('speech.ts', { './inlineBeats': beats });
 const read = text => [...pieces([{ label: 'A', text }])];
 const texts = text => read(text).map(piece => piece.text);
 const settle = () => new Promise(done => setTimeout(done, 5));
@@ -74,13 +74,29 @@ test('a long paragraph is cut after sentences, the first part short, nothing los
 
 test('reads the selection, else from the sentence at the cursor, else all', () => {
   const text = '%% Plan %%\nEins kam. Zwei ging.\nDrei blieb.';
-  const at = (anchor, head = anchor) => textToRead(text, { anchor, head }).trim();
+  const at = (anchor, head = anchor) => [...pieces([{ label: 'A', text, ...rangeToRead(text, { anchor, head }) }])].map(p => p.text).join('\n');
   assert.equal(at(text.indexOf('ging')), 'Zwei ging.\nDrei blieb.');
   assert.equal(at(text.indexOf('blieb')), 'Drei blieb.');
   assert.equal(at(text.length), 'Eins kam. Zwei ging.\nDrei blieb.');
   assert.equal(at(5, text.indexOf(' Zwei')), 'Eins kam.');
   assert.equal(at(3, 6), '');
-  assert.equal(textToRead(text, undefined), text);
+  assert.equal(rangeToRead(text, undefined).to, text.length);
+});
+
+test('a paragraph is found again with or without beats, and after edits elsewhere', () => {
+  const text = '%% @Mara: Plan %%\nJa.\n\nNein, *nie*.\nJa.\r\n%% Mehr %%\nEnde.';
+  const found = [...pieces([{ label: 'A', scene: 's', text }])];
+  assert.deepEqual(found.map(p => placeLine(text, p.place)), [1, 3, 4, 6]);
+  const prose = beats.proseOf(text);
+  assert.deepEqual(found.map(p => placeLine(prose, p.place)), [0, 2, 3, 4]);
+  assert.equal(placeLine(`Neu davor.\n${prose}`, found[2].place), 4);
+  assert.equal(placeLine(prose.replace('Ende', 'Schluss'), found[3].place), -1);
+  // Read from the middle of a paragraph on, it is still that paragraph.
+  const from = text.lastIndexOf('Ja.') + 1;
+  assert.equal(placeLine(text, pieces([{ label: 'A', scene: 's', text, from }])[0].place), 4);
+  const long = [...pieces([{ label: 'A', scene: 's', text: 'Ein Satz. '.repeat(100) }])];
+  assert.ok(long.length > 1 && long.every(p => p.place === long[0].place));
+  assert.equal(pieces([{ label: 'A', text: 'Eins.' }])[0].place, null);
 });
 
 test('silence at the end is set to the pause, and sizes are written in', () => {

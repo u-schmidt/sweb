@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
 import { invoke } from "../runtime/tauri";
 import type { Settings, SpeechSettings } from "../types";
 import { SETTINGS_SAVED_EVENT } from "./settingsEvents";
-import { Reader, type Speak } from "./speech";
+import { Reader, type Place, type Speak } from "./speech";
 
 export const DEFAULT_SPEECH: SpeechSettings = {
   source: "service",
@@ -23,6 +23,40 @@ export const reader = new Reader(speakWith());
 
 export function useReading() {
   return useSyncExternalStore(reader.subscribe, reader.snapshot);
+}
+
+/** The paragraph of `scene` being read, if any. */
+export function usePlace(scene: string | undefined): Place | null {
+  return useSyncExternalStore(reader.subscribe, () => {
+    const { place } = reader.snapshot();
+    return place && place.scene === scene ? place : null;
+  });
+}
+
+// Someone asked to see the paragraph being read. The view that has it takes the
+// request; one opened for it does so once it is there.
+let showRequested = false;
+const showListeners = new Set<() => void>();
+
+/** Whether an open view showed it. */
+export function requestShow(): boolean {
+  showRequested = true;
+  showListeners.forEach((listener) => listener());
+  return !showRequested;
+}
+
+export function takeShowRequest(): boolean {
+  const requested = showRequested;
+  showRequested = false;
+  return requested;
+}
+
+/** Listens while `place` is being read. After a jump the view still has the old place
+ *  for a moment; the request then waits for the new one. */
+export function onShowRequest(place: Place, show: () => void): () => void {
+  const listener = () => { if (reader.snapshot().place === place) show(); };
+  showListeners.add(listener);
+  return () => { showListeners.delete(listener); };
 }
 
 let enabled = false;

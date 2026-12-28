@@ -24,7 +24,7 @@ const resolution = load('lib/editorEntity.ts');
 const sceneText = load('lib/sceneText.ts');
 const inlineBeats = load('lib/inlineBeats.ts', { './sceneText': sceneText });
 const beatDependencies = {
-  './ReadAloud': { ReadAloudButton: 'ReadAloudButton' }, '../lib/speech': load('lib/speech.ts', { './inlineBeats': inlineBeats }),
+  './ReadAloud': { ReadAloudButton: 'ReadAloudButton' }, './ReadingProse': { default: 'ReadingProse' }, '../lib/speech': load('lib/speech.ts', { './inlineBeats': inlineBeats }),
   '../lib/inlineBeats': inlineBeats, '../lib/beatLines': { PLAIN_BEATS: {} }, '../lib/characterColors': { useCharacterColors: () => new Map() },
   '../lib/sceneNeighbours': { sceneNeighbours: () => ({}) }, '../lib/sceneSplit': load('lib/sceneSplit.ts', { './sceneText': sceneText, './inlineBeats': inlineBeats }),
   './SceneFlowTab': { default: 'SceneFlowTab', createCursorPlace: () => ({ get: () => 0, set: () => {}, subscribe: () => () => {} }) },

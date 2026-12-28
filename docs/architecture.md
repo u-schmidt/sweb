@@ -214,6 +214,8 @@ Images live in an external pool folder chosen in the settings. Entities store sh
 
 `ui/src/lib/speech.ts` cuts a text into pieces that never cross a paragraph and asks the backend for each through the `speak` command, which returns WAV. The first piece is short, so that reading starts soon. About a minute is prepared ahead and older pieces are dropped, so a long chapter does not stay in memory; the total time is therefore an estimate until every piece has been spoken. Voices end with silence of varying length, which is replaced by a fixed pause.
 
+The paragraph being read is identified by its words and by how many equal paragraphs come before it, not by its position. The editor, which has the beats, and the preview, which does not, thus find the same one, also after edits elsewhere; a paragraph changed while it is read loses its mark. A view scrolls along only while the previous paragraph was in sight.
+
 The reader lives outside the views and stops when the story changes. The backend uses no proxy and follows no redirects, and accepts the reading service only on this computer.
 
 ## UI shell

@@ -38,7 +38,7 @@ import type { Selection } from "./components/CodeMirrorEditor";
 import type { Settings, StoryData } from "./types";
 import { imageContextSummary, imageContextText, type ChatImage } from "./lib/chatImageContext";
 import { useCullUsageSync } from "./hooks/useCullUsageSync";
-import { storeEditorMode } from "./lib/editorMode";
+import { storedEditorMode, storeEditorMode } from "./lib/editorMode";
 
 // Menschenlesbare Labels für den Chat-Kontext ("Ansicht: …") — die internen
 // View-Keys (siehe Sidebar.tsx NAV_ITEMS) sind für den Agenten-Kontext sonst
@@ -914,7 +914,14 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
         </SceneTitlesContext.Provider>
       </div>
 
-      <ReadingBar />
+      <ReadingBar
+        onOpenScene={(scene) => {
+          if (!story?.entities.some((e) => e.type === "scene" && e.id === scene)) return;
+          // The overview does not have the text.
+          if (storedEditorMode("scene") === "overview") requestEditorMode("preview", "scene");
+          openEditor(scene);
+        }}
+      />
 
       {/* Globale Suche (Cmd/Ctrl+K) — siehe CommandPalette.tsx */}
       {story && !migrating && (

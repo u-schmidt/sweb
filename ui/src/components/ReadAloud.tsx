@@ -4,7 +4,7 @@
 import type { MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertCircle, Loader2, Pause, Play, Square, Volume2, X } from "lucide-react";
-import { reader, useReadAloudEnabled, useReading } from "../lib/readAloud";
+import { reader, requestShow, useReadAloudEnabled, useReading } from "../lib/readAloud";
 import { clock, type Section, type Speak } from "../lib/speech";
 
 const ACTION = "inline-flex items-center gap-1 whitespace-nowrap text-[11px] text-ink-faint hover:text-ink-secondary";
@@ -29,7 +29,11 @@ export function ReadAloudButton({ what, sections, label, title, speak, always = 
       type="button"
       // Keeps the cursor in the text.
       onMouseDown={(e) => e.preventDefault()}
-      onClick={() => (mine ? reader.stop() : reader.start(what, sections(), speak))}
+      onClick={() => {
+        if (mine) return reader.stop();
+        reader.start(what, sections(), speak);
+        requestShow();
+      }}
       title={mine ? undefined : title}
       className={ACTION}
     >
@@ -41,9 +45,12 @@ export function ReadAloudButton({ what, sections, label, title, speak, always = 
 const CONTROL = "w-7 h-7 shrink-0 rounded inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-2 disabled:opacity-40";
 const STEP = 10;
 
-export function ReadingBar() {
+export function ReadingBar({ onOpenScene }: {
+  // Shows a scene's text, to see there what is being read.
+  onOpenScene: (scene: string) => void;
+}) {
   const { t } = useTranslation();
-  const { what, label, at, total, exact, waiting, paused, problem } = useReading();
+  const { what, label, place, at, total, exact, waiting, paused, problem } = useReading();
   if (problem) {
     return (
       <div role="alert" className="shrink-0 border-t border-line bg-surface-1 px-4 py-2 flex items-center gap-2 text-xs text-red-400">
@@ -57,6 +64,7 @@ export function ReadingBar() {
   const jump = (e: MouseEvent<HTMLDivElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
     reader.seek(((e.clientX - box.left) / box.width) * total);
+    requestShow();
   };
   const time = `${clock(at)} / ${clock(total)}`;
   return (
@@ -74,7 +82,16 @@ export function ReadingBar() {
       <button type="button" onClick={() => reader.stop()} title={t("readAloud.stop")} aria-label={t("readAloud.stop")} className={CONTROL}>
         <Square size={13} />
       </button>
-      <span className="truncate max-w-[30%]" title={label}>{label}</span>
+      {place ? (
+        <button
+          type="button"
+          onClick={() => { if (!requestShow()) onOpenScene(place.scene); }}
+          title={t("readAloud.show")}
+          className="truncate max-w-[30%] hover:text-ink hover:underline underline-offset-4"
+        >
+          {label}
+        </button>
+      ) : <span className="truncate max-w-[30%]">{label}</span>}
       <div
         role="slider"
         tabIndex={0}
@@ -90,6 +107,7 @@ export function ReadingBar() {
           if (!step) return;
           e.preventDefault();
           reader.seek(at + step);
+          requestShow();
         }}
         className="flex-1 min-w-16 py-2 cursor-pointer"
       >

@@ -39,7 +39,8 @@ import { useSideTextDraft } from "../hooks/useSceneTexts";
 import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from "./CodeMirrorEditor";
 import SceneTextEditor from "./SceneTextEditor";
 import { ReadAloudButton } from "./ReadAloud";
-import { textToRead } from "../lib/speech";
+import ReadingProse from "./ReadingProse";
+import { rangeToRead } from "../lib/speech";
 import { useSceneContextRailTabs } from "./SceneContextRail";
 import SceneFieldTab from "./SceneFieldTab";
 import SceneFlowTab, { createCursorPlace } from "./SceneFlowTab";
@@ -667,13 +668,17 @@ function BoundEditorView({
                   onToggleBeats={() => hideBeats(!beatsHidden)}
                   onRewrite={startRewrite}
                   onSplitMarker={startSplit}
+                  sceneId={scene.id}
                 >
                   {text.trim() && (
                     <ReadAloudButton
                       what={`scene:${scene.id}`}
                       title={t("readAloud.sceneTip")}
                       // The editor counts a line break as one character.
-                      sections={() => [{ label: scene.title, text: textToRead(text.replace(/\r\n?/g, "\n"), editorRef.current?.getSelection()) }]}
+                      sections={() => {
+                        const written = text.replace(/\r\n?/g, "\n");
+                        return [{ label: scene.title, text: written, scene: scene.id, ...rangeToRead(written, editorRef.current?.getSelection()) }];
+                      }}
                     />
                   )}
                 </SceneTextEditor>
@@ -722,10 +727,12 @@ function BoundEditorView({
               : (scene ? proseOf(body) : body).trim() ? <>
                 {scene && (
                   <div className="mb-3 flex justify-end">
-                    <ReadAloudButton what={`scene:${scene.id}`} sections={() => [{ label: scene.title, text: body }]} />
+                    <ReadAloudButton what={`scene:${scene.id}`} sections={() => [{ label: scene.title, text: body, scene: scene.id }]} />
                   </div>
                 )}
-                <div data-search-field={scene ? "prose" : "body"}>{renderMarkdown(scene ? proseOf(body) : body)}</div>
+                {scene
+                  ? <ReadingProse scene={scene.id} text={proseOf(body)} />
+                  : <div data-search-field="body">{renderMarkdown(body)}</div>}
               </> : <p className="text-ink-faint">{t("markdownEditor.emptyPreview")}</p>}
           </div>
         </ReadingSearch>

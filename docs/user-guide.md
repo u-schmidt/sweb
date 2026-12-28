@@ -76,6 +76,8 @@ With a speech source [set up](setup.md#read-aloud), click **Read aloud** above a
 
 The bar at the bottom of the window pauses, stops, and jumps to another place. Reading goes on when you switch to another view. Beats, notes, scene titles, and Markdown marks are not read; a divider (`---`) becomes a pause.
 
+The paragraph being read is marked in the editor and in the preview, and the text scrolls along. If you scroll away, the view stays where you are; click the scene's name in the bar to return to the paragraph being read.
+
 ## Save your work
 
 Text edits are saved automatically. The **Saved** status means the text is on disk. If a save fails, the draft remains available. Use **Try again** after resolving the problem. Click **Save** in the editor to write the current draft to disk immediately.

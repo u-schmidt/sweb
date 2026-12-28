@@ -1053,6 +1053,7 @@
     "pause": "Pause",
     "resume": "Weiterlesen",
     "position": "Stelle im Vorlesen",
+    "show": "Gelesene Stelle zeigen",
     "jump": "Klicken springt an diese Stelle",
     "about": "{{at}} / ca. {{total}}",
     "empty": "Hier gibt es nichts vorzulesen.",

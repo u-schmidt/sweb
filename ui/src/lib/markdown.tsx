@@ -19,6 +19,8 @@ export interface MarkdownOptions {
   // Renders a fenced block with this language itself (e.g. ```cull in the
   // chat); returning null falls back to the plain code block.
   codeBlock?: (lang: string, code: string, key: number) => ReactNode | null;
+  // The line (0-based) to mark as being read aloud.
+  markLine?: number;
 }
 
 export function renderMarkdown(text: string, options: MarkdownOptions = {}): ReactNode[] {
@@ -26,6 +28,7 @@ export function renderMarkdown(text: string, options: MarkdownOptions = {}): Rea
   const lines = text.split("\n");
   let i = 0;
   let key = 0;
+  const mark = (line: number) => (line === options.markLine ? { "data-reading": true } : {});
 
   // Inline-Formatierung: **bold**, *italic* und `code`
   function inline(s: string): ReactNode[] {
@@ -82,7 +85,7 @@ export function renderMarkdown(text: string, options: MarkdownOptions = {}): Rea
       const level = heading[1].length;
       const Tag = `h${level}` as ElementType;
       nodes.push(
-        <Tag key={key++} className={HEADING_CLASS[level]}>
+        <Tag key={key++} {...mark(i)} className={HEADING_CLASS[level]}>
           {inline(heading[2])}
         </Tag>
       );
@@ -108,7 +111,7 @@ export function renderMarkdown(text: string, options: MarkdownOptions = {}): Rea
       const items: ReactNode[] = [];
       while (i < lines.length && (/^\s*[-*]\s+/.test(lines[i]) || /^\s*\d+\.\s+/.test(lines[i]))) {
         const item = lines[i].replace(/^\s*[-*]\s+/, "").replace(/^\s*\d+\.\s+/, "");
-        items.push(<li key={key++}>{inline(item)}</li>);
+        items.push(<li key={key++} {...mark(i)}>{inline(item)}</li>);
         i++;
       }
       nodes.push(<ul key={key++} className="list-disc pl-5 my-1 space-y-0.5">{items}</ul>);
@@ -116,7 +119,7 @@ export function renderMarkdown(text: string, options: MarkdownOptions = {}): Rea
     }
 
     // Normaler Absatz
-    nodes.push(<p key={key++} className="my-1">{inline(line)}</p>);
+    nodes.push(<p key={key++} {...mark(i)} className="my-1">{inline(line)}</p>);
     i++;
   }
   return nodes;
