@@ -16,6 +16,7 @@ import type { Entity } from "../types";
 import ImagesSection from "./ImagesSection";
 import MarkdownEditor from "./MarkdownEditor";
 import DocumentModal from "./DocumentModal";
+import { PronunciationSection } from "./Pronunciation";
 import Dropdown from "./Dropdown";
 import { storeOutlineMode } from "../lib/deskEntry";
 import { ENTITY_TYPE_META } from "../lib/entityMeta";
@@ -465,6 +466,8 @@ export default function StoryPage({
           />
         </div>
       )}
+
+      {story && <PronunciationSection story={story} storyPath={storyPath} onReload={onReload} />}
 
       {/* Markdown-Editor für das gewählte Dokument */}
       {editingDoc && (

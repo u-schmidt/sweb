@@ -31,8 +31,9 @@ export function ReadAloudButton({ what, sections, label, title, speak, always = 
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => {
         if (mine) return reader.stop();
-        reader.start(what, sections(), speak);
-        requestShow();
+        const texts = sections();
+        reader.start(what, texts, speak);
+        if (texts.some(({ scene }) => scene)) requestShow();
       }}
       title={mine ? undefined : title}
       className={ACTION}

@@ -701,7 +701,8 @@
     "category": "Kategorie",
     "images": "Bilder",
     "glossary": "Glossar",
-    "summary": "Zusammenfassung"
+    "summary": "Zusammenfassung",
+    "pronunciation": "Aussprache"
   },
   "diff": {
     "added": "Neu",
@@ -1081,5 +1082,18 @@
     "askAgain": "Neu abfragen",
     "asking": "Frage nach Stimmen …",
     "noModels": "Ollama hat hier kein Sprachmodell."
+  },
+  "pronunciation": {
+    "title": "Aussprache",
+    "tip": "Korrigiert, wie das markierte Wort oder das am Cursor vorgelesen wird. Der Text bleibt, wie er ist.",
+    "word": "Wort",
+    "spoken": "Schreibweise fürs Vorlesen",
+    "before": "Bisher",
+    "listen": "Anhören",
+    "hint": "Schreib das Wort so, wie es klingen soll. Es gilt in der ganzen Story als ganzes Wort, bei Namen auch mit Genitiv-s.",
+    "replaces": "„{{word}}“ steht schon in der Liste und wird ersetzt.",
+    "add": "Wort hinzufügen",
+    "edit": "„{{word}}“ bearbeiten",
+    "remove": "„{{word}}“ entfernen"
   }
 }

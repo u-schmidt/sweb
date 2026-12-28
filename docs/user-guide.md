@@ -78,6 +78,8 @@ The bar at the bottom of the window pauses, stops, and jumps to another place. R
 
 The paragraph being read is marked in the editor and in the preview, and the text scrolls along. If you scroll away, the view stays where you are; click the scene's name in the bar to return to the paragraph being read.
 
+If a voice says a word wrongly, select it in the editor and click **Pronunciation**. Write it the way it should sound, such as `Schiwoon` for `Siobhan`, try it with **Listen**, and click **Save**. The text itself stays unchanged. The entry applies to the whole story, but only to the whole word; a name keeps its possessive s. You can change, listen to, and remove all entries under **Pronunciation** on the Story page. Another voice may need another spelling.
+
 ## Save your work
 
 Text edits are saved automatically. The **Saved** status means the text is on disk. If a save fails, the draft remains available. Use **Try again** after resolving the problem. Click **Save** in the editor to write the current draft to disk immediately.

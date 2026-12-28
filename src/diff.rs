@@ -406,6 +406,10 @@ fn diff_scene_version(before: &SceneVersion, after: &SceneVersion) -> Vec<FieldD
     fields
 }
 
+fn pronunciations(story: &Story) -> Vec<String> {
+    story.pronunciation.iter().map(|(word, spoken)| format!("{word} → {spoken}")).collect()
+}
+
 fn diff_story(before: &Story, after: &Story) -> Vec<FieldDiff> {
     let mut fields = diff_common(&before.common, &after.common);
     fields.extend(
@@ -413,6 +417,7 @@ fn diff_story(before: &Story, after: &Story) -> Vec<FieldDiff> {
             diff_scalar("Genre", non_empty(&before.genre), non_empty(&after.genre)),
             diff_list("Welt-Lore", &before.world_lore, &after.world_lore),
             diff_list("Guidelines", &before.guidelines, &after.guidelines),
+            diff_list("Aussprache", &pronunciations(before), &pronunciations(after)),
         ]
         .into_iter()
         .flatten(),

@@ -86,6 +86,7 @@ const DIFF_FIELD_KEYS: Record<string, string> = {
   "Genre": "genre",
   "Welt-Lore": "worldLore",
   "Guidelines": "guidelines",
+  "Aussprache": "pronunciation",
   "Reihenfolge": "order",
   "Vorgänger-Kapitel": "previousChapter",
   "Beschreibung": "description",

@@ -701,7 +701,8 @@
     "category": "Category",
     "images": "Images",
     "glossary": "Glossary",
-    "summary": "Summary"
+    "summary": "Summary",
+    "pronunciation": "Pronunciation"
   },
   "diff": {
     "added": "Added",
@@ -1081,5 +1082,18 @@
     "askAgain": "Ask again",
     "asking": "Asking for voices …",
     "noModels": "Ollama has no speech model here."
+  },
+  "pronunciation": {
+    "title": "Pronunciation",
+    "tip": "Corrects how the selected word, or the one at the cursor, is read aloud. The text stays as it is.",
+    "word": "Word",
+    "spoken": "Spelling for reading aloud",
+    "before": "Without",
+    "listen": "Listen",
+    "hint": "Write the word the way it should sound. It holds in the whole story for the whole word, for names also with a possessive s.",
+    "replaces": "“{{word}}” is already in the list and will be replaced.",
+    "add": "Add word",
+    "edit": "Edit “{{word}}”",
+    "remove": "Remove “{{word}}”"
   }
 }

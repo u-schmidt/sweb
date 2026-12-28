@@ -23,7 +23,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "../runtime/tauri";
 import { SearchQuery } from "@codemirror/search";
 import { Text } from "@codemirror/state";
-import { AlertCircle, Check, Eye, ListOrdered, Loader2, StickyNote, Pencil, RefreshCw, Rows3, Scissors, Search, LayoutList } from "lucide-react";
+import { AlertCircle, AudioLines, Check, Eye, ListOrdered, Loader2, StickyNote, Pencil, RefreshCw, Rows3, Scissors, Search, LayoutList } from "lucide-react";
 import { renderMarkdown } from "../lib/markdown";
 import type { BeatConfig } from "../lib/beatLines";
 import { useCharacterColors } from "../lib/characterColors";
@@ -40,6 +40,9 @@ import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from ".
 import SceneTextEditor from "./SceneTextEditor";
 import { ReadAloudButton } from "./ReadAloud";
 import ReadingProse from "./ReadingProse";
+import { PronunciationForm } from "./Pronunciation";
+import { useReadAloudEnabled } from "../lib/readAloud";
+import { wordAt } from "../lib/pronunciation";
 import { rangeToRead } from "../lib/speech";
 import { useSceneContextRailTabs } from "./SceneContextRail";
 import SceneFieldTab from "./SceneFieldTab";
@@ -159,6 +162,10 @@ function BoundEditorView({
   const searchToOpen = globalSearchHere ?? localSearch;
   const [readingSearchOpen, setReadingSearchOpen] = useState(false);
   const [readingSearchFocus, setReadingSearchFocus] = useState(0);
+  // The word whose pronunciation is being corrected; null while none is.
+  const [pronouncing, setPronouncing] = useState<string | null>(null);
+  const story = entities.find((e) => e.type === "story");
+  const readAloud = useReadAloudEnabled();
   const editorRef = useRef<CodeMirrorEditorHandle>(null);
   const readingSearchRef = useRef<ReadingSearchHandle>(null);
   const [editorSearchOpen, setEditorSearchOpen] = useState(false);
@@ -604,6 +611,12 @@ function BoundEditorView({
         </form>
       )}
 
+      {pronouncing !== null && story && mode === "edit" && (
+        <div className="border-b border-line bg-surface-1 px-4 py-2 shrink-0">
+          <PronunciationForm key={pronouncing} story={story} storyPath={storyPath} word={pronouncing} onReload={onReload} onClose={() => setPronouncing(null)} />
+        </div>
+      )}
+
       {/* Extern geänderte Version (z.B. vom Agenten) trotz eigener
           ungespeicherter Änderungen — siehe Effect oben. Nur hier, wenn ein
           echter Konflikt vorliegt; der konfliktfreie Fall übernimmt sich
@@ -680,6 +693,17 @@ function BoundEditorView({
                         return [{ label: scene.title, text: written, scene: scene.id, ...rangeToRead(written, editorRef.current?.getSelection()) }];
                       }}
                     />
+                  )}
+                  {readAloud && story && text.trim() && (
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => setPronouncing(wordAt(text.replace(/\r\n?/g, "\n"), editorRef.current?.getSelection()))}
+                      title={t("pronunciation.tip")}
+                      className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] text-ink-faint hover:text-ink-secondary"
+                    >
+                      <AudioLines size={11} /> {t("pronunciation.title")}
+                    </button>
                   )}
                 </SceneTextEditor>
               ) : (

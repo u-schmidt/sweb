@@ -32,7 +32,7 @@ import { ImagePoolContext, OpenImageInBilderContext } from "./hooks/imagePoolCon
 import { buildImageUsage } from "./lib/imageUsage";
 import EditorView from "./components/EditorView";
 import { ReadingBar } from "./components/ReadAloud";
-import { reader } from "./lib/readAloud";
+import { reader, setPronunciation } from "./lib/readAloud";
 import WritingDesk, { firstDeskTarget } from "./components/WritingDesk";
 import type { Selection } from "./components/CodeMirrorEditor";
 import type { Settings, StoryData } from "./types";
@@ -628,6 +628,8 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
 
   // What is being read belongs to the story that was open.
   useEffect(() => () => reader.stop(), [storyPath]);
+  const pronunciation = storyEntities?.find((e) => e.type === "story")?.pronunciation;
+  useEffect(() => setPronunciation(pronunciation), [pronunciation]);
 
   // Scenes in the earlier format can be read and converted, nothing else. The
   // history and the settings do not depend on the format.

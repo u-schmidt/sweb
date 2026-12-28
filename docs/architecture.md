@@ -216,6 +216,8 @@ Images live in an external pool folder chosen in the settings. Entities store sh
 
 The paragraph being read is identified by its words and by how many equal paragraphs come before it, not by its position. The editor, which has the beats, and the preview, which does not, thus find the same one, also after edits elsewhere; a paragraph changed while it is read loses its mark. A view scrolls along only while the previous paragraph was in sight.
 
+The story's `pronunciation` field maps words to the spelling a voice says correctly. `ui/src/lib/pronunciation.ts` replaces them only in what is sent to the voice, so the shown text and the paragraph's mark keep the original. Case counts, except that a lower-case entry also matches with a capital. A change applies to the pieces not yet prepared.
+
 The reader lives outside the views and stops when the story changes. The backend uses no proxy and follows no redirects, and accepts the reading service only on this computer.
 
 ## UI shell

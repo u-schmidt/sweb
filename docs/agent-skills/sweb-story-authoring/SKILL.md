@@ -227,6 +227,8 @@ genre: Gegenwart
 world-lore: [world-lore]          # Verweis(e) auf document-IDs (Rolle World-Lore)
 guidelines: []                    # Verweis(e) auf document-IDs (Rolle Guidelines)
 glossary: []                      # Verweis(e) auf document-IDs (Rolle Glossar)
+pronunciation:                    # optional: Wort → Schreibweise, die beim Vorlesen richtig klingt
+  Siobhan: Schiwoon
 images: []
 ```
 

@@ -210,7 +210,7 @@ fn desired_frontmatter(path: &Path, existing: Option<&str>, entity: &Entity) -> 
         Entity::Location(_) => &["parent", "images"],
         Entity::SceneVersion(_) => &["scene", "label"],
         Entity::SceneBeats(_) | Entity::SceneNotes(_) => &["scene"],
-        Entity::Story(_) => &["genre", "slug", "world-lore", "guidelines", "glossary", "images"],
+        Entity::Story(_) => &["genre", "slug", "world-lore", "guidelines", "glossary", "pronunciation", "images"],
         Entity::Chapter(_) => &["order", "after", "images"],
         Entity::Event(_) => &["timeline-after", "description", "images", "date", "importance", "category"],
         Entity::Concept(_) => &["kind", "images"],
@@ -2329,6 +2329,38 @@ mod tests {
             other => panic!("erwartete Story, bekam {other:?}"),
         }
 
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn pronunciation_is_saved_in_the_story_and_removed_when_empty() {
+        let dir = std::env::temp_dir().join(format!("sweb_writer_pronunciation_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Story.md");
+        let start = "---\ntype: story\nid: demo\ntitle: Demo # Arbeitstitel\nown: 1.10\n---\nText\n";
+        std::fs::write(&path, start).unwrap();
+        let read = || match parser::load_one(&path).unwrap().entity { Entity::Story(s) => s, other => panic!("{other:?}") };
+        let base = read();
+        let mut wanted = base.clone();
+        wanted.pronunciation.insert("Siobhan".into(), "Schiwoon".into());
+        wanted.pronunciation.insert("No".into(), "Noh: lang".into());
+        write_metadata_update_to(&path, &Entity::Story(wanted.clone()), Some(&Entity::Story(base.clone()))).unwrap();
+        let written = std::fs::read_to_string(&path).unwrap();
+        assert!(written.contains("pronunciation:\n") && written.contains("  Siobhan: Schiwoon\n"), "{written}");
+        assert!(written.contains("title: Demo # Arbeitstitel\nown: 1.10\n") && written.ends_with("---\nText\n"), "{written}");
+        assert_eq!(read().pronunciation, wanted.pronunciation);
+
+        let mut emptied = read();
+        let base = emptied.clone();
+        emptied.pronunciation.clear();
+        write_metadata_update_to(&path, &Entity::Story(emptied), Some(&Entity::Story(base))).unwrap();
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("pronunciation"));
+
+        // Written by hand, and not quite right: the story still opens.
+        for (field, entries) in [("pronunciation: [a, b]", 0), ("pronunciation:", 0), ("pronunciation:\n  Q7: 7\n  x: [1]", 1)] {
+            std::fs::write(&path, start.replace("own: 1.10", field)).unwrap();
+            assert_eq!(read().pronunciation.len(), entries, "{field}");
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

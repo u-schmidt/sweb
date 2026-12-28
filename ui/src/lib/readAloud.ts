@@ -3,7 +3,8 @@
 
 import { useSyncExternalStore } from "react";
 import { invoke } from "../runtime/tauri";
-import type { Settings, SpeechSettings } from "../types";
+import type { Pronunciation, Settings, SpeechSettings } from "../types";
+import { pronounce } from "./pronunciation";
 import { SETTINGS_SAVED_EVENT } from "./settingsEvents";
 import { Reader, type Place, type Speak } from "./speech";
 
@@ -19,7 +20,15 @@ export const DEFAULT_SPEECH: SpeechSettings = {
 /** Speaks as `speech` says; without it, as the saved settings do. */
 export const speakWith = (speech?: SpeechSettings): Speak => (text) => invoke<ArrayBuffer>("speak", { text, speech });
 
-export const reader = new Reader(speakWith());
+// The open story's list. Taken when a piece is sent, so that a change holds for all
+// that has not been prepared yet.
+let words: Pronunciation = {};
+
+export function setPronunciation(next: Pronunciation | undefined) {
+  words = next ?? {};
+}
+
+export const reader = new Reader((text) => speakWith()(pronounce(text, words)));
 
 export function useReading() {
   return useSyncExternalStore(reader.subscribe, reader.snapshot);

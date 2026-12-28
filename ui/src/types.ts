@@ -59,7 +59,12 @@ export interface Entity {
   "world-lore"?: string[];
   guidelines?: string[];
   glossary?: string[];
+  // For reading aloud, see lib/pronunciation.ts.
+  pronunciation?: Pronunciation;
 }
+
+// A word, and how it is written so that it sounds right.
+export type Pronunciation = Record<string, string>;
 
 export interface Edge {
   from: string;

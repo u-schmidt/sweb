@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 // ============ Datenmodell ============
 // Alle Entitäten + das Entity-Enum. In C# wären die Structs Subklassen einer
@@ -38,6 +39,24 @@ where
         other => scalar(other).into_iter().collect::<Vec<_>>(),
     };
     Ok(values.into_iter().map(|t| t.trim().trim_start_matches('#').trim().to_string()).filter(|t| !t.is_empty()).collect())
+}
+
+// Reads a map of words leniently, like the tags: a hand-edited story file should not
+// become unreadable over this field. Entries that are no plain values are left out.
+fn de_words<'de, D>(d: D) -> Result<BTreeMap<String, String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let scalar = |v: serde_yaml::Value| match v {
+        serde_yaml::Value::String(s) => Some(s),
+        serde_yaml::Value::Number(n) => Some(n.to_string()),
+        serde_yaml::Value::Bool(b) => Some(b.to_string()),
+        _ => None,
+    };
+    let serde_yaml::Value::Mapping(entries) = serde_yaml::Value::deserialize(d)? else {
+        return Ok(BTreeMap::new());
+    };
+    Ok(entries.into_iter().filter_map(|(word, spoken)| Some((scalar(word)?, scalar(spoken)?))).collect())
 }
 
 // Die gemeinsamen Felder, die alle Entitäten teilen.
@@ -172,6 +191,9 @@ pub struct Story {
     pub guidelines: Vec<String>,
     #[serde(default)]
     pub glossary: Vec<String>,
+    // For reading aloud: a word, and how it is written so that it sounds right.
+    #[serde(default, deserialize_with = "de_words", skip_serializing_if = "BTreeMap::is_empty")]
+    pub pronunciation: BTreeMap<String, String>,
     #[serde(default)]
     pub images: Vec<String>,
 }
