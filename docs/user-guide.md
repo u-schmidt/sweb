@@ -70,6 +70,12 @@ Click **Search**, or press `Cmd+K` on macOS (`Ctrl+K` on other platforms), to se
 
 For images, choose an **Image pool folder** in **Settings → Images** and click **Save**. Open **Images**, choose **Entire pool** to browse available images, select an image, and use **Assign to…** to attach it to a character, place, scene, or other entry. You can reuse one image across entries.
 
+## Listen to your text
+
+With a speech source [set up](setup.md#read-aloud), click **Read aloud** above a scene's text. It reads the selection, otherwise from the sentence at the cursor, and from the top when the cursor is at the end. Unsaved changes are included. In the preview of a chapter, **Read chapter aloud** reads all its scenes, and **Read from here** starts at one of them.
+
+The bar at the bottom of the window pauses, stops, and jumps to another place. Reading goes on when you switch to another view. Beats, notes, scene titles, and Markdown marks are not read; a divider (`---`) becomes a pause.
+
 ## Save your work
 
 Text edits are saved automatically. The **Saved** status means the text is on disk. If a save fails, the draft remains available. Use **Try again** after resolving the problem. Click **Save** in the editor to write the current draft to disk immediately.

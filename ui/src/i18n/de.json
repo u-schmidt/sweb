@@ -821,7 +821,17 @@
     "cull_start_timeout": "cull wurde gestartet, hat aber nicht rechtzeitig geantwortet.",
     "cull_http": "cull hat einen HTTP-Fehler gemeldet ({{status}}).",
     "cull_request_failed": "Der Prompt konnte nicht an cull geschickt werden.",
-    "cull_not_running": "cull läuft nicht."
+    "cull_not_running": "cull läuft nicht.",
+    "speech_off": "Das Vorlesen ist in den Einstellungen ausgeschaltet.",
+    "speech_empty": "Hier gibt es nichts vorzulesen.",
+    "speech_too_long": "Dieses Stück ist zu lang zum Vorlesen.",
+    "speech_not_local": "Der Vorlese-Dienst muss auf diesem Rechner laufen, etwa unter http://127.0.0.1:8880.",
+    "speech_invalid_address": "Die Adresse zum Vorlesen ist ungültig (sie muss mit http:// oder https:// beginnen).",
+    "speech_unreachable": "Unter der Adresse zum Vorlesen antwortet niemand. Läuft das Programm, und stimmt die Adresse in den Einstellungen?",
+    "speech_timeout": "Das Vorlesen hat zu lange auf eine Antwort gewartet.",
+    "speech_refused": "Das Vorlesen wurde abgelehnt ({{status}}). Gibt es die gewählte Stimme und das Modell noch?",
+    "speech_unexpected_answer": "Unter der Adresse zum Vorlesen antwortet etwas anderes.",
+    "speech_failed": "Das Vorlesen ist fehlgeschlagen."
   },
   "imageImport": {
     "button": "Bild aus Datei …",
@@ -1036,5 +1046,39 @@
     "read": "Szenen lesen",
     "readHelp": "Die Dateien, wie sie jetzt sind.",
     "chatBlocked": "Stelle zuerst die Szenen um. Der Agent soll nicht in die alten Dateien schreiben."
+  },
+  "readAloud": {
+    "start": "Vorlesen",
+    "stop": "Vorlesen beenden",
+    "pause": "Pause",
+    "resume": "Weiterlesen",
+    "position": "Stelle im Vorlesen",
+    "jump": "Klicken springt an diese Stelle",
+    "about": "{{at}} / ca. {{total}}",
+    "empty": "Hier gibt es nichts vorzulesen.",
+    "playback": "Der Ton ließ sich nicht abspielen.",
+    "chapter": "Kapitel vorlesen",
+    "fromHere": "Ab hier vorlesen",
+    "fromHereTip": "Liest ab dieser Szene bis zum Ende des Kapitels.",
+    "sceneTip": "Liest die Markierung, sonst ab dem Satz am Cursor. Steht der Cursor am Ende, beginnt es von vorn.",
+    "source": "Quelle",
+    "sources": {
+      "off": "Aus",
+      "service": "Vorlese-Dienst",
+      "ollama": "Ollama"
+    },
+    "address": "Adresse",
+    "serviceHint": "Ein Programm auf diesem Rechner mit der Sprachschnittstelle von OpenAI. Der Text verlässt den Rechner nicht.",
+    "ollamaHint": "Ollama auf diesem Rechner. Der Text verlässt ihn nicht.",
+    "ollamaElsewhere": "Diese Adresse liegt nicht auf diesem Rechner: Der vorgelesene Text wird dorthin geschickt.",
+    "model": "Sprachmodell",
+    "voice": "Stimme",
+    "defaultVoice": "Vorgabe",
+    "notThere": "{{name}} · nicht vorhanden",
+    "sample": "Hörprobe",
+    "sampleText": "Draußen wurde es langsam hell. »Noch einmal«, sagte sie leise und drehte am Rad.",
+    "askAgain": "Neu abfragen",
+    "asking": "Frage nach Stimmen …",
+    "noModels": "Ollama hat hier kein Sprachmodell."
   }
 }

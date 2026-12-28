@@ -159,9 +159,27 @@ export interface Settings {
   agent_path_mappings: PathMapping[] | null;
   // Zusätzlicher Freitext, an den System-Prompt des Chat-Agenten angehängt.
   agent_instructions_extra: string | null;
+  // Reading aloud, see lib/readAloud.ts.
+  speech: SpeechSettings;
   // Unsichtbares Git-Sicherheitsnetz: Checkpoint-Commits vor/nach jedem
   // Chat-Turn (siehe src/versioning.rs). Default true.
   git_versioning_enabled: boolean;
+}
+
+// Who reads aloud, and how. An empty address means the usual one.
+export interface SpeechSettings {
+  source: "off" | "service" | "ollama";
+  service_url: string;
+  service_voice: string;
+  ollama_url: string;
+  ollama_model: string;
+  ollama_voice: string;
+}
+
+// A speech model and its voices; the reading service's has no name.
+export interface SpeechModel {
+  name: string;
+  voices: string[];
 }
 
 // Ein host→container-Pfad-Mapping (siehe Settings.agent_path_mappings).

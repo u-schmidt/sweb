@@ -26,6 +26,8 @@ import {
 } from "lucide-react";
 import type { Settings } from "../types";
 import Dropdown from "./Dropdown";
+import SpeechSettingsSection from "./SpeechSettingsSection";
+import { DEFAULT_SPEECH } from "../lib/readAloud";
 
 // Spiegelt resolve_agent_story_path (src-tauri/src/lib.rs) exakt: nur ein
 // Mapping, dessen host-Präfix exakt (case-sensitiv) auf den Pfad passt, wird
@@ -53,6 +55,7 @@ const EMPTY: Settings = {
   chat_session_warning_threshold: null,
   agent_path_mappings: null,
   agent_instructions_extra: null,
+  speech: DEFAULT_SPEECH,
   git_versioning_enabled: true,
 };
 
@@ -305,6 +308,8 @@ export default function SettingsPage() {
             </div>
           </div>
         </section>
+
+        <SpeechSettingsSection value={draft.speech} onChange={(speech) => setDraft((d) => ({ ...d, speech }))} />
 
         {/* ── Darstellung ── */}
         <section>

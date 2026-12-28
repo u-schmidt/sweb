@@ -63,6 +63,7 @@ Open **Settings** in the sidebar. After changing settings, click **Save** at the
 | Story | Default folder for opening stories | Starting location for the story folder dialog. |
 | Images | Image pool folder | Folder containing images you want to browse and assign to story entries. |
 | Images | Copy imported images to the story folder | Copy assigned images into the story folder. |
+| Read aloud | Source, address, voice | Choose what [reads your text aloud](#read-aloud), or switch it off. |
 | Appearance | Theme | Choose the light or dark appearance. |
 | Version history | Enable Git history for stories | Enable local Git checkpoints for stories. This is on by default and works without a system Git installation. |
 
@@ -73,6 +74,15 @@ The image pool can be shared by several stories. References identify images by c
 From the initial German interface, open **Einstellungen → Darstellung → Sprache**, select **English**, and click **Speichern**. To change the language again, use **Settings → Appearance → Language** and click **Save**. The interface switches as soon as the setting is saved.
 
 Choose **Deutsch** or **English** to set a fixed language. **Automatic (system language)** uses the first supported language in your system's preferred language list and falls back to English if neither is listed.
+
+### Read aloud
+
+Sweb does not speak itself. Under **Settings → Read aloud**, choose one of two sources:
+
+- **Reading service**: a program on this computer that answers OpenAI's `POST /v1/audio/speech` with WAV and lists its voices as `{"voices": ["…"]}` at `GET /v1/audio/voices`. The default address is `http://127.0.0.1:8880`; addresses on other computers are refused. No such program is included in this repository.
+- **Ollama** with a speech model, by default `phonon:de` for German (`ollama pull phonon:de`). If you enter an address on another computer, the text being read is sent there.
+
+Pick a voice, check it with **Listen to a sample**, and click **Save**. **Off** hides the buttons.
 
 ### Where settings are stored
 
@@ -183,6 +193,7 @@ Open `http://localhost:1420`. Browser mode uses in-memory example data. It does 
 | A browser tab shows an example story instead of your files | This is browser preview mode. Start the desktop app with `./ui/node_modules/.bin/tauri dev` or open your built `.app`. |
 | Settings seem to have disappeared after changing builds | Check whether the app identifier changed. Different identifiers have separate configuration directories. |
 | Chat reports an authentication or connection error | Check the Hermes server, base URL, API key, and endpoint compatibility. A container's `127.0.0.1` refers to that container; the URL configured in Sweb must be reachable from the Mac. |
+| Read aloud says that nothing answers | Start the reading service or Ollama, and compare its address with **Settings → Read aloud**. |
 | The agent cannot find the story | Check both the actual shared folder and its permissions, then the host-to-container mapping. Translating a path alone does not make the files available. |
 | The app reports a broken settings file | Close Sweb, back up the real `settings.json`, and correct its JSON syntax before reopening. Do not replace it with the example file unless you intend to replace its values. |
 

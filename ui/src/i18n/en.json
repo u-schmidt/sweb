@@ -821,7 +821,17 @@
     "cull_start_timeout": "cull was started but didn't answer in time.",
     "cull_http": "cull reported an HTTP error ({{status}}).",
     "cull_request_failed": "The prompt couldn't be sent to cull.",
-    "cull_not_running": "cull isn't running."
+    "cull_not_running": "cull isn't running.",
+    "speech_off": "Reading aloud is switched off in the settings.",
+    "speech_empty": "There is nothing to read here.",
+    "speech_too_long": "This piece is too long to read aloud.",
+    "speech_not_local": "The reading service has to run on this computer, for example at http://127.0.0.1:8880.",
+    "speech_invalid_address": "The address for reading aloud is invalid (it must start with http:// or https://).",
+    "speech_unreachable": "Nothing answers at the address for reading aloud. Is the program running, and is the address in the settings right?",
+    "speech_timeout": "Reading aloud waited too long for an answer.",
+    "speech_refused": "Reading aloud was refused ({{status}}). Do the chosen voice and model still exist?",
+    "speech_unexpected_answer": "Something else answers at the address for reading aloud.",
+    "speech_failed": "Reading aloud failed."
   },
   "imageImport": {
     "button": "Image from file …",
@@ -1036,5 +1046,39 @@
     "read": "Read the scenes",
     "readHelp": "The files as they are now.",
     "chatBlocked": "Convert the scenes first. The agent should not write to the old files."
+  },
+  "readAloud": {
+    "start": "Read aloud",
+    "stop": "Stop reading",
+    "pause": "Pause",
+    "resume": "Continue reading",
+    "position": "Reading position",
+    "jump": "Click to jump here",
+    "about": "{{at}} / about {{total}}",
+    "empty": "There is nothing to read here.",
+    "playback": "The sound could not be played.",
+    "chapter": "Read chapter aloud",
+    "fromHere": "Read from here",
+    "fromHereTip": "Reads from this scene to the end of the chapter.",
+    "sceneTip": "Reads the selection, else from the sentence at the cursor. With the cursor at the end, it starts from the top.",
+    "source": "Source",
+    "sources": {
+      "off": "Off",
+      "service": "Reading service",
+      "ollama": "Ollama"
+    },
+    "address": "Address",
+    "serviceHint": "A program on this computer with OpenAI's speech interface. The text does not leave the computer.",
+    "ollamaHint": "Ollama on this computer. The text does not leave it.",
+    "ollamaElsewhere": "This address is not on this computer: the text being read is sent there.",
+    "model": "Speech model",
+    "voice": "Voice",
+    "defaultVoice": "Default",
+    "notThere": "{{name}} · not available",
+    "sample": "Listen to a sample",
+    "sampleText": "Outside, it was slowly getting light. “Once more,” she said quietly, and turned the wheel.",
+    "askAgain": "Ask again",
+    "asking": "Asking for voices …",
+    "noModels": "Ollama has no speech model here."
   }
 }

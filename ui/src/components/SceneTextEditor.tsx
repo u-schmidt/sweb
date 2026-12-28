@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 /** The writing surface of a scene: its text, and nothing else. Beats and Notizen
  * are working material and live beside it as side panel tabs (SceneFieldTab). */
 
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 import { Eye, EyeOff, Plus, RotateCcw } from "lucide-react";
 import type { BeatConfig } from "../lib/beatLines";
 import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from "./CodeMirrorEditor";
@@ -27,6 +27,8 @@ interface Props {
   beats?: BeatConfig;
   onInsertBeat?: () => void;
   onToggleBeats?: () => void;
+  // A further action, first in the row.
+  children?: ReactNode;
 }
 
 const ACTION = "inline-flex items-center gap-1 whitespace-nowrap text-[11px] text-ink-faint hover:text-ink-secondary";
@@ -47,6 +49,7 @@ export default function SceneTextEditor({
   beats,
   onInsertBeat,
   onToggleBeats,
+  children,
 }: Props) {
   const { t } = useTranslation();
   return (
@@ -54,6 +57,7 @@ export default function SceneTextEditor({
       <div className="flex items-center justify-between gap-2 px-0.5 mb-1.5">
         <h3 className="text-xs text-ink-muted uppercase tracking-wide">{t("editor.prose")}</h3>
         <div className="flex flex-wrap justify-end gap-x-3">
+          {children}
           {onInsertBeat && (
             <button onClick={onInsertBeat} title={t("editor.insertBeatTip")} className={ACTION}>
               <Plus size={11} /> {t("editor.insertBeat")}

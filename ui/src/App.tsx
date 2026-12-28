@@ -31,6 +31,8 @@ import { ImageFramesContext, useStoryImageFrames } from "./hooks/useImageFrames"
 import { ImagePoolContext, OpenImageInBilderContext } from "./hooks/imagePoolContext";
 import { buildImageUsage } from "./lib/imageUsage";
 import EditorView from "./components/EditorView";
+import { ReadingBar } from "./components/ReadAloud";
+import { reader } from "./lib/readAloud";
 import WritingDesk, { firstDeskTarget } from "./components/WritingDesk";
 import type { Selection } from "./components/CodeMirrorEditor";
 import type { Settings, StoryData } from "./types";
@@ -624,6 +626,9 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
     [story?.entities],
   );
 
+  // What is being read belongs to the story that was open.
+  useEffect(() => () => reader.stop(), [storyPath]);
+
   // Scenes in the earlier format can be read and converted, nothing else. The
   // history and the settings do not depend on the format.
   const migrating = story !== null && needsMigration(story.entities);
@@ -908,6 +913,8 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
         </ImageUsageContext.Provider>
         </SceneTitlesContext.Provider>
       </div>
+
+      <ReadingBar />
 
       {/* Globale Suche (Cmd/Ctrl+K) — siehe CommandPalette.tsx */}
       {story && !migrating && (

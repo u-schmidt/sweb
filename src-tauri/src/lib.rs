@@ -3,6 +3,8 @@
 // Die eigentliche Backend-Logik (Parser, Graph) kommt aus der `sweb`-Crate
 // (Pfad-Dependency auf das Root-Projekt).
 
+mod speech;
+
 use serde::{Deserialize, Serialize};
 use std::io::Read;
 use sweb::graph::{Edge, TimelineIssue, TimelineItem};
@@ -198,6 +200,9 @@ struct Settings {
     // eintragen kann. Leer = nichts anhängen.
     #[serde(default)]
     agent_instructions_extra: Option<String>,
+    // Reading aloud: who speaks, and in which voice (see speech.rs).
+    #[serde(default)]
+    speech: speech::Speech,
     // Unsichtbares Git-Sicherheitsnetz (siehe src/versioning.rs): legt pro
     // Story ein lokales Git-Repo an und committet Checkpoints vor/nach jedem
     // Chat-Turn, als Fallback gegen ungewollte Agenten-Änderungen. Default
@@ -1517,6 +1522,33 @@ fn send_handoff(base: &str, handoff: &sweb::cull::Handoff) -> Result<(), sweb::c
     Ok(())
 }
 
+// Speaks a piece of text and returns it as WAV. `speech` stands in for the saved
+// settings, for the sample on the settings page before they are saved.
+#[tauri::command]
+async fn speak(
+    app: tauri::AppHandle,
+    text: String,
+    speech: Option<speech::Speech>,
+) -> Result<tauri::ipc::Response, speech::SpeechError> {
+    use speech::SpeechError;
+    let speech = match speech {
+        Some(speech) => speech,
+        None => load_settings(app).map_err(|_| SpeechError::SpeechFailed)?.speech,
+    };
+    tauri::async_runtime::spawn_blocking(move || speech::speak(&speech, &text))
+        .await
+        .unwrap_or(Err(SpeechError::SpeechFailed))
+        .map(tauri::ipc::Response::new)
+}
+
+// The models and voices the source in `speech` offers.
+#[tauri::command]
+async fn speech_models(speech: speech::Speech) -> Result<Vec<speech::Model>, speech::SpeechError> {
+    tauri::async_runtime::spawn_blocking(move || speech::models(&speech))
+        .await
+        .unwrap_or(Err(speech::SpeechError::SpeechFailed))
+}
+
 // Opens the file dialog for one image from anywhere and imports it into the
 // story's images folder. None when the dialog is cancelled.
 #[tauri::command]
@@ -2066,6 +2098,8 @@ pub fn run() {
             resolve_image,
             copy_image_to_story,
             pick_and_import_image,
+            speak,
+            speech_models,
             load_cull_data,
             reveal_image,
             load_image_frames,

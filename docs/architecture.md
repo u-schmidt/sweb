@@ -39,6 +39,8 @@ The desktop shell depends on the root `sweb` crate via a Cargo path dependency. 
 | Diff | `src/diff.rs` | Entity-level diff between two checkpoints |
 | Images | `src/images.rs` | Image pool index, content hashes, thumbnails |
 | IPC | `src-tauri/src/lib.rs` | Commands, settings, chat transport, watcher wiring |
+| Speech | `src-tauri/src/speech.rs` | Requests to the reading service or Ollama |
+| Reading aloud | `ui/src/lib/speech.ts`, `ui/src/lib/readAloud.ts` | Text in pieces, playback, the app's one reader |
 | App shell | `ui/src/App.tsx` | Story loading, navigation stack, view switching |
 | Drafts | `ui/src/lib/draftStore.ts`, `ui/src/hooks/useEntityDraft.ts` | Unsaved text, autosave, recovery, conflicts |
 | Scene texts | `ui/src/lib/sceneText.ts`, `ui/src/hooks/useSceneTexts.ts` | Keys and drafts of beats, notes and summary |
@@ -207,6 +209,12 @@ The chat panel talks to an external agent server, Hermes, through `/api/sessions
 ## Images
 
 Images live in an external pool folder chosen in the settings. Entities store shortened SHA-256 content hashes, so links survive renaming or moving a file inside the pool. Sweb keeps a thumbnail cache and watches the pool for changes. Images can also be copied into the story folder.
+
+## Reading aloud
+
+`ui/src/lib/speech.ts` cuts a text into pieces that never cross a paragraph and asks the backend for each through the `speak` command, which returns WAV. The first piece is short, so that reading starts soon. About a minute is prepared ahead and older pieces are dropped, so a long chapter does not stay in memory; the total time is therefore an estimate until every piece has been spoken. Voices end with silence of varying length, which is replaced by a fixed pause.
+
+The reader lives outside the views and stops when the story changes. The backend uses no proxy and follows no redirects, and accepts the reading service only on this computer.
 
 ## UI shell
 

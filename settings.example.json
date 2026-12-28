@@ -3,6 +3,14 @@
   "image_pool_path": null,
   "default_story_folder": null,
   "auto_copy_images": false,
+  "speech": {
+    "source": "service",
+    "service_url": "",
+    "service_voice": "default",
+    "ollama_url": "",
+    "ollama_model": "phonon:de",
+    "ollama_voice": "default"
+  },
   "theme": "dark",
   "language": "auto",
   "api_key": "",

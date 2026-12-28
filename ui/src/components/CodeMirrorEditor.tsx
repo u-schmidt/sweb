@@ -37,6 +37,7 @@ export interface CodeMirrorEditorHandle {
   // Closes the search bar and puts the cursor back into the text.
   closeSearch: () => void;
   getSearch: () => LocalSearchState | undefined;
+  getSelection: () => Selection | undefined;
   insertBeat: () => void;
   // Puts the cursor on a line (0-based) and brings it to the top.
   showLine: (line: number) => void;
@@ -134,6 +135,10 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
         if (match.value.from > selection.from) break;
       }
       return { query };
+    },
+    getSelection: () => {
+      const main = viewRef.current?.state.selection.main;
+      return main && { anchor: main.anchor, head: main.head };
     },
     insertBeat: () => { if (viewRef.current) insertBeat(viewRef.current); },
     showLine: (line) => {

@@ -38,6 +38,8 @@ import { hiddenLead, scenePartKey } from "../lib/sceneText";
 import { useSideTextDraft } from "../hooks/useSceneTexts";
 import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from "./CodeMirrorEditor";
 import SceneTextEditor from "./SceneTextEditor";
+import { ReadAloudButton } from "./ReadAloud";
+import { textToRead } from "../lib/speech";
 import { useSceneContextRailTabs } from "./SceneContextRail";
 import SceneFieldTab from "./SceneFieldTab";
 import SceneFlowTab, { createCursorPlace } from "./SceneFlowTab";
@@ -665,7 +667,16 @@ function BoundEditorView({
                   onToggleBeats={() => hideBeats(!beatsHidden)}
                   onRewrite={startRewrite}
                   onSplitMarker={startSplit}
-                />
+                >
+                  {text.trim() && (
+                    <ReadAloudButton
+                      what={`scene:${scene.id}`}
+                      title={t("readAloud.sceneTip")}
+                      // The editor counts a line break as one character.
+                      sections={() => [{ label: scene.title, text: textToRead(text.replace(/\r\n?/g, "\n"), editorRef.current?.getSelection()) }]}
+                    />
+                  )}
+                </SceneTextEditor>
               ) : (
                 <CodeMirrorEditor
                   ref={editorRef}
@@ -708,7 +719,14 @@ function BoundEditorView({
               onNavigateToEntity={onNavigateToEntity}
               sceneTexts={{ text: body, beats: beatsDraft.snapshot().body, notes: notesDraft.snapshot().body }}
             /> : entity.type === "chapter" ? <ChapterReading chapter={entity} entities={entities} bodies={bodies} onWrite={onWrite} />
-              : (scene ? proseOf(body) : body).trim() ? <div data-search-field={scene ? "prose" : "body"}>{renderMarkdown(scene ? proseOf(body) : body)}</div> : <p className="text-ink-faint">{t("markdownEditor.emptyPreview")}</p>}
+              : (scene ? proseOf(body) : body).trim() ? <>
+                {scene && (
+                  <div className="mb-3 flex justify-end">
+                    <ReadAloudButton what={`scene:${scene.id}`} sections={() => [{ label: scene.title, text: body }]} />
+                  </div>
+                )}
+                <div data-search-field={scene ? "prose" : "body"}>{renderMarkdown(scene ? proseOf(body) : body)}</div>
+              </> : <p className="text-ink-faint">{t("markdownEditor.emptyPreview")}</p>}
           </div>
         </ReadingSearch>
       )}
