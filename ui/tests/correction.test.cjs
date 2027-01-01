@@ -85,3 +85,12 @@ test('saving goes on by itself after a change elsewhere, and stops at a conflict
   assert.equal((await edit.saveEdit(open, conflict)).saved, true);
   assert.equal(file.body, BASE.replace('Zwei.', 'Zwei!'));
 });
+
+test('the focus is the scene\'s own until a beat hands it on', () => {
+  const { focusByLine, othersIn } = load('tablet/focus.ts', { '../lib/inlineBeats': beats });
+  const names = [{ id: 'mara', title: 'Mara Lind', aliases: [] }, { id: 'nils', title: 'Nils Berg', aliases: ['Der Wart'] }];
+  const body = 'Eins.\n%% Plan %%\nZwei.\n%% @Der Wart: Licht %%\nDrei.\n%% @Ida: Ruf %%\nVier.';
+  assert.deepEqual(plain(focusByLine(body, 'mara', names)), ['Mara Lind', 'Mara Lind', 'Mara Lind', 'Nils Berg', 'Nils Berg', 'Ida', 'Ida']);
+  assert.deepEqual(plain(focusByLine('Eins.', null, names)), ['']);
+  assert.deepEqual(plain(othersIn({ focus: 'mara', characters: ['nils', 'mara', 'x'] }, names, 'Nils Berg')), ['Mara Lind', 'x']);
+});

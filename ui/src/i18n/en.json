@@ -1116,6 +1116,16 @@
     "on": "The story can be read on the home network. Open settings"
   },
   "tablet": {
+    "display": "Display",
+    "pin": "Keep the list beside the text",
+    "unpin": "Unpin the list",
+    "focus": "Focus",
+    "with": "with {{names}}",
+    "fonts": {
+      "literata": "Literata (calm, for books)",
+      "sans": "Source Sans (without serifs)",
+      "system": "The tablet’s serif font"
+    },
     "previousScene": "Previous scene",
     "nextScene": "Next scene",
     "loading": "Loading story…",

@@ -20,6 +20,7 @@ use axum::{
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -324,6 +325,24 @@ impl Tablet {
             _ => None,
         });
         let needs_migration = scene_format::ensure_current(loaded.iter().map(|le| &le.entity)).is_err();
+        let places: HashMap<&str, &String> = loaded
+            .iter()
+            .filter_map(|le| match &le.entity {
+                Entity::Location(l) => Some((l.common.id.as_str(), &l.common.title)),
+                _ => None,
+            })
+            .collect();
+        let characters = loaded
+            .iter()
+            .filter_map(|le| match &le.entity {
+                Entity::Character(c) => Some(CharacterName {
+                    id: c.common.id.clone(),
+                    title: c.common.title.clone(),
+                    aliases: c.aliases.clone(),
+                }),
+                _ => None,
+            })
+            .collect();
         let scenes = loaded
             .iter()
             .filter_map(|le| match &le.entity {
@@ -331,6 +350,9 @@ impl Tablet {
                     id: s.common.id.clone(),
                     title: s.common.title.clone(),
                     chapter: s.chapter.clone(),
+                    focus: s.focus.clone().filter(|id| !id.is_empty()),
+                    characters: s.characters.clone(),
+                    place: s.location.as_ref().and_then(|id| places.get(id.as_str())).map(|title| title.to_string()),
                     body: le.body.clone(),
                     revision: le.revision.clone(),
                 }),
@@ -360,6 +382,7 @@ impl Tablet {
             needs_migration,
             chapters,
             scenes,
+            characters,
         }
     }
 
@@ -428,6 +451,15 @@ struct StoryText {
     needs_migration: bool,
     chapters: Vec<ChapterText>,
     scenes: Vec<SceneText>,
+    // Names only, to show whose scene it is; beats name characters by title or alias.
+    characters: Vec<CharacterName>,
+}
+
+#[derive(Serialize)]
+struct CharacterName {
+    id: String,
+    title: String,
+    aliases: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -442,6 +474,10 @@ struct SceneText {
     id: String,
     title: String,
     chapter: Option<String>,
+    focus: Option<String>,
+    characters: Vec<String>,
+    // The location's title.
+    place: Option<String>,
     body: String,
     revision: String,
 }
@@ -654,7 +690,7 @@ mod tests {
         fn status_changed(&self) {}
     }
 
-    const FERRY: &str = "---\ntype: scene\nid: ferry\ntitle: The ferry\nchapter: one\nsummary: Secret plan\n---\n%% A beat %%\nFirst.\n\nSecond.\n";
+    const FERRY: &str = "---\ntype: scene\nid: ferry\ntitle: The ferry\nchapter: one\nfocus: mara\ncharacters: [mara]\nlocation: pier\nsummary: Secret plan\n---\n%% A beat %%\nFirst.\n\nSecond.\n";
 
     struct Fixture { dir: PathBuf, host: Arc<TestHost>, tablet: Arc<Tablet>, port: u16 }
     impl Drop for Fixture {
@@ -668,7 +704,8 @@ mod tests {
         std::fs::write(story.join("story.md"), "---\ntype: story\nid: s\ntitle: The Lantern Watch\n---\n").unwrap();
         std::fs::write(story.join("two.md"), "---\ntype: chapter\nid: two\ntitle: Two\nafter: one\n---\n").unwrap();
         std::fs::write(story.join("one.md"), "---\ntype: chapter\nid: one\ntitle: One\norder: [ferry]\n---\n").unwrap();
-        std::fs::write(story.join("mara.md"), "---\ntype: character\nid: mara\ntitle: Mara\n---\nPrivate\n").unwrap();
+        std::fs::write(story.join("mara.md"), "---\ntype: character\nid: mara\ntitle: Mara\nrole: Secret role\n---\nPrivate\n").unwrap();
+        std::fs::write(story.join("pier.md"), "---\ntype: location\nid: pier\ntitle: The pier\n---\nPrivate\n").unwrap();
         std::fs::write(story.join("ferry.md"), FERRY).unwrap();
         // A free port, asked for and given back.
         let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
@@ -770,8 +807,10 @@ mod tests {
         assert_eq!([&story["chapters"][0]["id"], &story["chapters"][1]["id"]], ["one", "two"]);
         assert_eq!(story["chapters"][0]["order"][0], "ferry");
         assert_eq!(story["scenes"][0]["body"], "%% A beat %%\nFirst.\n\nSecond.");
+        assert_eq!((&story["scenes"][0]["focus"], &story["scenes"][0]["place"]), (&"mara".into(), &"The pier".into()));
+        assert_eq!(story["characters"], serde_json::json!([{ "id": "mara", "title": "Mara", "aliases": [] }]));
         let all = story.to_string();
-        assert!(!all.contains("Private") && !all.contains("Secret plan") && !all.contains(f.dir.to_str().unwrap()));
+        assert!(!all.contains("Private") && !all.contains("Secret") && !all.contains(f.dir.to_str().unwrap()));
     }
 
     #[tokio::test]

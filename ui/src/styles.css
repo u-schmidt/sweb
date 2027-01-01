@@ -159,11 +159,3 @@ p[data-reading], li[data-reading] {
   border-radius: 2px;
   box-shadow: 0 0 0 4px color-mix(in srgb, #3b82f6 18%, transparent);
 }
-
-/* The tablet page (see src/tablet/): reading text in the browser's serif font. */
-.tablet-text {
-  font-family: Georgia, "Noto Serif", serif;
-  line-height: 1.6;
-  overflow-wrap: break-word;
-}
-.tablet-text [data-line] > p { margin-block: 0.55em; }

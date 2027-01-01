@@ -25,6 +25,8 @@
     "react-i18next": "^18.0.3"
   },
   "devDependencies": {
+    "@fontsource-variable/literata": "^6.0.4",
+    "@fontsource-variable/source-sans-3": "^6.0.2",
     "@tailwindcss/vite": "^4.0.0",
     "@tauri-apps/cli": "^2",
     "@types/diff": "^7.0.2",

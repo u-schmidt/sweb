@@ -4,6 +4,11 @@ export interface TabletScene {
   id: string;
   title: string;
   chapter: string | null;
+  // The id of the character whose scene it is, and of everyone present.
+  focus: string | null;
+  characters: string[];
+  // The location's title.
+  place: string | null;
   body: string;
   revision: string;
 }
@@ -17,6 +22,7 @@ export interface TabletStory {
   needs_migration: boolean;
   chapters: { id: string; title: string; order: string[] }[];
   scenes: TabletScene[];
+  characters: { id: string; title: string; aliases: string[] }[];
 }
 
 export class ApiError extends Error {

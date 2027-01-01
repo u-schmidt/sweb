@@ -230,7 +230,7 @@ When switched on, the app runs a small web server (axum, port 8290) in its own p
 |---|---|
 | `/`, `/assets/…` | The page, a second entry of the UI build |
 | `POST /api/pair` | Exchanges the code shown in the settings for a token |
-| `GET /api/story` | Chapters and scene texts of the open story; no other entries, no notes, no paths |
+| `GET /api/story` | Chapters and scene texts of the open story, with the names of characters and locations; no other entries, no notes, no paths |
 | `GET /api/changes` | Waits until the story differs from the version the page has, 25 s at most |
 | `POST /api/scenes/{id}` | Replaces a scene's text, with the revision it was read at |
 

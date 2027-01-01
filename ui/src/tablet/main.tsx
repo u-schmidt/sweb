@@ -4,6 +4,7 @@ import { applyLanguage, i18nReady } from "../i18n";
 import { initTheme } from "../lib/theme";
 import TabletApp from "./TabletApp";
 import "../styles.css";
+import "./tablet.css";
 
 initTheme();
 

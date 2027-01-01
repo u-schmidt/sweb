@@ -82,9 +82,11 @@ If a voice says a word wrongly, select it in the editor and click **Pronunciatio
 
 ## Read and correct on a tablet
 
-Once a tablet is [set up](setup.md#read-on-a-tablet), its browser shows the story that is open in Sweb, chapter by chapter. The bar at the top names the scene you are in; its arrows lead to the previous and the next scene, also across chapters. Tap the name for the list: tap a chapter to see its scenes, and a scene to go there. Text size and light or dark appearance are set at the top right. The page remembers where you were. Beats are not shown.
+Once a tablet is [set up](setup.md#read-on-a-tablet), its browser shows the story that is open in Sweb, chapter by chapter. The bar at the top names the scene you are in; its arrows lead to the previous and the next scene, also across chapters. Tap the name for the list: tap a chapter to see its scenes, and a scene to go there. On a wide screen, the pin in the list keeps it open beside the text. Under **Aa** you choose the text size, one of three fonts, and a light or dark appearance. The page remembers where you were.
 
-Tap a paragraph to correct it, then tap **Save**. The change appears in Sweb at once, and changes made in Sweb appear on the tablet. If you empty a paragraph, it is removed. Italic and bold text shows its Markdown marks while you edit.
+Below a scene's title you see whose scene it is, the location, and who else is present. Beats are not shown, but where one hands the focus to another character, the name stands above the passage. The bar at the top names the current one as well.
+
+Tap a paragraph to correct it, then tap **Save**. If you have not changed anything, a tap outside the field closes it. The change appears in Sweb at once, and changes made in Sweb appear on the tablet. If you empty a paragraph, it is removed. Italic and bold text shows its Markdown marks while you edit.
 
 If the same paragraph was changed in Sweb meanwhile, nothing is overwritten: you see both versions and choose one. An unsaved correction stays on the tablet, even if the page is closed or the computer cannot be reached. With Git history enabled, Sweb saves a checkpoint before the first correction and again after a break of half an hour.
 
