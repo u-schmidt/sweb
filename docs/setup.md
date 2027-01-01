@@ -64,6 +64,7 @@ Open **Settings** in the sidebar. After changing settings, click **Save** at the
 | Images | Image pool folder | Folder containing images you want to browse and assign to story entries. |
 | Images | Copy imported images to the story folder | Copy assigned images into the story folder. |
 | Read aloud | Source, address, voice | Choose what [reads your text aloud](#read-aloud), or switch it off. |
+| Read on a tablet | Offer the story on the home network | Let a [paired tablet](#read-on-a-tablet) read and correct the open story. Off by default; takes effect without **Save**. |
 | Appearance | Theme | Choose the light or dark appearance. |
 | Version history | Enable Git history for stories | Enable local Git checkpoints for stories. This is on by default and works without a system Git installation. |
 
@@ -84,6 +85,18 @@ Sweb does not speak itself. Under **Settings → Read aloud**, choose one of two
 
 Pick a voice, check it with **Listen to a sample**, and click **Save**. **Off** hides the buttons.
 
+### Read on a tablet
+
+Sweb can offer the open story to a tablet, or any other device with a browser, on the same network.
+
+1. Under **Settings → Read on a tablet**, switch the access on. macOS may ask whether Sweb may accept incoming connections; allow it. A tablet icon in the header shows that the access is open.
+2. Open the address shown there in the tablet's browser. The name ending in `.local` stays the same when the router assigns a new IP address, but not every tablet finds it.
+3. Click **Pair a tablet** and enter the code on the tablet. A code works once and for ten minutes. The tablet stays paired until you click **Remove**.
+
+Sweb has to be running and the computer awake. The server uses port 8290 and answers only devices with a private network address, under an address or a local name. Without pairing, it gives out nothing but the empty page. The connection is plain HTTP, so others in the same network could read along: switch the access off in networks you do not trust.
+
+When you build the app yourself and use `tauri dev`, build the page once with `npm --prefix ui run build`; the development server does not provide it to the tablet.
+
 ### Where settings are stored
 
 Configure Sweb through the app rather than by editing files in the source checkout. With the current app identifier, the macOS settings file is:
@@ -92,7 +105,7 @@ Configure Sweb through the app rather than by editing files in the source checko
 ~/Library/Application Support/io.github.u-schmidt.sweb/settings.json
 ```
 
-This directory also contains local chat session files and image caches. Its location is derived from the app identifier through [Tauri's app configuration directory](https://v2.tauri.app/reference/javascript/api/namespacepath/#appconfigdir). A build with a different identifier uses a different directory.
+This directory also contains local chat session files, image caches, and `tablet.json` with the paired devices. Its location is derived from the app identifier through [Tauri's app configuration directory](https://v2.tauri.app/reference/javascript/api/namespacepath/#appconfigdir). A build with a different identifier uses a different directory.
 
 [settings.example.json](../settings.example.json) illustrates the JSON format. Sweb does not load that file or a `settings.json` placed in the repository root. If you need to edit the real settings file manually, close the app first and preserve any existing values you want to keep.
 

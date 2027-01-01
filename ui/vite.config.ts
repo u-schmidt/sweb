@@ -20,6 +20,8 @@ export default defineConfig({
   envPrefix: ["VITE_", "TAURI_ENV_*"],
   build: {
     target: "es2021",
+    // The app's window, and the page for a tablet (src/tablet/, served by src/tablet.rs).
+    rollupOptions: { input: ["index.html", "tablet.html"] },
     minify: !process.env.TAURI_ENV_DEBUG,
     sourcemap: !!process.env.TAURI_ENV_DEBUG,
   },

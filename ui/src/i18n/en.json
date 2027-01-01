@@ -750,6 +750,7 @@
     "noPredecessor": "No predecessor"
   },
   "commandError": {
+    "tablet_failed": "Access for the tablet could not be changed.",
     "settings_directory_unavailable": "The settings folder could not be opened or created.",
     "settings_read_failed": "The settings could not be read.",
     "settings_invalid": "The settings file has an invalid format.",
@@ -1095,5 +1096,69 @@
     "add": "Add word",
     "edit": "Edit “{{word}}”",
     "remove": "Remove “{{word}}”"
+  },
+  "tabletSettings": {
+    "title": "Read on a tablet",
+    "enable": "Offer the story on the home network for reading and correcting",
+    "help": "A tablet on the same Wi-Fi can then read the open story in its browser and correct paragraphs while Sweb is running. Takes effect at once, without saving.",
+    "network": "The connection is not encrypted. Better switch it off on other people’s networks.",
+    "address": "Address for the tablet",
+    "or": "or",
+    "noAddress": "No network found.",
+    "port_in_use": "Port {{port}} is already used by another program.",
+    "start_failed": "Access could not be started.",
+    "newCode": "Pair a tablet",
+    "code": "Enter this code on the tablet. It works once, for ten minutes.",
+    "cancelCode": "Cancel",
+    "devices": "Paired devices",
+    "pairedAt": "paired on {{date}}",
+    "remove": "Remove",
+    "on": "The story can be read on the home network. Open settings"
+  },
+  "tablet": {
+    "loading": "Loading story…",
+    "unreachable": "Sweb on the Mac cannot be reached. Trying again…",
+    "noStory": "No story is open on the Mac.",
+    "needsMigration": "This story still uses the earlier scene format. Please convert it on the Mac first.",
+    "noChapter": "Without a chapter",
+    "chapters": "Chapters",
+    "empty": "This story has no scenes yet.",
+    "smaller": "Smaller text",
+    "larger": "Larger text",
+    "dark": "Dark",
+    "light": "Light",
+    "close": "Close",
+    "correct": "Correct paragraph",
+    "save": "Save",
+    "discard": "Discard",
+    "finishFirst": "Save or discard the open correction first.",
+    "sceneGone": "The scene of this unsaved correction no longer exists:",
+    "noCheckpoint": "Saved, but without a checkpoint: the text before the correction could not be recorded.",
+    "pairing": {
+      "title": "Pair with Sweb",
+      "help": "Open the settings in Sweb on the Mac, click “Pair a tablet” under “Read on a tablet”, and enter the code here.",
+      "code": "Code",
+      "submit": "Pair",
+      "wrong_code": "The code is not right.",
+      "no_code": "This code is no longer valid. Ask for a new one on the Mac.",
+      "unreachable": "Sweb on the Mac cannot be reached.",
+      "failed": "Pairing did not work."
+    },
+    "saveError": {
+      "unreachable": "The Mac cannot be reached. Your correction is kept here.",
+      "other_story": "Another story has been opened on the Mac. Your correction is kept here.",
+      "no_scene": "This scene no longer exists on the Mac.",
+      "needs_migration": "This story still uses the earlier scene format.",
+      "failed": "Saving failed. Your correction is kept here."
+    },
+    "conflict": {
+      "title": "This paragraph has been changed on the Mac meanwhile. Nothing has been saved yet.",
+      "theirs": "On the Mac",
+      "mine": "Your version",
+      "removed": "(deleted)",
+      "edit": "Keep editing",
+      "keepTheirs": "Keep the Mac’s version",
+      "keepMine": "Save my version"
+    }
   }
 }

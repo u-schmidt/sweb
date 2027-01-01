@@ -39,6 +39,8 @@ The desktop shell depends on the root `sweb` crate via a Cargo path dependency. 
 | Diff | `src/diff.rs` | Entity-level diff between two checkpoints |
 | Images | `src/images.rs` | Image pool index, content hashes, thumbnails |
 | IPC | `src-tauri/src/lib.rs` | Commands, settings, chat transport, watcher wiring |
+| Tablet server | `src/tablet.rs`, `src-tauri/src/tablet.rs` | Web server for reading and correcting on a tablet; its connection to the app |
+| Tablet page | `ui/tablet.html`, `ui/src/tablet/`, `ui/src/lib/correction.ts` | The page it serves |
 | Speech | `src-tauri/src/speech.rs` | Requests to the reading service or Ollama |
 | Reading aloud | `ui/src/lib/speech.ts`, `ui/src/lib/readAloud.ts` | Text in pieces, playback, the app's one reader |
 | App shell | `ui/src/App.tsx` | Story loading, navigation stack, view switching |
@@ -219,6 +221,24 @@ The paragraph being read is identified by its words and by how many equal paragr
 The story's `pronunciation` field maps words to the spelling a voice says correctly. `ui/src/lib/pronunciation.ts` replaces them only in what is sent to the voice, so the shown text and the paragraph's mark keep the original. Case counts, except that a lower-case entry also matches with a capital. A change applies to the pieces not yet prepared.
 
 The reader lives outside the views and stops when the story changes. The backend uses no proxy and follows no redirects, and accepts the reading service only on this computer.
+
+## Reading on a tablet
+
+When switched on, the app runs a small web server (axum, port 8290) in its own process. It works on the same cache as the commands and writes through `save_body`, under the same lock and with the same revision check. The library part knows the app only through the trait `Host`, so it can be tested without a window.
+
+| Route | Purpose |
+|---|---|
+| `/`, `/assets/…` | The page, a second entry of the UI build |
+| `POST /api/pair` | Exchanges the code shown in the settings for a token |
+| `GET /api/story` | Chapters and scene texts of the open story; no other entries, no notes, no paths |
+| `GET /api/changes` | Waits until the story differs from the version the page has, 25 s at most |
+| `POST /api/scenes/{id}` | Replaces a scene's text, with the revision it was read at |
+
+There is no route that creates, deletes, restores or changes settings. Every request must come from a private address and name the server by an address or a local name, which also keeps websites from reaching it through the browser at home, and a reverse proxy from offering it under a public name. All routes but the page and pairing need the token. The app keeps only its hash, in `tablet.json`, apart from the settings because the settings page writes those back as it once read them.
+
+The page sends whole scene texts but changes one paragraph. On a conflict it looks for that paragraph in the current text (`rebaseCorrection`): if it is unchanged, the correction is put there and saved against the new revision; otherwise both versions are shown and nothing is written until the user chooses. The open correction is kept in the browser's `localStorage`.
+
+Before the first correction, and after 30 minutes without one, the server makes a checkpoint. If that fails, the correction is saved all the same and the page says so.
 
 ## UI shell
 

@@ -27,6 +27,7 @@ import {
 import type { Settings } from "../types";
 import Dropdown from "./Dropdown";
 import SpeechSettingsSection from "./SpeechSettingsSection";
+import TabletSettingsSection from "./TabletSettingsSection";
 import { DEFAULT_SPEECH } from "../lib/readAloud";
 
 // Spiegelt resolve_agent_story_path (src-tauri/src/lib.rs) exakt: nur ein
@@ -310,6 +311,8 @@ export default function SettingsPage() {
         </section>
 
         <SpeechSettingsSection value={draft.speech} onChange={(speech) => setDraft((d) => ({ ...d, speech }))} />
+
+        <TabletSettingsSection />
 
         {/* ── Darstellung ── */}
         <section>

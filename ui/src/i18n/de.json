@@ -750,6 +750,7 @@
     "noPredecessor": "Kein Vorgänger"
   },
   "commandError": {
+    "tablet_failed": "Der Zugang für das Tablet konnte nicht geändert werden.",
     "settings_directory_unavailable": "Der Einstellungsordner konnte nicht geöffnet oder angelegt werden.",
     "settings_read_failed": "Die Einstellungen konnten nicht gelesen werden.",
     "settings_invalid": "Die Einstellungsdatei hat ein ungültiges Format.",
@@ -1095,5 +1096,69 @@
     "add": "Wort hinzufügen",
     "edit": "„{{word}}“ bearbeiten",
     "remove": "„{{word}}“ entfernen"
+  },
+  "tabletSettings": {
+    "title": "Lesen auf dem Tablet",
+    "enable": "Story im Heimnetz zum Lesen und Korrigieren bereitstellen",
+    "help": "Ein Tablet im selben WLAN kann die geöffnete Story dann im Browser lesen und Absätze korrigieren, solange Sweb läuft. Wirkt sofort, ohne Speichern.",
+    "network": "Die Verbindung ist nicht verschlüsselt. In fremden Netzen besser ausschalten.",
+    "address": "Adresse für das Tablet",
+    "or": "oder",
+    "noAddress": "Kein Netzwerk gefunden.",
+    "port_in_use": "Port {{port}} wird schon von einem anderen Programm benutzt.",
+    "start_failed": "Der Zugang konnte nicht gestartet werden.",
+    "newCode": "Tablet koppeln",
+    "code": "Diesen Code auf dem Tablet eingeben. Er gilt einmal und zehn Minuten lang.",
+    "cancelCode": "Abbrechen",
+    "devices": "Gekoppelte Geräte",
+    "pairedAt": "gekoppelt am {{date}}",
+    "remove": "Entfernen",
+    "on": "Story ist im Heimnetz lesbar. Zu den Einstellungen"
+  },
+  "tablet": {
+    "loading": "Lade Story…",
+    "unreachable": "Sweb auf dem Mac ist nicht erreichbar. Neuer Versuch läuft…",
+    "noStory": "Auf dem Mac ist keine Story geöffnet.",
+    "needsMigration": "Diese Story hat noch das frühere Szenenformat. Bitte stelle sie zuerst auf dem Mac um.",
+    "noChapter": "Ohne Kapitel",
+    "chapters": "Kapitel",
+    "empty": "Diese Story hat noch keine Szenen.",
+    "smaller": "Kleinere Schrift",
+    "larger": "Größere Schrift",
+    "dark": "Dunkel",
+    "light": "Hell",
+    "close": "Schließen",
+    "correct": "Absatz korrigieren",
+    "save": "Speichern",
+    "discard": "Verwerfen",
+    "finishFirst": "Speichere oder verwirf zuerst die offene Korrektur.",
+    "sceneGone": "Die Szene dieser ungespeicherten Korrektur gibt es nicht mehr:",
+    "noCheckpoint": "Gespeichert, aber ohne Sicherungspunkt: Der Stand vor der Korrektur konnte nicht gesichert werden.",
+    "pairing": {
+      "title": "Mit Sweb koppeln",
+      "help": "Öffne auf dem Mac in Sweb die Einstellungen, klicke unter „Lesen auf dem Tablet“ auf „Tablet koppeln“ und gib den Code hier ein.",
+      "code": "Code",
+      "submit": "Koppeln",
+      "wrong_code": "Der Code stimmt nicht.",
+      "no_code": "Dieser Code gilt nicht mehr. Lass dir auf dem Mac einen neuen anzeigen.",
+      "unreachable": "Sweb auf dem Mac ist nicht erreichbar.",
+      "failed": "Das Koppeln hat nicht geklappt."
+    },
+    "saveError": {
+      "unreachable": "Der Mac ist nicht erreichbar. Deine Korrektur bleibt hier erhalten.",
+      "other_story": "Auf dem Mac ist inzwischen eine andere Story geöffnet. Deine Korrektur bleibt hier erhalten.",
+      "no_scene": "Diese Szene gibt es auf dem Mac nicht mehr.",
+      "needs_migration": "Diese Story hat noch das frühere Szenenformat.",
+      "failed": "Speichern fehlgeschlagen. Deine Korrektur bleibt hier erhalten."
+    },
+    "conflict": {
+      "title": "Dieser Absatz wurde inzwischen auf dem Mac geändert. Es wurde noch nichts gespeichert.",
+      "theirs": "Auf dem Mac",
+      "mine": "Deine Fassung",
+      "removed": "(gelöscht)",
+      "edit": "Weiter bearbeiten",
+      "keepTheirs": "Fassung vom Mac behalten",
+      "keepMine": "Meine Fassung speichern"
+    }
   }
 }

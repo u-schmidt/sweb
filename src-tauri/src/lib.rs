@@ -4,6 +4,7 @@
 // (Pfad-Dependency auf das Root-Projekt).
 
 mod speech;
+mod tablet;
 
 use serde::{Deserialize, Serialize};
 use std::io::Read;
@@ -2133,7 +2134,12 @@ pub fn run() {
             git_diff_turn,
             git_log,
             git_diff_worktree,
-            git_restore_entry
+            git_restore_entry,
+            tablet::tablet_status,
+            tablet::tablet_enable,
+            tablet::tablet_new_code,
+            tablet::tablet_cancel_code,
+            tablet::tablet_remove_device
         ])
         // Beim Schließen wird der Prozess im `.run()`-Callback hart beendet.
         // Dort ist der AppHandle verfügbar, um das running-Flag zu setzen und
@@ -2147,6 +2153,10 @@ pub fn run() {
             std::thread::spawn(move || {
                 watcher_loop(handle);
             });
+            // Without it, the app itself still works.
+            if let Err(error) = tablet::setup(app.handle()) {
+                eprintln!("Tablet-Zugang nicht verfügbar: {error}");
+            }
 
             Ok(())
         })
@@ -2217,6 +2227,7 @@ fn watcher_loop(handle: tauri::AppHandle) {
                     }
                     drop(cache);
                     let _ = h.emit("story-changed", "story files changed");
+                    tablet::story_changed(&h);
                 }) {
                     Ok(w) => {
                         *state.watcher.lock().unwrap() = Some(w);
@@ -2227,6 +2238,7 @@ fn watcher_loop(handle: tauri::AppHandle) {
                 }
             }
             current = wanted;
+            tablet::story_changed(&handle);
         }
 
         let wanted_pool = state.image_pool_path.lock().unwrap().clone();

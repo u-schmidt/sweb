@@ -18,6 +18,7 @@ pub mod parser;
 pub mod revision;
 mod persistence;
 pub mod scene_format;
+pub mod tablet;
 pub mod versioning;
 pub mod watcher;
 pub mod write_error;

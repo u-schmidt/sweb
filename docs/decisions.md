@@ -131,3 +131,11 @@ Why Sweb is built the way it is. Each entry records a choice, its reason and the
 **Why:** Stacked sections did not fit on small screens, and several nested collapse states were confusing.
 
 **Cost:** Chat and context cannot be seen at the same time.
+
+### 16. The tablet reads through the running app
+
+**Decision:** A tablet opens a page that the desktop app serves in the home network. It can read the story and correct paragraphs, nothing more.
+
+**Why:** The story stays in one place. An app on the tablet with a synchronized copy would bring conflicting files and a second implementation of everything that touches them.
+
+**Cost:** The computer must be awake with Sweb running, and there is no reading offline.

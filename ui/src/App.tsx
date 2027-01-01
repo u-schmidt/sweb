@@ -22,6 +22,7 @@ import ManuscriptView from "./components/ManuscriptView";
 import ConceptsPage from "./components/ConceptsPage";
 import GlossaryPage from "./components/GlossaryPage";
 import SettingsPage from "./components/SettingsPage";
+import { TabletIndicator } from "./components/TabletSettingsSection";
 import { SceneTitlesContext } from "./components/chat/EntityDiffView";
 import HistoryPage from "./components/HistoryPage";
 import MigrationPage from "./components/MigrationPage";
@@ -678,6 +679,8 @@ function App({ startupSettings }: { startupSettings: Settings | null }) {
             {t("app.unsavedDrafts", { count: unsavedDrafts.length })}
           </button>
         )}
+
+        <TabletIndicator onClick={() => navigateToView("settings")} />
 
         {loading && (
           <span className="text-xs text-ink-secondary inline-flex items-center gap-2">

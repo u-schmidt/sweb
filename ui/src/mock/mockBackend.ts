@@ -812,6 +812,15 @@ function requireEntity(id: string, expected?: string): AnyEntity {
 
 const mockChatTimers = new Map<string, ReturnType<typeof setInterval>>();
 
+// The server for a tablet; the browser tab has none, only its settings.
+const mockTablet = {
+  enabled: false,
+  error: null,
+  port: 8290,
+  code: null as string | null,
+  devices: [{ id: "d1", name: "Android", paired_at: 1_780_000_000 }],
+};
+
 export async function mockInvoke(cmd: string, args: Record<string, any>): Promise<any> {
   // Winzige künstliche Latenz, damit Ladezustände (Spinner) sichtbar bleiben.
   await new Promise((r) => setTimeout(r, 80));
@@ -1354,6 +1363,26 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       return args.speech.source === "ollama"
         ? [{ name: "phonon:de", voices: ["default"] }, { name: "voice:en", voices: ["Ada", "Finn"] }]
         : [{ name: "", voices: ["Ada", "Finn", "Greta"] }];
+    case "tablet_status":
+      return {
+        ...structuredClone(mockTablet),
+        running: mockTablet.enabled,
+        addresses: mockTablet.enabled ? ["http://192.168.1.20:8290", "http://macbook.local:8290"] : [],
+      };
+    case "tablet_enable":
+      mockTablet.enabled = args.enabled;
+      mockTablet.code = null;
+      emit("tablet-status-changed", null);
+      return null;
+    case "tablet_new_code":
+    case "tablet_cancel_code":
+      mockTablet.code = cmd === "tablet_new_code" ? "314159" : null;
+      emit("tablet-status-changed", null);
+      return null;
+    case "tablet_remove_device":
+      mockTablet.devices = mockTablet.devices.filter((d) => d.id !== args.id);
+      emit("tablet-status-changed", null);
+      return null;
     case "suggest_cull_database":
       return args.poolPath === "/mock/pool" ? "/mock/cull.db" : null;
     case "load_cull_data":

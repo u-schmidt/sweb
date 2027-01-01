@@ -13,6 +13,7 @@ Your story lives in a folder of Markdown files with YAML metadata. You can read 
 - **Keep reference material close:** characters, places, concepts, and a glossary can be linked to scenes.
 - **Add images from files or a shared image pool**, attach them to story entries, and see where each image is used.
   With Cull integration enabled, archived images stay out of the Bilder pool by default. Use **Archived** to browse them or **Refresh** to load changes from Cull. Images already attached to a story remain visible under **Used images**.
+- **Read and correct on a tablet** in its browser, over your home network, while Sweb runs on your computer.
 - **Use History** to review changes, save local Git checkpoints, and restore individual entries or the whole story.
 - **Work with an optional chat agent** that can read and edit your story through a separately configured Hermes server.
 

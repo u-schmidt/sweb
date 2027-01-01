@@ -80,6 +80,14 @@ The paragraph being read is marked in the editor and in the preview, and the tex
 
 If a voice says a word wrongly, select it in the editor and click **Pronunciation**. Write it the way it should sound, such as `Schiwoon` for `Siobhan`, try it with **Listen**, and click **Save**. The text itself stays unchanged. The entry applies to the whole story, but only to the whole word; a name keeps its possessive s. You can change, listen to, and remove all entries under **Pronunciation** on the Story page. Another voice may need another spelling.
 
+## Read and correct on a tablet
+
+Once a tablet is [set up](setup.md#read-on-a-tablet), its browser shows the story that is open in Sweb, chapter by chapter. Open the list at the top left to go to another chapter or scene. Text size and light or dark appearance are set at the top right. The page remembers where you were. Beats are not shown.
+
+Tap a paragraph to correct it, then tap **Save**. The change appears in Sweb at once, and changes made in Sweb appear on the tablet. If you empty a paragraph, it is removed. Italic and bold text shows its Markdown marks while you edit.
+
+If the same paragraph was changed in Sweb meanwhile, nothing is overwritten: you see both versions and choose one. An unsaved correction stays on the tablet, even if the page is closed or the computer cannot be reached. With Git history enabled, Sweb saves a checkpoint before the first correction and again after a break of half an hour.
+
 ## Save your work
 
 Text edits are saved automatically. The **Saved** status means the text is on disk. If a save fails, the draft remains available. Use **Try again** after resolving the problem. Click **Save** in the editor to write the current draft to disk immediately.
