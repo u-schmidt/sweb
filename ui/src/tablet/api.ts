@@ -1,0 +1,71 @@
+/** The tablet page's requests to the app on the Mac (see src/tablet.rs). */
+
+export interface TabletScene {
+  id: string;
+  title: string;
+  chapter: string | null;
+  body: string;
+  revision: string;
+}
+
+export interface TabletStory {
+  version: number;
+  language: string | null;
+  // Identifies the open story; null when none is open.
+  story: string | null;
+  title: string;
+  needs_migration: boolean;
+  chapters: { id: string; title: string; order: string[] }[];
+  scenes: TabletScene[];
+}
+
+export class ApiError extends Error {
+  constructor(readonly code: string, readonly current?: { body: string; revision: string }) {
+    super(code);
+  }
+}
+
+const TOKEN = "sweb.tablet.token";
+export const isPaired = () => !!localStorage.getItem(TOKEN);
+
+async function request<T>(path: string, { body, signal, timeout = 15_000 }: { body?: unknown; signal?: AbortSignal; timeout?: number } = {}): Promise<T> {
+  const stop = new AbortController();
+  const abort = () => stop.abort();
+  const timer = setTimeout(abort, timeout);
+  signal?.addEventListener("abort", abort);
+  try {
+    const response = await fetch(path, {
+      method: body === undefined ? "GET" : "POST",
+      headers: {
+        Authorization: `Bearer ${localStorage.getItem(TOKEN) ?? ""}`,
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: stop.signal,
+    });
+    const answer = await response.json();
+    if (response.ok) return answer as T;
+    if (response.status === 401) localStorage.removeItem(TOKEN);
+    throw new ApiError(answer.code ?? "failed", answer.current);
+  } catch (error) {
+    throw error instanceof ApiError ? error : new ApiError("unreachable");
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", abort);
+  }
+}
+
+export async function pair(code: string): Promise<void> {
+  const device = /Android/.test(navigator.userAgent) ? "Android" : /iPad|Macintosh/.test(navigator.userAgent) ? "iPad / Mac" : "Browser";
+  const { token } = await request<{ token: string }>("/api/pair", { body: { code, device } });
+  localStorage.setItem(TOKEN, token);
+}
+
+export const loadStory = () => request<TabletStory>("/api/story");
+
+/** Answers once the story is no longer at `version`, or after a while without a change. */
+export const waitForChange = (version: number, signal: AbortSignal) =>
+  request<{ version: number }>(`/api/changes?version=${version}`, { signal, timeout: 40_000 });
+
+export const saveScene = (story: string, scene: string, revision: string, body: string) =>
+  request<{ revision: string; checkpoint: boolean }>(`/api/scenes/${encodeURIComponent(scene)}`, { body: { story, revision, body } });
