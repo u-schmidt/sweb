@@ -1116,6 +1116,8 @@
     "on": "Story ist im Heimnetz lesbar. Zu den Einstellungen"
   },
   "tablet": {
+    "previousScene": "Vorherige Szene",
+    "nextScene": "Nächste Szene",
     "loading": "Lade Story…",
     "unreachable": "Sweb auf dem Mac ist nicht erreichbar. Neuer Versuch läuft…",
     "noStory": "Auf dem Mac ist keine Story geöffnet.",

@@ -82,7 +82,7 @@ If a voice says a word wrongly, select it in the editor and click **Pronunciatio
 
 ## Read and correct on a tablet
 
-Once a tablet is [set up](setup.md#read-on-a-tablet), its browser shows the story that is open in Sweb, chapter by chapter. Open the list at the top left to go to another chapter or scene. Text size and light or dark appearance are set at the top right. The page remembers where you were. Beats are not shown.
+Once a tablet is [set up](setup.md#read-on-a-tablet), its browser shows the story that is open in Sweb, chapter by chapter. The bar at the top names the scene you are in; its arrows lead to the previous and the next scene, also across chapters. Tap the name for the list: tap a chapter to see its scenes, and a scene to go there. Text size and light or dark appearance are set at the top right. The page remembers where you were. Beats are not shown.
 
 Tap a paragraph to correct it, then tap **Save**. The change appears in Sweb at once, and changes made in Sweb appear on the tablet. If you empty a paragraph, it is removed. Italic and bold text shows its Markdown marks while you edit.
 

@@ -1116,6 +1116,8 @@
     "on": "The story can be read on the home network. Open settings"
   },
   "tablet": {
+    "previousScene": "Previous scene",
+    "nextScene": "Next scene",
     "loading": "Loading story…",
     "unreachable": "Sweb on the Mac cannot be reached. Trying again…",
     "noStory": "No story is open on the Mac.",

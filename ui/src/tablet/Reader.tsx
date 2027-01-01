@@ -2,7 +2,7 @@
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronLeft, ChevronRight, List, Moon, Sun, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, List, Moon, Sun, X } from "lucide-react";
 import { paragraphsOf } from "../lib/correction";
 import { resolveChapterScenes } from "../lib/manuscriptChapter";
 import { renderMarkdown } from "../lib/markdown";
@@ -32,7 +32,13 @@ function storedPlace(story: string): Place | null {
   }
 }
 
-function chaptersOf(story: TabletStory, loose: string): { id: string; title: string; scenes: TabletScene[] }[] {
+interface ChapterView {
+  id: string;
+  title: string;
+  scenes: TabletScene[];
+}
+
+function chaptersOf(story: TabletStory, loose: string): ChapterView[] {
   const scenes = story.scenes.map((s) => ({ ...s, type: "scene", chapter: s.chapter ?? undefined }));
   const placed = new Set<string>();
   const chapters = story.chapters.map((chapter) => {
@@ -59,6 +65,7 @@ export default function Reader({ story, reachable, onSaved, onUnpaired }: {
     return chapters.find((c) => c.scenes.some((s) => s.id === open?.scene))?.id ?? storedPlace(storyId)?.chapter ?? null;
   });
   const [listOpen, setListOpen] = useState(false);
+  const [sceneId, setSceneId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [size, setSize] = useState(() => {
     const stored = SIZES.indexOf(Number(localStorage.getItem(SIZE_KEY)));
@@ -69,6 +76,10 @@ export default function Reader({ story, reachable, onSaved, onUnpaired }: {
 
   const index = Math.max(0, chapters.findIndex((c) => c.id === chapterId));
   const chapter = chapters[index] as (typeof chapters)[number] | undefined;
+  const scene = chapter?.scenes.find((s) => s.id === sceneId) ?? chapter?.scenes[0];
+  // All scenes in reading order, to step from one to the next across chapters.
+  const sequence = useMemo(() => chapters.flatMap((c) => c.scenes.map((s) => ({ chapter: c.id, scene: s.id }))), [chapters]);
+  const at = sequence.findIndex((e) => e.scene === scene?.id);
   const editedScene = edit && story.scenes.find((s) => s.id === edit.scene);
 
   function setEdit(next: Edit | null) {
@@ -100,7 +111,15 @@ export default function Reader({ story, reachable, onSaved, onUnpaired }: {
       const scene = top?.closest<HTMLElement>("[data-scene]")?.dataset.scene;
       localStorage.setItem(placeKey(storyId), JSON.stringify({ chapter: shownChapter.current, scene, line: Number(top?.dataset.line) } satisfies Place));
     };
+    // The scene under the header, for the header and the list.
+    const follow = () => {
+      const sections = [...(text.current?.querySelectorAll<HTMLElement>("[data-scene]") ?? [])];
+      const current = sections.filter((el) => el.getBoundingClientRect().top <= 120).pop() ?? sections[0];
+      setSceneId(current?.dataset.scene ?? null);
+    };
+    follow();
     const onScroll = () => {
+      follow();
       clearTimeout(timer);
       timer = setTimeout(remember, 300);
     };
@@ -111,9 +130,22 @@ export default function Reader({ story, reachable, onSaved, onUnpaired }: {
     };
   }, [storyId]);
 
+  // The tablet's back gesture closes the list instead of leaving the page.
+  useEffect(() => {
+    history.scrollRestoration = "manual";
+    const onBack = () => setListOpen(false);
+    window.addEventListener("popstate", onBack);
+    return () => window.removeEventListener("popstate", onBack);
+  }, []);
+  function openList() {
+    history.pushState(null, "");
+    setListOpen(true);
+  }
+
   function openChapter(id: string, scene?: string) {
     setChapterId(id);
-    setListOpen(false);
+    setSceneId(scene ?? null);
+    if (listOpen) history.back();
     localStorage.setItem(placeKey(storyId), JSON.stringify({ chapter: id } satisfies Place));
     requestAnimationFrame(() => {
       const target = scene && text.current?.querySelector(`[data-scene="${CSS.escape(scene)}"]`);
@@ -147,11 +179,21 @@ export default function Reader({ story, reachable, onSaved, onUnpaired }: {
   return (
     <div className="text-ink">
       <header className="sticky top-0 z-10 flex items-center gap-1 border-b border-line bg-surface-0 px-2 py-1">
-        <button className={`${button} min-w-0 gap-2`} onClick={() => setListOpen(true)}>
-          <List size={20} className="shrink-0" />
-          <span className="truncate text-sm">{chapter?.title ?? story.title}</span>
+        <button className={`${button} min-w-0 flex-1 !justify-start gap-3`} aria-haspopup="dialog" onClick={openList}>
+          <List size={22} className="shrink-0" />
+          <span className="min-w-0 text-left leading-tight">
+            <span className="block truncate text-sm text-ink">{scene ? scene.title || scene.id : chapter?.title ?? story.title}</span>
+            {scene && <span className="block truncate text-xs text-ink-muted">{chapter?.title}</span>}
+          </span>
         </button>
-        <span className="flex-1" />
+        {sequence.length > 1 && ([["previousScene", -1, ChevronLeft], ["nextScene", 1, ChevronRight]] as const).map(([label, step, Icon]) => {
+          const target = at < 0 ? undefined : sequence[at + step];
+          return (
+            <button key={label} className={button} aria-label={t(`tablet.${label}`)} disabled={!target} onClick={() => target && openChapter(target.chapter, target.scene)}>
+              <Icon size={22} />
+            </button>
+          );
+        })}
         {!reachable && <span role="status" className="px-2 text-xs text-amber-500">{t("tablet.unreachable")}</span>}
         <button className={button} aria-label={t("tablet.smaller")} disabled={size === 0} onClick={() => changeSize(-1)}><span className="text-sm">A</span></button>
         <button className={button} aria-label={t("tablet.larger")} disabled={size === SIZES.length - 1} onClick={() => changeSize(1)}><span className="text-xl">A</span></button>
@@ -183,7 +225,7 @@ export default function Reader({ story, reachable, onSaved, onUnpaired }: {
         </div>
       )}
 
-      <main ref={text} className="tablet-text mx-auto max-w-[36em] px-6 pb-[40vh] pt-6" style={{ fontSize: SIZES[size] }}>
+      <main ref={text} className="tablet-text mx-auto max-w-[36em] px-6 pb-[75vh] pt-6" style={{ fontSize: SIZES[size] }}>
         {chapter ? <h1 className="mb-6 text-[1.5em] font-semibold leading-tight">{chapter.title}</h1> : <p>{t("tablet.empty")}</p>}
         {chapter?.scenes.map((scene) => (
           <Scene
@@ -213,32 +255,70 @@ export default function Reader({ story, reachable, onSaved, onUnpaired }: {
       </main>
 
       {listOpen && (
-        <div className="fixed inset-0 z-20 bg-black/50" onClick={() => setListOpen(false)}>
-          <nav
-            aria-label={t("tablet.chapters")}
-            className="h-full w-[min(24rem,85vw)] overflow-y-auto overscroll-contain bg-surface-1 py-3"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2 className="px-5 py-2 font-semibold">{story.title}</h2>
-            {chapters.map((c) => (
-              <div key={c.id} className="border-t border-line py-1">
-                <button
-                  aria-current={c === chapter || undefined}
-                  className={`w-full px-5 py-2.5 text-left ${c === chapter ? "bg-surface-2 font-semibold" : ""}`}
-                  onClick={() => openChapter(c.id)}
-                >
-                  {c.title}
-                </button>
-                {c === chapter && c.scenes.map((s) => (
-                  <button key={s.id} className="w-full py-2 pl-9 pr-5 text-left text-sm text-ink-secondary" onClick={() => openChapter(c.id, s.id)}>
-                    {s.title || s.id}
-                  </button>
-                ))}
-              </div>
-            ))}
-          </nav>
-        </div>
+        <Contents title={story.title} chapters={chapters} chapterId={chapter?.id} sceneId={scene?.id} onOpen={openChapter} onClose={() => history.back()} />
       )}
+    </div>
+  );
+}
+
+/** Chapters with their scenes. A chapter opens and closes in the list; a scene is where
+ *  one goes. Starts at the scene being read. */
+function Contents({ title, chapters, chapterId, sceneId, onOpen, onClose }: {
+  title: string;
+  chapters: ChapterView[];
+  chapterId?: string;
+  sceneId?: string;
+  onOpen: (chapter: string, scene?: string) => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(chapterId);
+  const list = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    // In braces: newer browsers return a promise here, which React would take for a cleanup.
+    list.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "center" });
+  }, []);
+  return (
+    <div className="fixed inset-0 z-20 bg-black/50" onClick={onClose}>
+      <nav
+        ref={list}
+        aria-label={t("tablet.chapters")}
+        className="h-full w-[min(28rem,88vw)] overflow-y-auto overscroll-contain bg-surface-1 pb-10"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="sticky top-0 flex items-center border-b border-line bg-surface-1 py-1 pl-5 pr-1">
+          <h2 className="flex-1 truncate font-semibold">{title}</h2>
+          <button className="inline-flex h-11 w-11 items-center justify-center text-ink-secondary" aria-label={t("tablet.close")} onClick={onClose}><X size={20} /></button>
+        </div>
+        {chapters.map((c) => {
+          const open = c.id === expanded;
+          return (
+            <div key={c.id} className="border-b border-line">
+              <button
+                aria-expanded={c.scenes.length ? open : undefined}
+                className={`flex min-h-13 w-full items-center gap-3 px-5 text-left ${c.id === chapterId ? "font-semibold" : ""}`}
+                onClick={() => (c.scenes.length ? setExpanded(open ? undefined : c.id) : onOpen(c.id))}
+              >
+                <span className="flex-1">{c.title}</span>
+                {c.scenes.length > 0 && <span className="text-sm font-normal text-ink-muted">{c.scenes.length}</span>}
+                {c.scenes.length > 0 && <ChevronDown size={18} className={`shrink-0 text-ink-muted ${open ? "rotate-180" : ""}`} />}
+              </button>
+              {open && c.scenes.map((s) => (
+                <button
+                  key={s.id}
+                  aria-current={s.id === sceneId || undefined}
+                  className={`flex min-h-12 w-full items-center border-l-4 pl-7 pr-5 text-left active:bg-surface-2 ${
+                    s.id === sceneId ? "border-ink bg-surface-2 text-ink" : "border-transparent text-ink-secondary"
+                  }`}
+                  onClick={() => onOpen(c.id, s.id)}
+                >
+                  {s.title || s.id}
+                </button>
+              ))}
+            </div>
+          );
+        })}
+      </nav>
     </div>
   );
 }
