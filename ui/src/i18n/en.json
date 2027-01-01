@@ -144,7 +144,8 @@
     "scene-version": "Version",
     "document": "Document",
     "scene-beats": "Beats",
-    "scene-notes": "Notes"
+    "scene-notes": "Notes",
+    "scene-remarks": "Remarks"
   },
   "checkpoint": {
     "dirtyTip": "Changes since the last commit",
@@ -352,7 +353,17 @@
     "emptyBeat": "What happens here?",
     "beatFocus": "Focus from here",
     "beatSameFocus": "as before",
-    "removeBeat": "Remove beat (⌘⇧⌫); the text below stays"
+    "removeBeat": "Remove beat (⌘⇧⌫); the text below stays",
+    "remarks": "Remarks",
+    "remarksHint": "Marked on the tablet while reading",
+    "noRemarks": "No open remarks in this scene.",
+    "remarkDone": "Done",
+    "remarkDoneTip": "Done: remove this remark",
+    "remarkShow": "Show the passage in the text",
+    "remarkLost": "The passage has changed too much.",
+    "remarkUndo": "Undo",
+    "remarkRemoved": "Remark done.",
+    "remarksElsewhere": "In other scenes"
   },
   "flow": {
     "label": "Flow",
@@ -1173,6 +1184,33 @@
       "edit": "Keep editing",
       "keepTheirs": "Keep the Mac’s version",
       "keepMine": "Save my version"
+    },
+    "mode": "What a tap on the text does",
+    "modes": {
+      "read": "Read",
+      "remark": "Mark",
+      "correct": "Correct"
+    },
+    "remark": {
+      "title": "Remark",
+      "note": "Your remark",
+      "placeholder": "What did you notice? (may stay empty)",
+      "mark": "Mark",
+      "remove": "Remove",
+      "marked": "marked",
+      "lost": "Remarks whose passage has changed too much",
+      "finishFirst": "Save or close the open remark first.",
+      "marks": {
+        "bumpy": "bumpy",
+        "shorten": "shorten",
+        "check": "check"
+      },
+      "error": {
+        "unreachable": "The Mac cannot be reached. The remark is not saved yet.",
+        "other_story": "Another story is open on the Mac by now. The remark is not saved yet.",
+        "no_scene": "This scene no longer exists on the Mac.",
+        "failed": "Saving failed. The remark is not saved yet."
+      }
     }
   }
 }

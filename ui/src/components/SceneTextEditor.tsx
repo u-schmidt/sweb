@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import type { ReactNode, RefObject } from "react";
 import { Eye, EyeOff, Plus, RotateCcw } from "lucide-react";
 import type { BeatConfig } from "../lib/beatLines";
+import type { Remark } from "../lib/remarks";
 import CodeMirrorEditor, { type CodeMirrorEditorHandle, type Selection } from "./CodeMirrorEditor";
 
 interface Props {
@@ -29,6 +30,7 @@ interface Props {
   onToggleBeats?: () => void;
   // Marks what is being read aloud of this scene.
   sceneId?: string;
+  remarks?: readonly Remark[];
   // A further action, first in the row.
   children?: ReactNode;
 }
@@ -52,6 +54,7 @@ export default function SceneTextEditor({
   onInsertBeat,
   onToggleBeats,
   sceneId,
+  remarks,
   children,
 }: Props) {
   const { t } = useTranslation();
@@ -95,6 +98,7 @@ export default function SceneTextEditor({
           onSplitMarker={onSplitMarker}
           beats={beats}
           readingScene={sceneId}
+          remarks={remarks}
         />
       </div>
     </div>

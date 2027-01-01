@@ -201,7 +201,7 @@ function TabButton({ icon, label, active, showLabel, onClick }: { icon: React.Re
       aria-pressed={active}
       title={label}
       aria-label={label}
-      className={`shrink-0 flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium whitespace-nowrap transition-colors ${
+      className={`shrink-0 flex items-center gap-1.5 ${showLabel ? "px-2.5" : "px-1.5"} py-1.5 rounded text-xs font-medium whitespace-nowrap transition-colors ${
         active ? "bg-surface-2 text-ink" : "text-ink-muted hover:text-ink-secondary hover:bg-surface-1"
       }`}
     >

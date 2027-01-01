@@ -11,6 +11,8 @@ export interface TabletScene {
   place: string | null;
   body: string;
   revision: string;
+  // What was marked while reading (see lib/remarks.ts); null from an app that has none yet.
+  remarks: { body: string; revision: string } | null;
 }
 
 export interface TabletStory {
@@ -74,7 +76,7 @@ export async function loadStory(): Promise<TabletStory> {
   return {
     ...story,
     characters: story.characters ?? [],
-    scenes: story.scenes.map((s) => ({ ...s, focus: s.focus ?? null, characters: s.characters ?? [], place: s.place ?? null })),
+    scenes: story.scenes.map((s) => ({ ...s, focus: s.focus ?? null, characters: s.characters ?? [], place: s.place ?? null, remarks: s.remarks ?? null })),
   };
 }
 
@@ -84,3 +86,18 @@ export const waitForChange = (version: number, signal: AbortSignal) =>
 
 export const saveScene = (story: string, scene: string, revision: string, body: string) =>
   request<{ revision: string; checkpoint: boolean }>(`/api/scenes/${encodeURIComponent(scene)}`, { body: { story, revision, body } });
+
+/** Changes a scene's remarks, again with the newer ones when others were made meanwhile. */
+export async function saveRemarks(story: string, scene: string, known: { body: string; revision: string }, change: (body: string) => string) {
+  let { body, revision } = known;
+  for (let attempt = 0; ; attempt++) {
+    const next = change(body);
+    try {
+      const saved = await request<{ revision: string }>(`/api/scenes/${encodeURIComponent(scene)}/remarks`, { body: { story, revision, body: next } });
+      return { body: next, revision: saved.revision };
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.code !== "conflict" || !error.current || attempt === 3) throw error;
+      ({ body, revision } = error.current);
+    }
+  }
+}

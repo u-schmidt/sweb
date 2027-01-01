@@ -247,7 +247,8 @@ fn diff_entity_fields(before: &Entity, after: &Entity) -> Vec<FieldDiff> {
         (Entity::Location(b), Entity::Location(a)) => diff_location(b, a),
         (Entity::SceneVersion(b), Entity::SceneVersion(a)) => diff_scene_version(b, a),
         // Außer der Szene nur Text; der steht im Body-Vergleich.
-        (Entity::SceneBeats(b), Entity::SceneBeats(a)) | (Entity::SceneNotes(b), Entity::SceneNotes(a)) =>
+        (Entity::SceneBeats(b), Entity::SceneBeats(a)) | (Entity::SceneNotes(b), Entity::SceneNotes(a))
+        | (Entity::SceneRemarks(b), Entity::SceneRemarks(a)) =>
             diff_scalar("Szene", Some(&b.scene), Some(&a.scene)).into_iter().collect(),
         (Entity::Story(b), Entity::Story(a)) => diff_story(b, a),
         (Entity::Chapter(b), Entity::Chapter(a)) => diff_chapter(b, a),

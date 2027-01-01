@@ -144,7 +144,8 @@
     "scene-version": "Version",
     "document": "Dokument",
     "scene-beats": "Beats",
-    "scene-notes": "Notizen"
+    "scene-notes": "Notizen",
+    "scene-remarks": "Anmerkungen"
   },
   "checkpoint": {
     "dirtyTip": "Ungesicherte Änderungen seit dem letzten Commit",
@@ -352,7 +353,17 @@
     "emptyBeat": "Was passiert hier?",
     "beatFocus": "Fokus ab hier",
     "beatSameFocus": "wie zuvor",
-    "removeBeat": "Beat entfernen (⌘⇧⌫); der Text darunter bleibt"
+    "removeBeat": "Beat entfernen (⌘⇧⌫); der Text darunter bleibt",
+    "remarks": "Anmerkungen",
+    "remarksHint": "Auf dem Tablet beim Lesen markiert",
+    "noRemarks": "Keine offenen Anmerkungen in dieser Szene.",
+    "remarkDone": "Erledigt",
+    "remarkDoneTip": "Erledigt: Anmerkung entfernen",
+    "remarkShow": "Stelle im Text zeigen",
+    "remarkLost": "Die Stelle hat sich zu stark geändert.",
+    "remarkUndo": "Rückgängig",
+    "remarkRemoved": "Anmerkung erledigt.",
+    "remarksElsewhere": "In anderen Szenen"
   },
   "flow": {
     "label": "Ablauf",
@@ -1173,6 +1184,33 @@
       "edit": "Weiter bearbeiten",
       "keepTheirs": "Fassung vom Mac behalten",
       "keepMine": "Meine Fassung speichern"
+    },
+    "mode": "Was ein Tipp auf den Text bewirkt",
+    "modes": {
+      "read": "Lesen",
+      "remark": "Anmerken",
+      "correct": "Korrigieren"
+    },
+    "remark": {
+      "title": "Anmerkung",
+      "note": "Deine Anmerkung",
+      "placeholder": "Was fällt dir auf? (kann leer bleiben)",
+      "mark": "Markieren",
+      "remove": "Entfernen",
+      "marked": "markiert",
+      "lost": "Anmerkungen, deren Stelle sich zu stark geändert hat",
+      "finishFirst": "Speichere oder schließe zuerst die offene Anmerkung.",
+      "marks": {
+        "bumpy": "holprig",
+        "shorten": "kürzen",
+        "check": "prüfen"
+      },
+      "error": {
+        "unreachable": "Der Mac ist nicht erreichbar. Die Anmerkung ist noch nicht gespeichert.",
+        "other_story": "Auf dem Mac ist inzwischen eine andere Story geöffnet. Die Anmerkung ist noch nicht gespeichert.",
+        "no_scene": "Diese Szene gibt es auf dem Mac nicht mehr.",
+        "failed": "Speichern fehlgeschlagen. Die Anmerkung ist noch nicht gespeichert."
+      }
     }
   }
 }

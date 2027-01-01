@@ -73,6 +73,7 @@ export default function TabletApp() {
         if (text) setStory((s) => s && { ...s, scenes: s.scenes.map((x) => (x.id === scene ? { ...x, ...text } : x)) });
         reload.current();
       }}
+      onRemarks={(scene, remarks) => setStory((s) => s && { ...s, scenes: s.scenes.map((x) => (x.id === scene ? { ...x, remarks } : x)) })}
       onUnpaired={() => setPaired(false)}
     />
   );

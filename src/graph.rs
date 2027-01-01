@@ -791,7 +791,7 @@ fn collect_edges<'a>(
             add(&from, &v.scene, EdgeKind::VersionOf, index, edges);
         }
         // Teil der Szene, kein eigener Knoten.
-        Entity::SceneBeats(_) | Entity::SceneNotes(_) => {}
+        Entity::SceneBeats(_) | Entity::SceneNotes(_) | Entity::SceneRemarks(_) => {}
         Entity::Location(l) => {
             add_opt(&from, l.parent.as_deref(), EdgeKind::ChildOf, index, edges);
         }

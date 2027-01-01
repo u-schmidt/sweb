@@ -24,6 +24,7 @@ import {
   Home,
   FileText,
   LucideIcon,
+  Highlighter,
 } from "lucide-react";
 import BodyDiffModal from "./BodyDiffModal";
 
@@ -57,6 +58,7 @@ const TYPE_ICONS: Record<string, LucideIcon> = {
   concept: Lightbulb,
   "scene-beats": ListOrdered,
   "scene-notes": StickyNote,
+  "scene-remarks": Highlighter,
   "scene-version": GitCommit,
   story: Home,
   document: FileText,

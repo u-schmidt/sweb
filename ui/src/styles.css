@@ -41,6 +41,8 @@
   --color-negative-bg: var(--negative-bg);
   --color-negative-text: var(--negative-text);
   --color-negative-border: var(--negative-border);
+  --color-remark: var(--remark);
+  --color-remark-bg: var(--remark-bg);
 }
 
 :root {
@@ -86,6 +88,10 @@
   --negative-bg: rgba(69, 10, 10, 0.5); /* red-950/50 */
   --negative-text: #f87171; /* red-400 */
   --negative-border: rgba(127, 29, 29, 0.5); /* red-900/50 */
+
+  /* Remarks: a highlighter, over the text and on its signs. */
+  --remark: #facc15; /* yellow-400 */
+  --remark-bg: rgba(250, 204, 21, 0.25);
 }
 
 :root[data-theme="light"] {
@@ -119,6 +125,8 @@
   --negative-bg: #fee2e2; /* red-100 */
   --negative-text: #b91c1c; /* red-700 */
   --negative-border: #fca5a5; /* red-300 */
+  --remark: #ca8a04; /* yellow-600 */
+  --remark-bg: rgba(250, 204, 21, 0.45);
 }
 
 html, body {

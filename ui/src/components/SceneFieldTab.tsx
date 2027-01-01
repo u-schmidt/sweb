@@ -29,7 +29,7 @@ const TEXT = {
   notes: { none: "editor.noNotes", hint: "editor.notesHint", search: "editor.searchNotes", placeholder: "editor.notesPlaceholder" },
 } as const;
 
-export default function SceneFieldTab({ field, draft, frontmatterLines }: { field: SideText; draft: EditorDraft; frontmatterLines: number }) {
+export default function SceneFieldTab({ field, draft, frontmatterLines }: { field: Exclude<SideText, "remarks">; draft: EditorDraft; frontmatterLines: number }) {
   const { t } = useTranslation();
   const text = TEXT[field];
   const [snapshot, setSnapshot] = useState(() => draft.snapshot());

@@ -80,13 +80,17 @@ The paragraph being read is marked in the editor and in the preview, and the tex
 
 If a voice says a word wrongly, select it in the editor and click **Pronunciation**. Write it the way it should sound, such as `Schiwoon` for `Siobhan`, try it with **Listen**, and click **Save**. The text itself stays unchanged. The entry applies to the whole story, but only to the whole word; a name keeps its possessive s. You can change, listen to, and remove all entries under **Pronunciation** on the Story page. Another voice may need another spelling.
 
-## Read and correct on a tablet
+## Read, mark, and correct on a tablet
 
 Once a tablet is [set up](setup.md#read-on-a-tablet), its browser shows the story that is open in Sweb, chapter by chapter. The bar at the top names the scene you are in; its arrows lead to the previous and the next scene, also across chapters. Tap the name for the list: tap a chapter to see its scenes, and a scene to go there. On a wide screen, the pin in the list keeps it open beside the text. Under **Aa** you choose the text size, one of three fonts, and a light or dark appearance. The page remembers where you were.
 
 Below a scene's title you see whose scene it is, the location, and who else is present. Beats are not shown, but where one hands the focus to another character, the name stands above the passage. The bar at the top names the current one as well.
 
-Tap a paragraph to correct it, then tap **Save**. If you have not changed anything, a tap outside the field closes it. The change appears in Sweb at once, and changes made in Sweb appear on the tablet. If you empty a paragraph, it is removed. Italic and bold text shows its Markdown marks while you edit.
+The switch at the top decides what a tap on the text does. **Read** leaves the text alone.
+
+With **Mark**, tap a paragraph, or select part of one, to highlight it in yellow. Tap a word such as **bumpy** or **shorten** to save it with the mark, or write a remark of your own. The remarks stand below their paragraphs; tap one to change or remove it. Your text stays as it is: remarks are kept in a file beside the scene that ends in `-remarks.md`. In Sweb, the passages are highlighted in the editor, and the **Remarks** tab of the side panel lists them. Click one to go to its passage, and the check mark when you are done with it. If a passage has changed a lot since, its remark stays in the list without a place.
+
+With **Correct**, tap a paragraph to change it, then tap **Save**. If you have not changed anything, a tap outside the field closes it. The change appears in Sweb at once, and changes made in Sweb appear on the tablet. If you empty a paragraph, it is removed. Italic and bold text shows its Markdown marks while you edit.
 
 If the same paragraph was changed in Sweb meanwhile, nothing is overwritten: you see both versions and choose one. An unsaved correction stays on the tablet, even if the page is closed or the computer cannot be reached. With Git history enabled, Sweb saves a checkpoint before the first correction and again after a break of half an hour.
 
@@ -100,7 +104,7 @@ The story folder and its history live on your computer. Back up that folder, inc
 
 ### Editing outside Sweb
 
-You can also edit the Markdown files in another editor. A scene's file in `Scenes/` contains its details at the top and then only its text. A beat within the text is a line of its own, such as `%% @Ada: Ada finds the lens %%`; Obsidian treats it as a comment. The scene's beats and notes, if there are any, are in files beside it that end in `-beats.md` and `-notes.md`.
+You can also edit the Markdown files in another editor. A scene's file in `Scenes/` contains its details at the top and then only its text. A beat within the text is a line of its own, such as `%% @Ada: Ada finds the lens %%`; Obsidian treats it as a comment. The scene's beats and notes, if there are any, are in files beside it that end in `-beats.md` and `-notes.md`; remarks from the tablet are in one that ends in `-remarks.md`.
 
 Sweb watches for changes. If an external change overlaps with an unsaved draft, automatic saving pauses and offers **Use external version** or **Save local draft**. Review both versions before choosing, since the choice affects the whole text of that file.
 

@@ -97,7 +97,7 @@ pub fn save_body(
     body: &str,
     expected_revision: &str,
 ) -> Result<BodySaveReceipt, BodySaveError> {
-    let side_text = matches!(entity, Entity::SceneBeats(_) | Entity::SceneNotes(_));
+    let side_text = matches!(entity, Entity::SceneBeats(_) | Entity::SceneNotes(_) | Entity::SceneRemarks(_));
     let target = match writer::resolve_entity_path(root, entity) {
         Err(WriteError::EntityNotFound { .. }) if side_text => {
             return create_side_text(root, entity, body, expected_revision);

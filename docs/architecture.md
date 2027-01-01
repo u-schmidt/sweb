@@ -45,14 +45,14 @@ The desktop shell depends on the root `sweb` crate via a Cargo path dependency. 
 | Reading aloud | `ui/src/lib/speech.ts`, `ui/src/lib/readAloud.ts` | Text in pieces, playback, the app's one reader |
 | App shell | `ui/src/App.tsx` | Story loading, navigation stack, view switching |
 | Drafts | `ui/src/lib/draftStore.ts`, `ui/src/hooks/useEntityDraft.ts` | Unsaved text, autosave, recovery, conflicts |
-| Scene texts | `ui/src/lib/sceneText.ts`, `ui/src/hooks/useSceneTexts.ts` | Keys and drafts of beats, notes and summary |
+| Scene texts | `ui/src/lib/sceneText.ts`, `ui/src/hooks/useSceneTexts.ts` | Keys and drafts of beats, notes, remarks and summary |
 | Inline beats | `ui/src/lib/inlineBeats.ts`, `ui/src/lib/beatLines.ts` | Beats within a scene's text: reading them, and showing them in the editor |
 
 ## Story data
 
 A story is a folder. Sweb scans it recursively and classifies each Markdown file by the `type:` in its frontmatter, so folder names do not affect reading. New entities are created in canonical subfolders.
 
-Entity types are story, scene, scene beats, scene notes, character, location, chapter, event, concept and document. World lore, guidelines and the glossary are documents with a role on the story.
+Entity types are story, scene, scene beats, scene notes, scene remarks, character, location, chapter, event, concept and document. World lore, guidelines and the glossary are documents with a role on the story.
 
 ### Scene files
 
@@ -61,8 +61,11 @@ Entity types are story, scene, scene beats, scene notes, character, location, ch
 | `Scenes/<id>.md` | Metadata, with the summary as the field `summary`. The body is the scene's text, with optional inline beats. |
 | `Scenes/<id>-beats.md` | Beats, `type: scene-beats` |
 | `Scenes/<id>-notes.md` | Notes, `type: scene-notes` |
+| `Scenes/<id>-remarks.md` | Remarks made while reading, `type: scene-remarks` |
 
-Beats and notes name their scene in `scene:` and have no ID or title. Their file exists only while it holds text: the first text creates it, emptying it removes it. Renaming and deleting a scene carry them along. Splitting a scene copies the beats to the new one, while notes and summary stay with the original.
+Beats, notes and remarks name their scene in `scene:` and have no ID or title. Their file exists only while it holds text: the first text creates it, emptying it removes it. Renaming and deleting a scene carry them along. Splitting a scene copies the beats to the new one, while notes, remarks and summary stay with the original.
+
+A remark quotes its paragraph as `> …`, with `==…==` around the marked words if it is not the whole paragraph, followed by what was said about it. Only the UI interprets this (`ui/src/lib/remarks.ts`). The quote is also how the place is found: first the same paragraph, otherwise the one that shares most of its words, otherwise the remark is listed without a place. Nothing in the scene's file refers to a remark, so changing the text never has to update one. Ticking a remark off removes it from the file.
 
 An inline beat is a line of its own in the scene's text: `%% @Name: text %%`, where `@Name:` is optional and states the focus from there on. Only the UI interprets it. Manuscript, preview and word counts use the text without these lines (`proseOf`), while the full text search covers them. Moving passages between neighbouring scenes (`ui/src/lib/passageMove.ts`) computes both new texts in the UI and writes them with `replace_scene_texts`, which checks both revisions and writes nothing unless both files are as read. The backend treats them as ordinary text, so drafts, conflicts and splits need no special case.
 
@@ -77,7 +80,7 @@ Restoring the whole story to a checkpoint from before the conversion brings the 
 ### Identity
 
 - Ordinary entities share one global ID namespace across all types.
-- Beats and notes are identified by type and scene together. The UI and the load result use the keys `<scene>::beats` and `<scene>::notes`.
+- Beats and notes are identified by type and scene together. The UI and the load result use the keys `<scene>::beats`, `<scene>::notes` and `<scene>::remarks`.
 - Ordinary lookups exclude them.
 - Saves and deletes reject ambiguous targets and mismatched entity types.
 - New IDs cannot contain path separators or control characters, and cannot be `.` or `..`.
@@ -230,13 +233,14 @@ When switched on, the app runs a small web server (axum, port 8290) in its own p
 |---|---|
 | `/`, `/assets/…` | The page, a second entry of the UI build |
 | `POST /api/pair` | Exchanges the code shown in the settings for a token |
-| `GET /api/story` | Chapters and scene texts of the open story, with the names of characters and locations; no other entries, no notes, no paths |
+| `GET /api/story` | Chapters and scene texts of the open story, with their remarks and the names of characters and locations; no other entries, no notes, no paths |
 | `GET /api/changes` | Waits until the story differs from the version the page has, 25 s at most |
 | `POST /api/scenes/{id}` | Replaces a scene's text, with the revision it was read at |
+| `POST /api/scenes/{id}/remarks` | Replaces a scene's remarks in the same way; without a checkpoint, as the text stays |
 
 There is no route that creates, deletes, restores or changes settings. Every request must come from a private address and name the server by an address or a local name, which also keeps websites from reaching it through the browser at home, and a reverse proxy from offering it under a public name. All routes but the page and pairing need the token. The app keeps only its hash, in `tablet.json`, apart from the settings because the settings page writes those back as it once read them.
 
-The page sends whole scene texts but changes one paragraph. On a conflict it looks for that paragraph in the current text (`rebaseCorrection`): if it is unchanged, the correction is put there and saved against the new revision; otherwise both versions are shown and nothing is written until the user chooses. The open correction is kept in the browser's `localStorage`.
+The page sends whole scene texts but changes one paragraph. On a conflict it looks for that paragraph in the current text (`rebaseCorrection`): if it is unchanged, the correction is put there and saved against the new revision; otherwise both versions are shown and nothing is written until the user chooses. A remark is added to, changed in or removed from the newer file instead. The open correction is kept in the browser's `localStorage`.
 
 Before the first correction, and after 30 minutes without one, the server makes a checkpoint. If that fails, the correction is saved all the same and the page says so.
 

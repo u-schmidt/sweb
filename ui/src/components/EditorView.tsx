@@ -23,7 +23,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "../runtime/tauri";
 import { SearchQuery } from "@codemirror/search";
 import { Text } from "@codemirror/state";
-import { AlertCircle, AudioLines, Check, Eye, ListOrdered, Loader2, StickyNote, Pencil, RefreshCw, Rows3, Scissors, Search, LayoutList } from "lucide-react";
+import { AlertCircle, AudioLines, Check, Eye, ListOrdered, Loader2, Highlighter, StickyNote, Pencil, RefreshCw, Rows3, Scissors, Search, LayoutList } from "lucide-react";
 import { renderMarkdown } from "../lib/markdown";
 import type { BeatConfig } from "../lib/beatLines";
 import { useCharacterColors } from "../lib/characterColors";
@@ -45,6 +45,7 @@ import { useReadAloudEnabled } from "../lib/readAloud";
 import { wordAt } from "../lib/pronunciation";
 import { rangeToRead } from "../lib/speech";
 import { useSceneContextRailTabs } from "./SceneContextRail";
+import RemarksTab, { useRemarks } from "./RemarksTab";
 import SceneFieldTab from "./SceneFieldTab";
 import SceneFlowTab, { createCursorPlace } from "./SceneFlowTab";
 import { usePassageMoves, type SceneTextChange } from "../hooks/usePassageMoves";
@@ -305,6 +306,9 @@ function BoundEditorView({
   const sideText = { storyPath, scene, bodies, revisions, onReload, onContentSaved };
   const { draft: beatsDraft } = useSideTextDraft({ ...sideText, part: "beats" });
   const { draft: notesDraft } = useSideTextDraft({ ...sideText, part: "notes" });
+  const { draft: remarksDraft } = useSideTextDraft({ ...sideText, part: "remarks" });
+  const remarks = useRemarks(remarksDraft);
+  const scenes = useMemo(() => entities.filter((e) => e.type === "scene"), [entities]);
   const beatsLines = frontmatterLines[scenePartKey(entityId, "beats")] ?? 0;
   const notesLines = frontmatterLines[scenePartKey(entityId, "notes")] ?? 0;
 
@@ -418,9 +422,13 @@ function BoundEditorView({
         ) },
         { id: "beats", label: t("editor.beats"), icon: ListOrdered, render: () => <SceneFieldTab key="beats" field="beats" draft={beatsDraft} frontmatterLines={beatsLines} /> },
         { id: "notes", label: t("editor.notes"), icon: StickyNote, render: () => <SceneFieldTab key="notes" field="notes" draft={notesDraft} frontmatterLines={notesLines} /> },
+        { id: "remarks", label: remarks.length ? `${t("editor.remarks")} ${remarks.length}` : t("editor.remarks"), icon: Highlighter, render: () => (
+          <RemarksTab key={scene.id} draft={remarksDraft} textDraft={draft} scenes={scenes} sceneId={scene.id} bodies={bodies}
+            onShowLine={(line) => showLineRef.current(line)} onOpenScene={(id) => onWriteRef.current?.(id)} />
+        ) },
       ]
     : railTabs,
-  [scene, neighbours, draft, bodies, characters, colors, cursor, moves, railTabs, beatsDraft, notesDraft, beatsLines, notesLines, t]);
+  [scene, neighbours, draft, bodies, characters, colors, cursor, moves, railTabs, beatsDraft, notesDraft, remarksDraft, remarks.length, scenes, beatsLines, notesLines, t]);
   usePublishSidePanelTabs("editor-scene-context", panelTabs);
 
   // "Neu schreiben": der bisherige Text bleibt im Editor zum Umschreiben
@@ -682,6 +690,7 @@ function BoundEditorView({
                   onRewrite={startRewrite}
                   onSplitMarker={startSplit}
                   sceneId={scene.id}
+                  remarks={remarks}
                 >
                   {text.trim() && (
                     <ReadAloudButton

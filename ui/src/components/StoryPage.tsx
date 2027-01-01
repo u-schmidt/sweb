@@ -24,7 +24,7 @@ import { parseGlossary } from "../lib/glossary";
 import { renderMarkdown } from "../lib/markdown";
 import { STATUS_STAGES, statusStage } from "../lib/statusMeta";
 import { proseOf } from "../lib/inlineBeats";
-import { wordCount } from "../lib/sceneText";
+import { sideTextOf, wordCount } from "../lib/sceneText";
 import { buildManuscript } from "../lib/manuscriptChapter";
 
 interface Props {
@@ -392,7 +392,7 @@ export default function StoryPage({
                     const meta = TYPE_META[e.type];
                     const Icon = meta?.icon ?? BookOpen;
                     // Beats und Notizen haben keine eigene Sicht — zu ihrer Szene springen.
-                    const isSideText = e.type === "scene-beats" || e.type === "scene-notes";
+                    const isSideText = sideTextOf(e.type) !== null;
                     const targetView = meta?.view ?? (isSideText ? "scenes" : null);
                     const targetId = isSideText ? e.scene : e.id;
                     const words = entityWordCount(e, bodies);

@@ -1,22 +1,29 @@
-/** A chapter as continuous text. A tap on a paragraph opens it for correction. */
+/** A chapter as continuous text. To read, a tap on it does nothing; to mark, it takes a
+ *  paragraph, or whatever is selected, for a remark; to correct, it opens the paragraph. */
 
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, ChevronLeft, ChevronRight, Eye, List, MapPin, Moon, Pin, PinOff, Sun, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, BookOpen, ChevronRight, Eye, Highlighter, List, MapPin, Moon, Pencil, Pin, PinOff, Sun, X } from "lucide-react";
 import { paragraphsOf } from "../lib/correction";
 import { resolveChapterScenes } from "../lib/manuscriptChapter";
 import { proseOf } from "../lib/inlineBeats";
 import { renderMarkdown } from "../lib/markdown";
+import { parseRemarks, placeOf, remarkOn, type Remark } from "../lib/remarks";
 import { wordCount } from "../lib/sceneText";
 import { applyTheme } from "../lib/theme";
 import type { Entity } from "../types";
 import { ApiError, type TabletScene, type TabletStory } from "./api";
 import { FONTS, SIZES, storedFont, storedPin, storedSize, storeFont, storePin, storeSize, type Font } from "./display";
 import { characterColors, colorOf, focusByLine, othersIn, type Colors, type Names } from "./focus";
+import { paint, selectedPart } from "./marks";
+import RemarkSheet, { type RemarkTarget } from "./RemarkSheet";
 import { saveEdit, storedEdit, storeEdit, type Conflict, type Edit } from "./edit";
 
 // Wide enough for the list beside the text.
 const WIDE = "(min-width: 900px)";
+// What a tap on the text does.
+const MODES = [["read", BookOpen], ["remark", Highlighter], ["correct", Pencil]] as const;
+type Mode = (typeof MODES)[number][0];
 // Holds the scenes that belong to no chapter.
 const LOOSE = "";
 
@@ -54,10 +61,11 @@ function chaptersOf(story: TabletStory, loose: string): ChapterView[] {
   return rest.length ? [...chapters, { id: LOOSE, title: loose, scenes: rest }] : chapters;
 }
 
-export default function Reader({ story, reachable, onSaved, onUnpaired }: {
+export default function Reader({ story, reachable, onSaved, onRemarks, onUnpaired }: {
   story: TabletStory;
   reachable: boolean;
   onSaved: (scene: string, text?: { body: string; revision: string }) => void;
+  onRemarks: (scene: string, remarks: { body: string; revision: string }) => void;
   onUnpaired: () => void;
 }) {
   const { t } = useTranslation();
@@ -68,6 +76,9 @@ export default function Reader({ story, reachable, onSaved, onUnpaired }: {
     const open = storedEdit(storyId);
     return chapters.find((c) => c.scenes.some((s) => s.id === open?.scene))?.id ?? storedPlace(storyId)?.chapter ?? null;
   });
+  const [mode, setMode] = useState<Mode>(() => (storedEdit(storyId) ? "correct" : "read"));
+  const [target, setTarget] = useState<RemarkTarget | null>(null);
+  const [note, setNote] = useState("");
   const [listOpen, setListOpen] = useState(false);
   const [sceneId, setSceneId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -239,8 +250,82 @@ export default function Reader({ story, reachable, onSaved, onUnpaired }: {
     return () => document.removeEventListener("click", onClick, true);
   }, [untouched, storyId]);
 
-  const start = useRef(startEdit);
-  start.current = startEdit;
+  // A remark being written is not given up for the next tap either.
+  const writing = !!target && note.trim() !== (target.before?.note ?? "");
+  function startRemark(next: RemarkTarget) {
+    if (writing) return setNotice(t("tablet.remark.finishFirst"));
+    setNotice(null);
+    setTarget(next);
+    setNote(next.before?.note ?? "");
+  }
+  function closeRemark() {
+    setTarget(null);
+    setNote("");
+    setNotice(null);
+    window.getSelection()?.removeAllRanges();
+  }
+  function changeMode(next: Mode) {
+    if (next === mode) return;
+    if (writing) return setNotice(t("tablet.remark.finishFirst"));
+    if (edit && !untouched) return setNotice(t("tablet.finishFirst"));
+    closeRemark();
+    setMode(next);
+  }
+  // Selected text can be marked too, and the selection still be changed by its handles,
+  // also while something is being written about it.
+  const onSelect = useRef(() => {});
+  onSelect.current = () => {
+    const written = (scene: string, line: number) => story.scenes.find((s) => s.id === scene)?.body.split("\n")[line];
+    const part = selectedPart(written);
+    if (!part || target?.before) return;
+    const remark = remarkOn(part.written, part.from, part.to);
+    if (writing && (target!.scene !== part.scene || target!.remark.quote !== remark.quote)) return;
+    setTarget({ scene: part.scene, before: null, remark });
+  };
+  useEffect(() => {
+    if (mode !== "remark") return;
+    const onChange = () => onSelect.current();
+    document.addEventListener("selectionchange", onChange);
+    return () => document.removeEventListener("selectionchange", onChange);
+  }, [mode]);
+
+  // The marks lie over the text, so they follow whatever changes it.
+  useLayoutEffect(() => {
+    const places = (chapter?.scenes ?? []).flatMap((s) => {
+      const body = edit?.scene === s.id ? edit.body : s.body;
+      const lines = body.split("\n");
+      const placed = (remarks: Remark[]) => remarks.flatMap((remark) => {
+        const place = placeOf(remark, body);
+        return place ? [{ scene: s.id, place, written: lines[place.line] }] : [];
+      });
+      return [{ old: placed(parseRemarks(s.remarks?.body ?? "")), now: target?.scene === s.id ? placed([target.remark]) : [] }];
+    });
+    paint("remark", places.flatMap((p) => p.old));
+    paint("remark-new", places.flatMap((p) => p.now));
+  }, [chapter, edit?.scene, edit?.line, edit?.body, target]);
+
+  // What is being marked must not lie behind the panel for it.
+  const targetKey = target && `${target.scene} ${target.remark.quote}`;
+  useEffect(() => {
+    const sheet = document.querySelector("[data-remark-sheet]");
+    const place = target && placeOf(target.remark, story.scenes.find((s) => s.id === target.scene)?.body ?? "");
+    const marked = place && text.current?.querySelector(`[data-scene="${CSS.escape(target.scene)}"] [data-line="${place.line}"]`);
+    if (!sheet || !marked) return;
+    const hidden = marked.getBoundingClientRect().bottom + 16 - sheet.getBoundingClientRect().top;
+    if (hidden > 0) window.scrollBy(0, hidden);
+    // Only when another paragraph is marked, not while its selection changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetKey]);
+
+  function tap(scene: TabletScene, line: number, paragraph: string) {
+    if (mode === "correct") startEdit(scene, line, paragraph);
+    else if (mode === "remark") startRemark({ scene: scene.id, before: null, remark: remarkOn(paragraph) });
+  }
+  const start = useRef(tap);
+  start.current = tap;
+  const openRemark = useRef(startRemark);
+  openRemark.current = startRemark;
+  const onRemark = useRef((next: RemarkTarget) => openRemark.current(next)).current;
   const onTap = useRef((scene: TabletScene, line: number, paragraph: string) => start.current(scene, line, paragraph)).current;
 
   const button = "h-11 min-w-11 px-2 inline-flex items-center justify-center gap-1 rounded text-ink-muted active:bg-surface-1 active:text-ink disabled:opacity-40";
@@ -291,6 +376,22 @@ export default function Reader({ story, reachable, onSaved, onUnpaired }: {
             </button>
           );
         })}
+        {story.scenes.length > 0 && (
+          <div role="group" aria-label={t("tablet.mode")} className="mx-1 flex shrink-0 overflow-hidden rounded border border-line-strong">
+            {MODES.filter(([name]) => name !== "remark" || story.scenes[0].remarks).map(([name, Icon]) => (
+              <button
+                key={name}
+                aria-pressed={mode === name}
+                aria-label={t(`tablet.modes.${name}`)}
+                className={`inline-flex h-10 min-w-10 items-center justify-center gap-1.5 px-2.5 text-xs ${mode === name ? "bg-surface-2 text-ink" : "text-ink-muted"}`}
+                onClick={() => changeMode(name)}
+              >
+                <Icon size={15} className={mode === name && name === "remark" ? "text-remark" : ""} />
+                {mode === name && <span className="hidden sm:inline">{t(`tablet.modes.${name}`)}</span>}
+              </button>
+            ))}
+          </div>
+        )}
         {!reachable && <span role="status" className="max-w-40 px-2 text-xs text-status-draft-text">{t("tablet.unreachable")}</span>}
         <button className={`${button} ${displayOpen ? "bg-surface-1 text-ink" : ""}`} aria-label={t("tablet.display")} aria-expanded={displayOpen} onClick={() => setDisplayOpen(!displayOpen)}>
           <span className="text-base">Aa</span>
@@ -340,7 +441,9 @@ export default function Reader({ story, reachable, onSaved, onUnpaired }: {
             names={names}
             colors={colors}
             edit={edit?.scene === scene.id ? edit : null}
+            marking={mode === "remark"}
             onTap={onTap}
+            onRemark={onRemark}
             onEdit={setEdit}
             onUnpaired={onUnpaired}
             onSaved={(checkpoint, text) => {
@@ -363,6 +466,22 @@ export default function Reader({ story, reachable, onSaved, onUnpaired }: {
       </main>
 
       </div>
+      {target && (
+        <RemarkSheet
+          key={`${target.scene} ${target.before ? JSON.stringify(target.before) : ""}`}
+          story={storyId}
+          target={target}
+          file={story.scenes.find((s) => s.id === target.scene)?.remarks ?? { body: "", revision: "" }}
+          note={note}
+          onNote={setNote}
+          onClose={closeRemark}
+          onSaved={(scene, remarks) => {
+            closeRemark();
+            onRemarks(scene, remarks);
+          }}
+          onUnpaired={onUnpaired}
+        />
+      )}
       {listOpen && !beside && (
         <div className="fixed inset-0 z-20 bg-black/50" onClick={() => history.back()}>
           <div className="h-full w-[min(28rem,88vw)]" onClick={(e) => e.stopPropagation()}>{contents}</div>
@@ -515,11 +634,14 @@ function Contents({ title, chapters, chapterId, sceneId, names, colors, pinned, 
 }
 
 // While a paragraph is open, its scene stays as it was when it was opened.
-const Scene = memo(function Scene({ scene, names, colors, edit, onTap, onEdit, onSaved, onUnpaired }: {
+const Scene = memo(function Scene({ scene, names, colors, edit, marking, onTap, onRemark, onEdit, onSaved, onUnpaired }: {
   scene: TabletScene;
   names: Names;
   colors: Colors;
   edit: Edit | null;
+  // Shows the remarks below their paragraphs.
+  marking: boolean;
+  onRemark: (target: RemarkTarget) => void;
   onTap: (scene: TabletScene, line: number, text: string) => void;
   onEdit: (edit: Edit | null) => void;
   onSaved: (checkpoint: boolean, text?: { body: string; revision: string }) => void;
@@ -531,6 +653,21 @@ const Scene = memo(function Scene({ scene, names, colors, edit, onTap, onEdit, o
   const focus = useMemo(() => focusByLine(shown.body, scene.focus, names), [shown.body, scene.focus, names]);
   const first = focus[paragraphs[0]?.line ?? 0];
   const others = othersIn(scene, names, first);
+  const remarks = useMemo(
+    () => (marking ? parseRemarks(scene.remarks?.body ?? "") : []).map((remark) => ({ remark, line: placeOf(remark, shown.body)?.line })),
+    [marking, scene.remarks?.body, shown.body],
+  );
+  const remarksAt = (line?: number) => remarks.filter((r) => r.line === line).map(({ remark }, i) => (
+    <button
+      key={i}
+      className="mb-2 flex min-h-11 w-full items-center gap-2 rounded border border-line bg-surface-1 px-3 py-1.5 text-left font-sans text-sm text-ink-secondary active:bg-surface-2"
+      onClick={() => onRemark({ scene: scene.id, before: remark, remark })}
+    >
+      <Highlighter size={13} className="shrink-0 text-remark" />
+      <span className="min-w-0 flex-1 whitespace-pre-wrap">{remark.note || <span className="text-ink-muted">{t("tablet.remark.marked")}</span>}</span>
+      {line === undefined && <span className="max-w-[50%] truncate text-xs text-ink-faint">{remark.quote}</span>}
+    </button>
+  ));
   return (
     <section data-scene={scene.id} className="mb-10 scroll-mt-14">
       <div className="mb-4 font-sans leading-snug">
@@ -543,6 +680,12 @@ const Scene = memo(function Scene({ scene, names, colors, edit, onTap, onEdit, o
           </p>
         )}
       </div>
+      {remarks.some((r) => r.line === undefined) && (
+        <div className="mb-4">
+          <p className="mb-1 font-sans text-xs text-ink-muted">{t("tablet.remark.lost")}</p>
+          {remarksAt()}
+        </div>
+      )}
       {paragraphs.map(({ line, text }, i) => (
         <Fragment key={edit?.line === line ? "edit" : line}>
           {/* A beat has handed the focus on. */}
@@ -564,11 +707,12 @@ const Scene = memo(function Scene({ scene, names, colors, edit, onTap, onEdit, o
               {renderMarkdown(text)}
             </div>
           )}
+          {remarksAt(line)}
         </Fragment>
       ))}
     </section>
   );
-}, (a, b) => a.edit === b.edit && a.names === b.names && a.colors === b.colors && JSON.stringify(a.scene) === JSON.stringify(b.scene));
+}, (a, b) => a.edit === b.edit && a.marking === b.marking && a.names === b.names && a.colors === b.colors && JSON.stringify(a.scene) === JSON.stringify(b.scene));
 
 function Correction({ edit, onEdit, onSaved, onUnpaired }: {
   edit: Edit;

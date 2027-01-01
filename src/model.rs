@@ -89,7 +89,7 @@ pub struct Common {
     pub tags: Vec<String>,
 }
 
-// Beats oder Notizen einer Szene: eine Datei neben der Szenendatei, deren Body nur
+// Beats, Notizen oder Anmerkungen einer Szene: eine Datei neben der Szenendatei, deren Body nur
 // dieser Text ist. Sie gibt es nur, solange Text darin steht. Keine eigene ID: was
 // sie ist, sagen `type` und `scene` zusammen.
 #[derive(Debug, Deserialize, Serialize, Clone)]
@@ -273,6 +273,8 @@ pub enum Entity {
     SceneBeats(SceneSideText),
     #[serde(rename = "scene-notes")]
     SceneNotes(SceneSideText),
+    #[serde(rename = "scene-remarks")]
+    SceneRemarks(SceneSideText),
     Story(Story),
     Chapter(Chapter),
     Event(Event),
@@ -286,7 +288,7 @@ impl Entity {
     pub fn scene_of_text(&self) -> Option<&str> {
         match self {
             Entity::SceneVersion(e) => Some(&e.scene),
-            Entity::SceneBeats(e) | Entity::SceneNotes(e) => Some(&e.scene),
+            Entity::SceneBeats(e) | Entity::SceneNotes(e) | Entity::SceneRemarks(e) => Some(&e.scene),
             _ => None,
         }
     }
@@ -304,7 +306,7 @@ impl Entity {
             Entity::Character(e) => &e.common.id,
             Entity::Location(e) => &e.common.id,
             Entity::SceneVersion(e) => &e.common.id,
-            Entity::SceneBeats(e) | Entity::SceneNotes(e) => &e.scene,
+            Entity::SceneBeats(e) | Entity::SceneNotes(e) | Entity::SceneRemarks(e) => &e.scene,
             Entity::Story(e) => &e.common.id,
             Entity::Chapter(e) => &e.common.id,
             Entity::Event(e) => &e.common.id,
@@ -322,6 +324,7 @@ impl Entity {
             Entity::SceneVersion(_) => "scene-version",
             Entity::SceneBeats(_) => "scene-beats",
             Entity::SceneNotes(_) => "scene-notes",
+            Entity::SceneRemarks(_) => "scene-remarks",
             Entity::Story(_) => "story",
             Entity::Chapter(_) => "chapter",
             Entity::Event(_) => "event",
@@ -337,7 +340,7 @@ impl Entity {
             Entity::Character(e) => &e.common.title,
             Entity::Location(e) => &e.common.title,
             Entity::SceneVersion(e) => &e.common.title,
-            Entity::SceneBeats(_) | Entity::SceneNotes(_) => "",
+            Entity::SceneBeats(_) | Entity::SceneNotes(_) | Entity::SceneRemarks(_) => "",
             Entity::Story(e) => &e.common.title,
             Entity::Chapter(e) => &e.common.title,
             Entity::Event(e) => &e.common.title,

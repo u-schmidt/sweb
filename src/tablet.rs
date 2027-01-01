@@ -343,6 +343,13 @@ impl Tablet {
                 _ => None,
             })
             .collect();
+        // The remarks made while reading, which the tablet shows and adds to.
+        let mut remarks: HashMap<&str, &LoadedEntity> = HashMap::new();
+        for le in &loaded {
+            if let Entity::SceneRemarks(text) = &le.entity {
+                remarks.entry(&text.scene).or_insert(le);
+            }
+        }
         let scenes = loaded
             .iter()
             .filter_map(|le| match &le.entity {
@@ -355,6 +362,7 @@ impl Tablet {
                     place: s.location.as_ref().and_then(|id| places.get(id.as_str())).map(|title| title.to_string()),
                     body: le.body.clone(),
                     revision: le.revision.clone(),
+                    remarks: remarks.get(s.common.id.as_str()).map(|le| SideText { body: le.body.clone(), revision: le.revision.clone() }).unwrap_or_default(),
                 }),
                 _ => None,
             })
@@ -386,7 +394,8 @@ impl Tablet {
         }
     }
 
-    fn save(&self, scene: &str, request: &SaveRequest) -> Result<SaveReceipt, ApiError> {
+    // The open story, if it is the one meant, and the scene in it.
+    fn scene(&self, scene: &str, request: &SaveRequest) -> Result<(PathBuf, LoadedEntity), ApiError> {
         let root = self
             .host
             .story()
@@ -396,9 +405,14 @@ impl Tablet {
         scene_format::ensure_current(loaded.iter().map(|le| &le.entity))
             .map_err(|_| ApiError::new(StatusCode::CONFLICT, "needs_migration"))?;
         let target = loaded
-            .iter()
+            .into_iter()
             .find(|le| matches!(&le.entity, Entity::Scene(s) if s.common.id == scene))
             .ok_or(ApiError::new(StatusCode::NOT_FOUND, "no_scene"))?;
+        Ok((root, target))
+    }
+
+    fn save(&self, scene: &str, request: &SaveRequest) -> Result<SaveReceipt, ApiError> {
+        let (root, target) = self.scene(scene, request)?;
 
         // Two saves at once must not both take themselves for the first. Held during the write,
         // so the checkpoint is complete before the text changes.
@@ -417,19 +431,31 @@ impl Tablet {
                 }
                 Ok(SaveReceipt { revision: receipt.revision, checkpoint })
             }
-            Err(error) => {
+            Err(error) => Err(self.not_saved(&root, error)),
+        }
+    }
+
+    // Remarks leave the scene's text alone, so they need no checkpoint before them.
+    fn save_remarks(&self, scene: &str, request: &SaveRequest) -> Result<SaveReceipt, ApiError> {
+        let (root, _) = self.scene(scene, request)?;
+        let remarks = Entity::SceneRemarks(crate::model::SceneSideText { scene: scene.to_string() });
+        match revision::save_body(&root, &remarks, &request.body, &request.revision) {
+            Ok(receipt) => {
+                // The file may have just come or gone.
                 self.host.written(&root, None);
-                match error.current {
-                    Some(current) => Err(ApiError {
-                        status: StatusCode::CONFLICT,
-                        code: "conflict",
-                        current: Some(current),
-                    }),
-                    None => {
-                        eprintln!("Correction from the tablet: {}", error.error);
-                        Err(ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "save_failed"))
-                    }
-                }
+                Ok(SaveReceipt { revision: receipt.revision, checkpoint: true })
+            }
+            Err(error) => Err(self.not_saved(&root, error)),
+        }
+    }
+
+    fn not_saved(&self, root: &Path, error: revision::BodySaveError) -> ApiError {
+        self.host.written(root, None);
+        match error.current {
+            Some(current) => ApiError { status: StatusCode::CONFLICT, code: "conflict", current: Some(current) },
+            None => {
+                eprintln!("Not saved from the tablet: {}", error.error);
+                ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "save_failed")
             }
         }
     }
@@ -478,6 +504,14 @@ struct SceneText {
     characters: Vec<String>,
     // The location's title.
     place: Option<String>,
+    body: String,
+    revision: String,
+    remarks: SideText,
+}
+
+// Both empty while there is no file.
+#[derive(Default, Serialize)]
+struct SideText {
     body: String,
     revision: String,
 }
@@ -542,6 +576,7 @@ fn router(app: App) -> Router {
         .route("/api/story", get(story))
         .route("/api/changes", get(changes))
         .route("/api/scenes/{id}", post(save))
+        .route("/api/scenes/{id}/remarks", post(save_remarks))
         .route_layer(middleware::from_fn_with_state(app.clone(), require_device));
     Router::new()
         .route("/", get(|State(app): State<App>| async move { asset(&app, "tablet.html") }))
@@ -661,6 +696,14 @@ async fn save(
     blocking(move || app.tablet.save(&scene, &request)).await.map(Json)
 }
 
+async fn save_remarks(
+    State(app): State<App>,
+    UrlPath(scene): UrlPath<String>,
+    Json(request): Json<SaveRequest>,
+) -> Result<Json<SaveReceipt>, ApiError> {
+    blocking(move || app.tablet.save_remarks(&scene, &request)).await.map(Json)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -756,7 +799,7 @@ mod tests {
     async fn without_pairing_there_is_only_the_page() {
         let f = fixture("unpaired").await;
         assert_eq!(f.send("GET", "/", "", "").await.0, 200);
-        for (method, path) in [("GET", "/api/story"), ("GET", "/api/changes?version=1"), ("POST", "/api/scenes/ferry")] {
+        for (method, path) in [("GET", "/api/story"), ("GET", "/api/changes?version=1"), ("POST", "/api/scenes/ferry"), ("POST", "/api/scenes/ferry/remarks")] {
             assert_eq!(f.send(method, path, "", "{}").await.0, 401, "{path}");
             assert_eq!(f.send(method, path, "Authorization: Bearer x\r\n", "{}").await.0, 401, "{path}");
         }
@@ -845,6 +888,34 @@ mod tests {
         let (status, body) = f.send("POST", "/api/scenes/ferry", &auth, &correction(&story, "Mine")).await;
         assert_eq!((status, body.as_str()), (409, r#"{"code":"other_story"}"#));
         assert_eq!(f.ferry(), changed);
+    }
+
+    #[tokio::test]
+    async fn remarks_have_a_file_of_their_own_while_there_are_any() {
+        let f = fixture("remarks").await;
+        let auth = f.paired().await;
+        let file = f.dir.join("story/Scenes/ferry-remarks.md");
+        let send = |story: &serde_json::Value, body: &str| serde_json::json!({
+            "story": story["story"], "revision": story["scenes"][0]["remarks"]["revision"], "body": body,
+        }).to_string();
+        let path = "/api/scenes/ferry/remarks";
+
+        let before = f.story(&auth).await;
+        assert_eq!(before["scenes"][0]["remarks"], serde_json::json!({ "body": "", "revision": "" }));
+        assert_eq!(f.send("POST", path, &auth, &send(&before, "> First.\n\nbumpy\n")).await.0, 200);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "---\ntype: scene-remarks\nscene: ferry\n---\n> First.\n\nbumpy\n");
+        assert_eq!((f.ferry().as_str(), f.host.checkpoints.load(Ordering::SeqCst)), (FERRY, 0));
+
+        // Made without knowing of the first one.
+        let (status, body) = f.send("POST", path, &auth, &send(&before, "> Second.\n")).await;
+        let answer: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert!(status == 409 && answer["current"]["body"].as_str().unwrap().contains("bumpy"), "{body}");
+
+        let story = f.story(&auth).await;
+        assert!(story["scenes"][0]["remarks"]["body"].as_str().unwrap().contains("bumpy"));
+        assert_eq!(f.send("POST", path, &auth, &send(&story, "")).await.0, 200);
+        assert!(!file.exists());
+        assert_eq!(f.send("POST", "/api/scenes/mara/remarks", &auth, &send(&story, "> x")).await.0, 404);
     }
 
     #[tokio::test]

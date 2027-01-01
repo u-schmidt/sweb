@@ -35,7 +35,7 @@ export default function EntityOverview({
   onReload: () => Promise<void>;
   onNavigateToEntity?: (view: string, id: string) => void;
   // A scene's texts as the editor and the side panel hold them, saved or not.
-  sceneTexts: Record<"text" | SideText, string>;
+  sceneTexts: Record<"text" | Exclude<SideText, "remarks">, string>;
 }) {
   const { t } = useTranslation();
   const characterColors = useCharacterColors(entities, edges);

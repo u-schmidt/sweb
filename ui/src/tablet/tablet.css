@@ -66,9 +66,13 @@
 
 /* Colours are the app's. Only the running text is a little softer than its ink, as
    it is read for a long time. */
-html { --reading: #c6c6cd; }
+html {
+  --reading: #c6c6cd;
+  --remark-new: rgb(250 204 21 / 45%);
+}
 html[data-theme="light"] {
   --reading: #3f3f46;
+  --remark-new: rgb(250 204 21 / 75%);
   /* The characters' colours (lib/characterColors.ts) are made for a dark page. */
   --color-orange-300: #c2410c;
   --color-sky-300: #0369a1;
@@ -90,3 +94,6 @@ html[data-theme="light"] {
   overflow-wrap: break-word;
 }
 .tablet-text [data-line] > p { margin-block: 0.6em; }
+
+::highlight(remark) { background-color: var(--remark-bg); }
+::highlight(remark-new) { background-color: var(--remark-new); }

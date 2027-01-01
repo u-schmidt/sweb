@@ -178,6 +178,9 @@ pub fn parse_entity(frontmatter: &str) -> Result<Entity, String> {
         "scene-notes" => serde_yaml::from_str::<SceneSideText>(frontmatter)
             .map(Entity::SceneNotes)
             .map_err(|e| format!("keine gültigen Notizen: {e}")),
+        "scene-remarks" => serde_yaml::from_str::<SceneSideText>(frontmatter)
+            .map(Entity::SceneRemarks)
+            .map_err(|e| format!("keine gültigen Anmerkungen: {e}")),
         "story" => serde_yaml::from_str::<Story>(frontmatter)
             .map(Entity::Story)
             .map_err(|e| format!("keine gültige Story: {e}")),

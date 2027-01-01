@@ -18,10 +18,10 @@ type AnyEntity = Record<string, any> & { type: string; id: string; title: string
 
 // Beats und Notizen führt der Mock unter ihrem Text-Schlüssel als ID; load_story
 // liefert sie wie das Backend ohne id und title.
-function sideText(scene: string, part: "beats" | "notes"): AnyEntity {
+function sideText(scene: string, part: "beats" | "notes" | "remarks"): AnyEntity {
   return { type: `scene-${part}`, id: `${scene}::${part}`, title: "", scene };
 }
-const isSideText = (e: { type: string }) => e.type === "scene-beats" || e.type === "scene-notes";
+const isSideText = (e: { type: string }) => ["scene-beats", "scene-notes", "scene-remarks"].includes(e.type);
 
 // ───────────────────────── Fixture-Daten
 
@@ -65,6 +65,8 @@ function freshEntities(): AnyEntity[] {
       status: "new", images: [], date: "",
     },
     sideText("scene-106", "notes"),
+    sideText("scene-104", "remarks"),
+    sideText("scene-106", "remarks"),
     { type: "concept", id: "concept-vereinigung", title: "Die Vereinigung", kind: "faction", images: [] },
   ];
 }
@@ -88,6 +90,8 @@ function freshBodies(): Record<string, string> {
     "scene-105": "\nFelix' Stimme war leiser als sonst.\n",
     "scene-105::beats": "\n1. Felix warnt Tom vor der Vereinigung.\n",
     "scene-106": "\nDas Foto zeigte, was er nicht sehen wollte.\n",
+    "scene-104::remarks": "> Niemand sah auf. ==Nur der Wirt== legte das Tuch beiseite.\n\nprüfen: War der Wirt nicht verreist?\n\n> Felix zählte die Schritte bis zu seinem Tisch. Es waren elf.\n\nkürzen\n\n> Draußen fuhr ein Wagen vor, den hier keiner kannte.\n",
+    "scene-106::remarks": "> Das Foto zeigte, was ==er nicht sehen wollte==.\n\nholprig\n",
     "scene-106::notes": "\n### Ablauf\n\nErst das Foto, dann der Streit.\n\nDas Foto liegt im Lager.\n",
     "tom-arc": "\n# Tom-Arc\n\nVom ahnungslosen Zivilisten zum Mitwisser.\n",
     "concept-vereinigung": "\n# Die Vereinigung\n\nOperiert seit Jahrzehnten im Verborgenen.\n",
@@ -113,6 +117,8 @@ function freshFrontmatterLines(): Record<string, number> {
     "scene-105::beats": 4,
     "scene-106": 16,
     "scene-106::notes": 4,
+    "scene-104::remarks": 4,
+    "scene-106::remarks": 4,
     "tom-arc": 10,
     "concept-vereinigung": 7,
   };
@@ -990,7 +996,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
         requireEntity(args.entity.scene, "scene");
         if (args.expectedRevision) throw { code: "file_changed", kind: "conflict", current: { body: "", revision: "" } };
         if (!args.body.trim()) return { modified_at: "", revision: "" };
-        const created = sideText(args.entity.scene, args.entity.type === "scene-beats" ? "beats" : "notes");
+        const created = sideText(args.entity.scene, args.entity.type.slice("scene-".length));
         entities.push(created);
         bodies[created.id] = args.body;
         modifiedAt[created.id] = nowTs();

@@ -947,7 +947,7 @@ fn load_story(state: State<'_, AppState>, path: String) -> Result<StoryData, Str
     let root = PathBuf::from(&path);
     let loaded = read_entities(&state, &root);
     // Bodies keyed nach ID. Beats und Notizen haben keine eigene ID, ihr Key ist
-    // "<scene-id>::beats" bzw. "<scene-id>::notes".
+    // "<scene-id>::beats", "<scene-id>::notes" bzw. "<scene-id>::remarks".
     let mut bodies: HashMap<String, String> = HashMap::new();
     let mut modified_at: HashMap<String, String> = HashMap::new();
     let mut revisions = HashMap::new();
@@ -957,6 +957,7 @@ fn load_story(state: State<'_, AppState>, path: String) -> Result<StoryData, Str
             Entity::SceneVersion(v) => format!("{}::{}", v.scene, v.common.id),
             Entity::SceneBeats(text) => format!("{}::beats", text.scene),
             Entity::SceneNotes(text) => format!("{}::notes", text.scene),
+            Entity::SceneRemarks(text) => format!("{}::remarks", text.scene),
             _ => le.entity.id().to_string(),
         };
         bodies.insert(key.clone(), le.body.clone());

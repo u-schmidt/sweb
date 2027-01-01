@@ -32,7 +32,8 @@ Eine Story ist ein Ordner. Sweb scannt beim Lesen **rekursiv** alle `.md`-Dateie
 ├── Scenes/
 │   ├── <id>.md             # type: scene  (eine Datei pro Szene, Body = der Szenentext)
 │   ├── <id>-beats.md       # type: scene-beats  (nur wenn es Beats gibt)
-│   └── <id>-notes.md       # type: scene-notes  (nur wenn es Notizen gibt)
+│   ├── <id>-notes.md       # type: scene-notes  (nur wenn es Notizen gibt)
+│   └── <id>-remarks.md     # type: scene-remarks  (nur wenn es Anmerkungen gibt)
 ├── Characters/             # type: character  (eine Datei pro Charakter)
 ├── Locations/              # type: location  (eine Datei pro Location)
 ├── Events/                 # type: event  (eine Datei pro Event)
@@ -121,6 +122,20 @@ scene: scene-104                  # Pflicht: id der Szene
 - **Höchstens eine Datei je Sorte und Szene.** Vor dem Anlegen nach `scene: <id>` suchen. Gibt es die Datei schon, ergänze sie.
 - **Nur anlegen, wenn etwas darin steht.** Wird der Text ganz entfernt, lösche die Datei.
 - Keine Überschrift `## Beats` oder `## Notizen` am Anfang; eigene Zwischenüberschriften sind erlaubt.
+
+### Anmerkungen (`type: scene-remarks`)
+
+In `Scenes/<id>-remarks.md` steht, was beim Lesen auf dem Tablet markiert wurde. Die Felder sind wie bei Beats und Notizen. Jede Anmerkung zitiert ihren Absatz und sagt darunter etwas dazu oder nichts:
+
+```markdown
+> Das Wasser lag ==so still== am Steg.
+
+holprig: zu oft „still“
+```
+
+- `==…==` zeigt die gemeinte Stelle; ohne diese Zeichen ist der ganze Absatz gemeint.
+- Das Zitat findet die Stelle wieder. Ändere es nicht, auch wenn du den Absatz überarbeitest.
+- Nur auf Wunsch abarbeiten. Ist eine Anmerkung erledigt, entferne ihr Zitat samt Text; bleibt keine übrig, lösche die Datei.
 
 ### Frühere Fassungen einer Szene
 

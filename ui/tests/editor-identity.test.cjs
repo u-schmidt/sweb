@@ -27,6 +27,7 @@ const beatDependencies = {
   './ReadAloud': { ReadAloudButton: 'ReadAloudButton' }, './Pronunciation': { PronunciationForm: 'PronunciationForm' }, '../lib/readAloud': { useReadAloudEnabled: () => true }, '../lib/pronunciation': { wordAt: () => '' }, './ReadingProse': { default: 'ReadingProse' }, '../lib/speech': load('lib/speech.ts', { './inlineBeats': inlineBeats }),
   '../lib/inlineBeats': inlineBeats, '../lib/beatLines': { PLAIN_BEATS: {} }, '../lib/characterColors': { useCharacterColors: () => new Map() },
   '../lib/sceneNeighbours': { sceneNeighbours: () => ({}) }, '../lib/sceneSplit': load('lib/sceneSplit.ts', { './sceneText': sceneText, './inlineBeats': inlineBeats }),
+  './RemarksTab': { default: 'RemarksTab', useRemarks: () => [] },
   './SceneFlowTab': { default: 'SceneFlowTab', createCursorPlace: () => ({ get: () => 0, set: () => {}, subscribe: () => () => {} }) },
   '@codemirror/state': require('@codemirror/state'),
   '../hooks/usePassageMoves': { usePassageMoves: () => ({ busy: false, notice: null, marked: null, move() {}, tell() {}, dismiss() {} }) },

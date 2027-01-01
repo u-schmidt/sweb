@@ -157,7 +157,7 @@ export default function CommandPalette({ open, onClose, entities, bodies, onOpen
 
 // Beats, Notizen und Dokumente tauchen nicht in ENTITY_TYPE_META auf (keine
 // eigene Sicht, siehe Modul-Kommentar oben) — hier die naheliegenden Fallbacks.
-const SCENE_TEXT_TYPES = ["scene-beats", "scene-notes"];
+const SCENE_TEXT_TYPES = ["scene-beats", "scene-notes", "scene-remarks"];
 function iconFor(type: string): LucideIcon {
   if (SCENE_TEXT_TYPES.includes(type)) return ENTITY_TYPE_META.scene.icon;
   return ENTITY_TYPE_META[type]?.icon ?? FileText;

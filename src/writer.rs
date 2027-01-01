@@ -37,7 +37,7 @@ fn yaml_scalar(value: &str) -> String {
 // die liegen als Root-Singletons (Story.md, World-Lore.md, Guidelines.md).
 fn canonical_subfolder(entity_type: &str) -> Option<&'static str> {
     match entity_type {
-        "scene" | "scene-beats" | "scene-notes" => Some("Scenes"),
+        "scene" | "scene-beats" | "scene-notes" | "scene-remarks" => Some("Scenes"),
         "character" => Some("Characters"),
         "location" => Some("Locations"),
         "event" => Some("Events"),
@@ -154,7 +154,7 @@ pub(crate) fn side_text_content(entity_type: &str, scene_id: &str, body: &str) -
 // Legt die Beats- oder Notizendatei einer Szene mit ihrem ersten Text an.
 pub(crate) fn create_side_text(root: &Path, entity: &Entity, body: &str) -> Result<(PathBuf, String), WriteError> {
     let scene_id = match entity {
-        Entity::SceneBeats(text) | Entity::SceneNotes(text) => &text.scene,
+        Entity::SceneBeats(text) | Entity::SceneNotes(text) | Entity::SceneRemarks(text) => &text.scene,
         _ => return Err(WriteError::InvalidEntityType { entity_type: entity.entity_type().into() }),
     };
     validate_id(scene_id)?;
@@ -201,7 +201,7 @@ fn desired_frontmatter(path: &Path, existing: Option<&str>, entity: &Entity) -> 
         _ => serde_yaml::Mapping::new(),
     };
     let common: &[&str] = match entity {
-        Entity::SceneBeats(_) | Entity::SceneNotes(_) => &["type"],
+        Entity::SceneBeats(_) | Entity::SceneNotes(_) | Entity::SceneRemarks(_) => &["type"],
         _ => &["type", "id", "title", "story", "created", "status", "tags"],
     };
     let fields: &[&str] = match entity {
@@ -209,7 +209,7 @@ fn desired_frontmatter(path: &Path, existing: Option<&str>, entity: &Entity) -> 
         Entity::Character(_) => &["role", "kind", "aliases", "images", "relationships"],
         Entity::Location(_) => &["parent", "images"],
         Entity::SceneVersion(_) => &["scene", "label"],
-        Entity::SceneBeats(_) | Entity::SceneNotes(_) => &["scene"],
+        Entity::SceneBeats(_) | Entity::SceneNotes(_) | Entity::SceneRemarks(_) => &["scene"],
         Entity::Story(_) => &["genre", "slug", "world-lore", "guidelines", "glossary", "pronunciation", "images"],
         Entity::Chapter(_) => &["order", "after", "images"],
         Entity::Event(_) => &["timeline-after", "description", "images", "date", "importance", "category"],
@@ -1190,7 +1190,8 @@ pub fn delete_entity(root: &Path, id: &str) -> Result<Vec<PathBuf>, WriteError> 
 // ============ Szenen ============
 // Eine Szene ist eine Entity mit `type: scene` in einer Datei `<id>.md`, im
 // kanonischen Fall unter `Scenes/`. Ihr Body ist der Szenentext und sonst nichts.
-// Beats und Notizen liegen als `<id>-beats.md` und `<id>-notes.md` daneben, sobald
+// Beats, Notizen und Anmerkungen liegen als `<id>-beats.md`, `<id>-notes.md` und
+// `<id>-remarks.md` daneben, sobald
 // es welche gibt (siehe create_side_text und revision::save_body).
 //
 // Legt eine neue Scene-Datei an. `scene_id` ist die vollständige ID (z.B. "scene-105").
@@ -1480,7 +1481,7 @@ pub fn rename_scene(root: &Path, scene_id: &str, new_id: &str, new_title: &str) 
     let scene_content = with_fields(&scene_original, &[("id", str_value(new_id)), ("title", str_value(new_title))])?;
     let mut moves = vec![(scene_entry.path.clone(), scene_original, new_file_path(root, "scene", new_id)?, scene_content)];
     for le in &loaded {
-        if !matches!(&le.entity, Entity::SceneBeats(text) | Entity::SceneNotes(text) if text.scene == scene_id) { continue; }
+        if !matches!(&le.entity, Entity::SceneBeats(text) | Entity::SceneNotes(text) | Entity::SceneRemarks(text) if text.scene == scene_id) { continue; }
         let original = read_text(&le.path)?;
         let content = with_fields(&original, &[("scene", str_value(new_id))])?;
         let entity_type = le.entity.entity_type();
@@ -2960,11 +2961,15 @@ mod tests {
         let scene_path = create_scene(&dir, "scene-104", "beispielstory", "Treffen", "", "", &[], "", "").unwrap()[0].clone();
         let (beats, _) = create_side_text(&dir, &side_text("scene-beats", "scene-104"), "x").unwrap();
         let (notes, _) = create_side_text(&dir, &side_text("scene-notes", "scene-104"), "x").unwrap();
+        let (remarks, _) = create_side_text(&dir, &side_text("scene-remarks", "scene-104"), "> x").unwrap();
+        let moved = rename_scene(&dir, "scene-104", "scene-105", "Treffen").unwrap();
+        assert!(!remarks.exists() && moved.contains(&dir.join("Scenes/scene-105-remarks.md")));
+        rename_scene(&dir, "scene-105", "scene-104", "Treffen").unwrap();
 
         delete_scene(&dir, "scene-104").unwrap();
 
         assert!(!scene_path.exists());
-        assert!(!beats.exists() && !notes.exists());
+        assert!(!beats.exists() && !notes.exists() && !remarks.exists());
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

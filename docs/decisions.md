@@ -134,8 +134,16 @@ Why Sweb is built the way it is. Each entry records a choice, its reason and the
 
 ### 16. The tablet reads through the running app
 
-**Decision:** A tablet opens a page that the desktop app serves in the home network. It can read the story and correct paragraphs, nothing more.
+**Decision:** A tablet opens a page that the desktop app serves in the home network. It can read the story, mark passages and correct paragraphs, nothing more.
 
 **Why:** The story stays in one place. An app on the tablet with a synchronized copy would bring conflicting files and a second implementation of everything that touches them.
 
 **Cost:** The computer must be awake with Sweb running, and there is no reading offline.
+
+### 17. Remarks quote their passage instead of marking the text
+
+**Decision:** What is marked while reading stands in a file beside the scene, with the paragraph as a quote. The scene's text holds no sign of it.
+
+**Why:** Signs in the text would have to be kept out of the manuscript, the word count, reading aloud and every other editor, and a remark made on the tablet would conflict with writing on the computer. A quote can be read and ticked off without Sweb.
+
+**Cost:** A passage that is rewritten completely loses its remark's place. The remark is then listed without one.

@@ -1,18 +1,24 @@
 /** sceneText — the texts that belong to a scene and how they are addressed.
  *
  *  A scene's file holds its metadata, its summary (a field) and, as its body,
- *  the scene text. Beats and notes are working material in files of their own,
+ *  the scene text. Beats, notes and remarks are working material in files of their own,
  *  which exist only while they hold something. Every text has a key, the same
  *  one in `bodies`, `revisions` and the draft store: `<scene>` for the scene
- *  text, `<scene>::beats` and `<scene>::notes` for the two others. The summary
+ *  text, `<scene>::beats`, `<scene>::notes` and `<scene>::remarks` for the others. The summary
  *  has no file, so only its draft has a key: `<scene>::summary`. */
 
 import type { Entity, StoryData } from "../types";
 
-export type SideText = "beats" | "notes";
+export type SideText = "beats" | "notes" | "remarks";
 export type ScenePart = SideText | "summary";
 
-const PARTS: readonly ScenePart[] = ["beats", "notes", "summary"];
+const PARTS: readonly ScenePart[] = ["beats", "notes", "remarks", "summary"];
+const SIDE_TEXTS = ["beats", "notes", "remarks"] as const;
+
+/** What an entry holds of its scene besides the text, or null. */
+export function sideTextOf(type: string): SideText | null {
+  return SIDE_TEXTS.find((part) => type === `scene-${part}`) ?? null;
+}
 
 export function scenePartKey(sceneId: string, part: ScenePart): string {
   return `${sceneId}::${part}`;
@@ -32,7 +38,7 @@ export function withSceneTextIds(story: StoryData): StoryData {
   return {
     ...story,
     entities: story.entities.map((entity) => {
-      const part = entity.type === "scene-beats" ? "beats" : entity.type === "scene-notes" ? "notes" : null;
+      const part = sideTextOf(entity.type);
       if (!part || !entity.scene) return entity;
       return { ...entity, id: scenePartKey(entity.scene, part), title: titles.get(entity.scene) ?? entity.scene };
     }),
@@ -52,7 +58,7 @@ export function draftTexts({ entities, bodies, revisions }: StoryData): { bodies
   const texts = { bodies: { ...bodies }, revisions: { ...revisions } };
   for (const scene of entities) {
     if (scene.type !== "scene") continue;
-    for (const part of ["beats", "notes"] as const) {
+    for (const part of SIDE_TEXTS) {
       const key = scenePartKey(scene.id, part);
       texts.bodies[key] ??= "";
       texts.revisions[key] ??= "";

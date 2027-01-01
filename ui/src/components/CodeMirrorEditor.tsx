@@ -17,6 +17,8 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { Compartment, EditorState, RangeSetBuilder } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, lineNumbers, placeholder as placeholderExt, scrollPastEnd, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import type { LocalSearchState } from "../lib/textSearch";
+import { remarkMarks, showRemarks } from "../lib/remarkMarks";
+import type { Remark } from "../lib/remarks";
 import { beatLines, insertBeat, type BeatConfig } from "../lib/beatLines";
 import { onShowRequest, takeShowRequest, usePlace } from "../lib/readAloud";
 import { isReadingVisible, markReading, readingLine, scrollToReading } from "../lib/readingLine";
@@ -92,6 +94,8 @@ interface Props {
   beats?: BeatConfig;
   // The scene whose text this is: marks the paragraph being read aloud.
   readingScene?: string;
+  // Only for a scene's text: what was marked in it on the tablet. Keep the list stable.
+  remarks?: readonly Remark[];
 }
 
 const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function CodeMirrorEditor({
@@ -112,6 +116,7 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
   onSplitMarker,
   beats,
   readingScene,
+  remarks,
 }, ref) {
   const { t, i18n } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -223,6 +228,7 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
         )] : []),
         beatsCompartmentRef.current.of(beats ? beatLines(beats) : []),
         readingLine,
+        ...(remarks ? [remarkMarks] : []),
         ...(placeholder ? [placeholderExt(placeholder)] : []),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
@@ -393,6 +399,10 @@ const CodeMirrorEditor = forwardRef<CodeMirrorEditorHandle, Props>(function Code
     shownBeatsRef.current = beats;
     viewRef.current?.dispatch({ effects: beatsCompartmentRef.current.reconfigure(beats ? beatLines(beats) : []) });
   }, [beats]);
+
+  useEffect(() => {
+    if (viewRef.current && remarks) showRemarks(viewRef.current, remarks);
+  }, [remarks]);
 
   // Externe Änderungen (z.B. Entitätswechsel) in den Editor übernehmen.
   // Löst NICHT bei jedem eigenen Tastendruck aus, siehe Kommentar oben.
