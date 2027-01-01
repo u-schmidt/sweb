@@ -67,7 +67,16 @@ export async function pair(code: string): Promise<void> {
   localStorage.setItem(TOKEN, token);
 }
 
-export const loadStory = () => request<TabletStory>("/api/story");
+/** The page can be newer than the running app, which then sends no names yet: without
+ *  them the text is still there to read. */
+export async function loadStory(): Promise<TabletStory> {
+  const story = await request<TabletStory>("/api/story");
+  return {
+    ...story,
+    characters: story.characters ?? [],
+    scenes: story.scenes.map((s) => ({ ...s, focus: s.focus ?? null, characters: s.characters ?? [], place: s.place ?? null })),
+  };
+}
 
 /** Answers once the story is no longer at `version`, or after a while without a change. */
 export const waitForChange = (version: number, signal: AbortSignal) =>
