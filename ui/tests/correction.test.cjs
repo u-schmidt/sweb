@@ -87,7 +87,7 @@ test('saving goes on by itself after a change elsewhere, and stops at a conflict
 });
 
 test('the focus is the scene\'s own until a beat hands it on', () => {
-  const { focusByLine, othersIn } = load('tablet/focus.ts', { '../lib/inlineBeats': beats });
+  const { focusByLine, othersIn } = load('tablet/focus.ts', { '../lib/inlineBeats': beats, '../lib/characterColors': { buildCharacterColorMap: () => new Map() } });
   const names = [{ id: 'mara', title: 'Mara Lind', aliases: [] }, { id: 'nils', title: 'Nils Berg', aliases: ['Der Wart'] }];
   const body = 'Eins.\n%% Plan %%\nZwei.\n%% @Der Wart: Licht %%\nDrei.\n%% @Ida: Ruf %%\nVier.';
   assert.deepEqual(plain(focusByLine(body, 'mara', names)), ['Mara Lind', 'Mara Lind', 'Mara Lind', 'Nils Berg', 'Nils Berg', 'Ida', 'Ida']);

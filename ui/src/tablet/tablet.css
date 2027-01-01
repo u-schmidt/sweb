@@ -64,31 +64,28 @@
   unicode-range: U+20-7E, U+A0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+2009, U+2010-2014, U+2018-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2212;
 }
 
-/* Softer than the app's colours: a long text is read here, not a form. */
-html:root {
-  --surface-0: #171614;
-  --surface-1: #201f1c;
-  --surface-2: #2d2b27;
-  --line: #302e2a;
-  --line-strong: #47443e;
-  --ink: #cbc5b9;
-  --ink-secondary: #a8a296;
-  --ink-muted: #8b857a;
-  --ink-faint: #5f5b53;
-}
-html:root[data-theme="light"] {
-  --surface-0: #f5f0e6;
-  --surface-1: #fbf8f1;
-  --surface-2: #e9e2d3;
-  --line: #ddd5c5;
-  --line-strong: #c6bdab;
-  --ink: #3b362e;
-  --ink-secondary: #5f584d;
-  --ink-muted: #746c5f;
-  --ink-faint: #a69d8d;
+/* Colours are the app's. Only the running text is a little softer than its ink, as
+   it is read for a long time. */
+html { --reading: #c6c6cd; }
+html[data-theme="light"] {
+  --reading: #3f3f46;
+  /* The characters' colours (lib/characterColors.ts) are made for a dark page. */
+  --color-orange-300: #c2410c;
+  --color-sky-300: #0369a1;
+  --color-lime-300: #4d7c0f;
+  --color-fuchsia-300: #a21caf;
+  --color-teal-300: #0f766e;
+  --color-rose-300: #be123c;
+  --color-indigo-300: #4338ca;
+  --color-amber-300: #b45309;
+  --color-cyan-300: #0e7490;
+  --color-violet-300: #6d28d9;
+  --color-yellow-300: #a16207;
+  --color-pink-300: #be185d;
 }
 
 .tablet-text {
+  color: var(--reading);
   line-height: 1.65;
   overflow-wrap: break-word;
 }

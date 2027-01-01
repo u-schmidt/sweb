@@ -112,12 +112,12 @@ function Pairing({ onPaired }: { onPaired: () => void }) {
         autoFocus
         aria-label={t("tablet.pairing.code")}
         placeholder="000000"
-        className="mt-6 w-full rounded-lg border border-line-strong bg-surface-1 px-3 py-3 text-center text-3xl tracking-[0.3em] text-ink placeholder:text-ink-faint focus:outline-none focus:border-ink-muted"
+        className="mt-6 w-full rounded border border-line-strong bg-surface-0 px-3 py-3 text-center text-3xl tracking-[0.3em] text-ink placeholder:text-ink-faint focus:outline-none focus:border-ink-muted"
       />
       {error && <p role="alert" className="mt-3 text-sm text-negative-text">{error}</p>}
       <button
         disabled={code.length !== 6 || busy}
-        className="mt-4 w-full rounded-lg bg-ink py-3 font-medium text-surface-0 disabled:opacity-40"
+        className="mt-4 w-full rounded bg-ink py-3 text-sm font-medium text-surface-0 disabled:opacity-40"
       >
         {t("tablet.pairing.submit")}
       </button>

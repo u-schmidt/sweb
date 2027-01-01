@@ -1116,6 +1116,8 @@
     "on": "Story ist im Heimnetz lesbar. Zu den Einstellungen"
   },
   "tablet": {
+    "size": "Textgröße",
+    "font": "Schrift",
     "display": "Darstellung",
     "pin": "Liste neben dem Text festhalten",
     "unpin": "Liste lösen",

@@ -1116,6 +1116,8 @@
     "on": "The story can be read on the home network. Open settings"
   },
   "tablet": {
+    "size": "Text size",
+    "font": "Font",
     "display": "Display",
     "pin": "Keep the list beside the text",
     "unpin": "Unpin the list",

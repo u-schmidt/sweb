@@ -2,15 +2,17 @@
 
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, ChevronLeft, ChevronRight, Eye, List, Pin, PinOff, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Eye, List, MapPin, Moon, Pin, PinOff, Sun, X } from "lucide-react";
 import { paragraphsOf } from "../lib/correction";
 import { resolveChapterScenes } from "../lib/manuscriptChapter";
+import { proseOf } from "../lib/inlineBeats";
 import { renderMarkdown } from "../lib/markdown";
+import { wordCount } from "../lib/sceneText";
 import { applyTheme } from "../lib/theme";
 import type { Entity } from "../types";
 import { ApiError, type TabletScene, type TabletStory } from "./api";
 import { FONTS, SIZES, storedFont, storedPin, storedSize, storeFont, storePin, storeSize, type Font } from "./display";
-import { focusByLine, othersIn, type Names } from "./focus";
+import { characterColors, colorOf, focusByLine, othersIn, type Colors, type Names } from "./focus";
 import { saveEdit, storedEdit, storeEdit, type Conflict, type Edit } from "./edit";
 
 // Wide enough for the list beside the text.
@@ -88,6 +90,8 @@ export default function Reader({ story, reachable, onSaved, onUnpaired }: {
   // The same object as long as the names are the same, so that scenes need no new drawing.
   const namesJson = JSON.stringify(story.characters);
   const names = useMemo(() => JSON.parse(namesJson) as Names, [namesJson]);
+  const colorsJson = JSON.stringify([...characterColors(story)]);
+  const colors = useMemo(() => new Map(JSON.parse(colorsJson) as [string, string][]), [colorsJson]);
   const editedScene = edit && story.scenes.find((s) => s.id === edit.scene);
 
   function setEdit(next: Edit | null) {
@@ -239,11 +243,15 @@ export default function Reader({ story, reachable, onSaved, onUnpaired }: {
   start.current = startEdit;
   const onTap = useRef((scene: TabletScene, line: number, paragraph: string) => start.current(scene, line, paragraph)).current;
 
-  const button = "h-11 min-w-11 px-2 inline-flex items-center justify-center rounded-lg text-ink-secondary active:bg-surface-2 disabled:opacity-30";
+  const button = "h-11 min-w-11 px-2 inline-flex items-center justify-center gap-1 rounded text-ink-muted active:bg-surface-1 active:text-ink disabled:opacity-40";
   const heading = (
     <span className="block min-w-0 text-left leading-tight">
-      <span className="block truncate text-sm text-ink">{scene ? scene.title || scene.id : chapter?.title ?? story.title}</span>
-      {scene && <span className="block truncate text-xs text-ink-muted">{[focus, chapter?.title].filter(Boolean).join(" · ")}</span>}
+      <span className="block truncate text-sm font-semibold text-ink">{scene ? scene.title || scene.id : chapter?.title ?? story.title}</span>
+      {scene && <span className="block truncate text-xs text-ink-muted">
+        {focus && <span className={textColor(colorOf(focus, names, colors))}>{focus}</span>}
+        {focus && " · "}
+        {chapter?.title}
+      </span>}
     </span>
   );
   const contents = (
@@ -252,6 +260,8 @@ export default function Reader({ story, reachable, onSaved, onUnpaired }: {
       chapters={chapters}
       chapterId={chapter?.id}
       sceneId={scene?.id}
+      names={names}
+      colors={colors}
       onOpen={openChapter}
       onClose={beside ? undefined : () => history.back()}
       pinned={beside}
@@ -269,7 +279,7 @@ export default function Reader({ story, reachable, onSaved, onUnpaired }: {
       <header className="sticky top-0 z-10 flex items-center gap-1 border-b border-line bg-surface-0 px-2 py-1">
         {beside ? <div className="min-w-0 flex-1 px-3">{heading}</div> : (
           <button className={`${button} min-w-0 flex-1 !justify-start gap-3`} aria-haspopup="dialog" onClick={openList}>
-            <List size={22} className="shrink-0" />
+            <List size={18} className="shrink-0" />
             {heading}
           </button>
         )}
@@ -277,13 +287,13 @@ export default function Reader({ story, reachable, onSaved, onUnpaired }: {
           const target = at < 0 ? undefined : sequence[at + step];
           return (
             <button key={label} className={button} aria-label={t(`tablet.${label}`)} disabled={!target} onClick={() => target && openChapter(target.chapter, target.scene)}>
-              <Icon size={22} />
+              <Icon size={18} />
             </button>
           );
         })}
-        {!reachable && <span role="status" className="max-w-40 px-2 text-xs text-amber-500">{t("tablet.unreachable")}</span>}
-        <button className={button} aria-label={t("tablet.display")} aria-expanded={displayOpen} onClick={() => setDisplayOpen(!displayOpen)}>
-          <span className="text-lg">Aa</span>
+        {!reachable && <span role="status" className="max-w-40 px-2 text-xs text-status-draft-text">{t("tablet.unreachable")}</span>}
+        <button className={`${button} ${displayOpen ? "bg-surface-1 text-ink" : ""}`} aria-label={t("tablet.display")} aria-expanded={displayOpen} onClick={() => setDisplayOpen(!displayOpen)}>
+          <span className="text-base">Aa</span>
         </button>
       </header>
 
@@ -306,7 +316,7 @@ export default function Reader({ story, reachable, onSaved, onUnpaired }: {
       )}
 
       {notice && (
-        <div role="status" className="sticky top-13 z-10 mx-auto flex max-w-xl items-center gap-2 rounded-b-lg border border-t-0 border-line-strong bg-surface-1 px-4 py-1 text-sm text-ink-secondary">
+        <div role="status" className="sticky top-13 z-10 flex items-center gap-2 border-b border-line bg-surface-1 px-4 text-sm text-ink-secondary">
           <span className="flex-1">{notice}</span>
           <button className={button} aria-label={t("tablet.close")} onClick={() => setNotice(null)}><X size={18} /></button>
         </div>
@@ -314,20 +324,21 @@ export default function Reader({ story, reachable, onSaved, onUnpaired }: {
 
       {/* The scene of an unsaved correction is gone: its text must still be within reach. */}
       {edit && !editedScene && (
-        <div className="mx-auto mt-4 max-w-xl rounded-lg border border-line-strong bg-surface-1 p-4 text-sm">
+        <div className="mx-auto mt-4 max-w-xl rounded border border-line-strong bg-surface-1 p-4 text-sm">
           <p className="text-ink-secondary">{t("tablet.sceneGone")}</p>
           <p className="mt-2 whitespace-pre-wrap select-text">{edit.text}</p>
-          <button className={`${button} mt-2 border border-line-strong`} onClick={() => setEdit(null)}>{t("tablet.discard")}</button>
+          <button className={`${button} mt-2 border border-line px-4`} onClick={() => setEdit(null)}>{t("tablet.discard")}</button>
         </div>
       )}
 
       <main ref={text} className="tablet-text mx-auto max-w-[36em] px-6 pb-[75vh] pt-6" style={{ fontSize: SIZES[size], fontFamily: FONTS[font] }}>
-        {chapter ? <h1 className="mb-6 text-[1.5em] font-semibold leading-tight">{chapter.title}</h1> : <p>{t("tablet.empty")}</p>}
+        {chapter ? <h1 className="mb-6 font-sans text-[1.15em] font-semibold leading-tight text-ink">{chapter.title}</h1> : <p>{t("tablet.empty")}</p>}
         {chapter?.scenes.map((scene) => (
           <Scene
             key={scene.id}
             scene={scene}
             names={names}
+            colors={colors}
             edit={edit?.scene === scene.id ? edit : null}
             onTap={onTap}
             onEdit={setEdit}
@@ -340,7 +351,7 @@ export default function Reader({ story, reachable, onSaved, onUnpaired }: {
           />
         ))}
         {chapters.length > 1 && (
-          <nav className="mt-12 flex justify-between gap-4 border-t border-line pt-4 text-base">
+          <nav className="mt-12 flex justify-between gap-4 border-t border-line pt-4 font-sans text-sm">
             {index > 0 ? (
               <button className={button} onClick={() => openChapter(chapters[index - 1].id)}><ChevronLeft size={18} /> {chapters[index - 1].title}</button>
             ) : <span />}
@@ -372,49 +383,71 @@ function Display({ size, font, light, onSize, onFont, onLight, onClose }: {
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const choice = (chosen: boolean) =>
-    `min-h-12 flex-1 rounded-lg border px-3 ${chosen ? "border-ink-secondary bg-surface-2 text-ink" : "border-line-strong text-ink-secondary"} disabled:opacity-30`;
+  const part = "flex min-h-11 flex-1 items-center justify-center gap-2 disabled:opacity-40";
+  const chosen = (yes: boolean) => (yes ? "bg-surface-2 text-ink" : "text-ink-muted active:text-ink-secondary");
+  const group = "mt-1 flex overflow-hidden rounded border border-line-strong text-sm";
+  const label = "text-xs text-ink-muted";
   return (
     <div className="fixed inset-0 z-20" onClick={onClose}>
       <div
         role="dialog"
         aria-label={t("tablet.display")}
-        className="absolute right-2 top-14 w-80 space-y-3 rounded-xl border border-line-strong bg-surface-1 p-4 shadow-xl"
+        className="absolute right-2 top-14 w-80 space-y-3 rounded border border-line-strong bg-surface-1 p-4 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex gap-2">
-          <button className={choice(false)} aria-label={t("tablet.smaller")} disabled={size === 0} onClick={() => onSize(-1)}><span className="text-sm">A</span></button>
-          <button className={choice(false)} aria-label={t("tablet.larger")} disabled={size === SIZES.length - 1} onClick={() => onSize(1)}><span className="text-2xl">A</span></button>
+        <div>
+          <p className={label}>{t("tablet.size")}</p>
+          <div className={`${group} divide-x divide-line-strong`}>
+            <button className={`${part} text-ink-secondary active:bg-surface-2`} aria-label={t("tablet.smaller")} disabled={size === 0} onClick={() => onSize(-1)}><span className="text-sm">A</span></button>
+            <button className={`${part} text-ink-secondary active:bg-surface-2`} aria-label={t("tablet.larger")} disabled={size === SIZES.length - 1} onClick={() => onSize(1)}><span className="text-xl">A</span></button>
+          </div>
         </div>
-        <div className="flex flex-col gap-2">
-          {(Object.keys(FONTS) as Font[]).map((name) => (
-            <button key={name} aria-pressed={font === name} className={`${choice(font === name)} text-left text-lg`} style={{ fontFamily: FONTS[name] }} onClick={() => onFont(name)}>
-              {t(`tablet.fonts.${name}`)}
-            </button>
-          ))}
+        <div>
+          <p className={label}>{t("tablet.font")}</p>
+          <div className={`${group} flex-col`}>
+            {(Object.keys(FONTS) as Font[]).map((name) => (
+              <button key={name} aria-pressed={font === name} className={`min-h-11 px-3 text-left text-base ${chosen(font === name)}`} style={{ fontFamily: FONTS[name] }} onClick={() => onFont(name)}>
+                {t(`tablet.fonts.${name}`)}
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="flex gap-2">
-          <button aria-pressed={light} className={choice(light)} onClick={() => onLight(true)}>{t("tablet.light")}</button>
-          <button aria-pressed={!light} className={choice(!light)} onClick={() => onLight(false)}>{t("tablet.dark")}</button>
+        <div>
+          <p className={label}>{t("settings.theme")}</p>
+          <div className={group}>
+            <button aria-pressed={!light} className={`${part} ${chosen(!light)}`} onClick={() => onLight(false)}><Moon size={14} /> {t("tablet.dark")}</button>
+            <button aria-pressed={light} className={`${part} ${chosen(light)}`} onClick={() => onLight(true)}><Sun size={14} /> {t("tablet.light")}</button>
+          </div>
         </div>
       </div>
     </div>
   );
 }
 
+// The palette holds a tint and a text colour; running text takes only the latter.
+const textColor = (color: string) => color.split(" ").find((c) => c.startsWith("text-")) ?? "";
+
+/** Whose passage it is, as the editor shows it on a beat. */
+function Focus({ name, color }: { name: string; color: string }) {
+  const { t } = useTranslation();
+  return <span className={`rounded px-1.5 font-medium ${color}`}><Eye size="1em" className="mr-1 inline align-[-0.1em]" aria-label={t("tablet.focus")} />{name}</span>;
+}
+
 /** Chapters with their scenes. A chapter opens and closes in the list; a scene is where
  *  one goes. Starts at the scene being read, and pinned beside the text it goes along. */
-function Contents({ title, chapters, chapterId, sceneId, pinned, onOpen, onClose, onPin }: {
+function Contents({ title, chapters, chapterId, sceneId, names, colors, pinned, onOpen, onClose, onPin }: {
   title: string;
   chapters: ChapterView[];
   chapterId?: string;
   sceneId?: string;
+  names: Names;
+  colors: Colors;
   pinned: boolean;
   onOpen: (chapter: string, scene?: string) => void;
   onClose?: () => void;
   onPin?: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [expanded, setExpanded] = useState(chapterId);
   const list = useRef<HTMLElement>(null);
   useEffect(() => setExpanded(chapterId), [chapterId]);
@@ -426,43 +459,54 @@ function Contents({ title, chapters, chapterId, sceneId, pinned, onOpen, onClose
     const own = current.getBoundingClientRect();
     if (own.top < box.top + 60 || own.bottom > box.bottom) list.current.scrollTop += own.top - box.top - box.height / 2;
   }, [sceneId, expanded === chapterId]);
-  const icon = "inline-flex h-11 w-11 shrink-0 items-center justify-center text-ink-secondary";
+  const icon = "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded text-ink-muted active:bg-surface-1 active:text-ink";
+  const words = useMemo(() => new Map(chapters.flatMap((c) => c.scenes.map((s) => [s.id, wordCount(proseOf(s.body))]))), [chapters]);
   return (
-    <nav ref={list} aria-label={t("tablet.chapters")} className="h-full overflow-y-auto overscroll-contain bg-surface-1 pb-10">
-        <div className="sticky top-0 flex items-center border-b border-line bg-surface-1 py-1 pl-5 pr-1">
-          <h2 className="min-w-0 flex-1 truncate font-semibold">{title}</h2>
+    <nav ref={list} aria-label={t("tablet.chapters")} className="h-full overflow-y-auto overscroll-contain bg-surface-0 pb-10">
+        <div className="sticky top-0 z-10 mb-2 flex items-center border-b border-line bg-surface-0 py-1 pl-4 pr-1">
+          <img src="/favicon.svg" alt="" className="mr-2 h-6 w-6 shrink-0" />
+          <h2 className="min-w-0 flex-1 truncate text-sm font-semibold tracking-tight">{title}</h2>
           {onPin && (
             <button className={icon} aria-label={t(pinned ? "tablet.unpin" : "tablet.pin")} onClick={onPin}>
-              {pinned ? <PinOff size={19} /> : <Pin size={19} />}
+              {pinned ? <PinOff size={16} /> : <Pin size={16} />}
             </button>
           )}
-          {onClose && <button className={icon} aria-label={t("tablet.close")} onClick={onClose}><X size={20} /></button>}
+          {onClose && <button className={icon} aria-label={t("tablet.close")} onClick={onClose}><X size={16} /></button>}
         </div>
-        {chapters.map((c) => {
+        {chapters.map((c, i) => {
           const open = c.id === expanded;
+          const Arrow = open ? ChevronDown : ChevronRight;
           return (
-            <div key={c.id} className="border-b border-line">
+            <div key={c.id} className="pb-1">
               <button
                 aria-expanded={c.scenes.length ? open : undefined}
-                className={`flex min-h-13 w-full items-center gap-3 px-5 text-left ${c.id === chapterId ? "font-semibold" : ""}`}
+                className={`flex min-h-11 w-full items-center gap-2 pl-3 pr-4 text-left text-sm font-semibold active:bg-surface-1 ${c.id === chapterId ? "text-ink" : "text-ink-secondary"}`}
                 onClick={() => (c.scenes.length ? setExpanded(open ? undefined : c.id) : onOpen(c.id))}
               >
+                <Arrow size={14} className={`shrink-0 text-ink-muted ${c.scenes.length ? "" : "invisible"}`} />
+                {c.id !== LOOSE && <span className="shrink-0 tabular-nums text-ink-muted">{i + 1}</span>}
                 <span className="flex-1">{c.title}</span>
-                {c.scenes.length > 0 && <span className="text-sm font-normal text-ink-muted">{c.scenes.length}</span>}
-                {c.scenes.length > 0 && <ChevronDown size={18} className={`shrink-0 text-ink-muted ${open ? "rotate-180" : ""}`} />}
               </button>
-              {open && c.scenes.map((s) => (
-                <button
-                  key={s.id}
-                  aria-current={s.id === sceneId || undefined}
-                  className={`flex min-h-12 w-full items-center border-l-4 pl-7 pr-5 text-left active:bg-surface-2 ${
-                    s.id === sceneId ? "border-ink bg-surface-2 text-ink" : "border-transparent text-ink-secondary"
-                  }`}
-                  onClick={() => onOpen(c.id, s.id)}
-                >
-                  {s.title || s.id}
-                </button>
-              ))}
+              {open && c.scenes.map((s) => {
+                const focus = s.focus && (names.find((n) => n.id === s.focus)?.title || s.focus);
+                return (
+                  <button
+                    key={s.id}
+                    aria-current={s.id === sceneId || undefined}
+                    aria-label={s.title || s.id}
+                    className={`flex min-h-11 w-full items-center gap-2 border-l-2 pl-7 pr-4 text-left text-[15px] active:bg-surface-1 ${
+                      s.id === sceneId ? "border-ink-secondary bg-surface-1 text-ink" : "border-transparent text-ink-secondary"
+                    }`}
+                    onClick={() => onOpen(c.id, s.id)}
+                  >
+                    {focus && (
+                      <span className={`max-w-20 shrink-0 truncate rounded px-1 text-[10px] font-semibold uppercase tracking-wide ${colorOf(focus, names, colors)}`}>{focus.split(" ")[0]}</span>
+                    )}
+                    <span className="flex-1">{s.title || s.id}</span>
+                    <span className="shrink-0 text-[11px] tabular-nums text-ink-faint">{(words.get(s.id) || 0) > 0 && words.get(s.id)!.toLocaleString(i18n.resolvedLanguage)}</span>
+                  </button>
+                );
+              })}
             </div>
           );
         })}
@@ -471,9 +515,10 @@ function Contents({ title, chapters, chapterId, sceneId, pinned, onOpen, onClose
 }
 
 // While a paragraph is open, its scene stays as it was when it was opened.
-const Scene = memo(function Scene({ scene, names, edit, onTap, onEdit, onSaved, onUnpaired }: {
+const Scene = memo(function Scene({ scene, names, colors, edit, onTap, onEdit, onSaved, onUnpaired }: {
   scene: TabletScene;
   names: Names;
+  colors: Colors;
   edit: Edit | null;
   onTap: (scene: TabletScene, line: number, text: string) => void;
   onEdit: (edit: Edit | null) => void;
@@ -486,16 +531,15 @@ const Scene = memo(function Scene({ scene, names, edit, onTap, onEdit, onSaved, 
   const focus = useMemo(() => focusByLine(shown.body, scene.focus, names), [shown.body, scene.focus, names]);
   const first = focus[paragraphs[0]?.line ?? 0];
   const others = othersIn(scene, names, first);
-  const context = [scene.place, others.length > 0 && t("tablet.with", { names: others.join(", ") })].filter(Boolean).join(" · ");
   return (
     <section data-scene={scene.id} className="mb-10 scroll-mt-14">
-      <div className="mb-4 font-sans leading-snug text-ink-muted">
-        <h2 className="text-[0.85em] font-medium text-ink-secondary">{scene.title}</h2>
-        {(first || context) && (
-          <p className="text-[0.75em]">
-            {first && <span className="text-ink-secondary"><Eye size="1em" className="mr-1 inline align-[-0.1em]" aria-label={t("tablet.focus")} />{first}</span>}
-            {first && context && " · "}
-            {context}
+      <div className="mb-4 font-sans leading-snug">
+        <h2 className="text-[0.9em] font-semibold text-ink">{scene.title}</h2>
+        {(first || scene.place || others.length > 0) && (
+          <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.7em] text-ink-muted">
+            {first && <Focus name={first} color={colorOf(first, names, colors)} />}
+            {scene.place && <span><MapPin size="1em" className="mr-1 inline align-[-0.1em]" aria-hidden="true" />{scene.place}</span>}
+            {others.length > 0 && <span>{t("tablet.with", { names: others.join(", ") })}</span>}
           </p>
         )}
       </div>
@@ -503,7 +547,7 @@ const Scene = memo(function Scene({ scene, names, edit, onTap, onEdit, onSaved, 
         <Fragment key={edit?.line === line ? "edit" : line}>
           {/* A beat has handed the focus on. */}
           {i > 0 && focus[line] !== focus[paragraphs[i - 1].line] && (
-            <p className="mb-1 mt-6 font-sans text-[0.75em] text-ink-secondary"><Eye size="1em" className="mr-1 inline align-[-0.1em]" aria-label={t("tablet.focus")} />{focus[line]}</p>
+            <p className="mb-1 mt-6 font-sans text-[0.7em]"><Focus name={focus[line]} color={colorOf(focus[line], names, colors)} /></p>
           )}
           {edit?.line === line ? (
             <Correction edit={edit} onEdit={onEdit} onSaved={onSaved} onUnpaired={onUnpaired} />
@@ -524,7 +568,7 @@ const Scene = memo(function Scene({ scene, names, edit, onTap, onEdit, onSaved, 
       ))}
     </section>
   );
-}, (a, b) => a.edit === b.edit && a.names === b.names && JSON.stringify(a.scene) === JSON.stringify(b.scene));
+}, (a, b) => a.edit === b.edit && a.names === b.names && a.colors === b.colors && JSON.stringify(a.scene) === JSON.stringify(b.scene));
 
 function Correction({ edit, onEdit, onSaved, onUnpaired }: {
   edit: Edit;
@@ -564,16 +608,16 @@ function Correction({ edit, onEdit, onSaved, onUnpaired }: {
     setSaving(false);
   }
 
-  const button = "min-h-11 rounded-lg font-sans border border-line-strong px-4 text-base text-ink-secondary active:bg-surface-2 disabled:opacity-40";
-  const primary = "min-h-11 rounded-lg font-sans bg-ink px-4 text-base font-medium text-surface-0 disabled:opacity-40";
+  const button = "min-h-11 rounded border border-line px-4 font-sans text-sm text-ink-secondary active:bg-surface-1 disabled:opacity-40";
+  const primary = "min-h-11 rounded bg-ink px-4 font-sans text-sm font-medium text-surface-0 disabled:opacity-40";
   return (
-    <div data-edit className="my-3 rounded-lg border border-line-strong bg-surface-1 p-3">
+    <div data-edit className="my-3 rounded border border-line-strong bg-surface-0 p-3">
       {conflict ? (
         <div>
-          <p className="text-base text-amber-500">{t("tablet.conflict.title")}</p>
+          <p className="font-sans text-sm text-status-draft-text">{t("tablet.conflict.title")}</p>
           {(["theirs", "mine"] as const).map((side) => (
             <div key={side} className="mt-3">
-              <p className="text-sm text-ink-muted">{t(`tablet.conflict.${side}`)}</p>
+              <p className="font-sans text-xs text-ink-muted">{t(`tablet.conflict.${side}`)}</p>
               <p className="whitespace-pre-wrap">{conflict[side].trim() || t("tablet.conflict.removed")}</p>
             </div>
           ))}
@@ -588,7 +632,7 @@ function Correction({ edit, onEdit, onSaved, onUnpaired }: {
           className="block w-full resize-none overflow-hidden bg-transparent leading-[inherit] text-ink focus:outline-none"
         />
       )}
-      {error && <p role="alert" className="mt-2 text-base text-negative-text">{error}</p>}
+      {error && <p role="alert" className="mt-2 font-sans text-sm text-negative-text">{error}</p>}
       <div className="mt-3 flex flex-wrap justify-end gap-2">
         {conflict ? (
           <>
